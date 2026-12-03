@@ -1,0 +1,10 @@
+# Every text file keeps LF line ends in every checkout, Windows included (Git for Windows turns LF into CRLF at
+# checkout unless the repository says otherwise). Row R241.
+* text=auto eol=lf
+# Binary kinds: never converted. None is in the repository today; named so that one added later is kept whole.
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.zip binary
+*.gz binary

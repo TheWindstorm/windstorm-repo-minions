@@ -3365,6 +3365,51 @@
    "issue": 443,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R239",
+   "seen": "2026-12-03, Windows 11 (build 26300) with Python 3.14.2 installed at C:\\Python314, on a test laptop: every command of 0.1.1 tried (look, --version) ended in Python's own traceback at the script's first lines, \"No module named 'fcntl'\", before any word of the tool; nothing was made. scripts/minions.py imports fcntl, grp and pwd at its top, and Windows' Python has none of them.",
+   "promise": "On Windows, every command of the tool runs to its first act and says there, in its own words, what does not work on Windows yet and the version it is planned for, and makes nothing, on this computer or on GitHub. The README's 'What you need' and the skill's description say, part by part, what works on Windows and what does not yet; WSL is named as its own world, not yet walked. The suite runs on GitHub's own Windows runner (windows-2025) with Windows' own Python; a test that cannot run there says why, and the gate lists it as not run there. Two tests send os.kill and are skipped on Windows with that reason printed (on Windows, os.kill(pid, 0) is CTRL_C_EVENT to the whole console): test_G4_4_no_sleep_during_a_job and test_G6_36_no_program_the_tool_starts_holds_the_lock; the skip is not their proof there: native setup's pid check (0.2.0: OpenProcess and GetExitCodeProcess, three answers: alive, gone, could not be read) brings a Windows twin of each. A test runs the tool with the Unix-only modules hidden and reads the words; it is red before the cure.",
+   "codon": "G8.29",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "filed": "",
+   "issue": 447,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R240",
+   "seen": "2026-12-03, the same Windows 11 laptop: the skill's command, python3 -I with the script's path, was answered by Windows' App execution alias, \"Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.\" (exit 9009), while Python 3.14.2 was installed and the command python ran it.",
+   "promise": "The skill names, for Windows, a command that reaches the Python that is installed (which one a stock Windows 11 answers to is read there first), and says in plain words what to do when only the Store's alias answers. No step of ours opens the Store or installs Python for the person. It is seen on a stock Windows 11 before any text says it works there.",
+   "codon": "G8.30",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "filed": "",
+   "issue": 448,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R241",
+   "seen": "2026-12-03, read in this repository on GitHub: it has no .gitattributes. Git for Windows checks out with core.autocrlf true by default, on GitHub's Windows runners too, and turns LF into CRLF unless the repository says otherwise; another skill of the family saw it on its first Windows run the same day (a SKILL.md front matter holding a carriage return). Not yet seen in a checkout of this repository.",
+   "promise": "Every text file keeps LF line ends in every checkout, Windows included: .gitattributes holds * text=auto eol=lf and names binary kinds. A test reads it, and reads every text file of the checkout it runs in for a carriage return, so the Windows CI job reads its own checkout; it is red without the file and red on a planted CRLF file. Whether Claude Code's plugin install on Windows keeps LF is counted once in a plugin cache on a Windows test laptop (carriage returns counted, nothing else read) before any text says so.",
+   "codon": "G9.23",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "test_G9_23_text_files_keep_lf_on_every_checkout",
+   "owner": "maintainer",
+   "proven": "",
+   "filed": "",
+   "issue": 450,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
