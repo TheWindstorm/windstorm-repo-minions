@@ -3076,6 +3076,7 @@ class G4(unittest.TestCase):
                 f.write(text)
         return env
 
+    @unittest.skipIf(os.name == "nt", "not on Windows: os.kill(pid, 0) there is CTRL_C_EVENT to the whole console; row R239")
     def test_G4_4_no_sleep_during_a_job(self):
         with tempfile.TemporaryDirectory(dir=TMP) as d:
             folder = os.path.realpath(d)
@@ -12283,6 +12284,7 @@ class G6Lock(unittest.TestCase):
         rec, _ = read_whole(os.path.join(sd, "minions.json"))
         self.assertEqual(set(rec["looks"]), {"o/held", "o/drain"})
 
+    @unittest.skipIf(os.name == "nt", "not on Windows: os.kill(pid, 0) there is CTRL_C_EVENT to the whole console; row R239")
     def test_G6_36_no_program_the_tool_starts_holds_the_lock(self):
         # A long child (sleep, through the tool's own Host.run), the tool ended by its
         # exact process id, and the lock free while the child still runs; the child holds no handle on the file.
