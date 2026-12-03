@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.2 (2026-12-04)
+
+What the tool says is what it read. Seven rows due in this version; how each was seen is in its row in `PROMISES.json`.
+
+- The README says "Tell Claude Code", and that no other coding agent was seen by us following its steps. Its install
+  section and the skill's "Before setup" begin with a step 0: an agent that its person reaches through OpenClaw, Hermes
+  or another chat gateway installs nothing, changes nothing and tells the person so in one sentence (row R228).
+- Where a command or `status` says who holds this tool's record, the kernel's list of locks is read again, five times at
+  most and for half a second at most, before the tool says that it could not name the holder; passes of the watch that
+  could name no holder are said apart (row R229).
+- Four stops (look's read of the repository, resume, setup's list of runners, move's push of its branch) name GitHub's
+  answer by what it was and give no cause they did not read. Where a refused pull request leaves a branch, its delete is
+  read back and the line says gone, still there or not read (row R230).
+- Six texts that say the hook or the watch refuses a job carry the same caveat as the others: it holds unless a job that
+  already ran here switched the hook off. A computer set up before 0.1.2 keeps the old words in its hook file until
+  `setup` runs again (row R232).
+- A command that is interrupted names only a step it wrote itself in that run (row R233).
+- Jobs of a run that were not read are never taken for none, and a list of Actions secrets that was not read is never
+  said to hold none; `status` says of which runs it read the jobs. Tried against a stand-in for GitHub; GitHub's refusals
+  were not seen by us (row R235). A run with more jobs than one answer holds, and the jobs of a run already under way,
+  are not read yet; the tool says so, and reading them is row R237, due 0.1.3.
+- This repository's own release gates read the version they judge by from the tool's own line, and fail where it is not
+  there; until 0.1.1 they judged by 0.0.0 (row R227).
+
 ## 0.1.1 (2026-11-28)
 
 Five rows due in 0.1.1 were cured and each was seen on a stock Ubuntu 24.04.5 virtual machine or in this
