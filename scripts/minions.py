@@ -895,10 +895,15 @@ class Host:
         return sys.stdin.isatty()
 
     def read_enter(self) -> bool:
-        """G7.15: the person presses Enter in their own terminal; False when nothing can be read (no key, closed)."""
+        """G7.15: the person presses Enter in their own terminal. False only for no answer: the input ended, or it is
+        closed or not there. R242: whatever bytes come before Enter, Enter is Enter (main() makes standard input
+        forgiving before it is read), so an error of decoding is never taken for "no Enter"."""
+        stdin = sys.stdin
+        if stdin is None or stdin.closed:
+            return False
         try:
-            return sys.stdin.readline() != ""
-        except (OSError, ValueError):
+            return stdin.readline() != ""
+        except OSError:  # the terminal went away while it waited
             return False
 
     def sudo_validate(self) -> int:
@@ -10209,12 +10214,26 @@ def umask_floor() -> int:
     return given | 0o022
 
 
+def stdin_forgiving() -> None:
+    """R242: standard input is read with errors="replace" on every system: a byte that is not of its code page (a
+    key in another code page, a paste) becomes a replacement mark, never an error, so Enter after it is still Enter.
+    Nothing to do where there is no standard input, or where it cannot be changed."""
+    change = getattr(sys.stdin, "reconfigure", None)
+    if change is None:
+        return
+    try:
+        change(errors="replace")
+    except (OSError, ValueError):  # closed, or a stream that keeps its own errors
+        pass
+
+
 def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: GitHub | None = None) -> int:
     """G8.3's table: the command's own code (0, 2, 3, 4); 64 typed wrong; 1 the tool failed; 130 interrupted."""
     a = parser().parse_args(argv)
     host = host or Host()
     out = out or sys.stdout
-    umask_floor()
+    umask_floor()  # R134: before anything else
+    stdin_forgiving()  # R242: next, before anything is read from standard input
     host.own_step = ""  # R233: no step of this command yet
     if sys.version_info < PYTHON_FLOOR:  # R95: before any step, so nothing is made that this Python cannot finish
         say_lines(python_floor_line(sys.version_info), out)
