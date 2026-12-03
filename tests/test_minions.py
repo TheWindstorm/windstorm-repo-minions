@@ -8425,6 +8425,54 @@ class P1a(unittest.TestCase):
         self.assertEqual(M.uninstall(None, everything=True, host=host, gh=gh, out=out, interactive=False), M.EXIT_NEED)
         self.assertIn(f"run `python3 -I {M.tool_path()} uninstall --all` there", out.getvalue().splitlines()[-1])
 
+    def test_G7_22_a_byte_that_is_not_utf8_before_enter_still_lets_setup_go_on(self):
+        # Row R242: Enter was read strictly as UTF-8, and a decode error was taken for "no Enter was read": a person
+        # whose terminal sent one byte that is not UTF-8 before Enter (a key in another code page, a paste) pressed
+        # Enter and was told no Enter was read. Now: main(), right after the umask, makes its standard input forgiving, and
+        # only no answer (the end of the input, or an input that is closed or not there) is "no Enter". A real child,
+        # its standard input a real pipe, read strictly as UTF-8 (as Python opens it under a UTF-8 locale such as
+        # en_US.UTF-8); the tool runs through main(), with this file's stand-in computer and GitHub, and the real
+        # Host.read_enter.
+        code = (
+            "import functools, io, sys\n"
+            "sys.stdin = io.TextIOWrapper(sys.stdin.buffer, encoding='utf-8', errors='strict')\n"
+            "sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace', line_buffering=True)\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "import test_minions as T\n"
+            "M = T.M\n"
+            "host, sha = T.setup_host()\n"
+            "T.fresh_look(host)\n"
+            "host.read_enter = functools.partial(M.Host.read_enter, host)\n"
+            "M.setup = functools.partial(M.setup, gh=T.setup_gh(sha))\n"
+            "print('main returned', M.main(['setup', T.REPO], host=host))\n")
+
+        def run(given):
+            p = subprocess.run([sys.executable, "-I", "-X", "utf8=0", "-c", code, os.path.join(ROOT, "tests")],
+                               input=given, capture_output=True, timeout=120, env=dict(os.environ))
+            return p.returncode, p.stdout.decode("utf-8", "replace").splitlines(), p.stderr.decode("utf-8", "replace")
+
+        rc, lines, err = run(b"\xff\n")  # 0xff is never a byte of UTF-8
+        self.assertEqual(rc, 0, err)
+        self.assertTrue([x for x in lines if x.startswith("need you: read the lines above, then press Enter here")],
+                        lines)
+        self.assertIn("ok you read the lines and pressed Enter", lines)
+        self.assertFalse([x for x in lines if "no Enter was read" in x], lines)
+        self.assertEqual(lines[-1], f"main returned {M.EXIT_OK}", lines)
+        # No answer stays no Enter: the input ends with nothing in it; nothing is changed.
+        rc, lines, err = run(b"")
+        self.assertEqual(rc, 0, err)
+        self.assertTrue([x for x in lines if x.startswith("stop no Enter was read: nothing was changed")], lines)
+        self.assertNotIn("ok you read the lines and pressed Enter", lines)
+        self.assertEqual(lines[-1], f"main returned {M.EXIT_STOP}", lines)
+        # Host.read_enter: no answer is False (input closed, or not there); a decode error is not taken for one.
+        strict = io.TextIOWrapper(io.BytesIO(b"\xff\n"), encoding="utf-8", errors="strict")
+        with mock.patch.object(M.sys, "stdin", strict), self.assertRaises(UnicodeDecodeError):
+            M.Host().read_enter()
+        strict.close()
+        for gone in (strict, None):
+            with mock.patch.object(M.sys, "stdin", gone):
+                self.assertFalse(M.Host().read_enter())
+
     def test_G8_20_a_printed_command_line_quotes_every_path_a_folder_with_a_space(self):
         # R175 (2026-11-24): every path in a printed command line is quoted for the shell, so
         # a copy of the tool in a folder with a space in its name is one argument when the line is pasted as printed.
