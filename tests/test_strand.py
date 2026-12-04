@@ -681,6 +681,29 @@ class Strand(unittest.TestCase):
 class Hygiene(unittest.TestCase):
     """Public-repository rules that a machine can check."""
 
+    def test_G9_23_text_files_keep_lf_on_every_checkout(self):
+        # R241: a checkout by Git for Windows turns LF into CRLF unless the repository says otherwise; the
+        # repository says so, and on every checkout (the Windows CI job's too) no text file holds a carriage return
+        rules = [x.split() for x in fread(os.path.join(ROOT, ".gitattributes")).splitlines()
+                 if x.strip() and not x.lstrip().startswith("#")]
+        self.assertIn(["*", "text=auto", "eol=lf"], rules)
+        for kind in ("*.png", "*.zip"):
+            self.assertIn([kind, "binary"], rules)
+        found = []
+        for top, dirs, files in os.walk(ROOT):
+            dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
+            for name in files:
+                path = os.path.join(top, name)
+                with open(path, "rb") as f:
+                    data = f.read()
+                try:
+                    data.decode("utf-8")
+                except UnicodeDecodeError:
+                    continue
+                if b"\r" in data:
+                    found.append(os.path.relpath(path, ROOT))
+        self.assertEqual(found, [], "text files with a carriage return in this checkout")
+
     def test_no_workflow_of_this_public_repository_asks_for_a_self_hosted_runner(self):
         wf = os.path.join(ROOT, ".github", "workflows")
         for name in sorted(os.listdir(wf)):
