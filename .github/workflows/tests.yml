@@ -173,7 +173,9 @@ jobs:
       - shell: bash
         run: |
           set -o pipefail
-          python -c "import os, platform, sys; print(sys.executable, sys.version.split()[0], platform.platform(), os.name)"
+          # Row R239: the suite's temporary folder under the runner's own temp, never under the account's home.
+          suite="$RUNNER_TEMP/suite"; mkdir -p "$suite"; export TMPDIR="$suite" TEMP="$suite" TMP="$suite"
+          python -c "import os, platform, sys, tempfile; print(sys.executable, sys.version.split()[0], platform.platform(), os.name, tempfile.gettempdir())"
           # Every file runs, even after one is red, so one run shows all that breaks on Windows; the job is red if any is.
           red=0
           for t in tests/test_*.py; do
