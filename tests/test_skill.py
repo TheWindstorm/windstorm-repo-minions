@@ -399,6 +399,16 @@ class Skill(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         version = re.search(r'^VERSION = "([0-9.]+)"', fread(os.path.join(ROOT, "scripts", "minions.py")), re.M).group(1)
         self.assertIn(f"Windstorm Repo Minions {version}", out.stdout.splitlines())
+    def test_G8_33_the_windows_command_is_python(self):
+        # Row R245 (issue 454): on a Windows whose python3 was the Microsoft Store's stand-in, the skill's own command
+        # printed "Python was not found" and never reached the tool; python -I did. Both places that say how to run
+        # the tool say the Windows form.
+        said = ("On Windows, run {} with `python -I` in place of `python3 -I`: there `python3` may be the Microsoft "
+                "Store's stand-in, which prints \"Python was not found\" and runs nothing. If `python` prints that same "
+                "message, Python is not installed on this computer: install it from python.org or the Microsoft "
+                "Store, then run the line again.")
+        self.assertIn("Run it with `python3 -I`. " + said.format("it"), flat(fread(SKILL)))
+        self.assertIn("as `SKILL.md` describes. " + said.format("the tool"), flat(fread(os.path.join(ROOT, "README.md"))))
 
 def code_lines(t: str) -> list:
     """Every code line of a markdown text: each inline span (outside fenced blocks), then each fenced block's lines."""

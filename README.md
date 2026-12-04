@@ -81,6 +81,9 @@ The tool the skill runs is `scripts/minions.py`. It uses only Python's standard 
 
 Or do it by hand: clone the repository into your home folder as in step 1 above and run
 `python3 -I windstorm-repo-minions/scripts/minions.py look OWNER/NAME`, then `setup`, then `move`, as `SKILL.md` describes.
+On Windows, run the tool with `python -I` in place of `python3 -I`: there `python3` may be the Microsoft Store's
+stand-in, which prints "Python was not found" and runs nothing. If `python` prints that same message, Python is not
+installed on this computer: install it from python.org or the Microsoft Store, then run the line again.
 
 **Why private only.** On a public repository, a stranger's pull request could run code on your computer, as GitHub's
 own documentation warns. The tool refuses a public repository. If one is made public later, the check takes the

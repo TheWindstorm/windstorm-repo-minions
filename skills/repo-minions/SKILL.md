@@ -12,7 +12,11 @@ user of their own with no admin rights, inside processor and memory limits, and 
 
 The whole tool is one script: `scripts/minions.py`, two levels above this skill's base directory
 (`../../scripts/minions.py` from there). It uses only the Python standard library and the GitHub CLI (`gh`). Run it
-with `python3 -I`. If the file is not there, this skill was installed without its plugin: read step 0 under
+with `python3 -I`. On Windows, run it with `python -I` in place of `python3 -I`: there `python3` may be the Microsoft
+Store's stand-in, which prints "Python was not found" and runs nothing. If `python` prints that same message, Python
+is not installed on this computer: install it from python.org or the Microsoft Store, then run the line again. If the
+file is not there, this skill was
+installed without its plugin: read step 0 under
 "Before setup", then get it with
 `cd ~ && git clone --branch v0.1.1 https://github.com/TheWindstorm/windstorm-repo-minions`, in the person's home folder. If `git`
 is not installed (a stock Debian has none), installing it is the person's step, like any `need you`: ask them to
