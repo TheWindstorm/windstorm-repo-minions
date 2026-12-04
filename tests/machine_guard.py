@@ -35,13 +35,17 @@ honoured: it is taken out of the environment and fails the run with a line that 
 import atexit
 import contextlib
 import os
-import pwd
 import shutil
 import site
 import sys
 import tempfile
 import threading
 import unittest
+
+try:  # R239: Unix only; on Windows the real home is the USERPROFILE this process was started with
+    import pwd
+except ImportError:
+    pwd = None
 
 FORBIDDEN = frozenset({
     # admin rights
@@ -69,7 +73,8 @@ LEFT_OFF = {
     "sh": "the tool runs it only as `sh -c` with its own fixed `test -e` script (R167), which reads only",
 }
 ROOT = os.path.realpath(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-REAL_HOME = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+REAL_HOME = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir if pwd is not None else
+                             os.environ.get("USERPROFILE") or os.path.expanduser("~"))
 _ASKED_OFF = os.environ.pop("MINIONS_GUARD_OFF", None) == "1"
 
 
@@ -162,6 +167,8 @@ os.environ["PATH"] = BIN + os.pathsep + os.environ.get("PATH", os.defpath)
 HOME = os.path.join(_TMP, "home")
 os.makedirs(HOME)
 os.environ["HOME"] = HOME
+if os.name == "nt":  # R239: Python on Windows finds "~" by USERPROFILE and never reads HOME
+    os.environ["USERPROFILE"] = HOME
 for _k, _sub in (("XDG_CONFIG_HOME", ".config"), ("XDG_DATA_HOME", ".local/share"),
                  ("XDG_CACHE_HOME", ".cache"), ("XDG_STATE_HOME", ".local/state")):
     os.environ[_k] = os.path.join(HOME, _sub)
