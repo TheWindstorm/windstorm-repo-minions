@@ -286,7 +286,8 @@ places it makes, so you can look by hand:
   `~/repo-minions-record/` (your record of what it did, which is yours and stays).
 
 A runner's settings file (`.env` in its folder) that holds lines you added is not deleted with the runner: it is
-kept in `~/repo-minions-record/`, readable by you only, and the command names it.
+kept in `~/repo-minions-record/`, readable by your account and this computer's administrators, and the command
+names it.
 
 The lock keeps this tool's own commands on one computer from changing the record at the same time. A home
 folder shared by two computers is not held apart by it: set this tool up from one of them only.
