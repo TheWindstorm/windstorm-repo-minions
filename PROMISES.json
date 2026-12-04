@@ -3480,6 +3480,34 @@
    "issue": 456,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R247",
+   "seen": "2026-12-03, a fresh Ubuntu 26.04 desktop: the person's agent installed the plugin from the family catalog; claude plugin list named its version as \"94ef23916cd9\", a commit's first 12 characters, and the agent read the catalog's ref to tell its person which version it was.",
+   "promise": "The release line carries .claude-plugin/plugin.json naming the skill and the version the tool's VERSION names; main carries none. The family's one-version rule holds it: the tool's VERSION in the script, the changelog's top heading, the family catalog's entry (read where it is kept, before the tag) and plugin.json name one version, and the one-version test fails on any one that differs. It is seen once on a stock machine that a catalog install lists this version and loads the skill.",
+   "codon": "G9.24",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 458,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R248",
+   "seen": "2026-12-03, a fresh Ubuntu 26.04 desktop whose python3 is 3.14 and which has no gh and no git; this repository's CI ran Python 3.10 to 3.13 on ubuntu-24.04 only.",
+   "promise": "tests.yml gets a Python 3.14 leg, and a leg on GitHub's ubuntu-26.04 image, named by that image and never by latest, with that image's own python3 and gh as a person gets it there. One stock Ubuntu 26.04 guest walks the README's road (look, setup, status, uninstall --all) with its own python3 and its own apt's gh, the apt line typed as printed, which is also R77's sighting on 26.04. No text names 26.04 or 3.14 as seen before that walk.",
+   "codon": "G9.25",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 459,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
