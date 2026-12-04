@@ -619,6 +619,35 @@ class G1(unittest.TestCase):
                                 ("gh", "api", "-i", "user"): (0, "HTTP/2.0 200 OK\r\n\r\nX-Oauth-Scopes: workflow")})
         self.assertIsNone(M.token_scopes(host))
 
+    def test_G1_27_no_start_test_yes_without_the_workflow_permission(self):
+        # R246, seen on a stock Ubuntu 24.04 guest (12-04): a login without GitHub's workflow permission was still
+        # asked the start test's yes; the test's workflow file then met GitHub's bare 404 (create-a-tree).
+        no_wf = linux_host(runs={("gh", "auth", "status"): (0, SCOPES.replace(", 'workflow'", ""))})
+        # 1. look asks no yes; the permission's own need-you line stands, and the start test is said to come after it
+        _, lines = look(StandIn(self.recent), no_wf)
+        self.assertFalse(any(x.startswith("need you: say yes to one start test") for x in lines), lines)
+        self.assertIn("ok start test: asked for once your login has GitHub's workflow permission (the test is one "
+                      "workflow file)", lines)
+        self.assertTrue(any(x.startswith("need you: your login may not change workflow files") for x in lines), lines)
+        # 2. --start-test given anyway: nothing is pushed, and the cause is said in our words
+        gh = StandIn(self.start)
+        _, lines = look(gh, no_wf, start=True)
+        self.assertEqual([p for m, p in gh.calls if m == "POST"], [], gh.calls)
+        self.assertTrue(any(x.startswith("warn the start test was not run: its one file is a workflow file, which "
+                                         "needs GitHub's workflow permission") and "nothing was pushed" in x
+                            for x in lines), lines)
+        # 3. scopes that cannot be read, and GitHub refuses the push: the warn says R230's words, not a bare status
+        unread = linux_host(runs={("gh", "auth", "status"): (0, "  ✓ Logged in to github.com account x\n")})
+        gh = StandIn(self.start, overrides={("POST", f"repos/{REPO}/git/trees"): (404, {"message": "Not Found"})})
+        _, lines = look(gh, unread, start=True)
+        said = [x for x in lines if x.startswith("warn could not push the start test's branch: ")]
+        self.assertEqual(len(said), 1, lines)
+        self.assertIn("this login's scopes could not be read; a workflow file needs the workflow permission", said[0])
+        self.assertNotIn("GitHub said HTTP", said[0])
+        # 4. a login that has the permission is asked the yes as before
+        _, lines = look(StandIn(self.recent), linux_host())
+        self.assertTrue(any(x.startswith("need you: say yes to one start test") for x in lines), lines)
+
     def test_G1_4_the_start_test_leaves_nothing_and_names_a_zero_job_startup_failure(self):
         # 1. The recorded real start test: jobs start; the run and the branch are deleted and read back gone.
         gh = StandIn(self.start)

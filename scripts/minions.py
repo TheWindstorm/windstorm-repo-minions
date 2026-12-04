@@ -1389,6 +1389,12 @@ def check_repository(gh: GitHub, host: Host, repo: str, rep: Report) -> dict | N
     return data
 
 
+def lacks_workflow(host: Host) -> bool:
+    """R246: the login's scopes are read and `workflow` is not among them (unread scopes are not a lack)."""
+    scopes = token_scopes(host)
+    return scopes is not None and "workflow" not in scopes
+
+
 def token_scopes(host: Host) -> set[str] | None:
     """The scopes `gh auth status` shows for github.com; None when it shows none (for example a fine-grained token).
     Only the scope names are read from that output; nothing else of it is kept or shown."""
@@ -1463,6 +1469,13 @@ def start_test(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int = 90,
     """G1.4: one job on a temporary branch whose only commit has no parent and holds only our workflow file, so
     none of the person's workflows runs and the default branch is never touched. The job waits on no machine; the
     run is cancelled and deleted and the branch deleted, and both are read back gone. False means setup must stop."""
+    if lacks_workflow(host):
+        # R246: the test's one file is a workflow file; GitHub refuses it with a bare 404 for a login without the
+        # workflow permission. Read first: nothing is pushed, and the cause is said in our words.
+        rep.warn("the start test was not run: its one file is a workflow file, which needs GitHub's workflow "
+                 "permission, and your login does not have it (its scopes, read now); nothing was pushed. "
+                 "Reading recent runs instead")
+        return recent_runs(gh, repo, rep)
     branch = START_BRANCH_PREFIX + secrets.token_hex(4)
     ref_made = False
     run_id = None
@@ -1479,8 +1492,10 @@ def start_test(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int = 90,
             ref_made = True
         except GitHubError as e:
             msg = json.dumps(e.data)[:200] if e.data else ""
-            why = "the workflow scope is missing" if "workflow" in msg else f"GitHub said HTTP {e.status} {msg}"
-            rep.warn(f"could not push the start test's branch ({why}); reading recent runs instead")
+            # GitHub's own answer naming the scope is said as before; any other refusal by R230's words (R246:
+            # GitHub's bare 404 named nothing)
+            why = "the workflow scope is missing" if "workflow" in msg else pushed_words(gh, host, repo, e.status, e.data)
+            rep.warn(f"could not push the start test's branch: {why}; reading recent runs instead")
             return recent_runs(gh, repo, rep)
         run = None
         unread = 0
@@ -9894,6 +9909,12 @@ def _look(repo: str, start: bool, host: Host, gh: GitHub, rep: Report, found: di
         return rep.code()
     if start:
         start_test(gh, host, repo, rep)
+    elif lacks_workflow(host):
+        # R246: the start test pushes a workflow file; without the permission its yes could only meet a refusal.
+        # The permission's own need-you line (above) says it is the person's step; the yes comes after it.
+        rep.ok("start test: asked for once your login has GitHub's workflow permission (the test is one workflow "
+               "file)")
+        recent_runs(gh, repo, rep)
     else:
         rep.need("say yes to one start test: it pushes a temporary branch with one workflow file, its job runs on "
                  "no machine, and the branch and the run are deleted within minutes; then run "

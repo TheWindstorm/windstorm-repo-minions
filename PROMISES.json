@@ -3466,6 +3466,20 @@
    "issue": 454,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R246",
+   "seen": "2026-12-04, a stock Ubuntu 24.04.5 guest, a login whose scopes were gist, read:org and repo: look said the login lacks GitHub's workflow permission and still asked the start test's yes; look --start-test then met GitHub's bare 404 on create-a-tree, and its warn named no cause.",
+   "promise": "When the login's scopes are read and workflow is not among them, look does not ask the start test's yes; an ok line says the yes is asked once the login has the permission. look --start-test given anyway reads the scopes first, pushes nothing and says why in its own words. A push GitHub refuses with an answer that names no cause is said by R230's words, never as a bare status. Scopes that cannot be read are not a lack.",
+   "codon": "G1.27",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "test_G1_27_no_start_test_yes_without_the_workflow_permission",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 456,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
