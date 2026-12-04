@@ -3438,6 +3438,20 @@
    "issue": 452,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R244",
+   "seen": "2026-12-04, the family's rule 54: a lane on another computer met a fault and had no road to report it; the README named no place for a report and what to put in it.",
+   "promise": "The README has a short \"Report a problem\" section, before the family's: the repository's issues page, and what to put in an issue: what was run, as typed, and what it printed, whole, with its exit code; the system and its version and the Python (python3 --version; python --version on Windows); the Claude Code version and this tool's version, by the line its -h prints. It says an issue is public: no keys, paths to keys or private names. Words only; no new tool. A test reads the section and runs the -h it names.",
+   "codon": "G8.32",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "test_G8_32_the_readme_says_how_to_report_a_problem",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 453,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

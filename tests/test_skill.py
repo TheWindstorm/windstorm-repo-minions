@@ -375,6 +375,31 @@ class Skill(unittest.TestCase):
             self.assertIsNone(ONE_READER.search(good), good)
         self.assertEqual(printed_strings('x = "a" + f"b{c}d"\n# "not this"\ny = 1\n'), ["a", "b", "d"])
 
+    def test_G8_32_the_readme_says_how_to_report_a_problem(self):
+        # Row R244 (the family's rule 54): a person or an agent that meets a fault finds the road in the README it
+        # already reads: the issues page, what to put in an issue, and that an issue is public.
+        readme = fread(os.path.join(ROOT, "README.md"))
+        m = re.search(r"^## Report a problem\n(.*?)^## ", readme, re.S | re.M)
+        self.assertIsNotNone(m, "no Report a problem section before another section")
+        self.assertLess(readme.index("## Report a problem"), readme.index("## Family"))
+        section = flat(m.group(1))
+        self.assertIn("https://github.com/TheWindstorm/windstorm-repo-minions/issues", section)
+        for words in ("what was run, as typed, and what it printed, whole, with its exit code",
+                      "the system and its version", "(`python3 --version`; `python --version` on Windows)", "`claude --version`",
+                      "An issue is public: leave out keys, paths to keys, and private names"):
+            self.assertIn(words, section)
+        # the version line it names is the one the tool's -h prints
+        spans = code_lines(m.group(1))
+        h = next(s for s in spans if s.endswith(" -h"))
+        self.assertEqual(h, "python3 -I windstorm-repo-minions/scripts/minions.py -h")
+        self.assertIn("the line `Windstorm Repo Minions` that", section)
+        self.assertIn("prints (`python` in place of `python3` on Windows)", section)
+        out = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "minions.py"), "-h"],
+                             capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        version = re.search(r'^VERSION = "([0-9.]+)"', fread(os.path.join(ROOT, "scripts", "minions.py")), re.M).group(1)
+        self.assertIn(f"Windstorm Repo Minions {version}", out.stdout.splitlines())
+
 def code_lines(t: str) -> list:
     """Every code line of a markdown text: each inline span (outside fenced blocks), then each fenced block's lines."""
     fence = re.compile(r"^```[^\n]*\n(.*?)^```[ \t]*$", re.M | re.S)

@@ -294,6 +294,19 @@ folder shared by two computers is not held apart by it: set this tool up from on
 
 On GitHub, a repository's runners are listed in its Settings, under Actions, then Runners.
 
+## Report a problem
+
+Open an issue on this repository: https://github.com/TheWindstorm/windstorm-repo-minions/issues. Put in it:
+
+- what was run, as typed, and what it printed, whole, with its exit code;
+- the system and its version (for example Ubuntu 24.04.5) and the Python (`python3 --version`; `python --version`
+  on Windows);
+- the Claude Code version (`claude --version`) and this tool's version: the line `Windstorm Repo Minions` that
+  `python3 -I windstorm-repo-minions/scripts/minions.py -h` prints (`python` in place of `python3` on Windows).
+
+An issue is public: leave out keys, paths to keys, and private names of people, computers or repositories (write
+OWNER/NAME for a repository you would rather not name).
+
 ## Family
 
 Part of the Windstorm skills: [Pit Stop](https://github.com/TheWindstorm/windstorm-pit-stop),
