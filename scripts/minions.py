@@ -21,16 +21,13 @@ import argparse
 import base64
 import datetime as dt
 import errno
-import fcntl
 import functools
 import getpass
-import grp
 import hashlib
 import html
 import json
 import os
 import platform
-import pwd
 import re
 import secrets
 import shlex
@@ -43,6 +40,13 @@ import threading
 import time
 import unicodedata
 import urllib.request
+
+try:  # R239: Unix only; on Windows main() stops every command first, in its own words
+    import fcntl
+    import grp
+    import pwd
+except ImportError:
+    fcntl = grp = pwd = None
 
 VERSION = "0.1.1"
 
@@ -10127,6 +10131,10 @@ def parser() -> Parser:
 
 
 PYTHON_FLOOR = (3, 10)
+WINDOWS_PLANNED = "0.2.0"  # R239: the version the plan names for Windows
+WINDOWS_NOT_YET = (f"stop this version of the tool does not run on Windows yet: setup and every other command "
+                   f"are planned for Windows in {WINDOWS_PLANNED}; today it runs on Linux with systemd. Nothing "
+                   "was changed, on this computer or on GitHub")
 
 
 def python_floor_line(v: tuple) -> str:
@@ -10164,6 +10172,9 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
     out = out or sys.stdout
     umask_floor()  # R134: before anything else
     stdin_forgiving()  # R242: next, before anything is read from standard input
+    if platform.system() == "Windows":  # R239: before anything of this computer is read or made
+        say_lines(WINDOWS_NOT_YET, out)
+        return EXIT_STOP
     host.own_step = ""  # R233: no step of this command yet
     if sys.version_info < PYTHON_FLOOR:  # R95: before any step, so nothing is made that this Python cannot finish
         say_lines(python_floor_line(sys.version_info), out)

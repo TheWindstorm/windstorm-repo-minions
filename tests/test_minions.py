@@ -8245,6 +8245,54 @@ class G8(unittest.TestCase):
             M.main(["uninstall", REPO], host=host, out=out)
         self.assertNotIn("move-pr", out.getvalue())
 
+    def test_G8_29_on_windows_every_command_says_what_is_not_there_yet(self):
+        # R239: seen 2026-12-03 on Windows 11: every command of 0.1.1 ended in Python's traceback at `import fcntl`,
+        # before any word of the tool. Now the Unix-only modules are optional at import, and on Windows main() stops
+        # every command right after the umask, in its own words (ASCII only, so any code page prints them), naming
+        # the version planned for Windows, and makes nothing. A real child, fcntl, grp and pwd hidden from it and its
+        # system read as Windows, runs each command through main() in an empty home of its own.
+        import argparse
+        code = (
+            "import importlib.abc, platform, sys\n"
+            "class Hide(importlib.abc.MetaPathFinder):\n"
+            "    def find_spec(self, name, path=None, target=None):\n"
+            "        if name in ('fcntl', 'grp', 'pwd'):\n"
+            "            raise ModuleNotFoundError(f\"No module named '{name}'\", name=name)\n"
+            "        return None\n"
+            "for m in ('fcntl', 'grp', 'pwd'):\n"
+            "    sys.modules.pop(m, None)\n"
+            "sys.meta_path.insert(0, Hide())\n"
+            "platform.system = lambda: 'Windows'\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "import minions as M\n"
+            "print('main returned', M.main(sys.argv[2:]))\n")
+        commands = [["look", REPO], ["setup", REPO], ["move", REPO], ["status"], ["watch"], ["resume", REPO],
+                    ["drain", "--restart"], ["doctor"], ["restore"], ["uninstall", "--all"]]
+        subs = next(a for a in M.parser()._actions if isinstance(a, argparse._SubParsersAction))
+        self.assertEqual(sorted(c[0] for c in commands), sorted(subs.choices), "every command is tried")
+        for argv in commands:
+            with self.subTest(argv=argv):
+                home = tempfile.mkdtemp(dir=TMP)
+                env = dict(os.environ, HOME=home, **{k: os.path.join(home, k.lower()) for k in (
+                    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME")})
+                p = subprocess.run([sys.executable, "-I", "-c", code, os.path.join(ROOT, "scripts"), *argv],
+                                   capture_output=True, timeout=60, env=env)
+                out, err = p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
+                self.assertEqual((p.returncode, err), (0, ""), out)
+                lines = out.splitlines()
+                self.assertEqual(lines[-1], f"main returned {M.EXIT_STOP}", out)
+                said = " ".join(lines[:-1])
+                self.assertTrue(said.startswith("stop "), out)
+                for words in ("Windows", f"planned for Windows in {M.WINDOWS_PLANNED}",
+                              "Nothing was changed, on this computer or on GitHub"):
+                    self.assertIn(words, said)
+                self.assertTrue(out.isascii(), out)
+                self.assertEqual(os.listdir(home), [], "nothing made")
+        # The words come from one place, right after the umask (R134 keeps umask_floor() main()'s first call).
+        src = _read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")
+        body = src[src.index("\ndef main("):]
+        self.assertLess(body.index("umask_floor()"), body.index('platform.system() == "Windows"'))
+
     def test_G8_5_no_system_call_waits_on_a_pager(self):
         host, sha = setup_host()
         fresh_look(host)

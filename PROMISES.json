@@ -3373,7 +3373,7 @@
    "codon": "G8.29",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G8_29_on_windows_every_command_says_what_is_not_there_yet",
    "owner": "maintainer",
    "proven": "",
    "filed": "",
