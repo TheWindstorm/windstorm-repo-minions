@@ -2,6 +2,10 @@
 
 **Your repository's automated jobs (GitHub Actions) run on a computer you own.**
 
+**Built for a person's own Claude Code.** It has not been tried inside a chat-gateway agent (OpenClaw, Hermes, or any
+agent a person reaches through a chat app), and nothing of it should be installed into one, by that agent or by a
+session installing it for someone else.
+
 ## Status: 0.1.2, released 2026-12-04
 
 This is release 0.1.2, tag `v0.1.2`. It is built in the open, in the order its plan,

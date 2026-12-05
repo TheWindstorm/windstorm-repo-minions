@@ -399,6 +399,18 @@ class Skill(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         version = re.search(r'^VERSION = "([0-9.]+)"', fread(os.path.join(ROOT, "scripts", "minions.py")), re.M).group(1)
         self.assertIn(f"Windstorm Repo Minions {version}", out.stdout.splitlines())
+    def test_G8_34_the_readme_opens_by_saying_it_is_not_for_a_chat_gateway_agent(self):
+        # Row R250: a session about to install the skill into an agent that a person reaches through a chat app (a
+        # chat gateway), for that person, reads the README's opening. The family's sentence stands within its first
+        # 20 lines, whole, word for word, and before the Install section, so it is met before any install line.
+        family = ("**Built for a person's own Claude Code.** It has not been tried inside a chat-gateway agent (OpenClaw, "
+                  "Hermes, or any agent a person reaches through a chat app), and nothing of it should be installed into "
+                  "one, by that agent or by a session installing it for someone else.")
+        readme = fread(os.path.join(ROOT, "README.md"))
+        opening = "\n".join(readme.splitlines()[:20])
+        self.assertIn(flat(family), flat(opening), "the family's sentence is not whole within the README's first 20 lines")
+        self.assertLess(readme.index("**Built for a person's own Claude Code.**"), readme.index("## Install"))
+
     def test_G8_33_the_windows_command_is_python(self):
         # Row R245 (issue 454): on a Windows whose python3 was the Microsoft Store's stand-in, the skill's own command
         # printed "Python was not found" and never reached the tool; python -I did. Both places that say how to run
