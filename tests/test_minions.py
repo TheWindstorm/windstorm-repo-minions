@@ -551,8 +551,9 @@ class G1(unittest.TestCase):
 
     def test_G1_22_a_stopped_look_changes_only_its_own_entry(self):
         # Row R165, read in the code 2026-11-24 with R160's cure: on a computer that already holds the tool's record,
-        # a look that stops writes that repository's look entry, marked stopped with an empty survey, over the
-        # earlier one, as designed. Held here: every other byte of the record, and of its copy, is the same.
+        # a look that stops writes that repository's look entry, marked stopped, over the earlier one, as designed; since
+        # R234 that entry keeps the earlier survey, with its time. Held here: every other byte of the record, and of its
+        # copy, is the same.
         import json
         host, _ = doctor_world()
         data = M.load_state(host)
@@ -569,7 +570,8 @@ class G1(unittest.TestCase):
         after = _read(path, encoding="utf-8")
         entry = json.loads(after)["looks"][REPO]
         self.assertTrue(entry["stopped"], entry)  # so setup asks for a new look
-        self.assertEqual(entry["survey"], {})
+        earlier = json.loads(before)["looks"][REPO]
+        self.assertEqual((entry["survey"], entry["surveyed"]), (earlier["survey"], False))  # R234: kept, not this look's
         want = json.loads(before)
         want["looks"][REPO] = entry
         self.assertEqual(after, json.dumps(want, indent=1, sort_keys=True))  # byte for byte, but for that entry
@@ -1436,6 +1438,57 @@ class G2(unittest.TestCase):
         fresh_look(host, minutes=5)
         rep = M.Report(out=Out())
         self.assertIsNotNone(M.check_fresh_look(host, REPO, rep), rep.lines)
+
+    def test_G1_24_a_stopped_look_keeps_the_last_good_survey(self):
+        # Row R234 (seen 2026-12-01 in the record of a walk on a stock Ubuntu 24.04.5 virtual machine): status named the
+        # system before a look stopped early, and said "not surveyed" after: the stopped look wrote an empty survey over
+        # the last good one. Now it records that it stopped and keeps the last survey with that survey's own time.
+        host, sha = setup_host()
+        t = [M.dt.datetime(2026, 12, 1, 15, 0, tzinfo=M.dt.timezone.utc)]
+        host.now = lambda: t[0]
+        good = {"system": "Linux", "machine": "x86_64", "os": "Ubuntu 24.04.5 LTS", "cores": 8, "mem": 16 * 1024 ** 3,
+                "free": 100 * 1024 ** 3, "serves": False, "serves_what": ""}
+        M.record_look(host, REPO, M.Report(out=Out()), dict(good))
+        first = M.load_state(host)["looks"][REPO]
+        self.assertEqual((first["surveyed"], first["survey_time"]), (True, "2026-12-01T15:00:00Z"))
+        said = M.survey_words(M.load_state(host), REPO)
+        self.assertEqual(said, "Ubuntu 24.04.5 LTS x86_64 (from this computer's own survey), surveyed 2026-12-01T15:00:00Z")
+        for how in ("stop", "blocked", "stop again"):
+            with self.subTest(how):
+                t[0] += M.dt.timedelta(minutes=10)
+                rep = M.Report(out=Out())
+                if how == "blocked":
+                    rep.need("planted: a step of the person's before the survey", blocks=True)
+                else:
+                    rep.stop("planted: stopped before the survey")
+                M.record_look(host, REPO, rep, None)
+                e = M.load_state(host)["looks"][REPO]
+                self.assertEqual(e["time"], stamp := M.stamp(t[0]))
+                self.assertEqual((e["surveyed"], e["stopped"]), (False, how != "blocked"))
+                self.assertEqual(e["survey"], first["survey"], "the last good survey, as it was")
+                self.assertEqual(e["survey_time"], "2026-12-01T15:00:00Z", "with that survey's own time")
+                self.assertEqual(M.survey_words(M.load_state(host), REPO),
+                                 "Ubuntu 24.04.5 LTS x86_64 (from this computer's own survey), surveyed "
+                                 f"2026-12-01T15:00:00Z; the last look, {stamp}, stopped before its survey")
+                # setup never takes the kept survey for this look's: it asks for a look that reaches its end
+                rep = M.Report(out=Out())
+                self.assertIsNone(M.check_fresh_look(host, REPO, rep))
+                self.assertTrue(rep.lines[-1].startswith("stop the last look of"), rep.lines)
+        # a record from before this row (no survey_time, no surveyed): a stopped look keeps it, with that look's time
+        M.save_state(host, {"looks": {REPO: {"time": "2026-11-30T09:00:00Z", "stopped": False, "survey": dict(good)}}})
+        rep = M.Report(out=Out())
+        rep.stop("planted")
+        M.record_look(host, REPO, rep, None)
+        e = M.load_state(host)["looks"][REPO]
+        self.assertEqual((e["survey"], e["survey_time"]), (good, "2026-11-30T09:00:00Z"))
+        # no survey ever: none is made up, and no time is said
+        M.save_state(host, {})
+        rep = M.Report(out=Out())
+        rep.stop("planted")
+        M.record_look(host, REPO, rep, None)
+        e = M.load_state(host)["looks"][REPO]
+        self.assertEqual((e["survey"], e["survey_time"], e["surveyed"]), ({}, "", False))
+        self.assertEqual(M.survey_words(M.load_state(host), REPO), "OS not surveyed (from this computer's own survey)")
 
     def test_G2_1_setup_needs_a_fresh_clean_look(self):
         host, sha = setup_host()

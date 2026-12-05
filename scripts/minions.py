@@ -3343,8 +3343,18 @@ def record_look(host: Host, repo: str, rep: Report, s: dict | None) -> None:
     keep = {k: v for k, v in (s or {}).items() if k in ("system", "machine", "cores", "mem", "disk", "free",
                                                           "battery", "lid", "os", "sleep_delay", "serves",
                                                           "serves_what")}
-    data.setdefault("looks", {})[repo] = {"time": host.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-                                          "stopped": rep.stopped, "survey": keep}
+    now = host.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    if keep:
+        entry = {"time": now, "stopped": rep.stopped, "surveyed": True, "survey": keep, "survey_time": now}
+    else:
+        # R234 (seen 2026-12-01): a look that stops before its survey records that, and leaves the last survey of this
+        # repository's looks as it was, with that survey's own time; it never writes an empty one over it
+        prev = (data.get("looks") or {}).get(repo) or {}
+        old = prev.get("survey") if isinstance(prev.get("survey"), dict) else {}
+        when = prev.get("survey_time") or (prev.get("time") if old and prev.get("surveyed") is not False else "")
+        entry = {"time": now, "stopped": rep.stopped, "surveyed": False, "survey": old or {},
+                 "survey_time": when if old else ""}
+    data.setdefault("looks", {})[repo] = entry
     save_state(host, data)
 
 
@@ -3608,7 +3618,7 @@ def check_fresh_look(host: Host, repo: str, rep: Report) -> dict | None:
     if entry.get("stopped"):
         rep.stop(f"the last look of {repo} ended with a stop line: settle that first, then look again")
         return None
-    if not entry.get("survey"):
+    if not entry.get("survey") or entry.get("surveyed") is False:  # R234: a survey kept from an earlier look is not this one's
         rep.stop(f"the last look of {repo} did not reach its end: settle what it asked, then look again")
         return None
     rep.ok(f"a look of {repo} {int(age // 60)} minute(s) ago, with no stop")
@@ -5925,9 +5935,16 @@ def boot_id(host: Host) -> str:
 
 def survey_words(data: dict, repo: str) -> str:
     """G5.1: the minion's OS and architecture from its own survey, never from GitHub's list (`unknown` there)."""
-    s = ((data.get("looks") or {}).get(repo) or {}).get("survey") or {}
+    entry = (data.get("looks") or {}).get(repo) or {}
+    s = entry.get("survey") or {}
     os_ = s.get("os") or s.get("system") or "OS not surveyed"
-    return f"{os_} {s.get('machine') or ''}".strip(BLANKS) + " (from this computer's own survey)"
+    words = f"{os_} {s.get('machine') or ''}".strip(BLANKS) + " (from this computer's own survey)"
+    # R234: the survey's own time, and a later look that stopped before its survey, said beside it
+    if s and entry.get("survey_time"):
+        words += f", surveyed {entry['survey_time']}"
+    if s and entry.get("surveyed") is False:
+        words += f"; the last look, {entry.get('time') or 'at a time not recorded'}, stopped before its survey"
+    return words
 
 
 def computer_side(host: Host, mine: dict) -> tuple[str, list[int] | None, dt.datetime, str]:

@@ -3299,7 +3299,7 @@
    "codon": "G1.24",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G1_24_a_stopped_look_keeps_the_last_good_survey",
    "owner": "maintainer",
    "proven": "",
    "filed": "",
