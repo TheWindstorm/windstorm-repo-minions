@@ -8888,9 +8888,11 @@ def watch_off(host: Host, rep: Report) -> bool:
 def remove_shared(host: Host, rep: Report) -> bool:
     """G6.2: the watch, the slice (stopped first, G6.5), the tool's own folders, then the runner user."""
     ok = True
+    watch_here = False  # R236: whether this run found a file of the watch to remove, or both were gone before it
     for unit in (f"{WATCH_UNIT}.timer", f"{WATCH_UNIT}.service"):
         sudo(host, systemctl("stop", unit))  # R167: sent every run, file or no file, so a run again can finish
         if exists_as_root(host, unit_path(unit)):
+            watch_here = True
             journal(host, "remove", unit)
             sudo(host, systemctl("disable", unit))
             sudo(host, ["rm", "-f", unit_path(unit)])
@@ -8903,10 +8905,12 @@ def remove_shared(host: Host, rep: Report) -> bool:
         if not gone_or_stop(host, unit, rep, f"{tool_cmd()} uninstall --all"):
             return False  # R167: a unit not read gone, so this run removes nothing more
     if ok:
-        rep.ok("the watch's timer and service are gone, read back")
+        rep.ok("the watch's timer and service are " + ("removed by this run" if watch_here else
+                                                       "gone, as they were before this run began") + ", read back")
     if not remove_slice(host, rep):
         return False  # the user stays, so `uninstall --all` run again finishes from here (G6.4)
     # G6.10: any runner's jobs' records still here go to the person's record first; one that cannot stays.
+    records_here = exists_as_root(host, RECORDS_ROOT)  # R236: read before anything in it is moved or deleted
     names = host.listdir_or_none(RECORDS_ROOT)
     bases = {os.path.basename(f.rstrip("/")) for f in known_folders(host, rep)}
     if runner_gone(host):
@@ -8952,6 +8956,9 @@ def remove_shared(host: Host, rep: Report) -> bool:
         ok = False
     else:
         stays = [p_ for p_ in (rep.stayed.get("foreign") or {}) if p_ == RECORDS_ROOT or p_.startswith(RECORDS_ROOT + "/")]
+        if not records_here and not kept_here and not stays:  # R236: nothing of them was here to move or delete
+            rep.ok(f"the jobs' records: none here, as {RECORDS_ROOT} was gone before this run began, read back")
+            return ok and remove_runner_user(host, rep)
         rep.ok("the jobs' records are " + (f"kept where they are, not deleted: {', '.join(kept_here)}" if kept_here
                                            else f"in your record ({host.record_dir()})")
                + (f"; what is ours in {', '.join(stays)} is deleted, and it stays: it holds what "
@@ -9006,6 +9013,9 @@ def remove_copy(host: Host, rep: Report, src: dict) -> bool:
         rep.stop(f"could not delete {HOOKS_ROOT} (the tool's copy and the job hooks): everything else is off. Run the "
                  "same command again: it finishes a removal that was not finished")
         return False
+    if last is None:  # R236: nothing of it was there when this step began, so nothing was deleted by this run
+        rep.ok(f"the tool's copy and the job hooks ({HOOKS_ROOT}) were gone before this run began, read back")
+        return True
     rep.ok(f"the tool's copy and the job hooks are deleted ({HOOKS_ROOT}), the very last removal")
     return True
 
@@ -9471,6 +9481,8 @@ def remove_slice(host: Host, rep: Report) -> bool:
                  f"(GitHub shows that runner idle or gone): stop that service yourself; then "
                  f"{C0}python3 -I {shlex.quote(tool_path())} uninstall --all{C1} finishes")
         return False
+    # R236: read before anything is sent, so the last line says whether this run removed it or it was gone before
+    before = "gone" if unit_read(host, SLICE)[0] == "gone" and exists_as_root(host, path) is False else "here"
     journal(host, "stop", SLICE)
     sudo(host, systemctl("stop", SLICE))
     read = unit_read(host, SLICE)  # R167 (rule 30): read stopped before its file is deleted
@@ -9491,7 +9503,8 @@ def remove_slice(host: Host, rep: Report) -> bool:
         rep.stop(f"{SLICE} is still loaded or active after its removal ({unit_words(SLICE, read)}). "
                  + unit_next(SLICE, read, "run the same command again"))
         return False
-    rep.ok(f"{SLICE} was stopped before its file was deleted, and is gone, read back")
+    rep.ok(f"{SLICE} was gone before this run began (no file, nothing loaded), read back" if before == "gone" else
+           f"{SLICE} was stopped before its file was deleted, and is gone, read back")
     return True
 
 

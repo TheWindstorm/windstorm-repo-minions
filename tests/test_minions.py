@@ -6711,6 +6711,34 @@ class G6(unittest.TestCase):
                             self.assertNotIn("`", x, (what, x))
                             self.assertNotIn("yours", x, (what, x))
 
+    def test_G6_47_a_later_uninstall_says_only_what_that_run_did(self):
+        # Row R236 (seen 2026-12-01 in the record of a walk on a stock Ubuntu 24.04.5 virtual machine, three later runs):
+        # an uninstall --all after one that had finished said the slice was stopped before its file was deleted and
+        # the tool's copy and its folder deleted, with none of them there. Each thing now says whether this run
+        # removed it or it was gone before this run began.
+        did = ("the watch's timer and service are removed by this run, read back",
+               f"{M.SLICE} was stopped before its file was deleted, and is gone, read back",
+               f", and {M.RECORDS_ROOT} is deleted",
+               f"the tool's copy and the job hooks are deleted ({M.HOOKS_ROOT}), the very last removal")
+        before = ("the watch's timer and service are gone, as they were before this run began, read back",
+                  f"{M.SLICE} was gone before this run began (no file, nothing loaded), read back",
+                  f"the jobs' records: none here, as {M.RECORDS_ROOT} was gone before this run began, read back",
+                  f"the tool's copy and the job hooks ({M.HOOKS_ROOT}) were gone before this run began, read back")
+        gh, world, host = remove_setup()
+        first = run_uninstall(gh, host, everything=True)[1]
+        said = "\n".join(first)
+        for words in did:
+            self.assertIn(words, said, "the first leave removed it")
+        for words in before:
+            self.assertNotIn(words, said, "the first leave found each thing there")
+        code, later = run_uninstall(gh, host, everything=True)
+        self.assertEqual(code, M.EXIT_OK, later)
+        said = "\n".join(later)
+        for words in before:
+            self.assertIn(words, said, "a later leave: gone before it began")
+        for words in did:
+            self.assertNotIn(words, said, "a later leave did none of it")
+
     def test_G6_45_what_uninstall_and_setup_say_stayed_is_true_of_this_computer_at_that_run(self):
         # Row R222 (seen 2026-11-27 on a stock Ubuntu 24.04.5 virtual machine at the tag v0.1.0): a leave that left the
         # runner user's home and a job's folder in /tmp (each holding a file of root's), then root's hand took both
@@ -7510,7 +7538,11 @@ class G6(unittest.TestCase):
             code, lines = run_uninstall(gh, host, repo=None, everything=True)
             self.assertNotIn(code, (M.EXIT_STOP, M.EXIT_WAIT), (how, lines))
             self.assertNotIn(M.HOOKS_ROOT, world.paths, how)
-            self.assertTrue(any(x.endswith("the very last removal") for x in lines), (how, lines))
+            # R236: where the first run's delete went through and only its read failed, the copy was gone before this
+            # run began, and is said so; where rm refused, this run deletes it
+            last = ("the very last removal" if how == "rm refused" else
+                    f"the tool's copy and the job hooks ({M.HOOKS_ROOT}) were gone before this run began, read back")
+            self.assertTrue(any(x.endswith(last) for x in lines), (how, lines))
 
     def test_G6_29_the_words_the_tool_reads_are_never_in_the_persons_language(self):
         # R172 (2026-11-24, the language probe; seen on a stock Ubuntu 24.04 with language-pack-de and the
