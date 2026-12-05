@@ -345,14 +345,22 @@ def quiet_stream(out) -> None:
         os.close(fd)
 
 
+def reader_stopped(e: OSError) -> bool:
+    """R252 (G8.36): whether a write's error says that whoever read the output stopped reading. Linux and macOS say so
+    with a broken pipe (EPIPE), Windows with OSError [Errno 22] (EINVAL, seen in this repository's CI). Any other
+    error, a full disk under output sent to a file among them, is not a reader that stopped, and is raised as before."""
+    return isinstance(e, BrokenPipeError) or e.errno in (errno.EPIPE, errno.EINVAL)
+
+
 def write_line(line: str, out) -> bool:
-    """R252 (G8.36): one line printed; False when the reader has stopped reading. Linux and macOS say so with a broken
-    pipe, Windows with OSError [Errno 22] (seen in this repository's CI): both are OSError. The command goes on to its
-    own end and its own exit code; only the printing stops."""
+    """R252 (G8.36): one line printed; False when the reader has stopped reading. The command goes on to its own end
+    and its own exit code; only the printing stops."""
     try:
         print(line, file=out, flush=True)
         return True
-    except OSError:
+    except OSError as e:
+        if not reader_stopped(e):
+            raise
         quiet_stream(out)
         return False
 
@@ -370,7 +378,9 @@ def end_output() -> None:
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.flush()
-        except OSError:
+        except OSError as e:
+            if not reader_stopped(e):
+                raise
             quiet_stream(stream)
         except (ValueError, AttributeError):  # closed, or not a stream at all
             pass
@@ -3135,7 +3145,9 @@ class Quiet:
             try:
                 self.real.write("".join(self.buf))
                 self.real.flush()
-            except OSError:  # R252: the reader stopped; the command goes on to its own code
+            except OSError as e:  # R252: the reader stopped; the command goes on to its own code
+                if not reader_stopped(e):
+                    raise
                 quiet_stream(self.real)
         self.buf = []
 

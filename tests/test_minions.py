@@ -9437,6 +9437,25 @@ class G8Words(unittest.TestCase):
         self.assertTrue(rep.out_closed)
         self.assertEqual(rep.code(), M.EXIT_STOP)
         M.say_lines("stop three", Stopped())
+        # Only a reader that stopped goes quiet. Any other error on a write (a full disk under output sent to a file)
+        # is raised as before, never taken for a reader that stopped: the command does not end with its own code
+        # as if every line had been printed.
+
+        class Full(io.StringIO):
+            def flush(self):
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+        with self.assertRaises(OSError):
+            M.say_lines("ok four", Full())
+        with self.assertRaises(OSError):
+            M.Report(out=Full()).ok("five")
+        quiet = M.Quiet(Full())
+        quiet.write("six\n")
+        with self.assertRaises(OSError):
+            quiet.settle(True)
+        from unittest import mock
+        with mock.patch.object(M.sys, "stdout", Full()), self.assertRaises(OSError):
+            M.end_output()
 
 
 class RuleTwo(unittest.TestCase):
