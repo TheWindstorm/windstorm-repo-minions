@@ -3499,7 +3499,7 @@
    "codon": "G8.36",
    "first_ship_in": "0.1.2",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_G8_36_a_line_printed_to_a_reader_that_stopped_never_ends_in_a_traceback",
    "owner": "maintainer",
    "proven": "",
    "issue": 467,

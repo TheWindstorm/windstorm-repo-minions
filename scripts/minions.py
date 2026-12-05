@@ -330,10 +330,50 @@ def _marks_moved(x, src: tuple[str, str], dst: tuple[str, str]):
     return x
 
 
+def quiet_stream(out) -> None:
+    """R252 (G8.36): whoever read this stream stopped reading. From here it writes to the null device (its file is
+    pointed there), so neither a later line nor Python's own flush at exit meets the closed pipe again."""
+    try:
+        fd = os.open(os.devnull, os.O_WRONLY)
+    except OSError:
+        return
+    try:
+        os.dup2(fd, out.fileno())
+    except (OSError, ValueError, AttributeError):
+        pass
+    finally:
+        os.close(fd)
+
+
+def write_line(line: str, out) -> bool:
+    """R252 (G8.36): one line printed; False when the reader has stopped reading. Linux and macOS say so with a broken
+    pipe, Windows with OSError [Errno 22] (seen in this repository's CI): both are OSError. The command goes on to its
+    own end and its own exit code; only the printing stops."""
+    try:
+        print(line, file=out, flush=True)
+        return True
+    except OSError:
+        quiet_stream(out)
+        return False
+
+
 def say_lines(text: str, out) -> None:
     """Rule 31: a line printed outside a Report (main's own last words), rendered the same way."""
     for line in render(text):
-        print(line, file=out, flush=True)
+        if not write_line(line, out):
+            return
+
+
+def end_output() -> None:
+    """R252 (G8.36): Python flushes the output once more as it exits, after the command's code is chosen; to a reader
+    that stopped, that flush printed a traceback and changed the code to 120. It is done here first, in a catch."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except OSError:
+            quiet_stream(stream)
+        except (ValueError, AttributeError):  # closed, or not a stream at all
+            pass
 
 
 class Report:
@@ -389,16 +429,10 @@ class Report:
         self.lines.append(line)
         if self.out_closed:
             return
-        try:
-            print(line, file=self.out, flush=True)
-        except BrokenPipeError:
+        if not write_line(line, self.out):
             # G8.13: whoever read the output stopped reading (`| head`, seen). The command still finishes its work
-            # and its exit code; it stops printing, and never dies half-done with a traceback.
+            # and its exit code; it stops printing, and never dies half-done with a traceback (R252: on every system).
             self.out_closed = True
-            try:
-                os.dup2(os.open(os.devnull, os.O_WRONLY), self.out.fileno())
-            except (OSError, ValueError, AttributeError):
-                pass
 
     def ok(self, text: str) -> None:
         self._put("ok", text)
@@ -3098,8 +3132,11 @@ class Quiet:
         if keep:
             if head:
                 say_lines(head, self.real)
-            self.real.write("".join(self.buf))
-            self.real.flush()
+            try:
+                self.real.write("".join(self.buf))
+                self.real.flush()
+            except OSError:  # R252: the reader stopped; the command goes on to its own code
+                quiet_stream(self.real)
         self.buf = []
 
     def __getattr__(self, name):
@@ -10218,4 +10255,9 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        _code = main()
+    except SystemExit as _e:  # argparse's own exits (--help, typed wrong): their code, after the same flush
+        _code = _e.code
+    end_output()  # R252: Python's own flush at exit never meets a reader that stopped
+    sys.exit(_code)

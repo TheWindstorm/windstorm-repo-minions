@@ -9384,6 +9384,60 @@ class G8Words(unittest.TestCase):
                            capture_output=True, text=True, timeout=60)
         self.assertNotIn("Traceback", r.stdout + r.stderr)
 
+    def test_G8_36_a_line_printed_to_a_reader_that_stopped_never_ends_in_a_traceback(self):
+        # Row R252, seen 2026-12-05 through the command: `look OWNER/REPO | head -c 0` ended in a
+        # BrokenPipeError traceback and exit 120, where a stop promises exit 2. Each kind of line, run as a person
+        # runs the command, goes to a reader that stopped before the first line (the read end of the pipe is closed
+        # before the command starts): the command ends with that line's own code, no traceback, at most one line on
+        # stderr. The same command to a reader that reads shows the case prints the kind of line it is named for.
+        script = os.path.join(ROOT, "scripts", "minions.py")
+        floor = ("import runpy, sys; sys.version_info = (3, 9, 25, 'final', 0); sys.argv = sys.argv[1:]; "
+                 "runpy.run_path(sys.argv[0], run_name='__main__')")  # the tool's own file, below its Python floor
+        cases = (("a stop", [script, "look", M.PLACEHOLDER], M.EXIT_STOP, "stop "),
+                 ("a need-you", [script, "look", "o/n"], M.EXIT_NEED, "need you: "),
+                 ("a success", [script, "restore"], M.EXIT_OK, "ok "),
+                 ("the help", [script, "--help"], M.EXIT_OK, "usage: "),  # argparse's own, flushed only at exit
+                 ("the floor", ["-c", floor, script, "look", "o/n"], M.EXIT_STOP, "stop this tool needs Python 3.10"))
+        with tempfile.TemporaryDirectory(dir=TMP) as home:
+            os.chmod(home, 0o700)
+            own = os.path.join(home, "bin")  # this test's own gh: a login it cannot use, so look asks for one
+            os.mkdir(own)
+            with open(os.path.join(own, "gh"), "w", encoding="utf-8") as f:
+                f.write('#!/bin/sh\nif [ "$1 $2" = "auth token" ]; then echo made-up-value; exit 0; fi\nexit 4\n')
+            os.chmod(os.path.join(own, "gh"), 0o755)
+            env = dict(os.environ, HOME=home, PATH=own + os.pathsep + os.environ["PATH"])
+            for name, argv, want, first in cases:
+                with self.subTest(name):
+                    read = subprocess.run([sys.executable, "-I", *argv], capture_output=True, text=True, env=env,
+                                          cwd=home, timeout=120)
+                    self.assertEqual(read.returncode, want, read.stdout + read.stderr)
+                    self.assertTrue(read.stdout.startswith(first), read.stdout)
+                    r, w = os.pipe()
+                    os.close(r)  # the reader stopped before the first line
+                    try:
+                        p = subprocess.run([sys.executable, "-I", *argv], stdout=w, stderr=subprocess.PIPE, env=env,
+                                           cwd=home, timeout=120)
+                    finally:
+                        os.close(w)
+                    err = p.stderr.decode("utf-8", "replace")
+                    self.assertNotIn("Traceback", err)
+                    self.assertLessEqual(len(err.splitlines()), 1, err)
+                    self.assertEqual(p.returncode, want, err)
+        # Windows says a reader stopped with OSError [Errno 22], not a broken pipe (seen in this repository's CI):
+        # a report's line and a line outside one take it the same way, and the report keeps its own code.
+        import errno
+
+        class Stopped(io.StringIO):
+            def flush(self):
+                raise OSError(errno.EINVAL, "Invalid argument")
+
+        rep = M.Report(out=Stopped())
+        rep.ok("one")
+        rep.stop("two")
+        self.assertTrue(rep.out_closed)
+        self.assertEqual(rep.code(), M.EXIT_STOP)
+        M.say_lines("stop three", Stopped())
+
 
 class RuleTwo(unittest.TestCase):
     """Rule 2 (A PERSON'S MACHINE IS FULL WHERE A STOCK ONE IS EMPTY): what of the person's shell reaches the programs
