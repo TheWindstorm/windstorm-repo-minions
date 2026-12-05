@@ -330,10 +330,60 @@ def _marks_moved(x, src: tuple[str, str], dst: tuple[str, str]):
     return x
 
 
+def quiet_stream(out) -> None:
+    """R252 (G8.36): whoever read this stream stopped reading. From here it writes to the null device (its file is
+    pointed there), so neither a later line nor Python's own flush at exit meets the closed pipe again."""
+    try:
+        fd = os.open(os.devnull, os.O_WRONLY)
+    except OSError:
+        return
+    try:
+        os.dup2(fd, out.fileno())
+    except (OSError, ValueError, AttributeError):
+        pass
+    finally:
+        os.close(fd)
+
+
+def reader_stopped(e: OSError) -> bool:
+    """R252 (G8.36): whether a write's error says that whoever read the output stopped reading. Linux and macOS say so
+    with a broken pipe (EPIPE), Windows with OSError [Errno 22] (EINVAL, seen in this repository's CI). Any other
+    error, a full disk under output sent to a file among them, is not a reader that stopped, and is raised as before."""
+    return isinstance(e, BrokenPipeError) or e.errno in (errno.EPIPE, errno.EINVAL)
+
+
+def write_line(line: str, out) -> bool:
+    """R252 (G8.36): one line printed; False when the reader has stopped reading. The command goes on to its own end
+    and its own exit code; only the printing stops."""
+    try:
+        print(line, file=out, flush=True)
+        return True
+    except OSError as e:
+        if not reader_stopped(e):
+            raise
+        quiet_stream(out)
+        return False
+
+
 def say_lines(text: str, out) -> None:
     """Rule 31: a line printed outside a Report (main's own last words), rendered the same way."""
     for line in render(text):
-        print(line, file=out, flush=True)
+        if not write_line(line, out):
+            return
+
+
+def end_output() -> None:
+    """R252 (G8.36): Python flushes the output once more as it exits, after the command's code is chosen; to a reader
+    that stopped, that flush printed a traceback and changed the code to 120. It is done here first, in a catch."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except OSError as e:
+            if not reader_stopped(e):
+                raise
+            quiet_stream(stream)
+        except (ValueError, AttributeError):  # closed, or not a stream at all
+            pass
 
 
 class Report:
@@ -389,16 +439,10 @@ class Report:
         self.lines.append(line)
         if self.out_closed:
             return
-        try:
-            print(line, file=self.out, flush=True)
-        except BrokenPipeError:
+        if not write_line(line, self.out):
             # G8.13: whoever read the output stopped reading (`| head`, seen). The command still finishes its work
-            # and its exit code; it stops printing, and never dies half-done with a traceback.
+            # and its exit code; it stops printing, and never dies half-done with a traceback (R252: on every system).
             self.out_closed = True
-            try:
-                os.dup2(os.open(os.devnull, os.O_WRONLY), self.out.fileno())
-            except (OSError, ValueError, AttributeError):
-                pass
 
     def ok(self, text: str) -> None:
         self._put("ok", text)
@@ -1385,6 +1429,12 @@ def check_repository(gh: GitHub, host: Host, repo: str, rep: Report) -> dict | N
     return data
 
 
+def lacks_workflow(host: Host) -> bool:
+    """R246: the login's scopes are read and `workflow` is not among them (unread scopes are not a lack)."""
+    scopes = token_scopes(host)
+    return scopes is not None and "workflow" not in scopes
+
+
 def token_scopes(host: Host) -> set[str] | None:
     """The scopes `gh auth status` shows for github.com; None when it shows none (for example a fine-grained token).
     Only the scope names are read from that output; nothing else of it is kept or shown."""
@@ -1459,6 +1509,13 @@ def start_test(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int = 90,
     """G1.4: one job on a temporary branch whose only commit has no parent and holds only our workflow file, so
     none of the person's workflows runs and the default branch is never touched. The job waits on no machine; the
     run is cancelled and deleted and the branch deleted, and both are read back gone. False means setup must stop."""
+    if lacks_workflow(host):
+        # R246: the test's one file is a workflow file; GitHub refuses it with a bare 404 for a login without the
+        # workflow permission. Read first: nothing is pushed, and the cause is said in our words.
+        rep.warn("the start test was not run: its one file is a workflow file, which needs GitHub's workflow "
+                 "permission, and your login does not have it (its scopes, read now); nothing was pushed. "
+                 "Reading recent runs instead")
+        return recent_runs(gh, repo, rep)
     branch = START_BRANCH_PREFIX + secrets.token_hex(4)
     ref_made = False
     run_id = None
@@ -1475,8 +1532,10 @@ def start_test(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int = 90,
             ref_made = True
         except GitHubError as e:
             msg = json.dumps(e.data)[:200] if e.data else ""
-            why = "the workflow scope is missing" if "workflow" in msg else f"GitHub said HTTP {e.status} {msg}"
-            rep.warn(f"could not push the start test's branch ({why}); reading recent runs instead")
+            # GitHub's own answer naming the scope is said as before; any other refusal by R230's words (R246:
+            # GitHub's bare 404 named nothing)
+            why = "the workflow scope is missing" if "workflow" in msg else pushed_words(gh, host, repo, e.status, e.data)
+            rep.warn(f"could not push the start test's branch: {why}; reading recent runs instead")
             return recent_runs(gh, repo, rep)
         run = None
         unread = 0
@@ -3088,8 +3147,13 @@ class Quiet:
         if keep:
             if head:
                 say_lines(head, self.real)
-            self.real.write("".join(self.buf))
-            self.real.flush()
+            try:
+                self.real.write("".join(self.buf))
+                self.real.flush()
+            except OSError as e:  # R252: the reader stopped; the command goes on to its own code
+                if not reader_stopped(e):
+                    raise
+                quiet_stream(self.real)
         self.buf = []
 
     def __getattr__(self, name):
@@ -9890,6 +9954,12 @@ def _look(repo: str, start: bool, host: Host, gh: GitHub, rep: Report, found: di
         return rep.code()
     if start:
         start_test(gh, host, repo, rep)
+    elif lacks_workflow(host):
+        # R246: the start test pushes a workflow file; without the permission its yes could only meet a refusal.
+        # The permission's own need-you line (above) says it is the person's step; the yes comes after it.
+        rep.ok("start test: asked for once your login has GitHub's workflow permission (the test is one workflow "
+               "file)")
+        recent_runs(gh, repo, rep)
     else:
         rep.need("say yes to one start test: it pushes a temporary branch with one workflow file, its job runs on "
                  "no machine, and the branch and the run are deleted within minutes; then run "
@@ -10215,5 +10285,23 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
         return EXIT_FAILED
 
 
+def null_for_closed_streams() -> None:
+    """R252: a stream closed before the run (`>&-`) starts as None in Python, and a write to None is no OSError. It
+    gets a writer on the null device before the first line: its words are dropped and the command keeps its own code.
+    The null device also takes the closed descriptor, so a program the tool starts gets it there."""
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            try:
+                setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+            except OSError:
+                pass
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    null_for_closed_streams()
+    try:
+        _code = main()
+    except SystemExit as _e:  # argparse's own exits (--help, typed wrong): their code, after the same flush
+        _code = _e.code
+    end_output()  # R252: Python's own flush at exit never meets a reader that stopped
+    sys.exit(_code)

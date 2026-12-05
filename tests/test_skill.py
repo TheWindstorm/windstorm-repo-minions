@@ -347,11 +347,99 @@ class Skill(unittest.TestCase):
         self.assertEqual(planted, ["look <owner/repo>", "c", "e > f", "setup x", "  move <y>"])
 
 
+    def test_G8_31_who_can_read_a_file_names_this_computers_administrators(self):
+        # Row R243 (the family's rule 53): root and any account that may become root read a mode-600 file, and a
+        # Windows profile grants SYSTEM and every administrator full control. So no text of ours says that a single
+        # account is the only reader or writer of a file. Read whole: the README, the skill, the plan, every promise
+        # and every string the tool can print. Released changelog sections and dated seen lines are history: not read.
+        texts = {rel: flat(fread(os.path.join(ROOT, rel)))
+                 for rel in ("README.md", os.path.join("skills", "repo-minions", "SKILL.md"), "DNA-STRAND-MASTER-PLAN.md")}
+        with open(os.path.join(ROOT, "PROMISES.json"), encoding="utf-8") as f:
+            for row in json.load(f)["rows"]:
+                texts[f"PROMISES.json {row['id']}"] = row["promise"]
+        texts["scripts/minions.py"] = " | ".join(printed_strings(fread(os.path.join(ROOT, "scripts", "minions.py"))))
+        for where, t in texts.items():
+            self.assertEqual(ONE_READER.findall(t), [],
+                             f"{where} says a single account is the only one who can read or change a file")
+        self.assertIn("readable by your account and this computer's administrators", texts["README.md"])
+        self.assertIn("readable by the person's account and this computer's administrators",
+                      texts[os.path.join("skills", "repo-minions", "SKILL.md")])
+        # the reader itself: each wording of the claim is caught, and the exact words that stay are not
+        for bad in ("kept there, readable by you only, and named", "readable by its owner only", "readable only by you",
+                    "readable by the runner user only (0600)", "only you can read it", "it is private to you",
+                    "nobody else can change it", "written by you alone", "only your account can write there"):
+            self.assertTrue(ONE_READER.search(bad), bad)
+        for good in ("readable by your account and this computer's administrators", "the job hooks are root's and "
+                     "read-only to the runner", "mode 0600, owned by the runner user", "no write bit for any other account",
+                     "your record, which is yours and stays"):
+            self.assertIsNone(ONE_READER.search(good), good)
+        self.assertEqual(printed_strings('x = "a" + f"b{c}d"\n# "not this"\ny = 1\n'), ["a", "b", "d"])
+
+    def test_G8_32_the_readme_says_how_to_report_a_problem(self):
+        # Row R244 (the family's rule 54): a person or an agent that meets a fault finds the road in the README it
+        # already reads: the issues page, what to put in an issue, and that an issue is public.
+        readme = fread(os.path.join(ROOT, "README.md"))
+        m = re.search(r"^## Report a problem\n(.*?)^## ", readme, re.S | re.M)
+        self.assertIsNotNone(m, "no Report a problem section before another section")
+        self.assertLess(readme.index("## Report a problem"), readme.index("## Family"))
+        section = flat(m.group(1))
+        self.assertIn("https://github.com/TheWindstorm/windstorm-repo-minions/issues", section)
+        for words in ("what was run, as typed, and what it printed, whole, with its exit code",
+                      "the system and its version", "(`python3 --version`; `python --version` on Windows)", "`claude --version`",
+                      "An issue is public: leave out keys, paths to keys, and private names"):
+            self.assertIn(words, section)
+        # the version line it names is the one the tool's -h prints
+        spans = code_lines(m.group(1))
+        h = next(s for s in spans if s.endswith(" -h"))
+        self.assertEqual(h, "python3 -I windstorm-repo-minions/scripts/minions.py -h")
+        self.assertIn("the line `Windstorm Repo Minions` that", section)
+        self.assertIn("`python3 -I windstorm-repo-minions/scripts/minions.py -h` prints.", section)
+        out = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "minions.py"), "-h"],
+                             capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        version = re.search(r'^VERSION = "([0-9.]+)"', fread(os.path.join(ROOT, "scripts", "minions.py")), re.M).group(1)
+        self.assertIn(f"Windstorm Repo Minions {version}", out.stdout.splitlines())
+    def test_G8_37_while_windows_is_not_built_both_places_say_not_yet(self):
+        # R245's Windows command was taken back on 2026-12-05: the code it speaks for stops at its first import on
+        # Windows. Until R239 is built, both places that say how to run the tool carry the plain line, word for word,
+        # once, and neither gives a Windows command (nor does the README's Report a problem line, R244). R239's commit
+        # takes this test out and brings back G8.33's words and that line's Windows aside.
+        with open(os.path.join(ROOT, "PROMISES.json"), encoding="utf-8") as f:
+            rows = {r["id"]: r for r in json.load(f)["rows"]}
+        self.assertFalse(rows.get("R239", {}).get("test"),
+                         "R239 is built: take this test out in the same commit and bring back G8.33's words")
+        line = "Windows: not yet; there this version ends in Python's own error before it does anything. Due 0.1.3."
+        skill, readme = flat(fread(SKILL)), flat(fread(os.path.join(ROOT, "README.md")))
+        self.assertIn("Run it with `python3 -I`. " + line, skill)
+        self.assertIn("as `SKILL.md` describes. " + line, readme)
+        for name, text in (("SKILL.md", skill), ("README.md", readme)):
+            self.assertEqual(text.count(line), 1, name)
+            self.assertNotIn("in place of `python3", text, name)
+
+
 def code_lines(t: str) -> list:
     """Every code line of a markdown text: each inline span (outside fenced blocks), then each fenced block's lines."""
     fence = re.compile(r"^```[^\n]*\n(.*?)^```[ \t]*$", re.M | re.S)
     spans = re.findall(r"`([^`\n]+)`", fence.sub("", t))
     return spans + [line for block in fence.findall(t) for line in block.splitlines()]
+
+
+# R243: the words that say a single account is the only one who can read or change a file
+ONE_READER = re.compile(
+    r"\b(?:readable|writable|changeable|read|written|changed)\s+(?:only\s+)?by\s+(?:you|your account|its owner|the owner|"
+    r"the person|the runner user|the runner|that user)(?:\s+only|\s+alone)\b"
+    r"|\b(?:readable|writable)\s+only\s+by\b"
+    r"|\bonly\s+(?:you|your account|the person|its owner|the runner user)\s+(?:can|may)\s+(?:read|see|open|write|change)"
+    r"|\bprivate\s+to\s+(?:you|the person)\b|\b(?:nobody|no one)\s+else\s+(?:can|may)\b", re.I)
+
+
+def printed_strings(source: str) -> list:
+    """Every string the script holds as a value (plain and f-string parts; docstrings and comments are not printed)."""
+    import ast
+    tree = ast.parse(source)
+    docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef,
+            ast.ClassDef)) and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+    return [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs]
 
 
 def tearDownModule():
