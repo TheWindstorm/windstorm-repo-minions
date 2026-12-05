@@ -54,6 +54,42 @@ def section(t: str, heading: str) -> str:
     return m.group(1)
 
 
+def hook_places(root: str) -> list:
+    """Every place in the tree under root that would give Claude Code a hook, as (path, what) pairs.
+
+    The places, as Claude Code's own docs name them (hooks and plugin manifest pages, read 2026-12-05): a hooks
+    file (a plugin's hooks/hooks.json, or any .json a manifest names); the "hooks" key of a plugin manifest
+    (.claude-plugin/plugin.json) or of a catalog entry (.claude-plugin/marketplace.json), and its "types" key, which
+    declares a mod, whose JavaScript can register hooks; the "hooks" key of a project settings file
+    (.claude/settings.json, .claude/settings.local.json); and a "hooks" key in a skill's or a subagent's frontmatter."""
+    found = []
+    for here, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d != ".git"]
+        parts = os.path.relpath(here, root).split(os.sep)
+        for name in files:
+            path = os.path.join(here, name)
+            rel = os.path.relpath(path, root)
+            if name == "hooks.json":
+                found.append((rel, "a hooks file"))
+            if name.endswith(".json") and (".claude-plugin" in parts or ".claude" in parts):
+                try:
+                    data = json.loads(fread(path))
+                except ValueError:
+                    found.append((rel, "a Claude Code file this test cannot read"))
+                    continue
+                entries = [data] + [e for e in (data.get("plugins") or []) if isinstance(e, dict)] \
+                    if isinstance(data, dict) else []
+                for e in entries:
+                    for key in ("hooks", "types"):
+                        if key in e:
+                            found.append((rel, f'a "{key}" key'))
+            if name.endswith(".md"):
+                m = re.match(r"---\r?\n(.*?)\r?\n---\r?\n", fread(path), re.S)
+                if m and re.search(r"^hooks\s*:", m.group(1), re.M):
+                    found.append((rel, "a hooks key in its frontmatter"))
+    return sorted(set(found))
+
+
 class Skill(unittest.TestCase):
     def test_G8_1_the_skill_file_passes_the_validator(self):
         t = text()
@@ -399,6 +435,44 @@ class Skill(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         version = re.search(r'^VERSION = "([0-9.]+)"', fread(os.path.join(ROOT, "scripts", "minions.py")), re.M).group(1)
         self.assertIn(f"Windstorm Repo Minions {version}", out.stdout.splitlines())
+    def test_G8_35_no_hook_of_ours_speaks_in_a_session_with_no_person_in_it(self):
+        # Row R251: in a session with no person in it (print mode, an sdk entrypoint, no terminal) nothing of ours may
+        # speak to the model as if a person sat at a terminal. Today the plain way holds that: what is released
+        # carries no Claude Code hook at all. First the reader is shown to see each place, one planted at a time.
+        plants = {
+            "hooks/hooks.json": '{"hooks": {}}',
+            ".claude-plugin/plugin.json": '{"name": "x", "hooks": "./config/more.json"}',
+            ".claude-plugin/marketplace.json": '{"name": "c", "plugins": [{"name": "x", "source": "./", "hooks": {}}]}',
+            ".claude/settings.json": '{"hooks": {}}',
+            ".claude/settings.local.json": '{"hooks": {}}',
+            "skills/x/SKILL.md": "---\nname: x\nhooks:\n  Stop: []\n---\n\nBody.\n",
+            "agents/y.md": "---\nname: y\nhooks:\n  Stop: []\n---\n\nBody.\n",
+        }
+        twins = {  # the same files with no hook in them: the reader finds nothing
+            ".claude-plugin/plugin.json": '{"name": "x", "description": "hooks are not here"}',
+            ".claude-plugin/marketplace.json": '{"name": "c", "plugins": [{"name": "x", "source": "./"}]}',
+            ".claude/settings.json": '{"permissions": {}}',
+            "skills/x/SKILL.md": "---\nname: x\ndescription: no hooks\n---\n\nhooks: in the body is not frontmatter.\n",
+        }
+        base = tempfile.mkdtemp()
+        try:
+            for n, (rel, body) in enumerate(list(plants.items()) + [("twins", None)]):
+                tree = os.path.join(base, str(n))
+                for r, b in (twins.items() if body is None else [(rel, body)]):
+                    os.makedirs(os.path.dirname(os.path.join(tree, r)), exist_ok=True)
+                    with open(os.path.join(tree, r), "w", encoding="utf-8") as f:
+                        f.write(b)
+                seen = [p.replace(os.sep, "/") for p, _ in hook_places(tree)]
+                self.assertEqual(seen, [] if body is None else [rel], rel)
+        finally:
+            shutil.rmtree(base)
+        found = hook_places(ROOT)
+        self.assertEqual(found, [], "a Claude Code hook is in what is released: " + "; ".join(f"{p} ({w})" for p, w in found)
+                         + ". Before it ships, this test must also run it in a session with no person in it, told apart by"
+                         " Claude Code's own facts (print mode, an sdk entrypoint, no terminal) and never by a gateway's"
+                         " name, and read that it gives the model no words meant for a person at a terminal, swallows no"
+                         " prompt, and names no command only a terminal person can type (row R251).")
+
     def test_G8_34_the_readme_opens_by_saying_it_is_not_for_a_chat_gateway_agent(self):
         # Row R250: a session about to install the skill into an agent that a person reaches through a chat app (a
         # chat gateway), for that person, reads the README's opening. The family's sentence stands within its first
