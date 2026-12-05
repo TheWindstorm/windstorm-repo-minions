@@ -9423,6 +9423,45 @@ class G8Words(unittest.TestCase):
                     self.assertNotIn("Traceback", err)
                     self.assertLessEqual(len(err.splitlines()), 1, err)
                     self.assertEqual(p.returncode, want, err)
+                for closed in ((1,), (1, 2)):  # closed before the run (`>&-`, `>&- 2>&-`): Python starts with it None
+                    with self.subTest(name, closed=closed):
+                        p = subprocess.run([sys.executable, "-I", *argv], stdin=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL if 2 in closed else subprocess.PIPE, env=env,
+                                           cwd=home, timeout=120, preexec_fn=lambda c=closed: [os.close(fd) for fd in c])
+                        err = (p.stderr or b"").decode("utf-8", "replace")
+                        self.assertNotIn("Traceback", err)
+                        self.assertLessEqual(len(err.splitlines()), 1, err)
+                        self.assertEqual(p.returncode, want, err)
+            # A person's step comes back to a stream closed before the run: the round after it prints through the held
+            # round's writer (R208 (k)), which wrote to the closed stream itself and ended in "the tool itself failed",
+            # exit 1, where the stop promises 2 (seen 2026-12-05, doctor's admin ask, here and in v0.1.1). Here sudo is
+            # asked and nothing is typed (this test's own sudo, which takes nothing), so doctor ends on its own stop.
+            os.makedirs(os.path.join(home, ".minions"), mode=0o700, exist_ok=True)
+            rec = os.path.join(home, ".minions", "minions.json")
+            with open(rec, "w", encoding="utf-8") as f:
+                json.dump({"runners": {"o/n": {"name": "a-runner"}}}, f)
+            os.chmod(rec, 0o600)
+            with open(os.path.join(own, "sudo"), "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\nexit 1\n")
+            os.chmod(os.path.join(own, "sudo"), 0o755)
+            import pty
+            for closed in ((), (1,), (1, 2)):
+                with self.subTest("doctor's admin ask, at a terminal", closed=closed):
+                    lead, tty = pty.openpty()  # the person's own terminal on standard input: the ask is made
+                    try:
+                        p = subprocess.run([sys.executable, "-I", script, "doctor"], stdin=tty,
+                                           stdout=subprocess.PIPE if 1 not in closed else None,
+                                           stderr=subprocess.DEVNULL if 2 in closed else subprocess.PIPE, env=env,
+                                           cwd=home, timeout=120, preexec_fn=lambda c=closed: [os.close(fd) for fd in c])
+                    finally:
+                        os.close(tty)
+                        os.close(lead)
+                    err = (p.stderr or b"").decode("utf-8", "replace")
+                    if not closed:
+                        self.assertIn("stop sudo did not take the password", p.stdout.decode("utf-8", "replace"))
+                    self.assertNotIn("Traceback", err)
+                    self.assertLessEqual(len(err.splitlines()), 1, err)
+                    self.assertEqual(p.returncode, M.EXIT_STOP, err)
         # Windows says a reader stopped with OSError [Errno 22], not a broken pipe (seen in this repository's CI):
         # a report's line and a line outside one take it the same way, and the report keeps its own code.
         import errno

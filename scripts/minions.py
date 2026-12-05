@@ -10266,7 +10266,20 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
         return EXIT_FAILED
 
 
+def null_for_closed_streams() -> None:
+    """R252: a stream closed before the run (`>&-`) starts as None in Python, and a write to None is no OSError. It
+    gets a writer on the null device before the first line: its words are dropped and the command keeps its own code.
+    The null device also takes the closed descriptor, so a program the tool starts gets it there."""
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            try:
+                setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+            except OSError:
+                pass
+
+
 if __name__ == "__main__":
+    null_for_closed_streams()
     try:
         _code = main()
     except SystemExit as _e:  # argparse's own exits (--help, typed wrong): their code, after the same flush
