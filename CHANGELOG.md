@@ -2,7 +2,7 @@
 
 ## 0.1.2 (2026-12-04)
 
-What the tool says is what it read. Seven rows due in this version; how each was seen is in its row in `PROMISES.json`.
+What the tool says is what it read. Twelve rows due in this version; how each was seen is in its row in `PROMISES.json`.
 
 - The README says "Tell Claude Code", and that no other coding agent was seen by us following its steps. Its install
   section and the skill's "Before setup" begin with a step 0: an agent that its person reaches through OpenClaw, Hermes
@@ -23,6 +23,21 @@ What the tool says is what it read. Seven rows due in this version; how each was
   are not read yet; the tool says so, and reading them is row R237, due 0.1.3.
 - This repository's own release gates read the version they judge by from the tool's own line, and fail where it is not
   there; until 0.1.1 they judged by 0.0.0 (row R227).
+- A line printed to a program that has stopped reading (`| head`, a closed pipe) ends with the command's own exit code
+  and no traceback, for every line the tool prints: a stop, a need-you, an ok, the help and the Python floor alike.
+  So does a line whose output was closed before the command started (`>&-`): a command that asked for your step
+  ended with exit 1 there (row R252).
+- Wherever the README, the skill or the tool says who can read or change a file, it names this computer's
+  administrators beside your account or the runner user. Words only: the modes and owners the tool sets are unchanged
+  (row R243).
+- The README has a "Report a problem" section: where to report, what to put in a report, and that a report is public
+  (row R244).
+- When your GitHub login lacks the workflow permission, `look` does not ask for the start test's yes, and says the yes
+  is asked once the login has it; `look --start-test` pushes nothing then and says why (row R246).
+- Whatever you type before Enter, Enter is Enter: a byte that is not UTF-8 no longer reads as no answer at a wait for
+  Enter (row R242).
+- Windows is not supported yet: there this version ends in Python's own error before it does anything. It is due in
+  0.1.3 (row R239).
 
 ## 0.1.1 (2026-11-28)
 
