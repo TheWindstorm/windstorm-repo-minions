@@ -714,6 +714,56 @@ class Hygiene(unittest.TestCase):
                 # The family's rule (2026-11-23): a job names its image; a moved "latest" is a change nobody reviewed.
                 self.assertNotIn("latest", line, f"{name}: {line.strip()}")
 
+    def test_G9_25_ci_has_a_python_3_14_leg_and_an_ubuntu_26_04_leg(self):
+        # Row R248 (seen 2026-12-03: a fresh Ubuntu 26.04 desktop's python3 is 3.14; CI ran 3.10 to 3.13 on 24.04 only).
+        def jobs(text):  # each job of a workflow, by name: the lines from "  name:" to the next job
+            body = text.split("\njobs:\n", 1)[1]
+            parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.M)
+            return dict(zip(parts[1::2], parts[2::2]))
+
+        def faults(text):
+            js, out = jobs(text), []
+            m = re.search(r"^\s+python: \[(.*)\]$", js.get("test", ""), re.M)
+            pythons = re.findall(r'"([0-9.]+)"', m.group(1)) if m else []
+            for want in ("3.10", "3.14"):  # the floor the README names, and the newest a person has
+                if want not in pythons:
+                    out.append(f"the test job's Pythons are {pythons}: {want} is not among them")
+            on = [n for n, b in js.items() if re.search(r"^    runs-on: ubuntu-26\.04\s*$", b, re.M)]
+            if len(on) != 1:
+                return out + [f"{len(on)} jobs run on ubuntu-26.04, never other than one"]
+            b = js[on[0]]
+            if "setup-python" in b:
+                out.append(f"{on[0]}: sets up its own Python; the image's own python3 is the one a person has")
+            if '[ "$py" = /usr/bin/python3 ]' not in b:
+                out.append(f"{on[0]}: does not refuse a python3 other than the system's own /usr/bin/python3")
+            for line in ('python3 "$t" -v 2>&1 | tee "$log" || exit 1',
+                         "grep -qE '^Ran [0-9]+ tests? in ' \"$log\" && grep -qE '^OK( \\(.*\\))?$' \"$log\" || {",
+                         "tail -n 1 \"$RUNNER_TEMP/test_strand.py.log\" | grep -qE '^gate: passed: ' || {",
+                         "set -o pipefail", "gh --version"):
+                if line not in b:
+                    out.append(f"{on[0]}: lacks {line!r}")
+            return out
+
+        real = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
+        self.assertEqual(faults(real), [])
+        # Each fault planted on a copy, never the real file.
+        for name, old, new, want in (
+                ("no 3.14", ', "3.14"]', "]", "3.14 is not among them"),
+                ("no 3.10", '"3.10", ', "", "3.10 is not among them"),
+                ("26.04 by latest", "runs-on: ubuntu-26.04", "runs-on: ubuntu-latest", "0 jobs run on ubuntu-26.04"),
+                ("its own Python", "    runs-on: ubuntu-26.04\n    steps:\n      - uses: actions/checkout@v4\n",
+                 "    runs-on: ubuntu-26.04\n    steps:\n      - uses: actions/checkout@v4\n"
+                 "      - uses: actions/setup-python@v5\n", "sets up its own Python"),
+                ("any python3", '[ "$py" = /usr/bin/python3 ]', "true", "/usr/bin/python3"),
+                ("python, not python3", 'python3 "$t" -v', 'python "$t" -v', "lacks 'python3 \"$t\""),
+                ("no gate line", "tail -n 1 \"$RUNNER_TEMP/test_strand.py.log\" | grep -qE '^gate: passed: ' || {"
+                 " echo \"::error::the gate's own last line is not there: it did not run to its end\"; exit 1; }\n"
+                 "  release-place:", "  release-place:", "lacks 'tail -n 1")):
+            with self.subTest(name):
+                self.assertEqual(real.count(old), 1, name)  # each plant changes one place, the one named
+                got = faults(real.replace(old, new))
+                self.assertTrue(any(want in g for g in got), (name, got))
+
     def test_a_commits_checks_run_once(self):
         # The family's rule 17 (2026-11-23): on pull requests, and on pushes only to main and the release branch
         # (release-x.y.z), so a pull request's commit, a release-sync-N one too, is not checked twice.

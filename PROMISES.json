@@ -3502,7 +3502,7 @@
    "codon": "G9.25",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G9_25_ci_has_a_python_3_14_leg_and_an_ubuntu_26_04_leg",
    "owner": "maintainer",
    "proven": "",
    "issue": 459,

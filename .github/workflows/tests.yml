@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.10", "3.11", "3.12", "3.13"]
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,6 +33,24 @@ jobs:
           for t in tests/test_*.py; do
             log="$RUNNER_TEMP/$(basename "$t").log"
             python "$t" -v 2>&1 | tee "$log" || exit 1
+            grep -qE '^Ran [0-9]+ tests? in ' "$log" && grep -qE '^OK( \(.*\))?$' "$log" || { echo "::error::$t ended without its runner's summary: a run that ends early is not a pass"; exit 1; }
+          done
+          tail -n 1 "$RUNNER_TEMP/test_strand.py.log" | grep -qE '^gate: passed: ' || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
+  # Row R248: the suite on GitHub's Ubuntu 26.04 image, named by its image and never by latest, with that image's
+  # own python3 (no setup-python): the Python a person on Ubuntu 26.04 runs the tool with. Its gh is only read.
+  ubuntu-26-04:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -o pipefail
+          py=$(command -v python3) || { echo "::error::this image has no python3"; exit 1; }
+          [ "$py" = /usr/bin/python3 ] || { echo "::error::python3 is $py, not the system's own /usr/bin/python3"; exit 1; }
+          python3 -c "import platform, sys; print(sys.executable, sys.version.split()[0], platform.freedesktop_os_release().get('PRETTY_NAME'))"
+          { gh --version | head -n 1; dpkg-query -W -f='gh package ${Version}\n' gh; } || echo "gh: not on this image"
+          for t in tests/test_*.py; do
+            log="$RUNNER_TEMP/$(basename "$t").log"
+            python3 "$t" -v 2>&1 | tee "$log" || exit 1
             grep -qE '^Ran [0-9]+ tests? in ' "$log" && grep -qE '^OK( \(.*\))?$' "$log" || { echo "::error::$t ended without its runner's summary: a run that ends early is not a pass"; exit 1; }
           done
           tail -n 1 "$RUNNER_TEMP/test_strand.py.log" | grep -qE '^gate: passed: ' || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
