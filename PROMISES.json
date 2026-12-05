@@ -3491,6 +3491,20 @@
    "issue": 464,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R252",
+   "seen": "2026-12-05, seen through a command on a Linux machine of ours, not a stock one, with Python 3.12.3 and 3.9.25: a stop line printed while whatever reads the output has already stopped reading (`look OWNER/REPO | head -c 0`; below the tool's Python floor, `look o/n | head -c 0`) ended in a BrokenPipeError traceback and exit 120, where the stop promises its own words and exit 2 (5 of 5 runs, and 3 of 3); nothing was made. The same was seen with the released v0.1.1; the same printing, with no catch outside a report, was read in v0.1.0's code and on the 0.1.2 line, so the fault is in every release since 0.1.0. Lines printed outside a report (the Windows floor, the Python floor, the placeholder stop, the interrupted and tool-failed lines, the lock's waiting line) catch nothing; a report's own printing catches BrokenPipeError only. On Windows a write to a closed pipe raised OSError [Errno 22] in this repository's CI, which that catch does not take; the Windows floor's line to a reader that stopped was read in the code there, not yet seen. G8.13 promises no traceback for this; the floor and stop lines break it.",
+   "promise": "Every line the tool prints, in a report or outside one, may go to a reader that has stopped reading. When it has (a broken pipe, or on Windows an invalid argument on the write), the tool stops printing, finishes the command, and ends with that command's own exit code, at most one line on stderr and no traceback, on every system; Python's own flush of the output at exit included. Its test pipes each kind of line (a stop, a need-you, a success, the floor) into a reader that has stopped, through the command as a person runs it, and reads the exit code and what was printed to stderr, on Linux and on the Windows leg.",
+   "codon": "G8.36",
+   "first_ship_in": "0.1.2",
+   "ship_in": "0.1.2",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 467,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
