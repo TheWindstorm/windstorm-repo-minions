@@ -1202,7 +1202,9 @@ def setup_gh(sha, overrides=None):
     o = {("POST", f"repos/{REPO}/actions/runners/registration-token"): (201, {"token": TOKEN,
                                                                            "expires_at": "2026-11-22T23:00:00Z"}),
          ("GET", f"repos/{REPO}/actions/runners?per_page=100"): runners_answer(),
-         ("GET", f"repos/{REPO}/actions/runs?status=queued&per_page=50"): (200, {"total_count": 0, "workflow_runs": []})}
+         ("GET", f"repos/{REPO}/actions/runs?status=queued&per_page=50"): (200, {"total_count": 0, "workflow_runs": []}),
+         # R237: status reads the runs under way too
+         ("GET", f"repos/{REPO}/actions/runs?status=in_progress&per_page=50"): (200, {"total_count": 0, "workflow_runs": []})}
     o.update(overrides or {})
     return StandIn(setup_rows(sha), o)
 
@@ -1438,6 +1440,81 @@ class G2(unittest.TestCase):
         fresh_look(host, minutes=5)
         rep = M.Report(out=Out())
         self.assertIsNotNone(M.check_fresh_look(host, REPO, rep), rep.lines)
+
+    def test_G1_26_every_page_and_the_runs_under_way_are_read(self):
+        # Row R237 (read in the code 2026-12-01): four reads of GitHub's lists ended at the first answer: a run's jobs
+        # (30), status's waiting runs (50) and their jobs (100), and look's secrets (100); status read no run under way.
+        class Pages(M.GitHub):
+            """Each list as GitHub pages it: the first answer at the path as asked, then ?page=N / &page=N."""
+            def __init__(self, lists, broken=()):
+                self.lists, self.broken, self.calls = lists, set(broken), []
+
+            def api(self, method, path, body=None):
+                self.calls.append(path)
+                base, n = path, 1
+                m = re.fullmatch(r"(.*?)[?&]page=(\d+)", path)
+                if m:
+                    base, n = m.group(1), int(m.group(2))
+                if (base, n) in self.broken:
+                    return 502, {"message": "Bad Gateway"}
+                if base not in self.lists:
+                    return 404, {"message": "Not Found"}
+                key, items, size, count = self.lists[base]
+                body = {key: items[(n - 1) * size:n * size]}
+                if count:
+                    body["total_count"] = len(items)
+                return 200, body
+
+        jobs = lambda k, status="completed": [{"id": i, "name": f"j{i}", "status": status, "labels": ["minions"],
+                                                "created_at": "2026-12-01T12:00:00Z"} for i in range(k)]
+        J = f"repos/{REPO}/actions/runs/5/jobs"
+        for count in (True, False):  # GitHub's count given, and not given (a full page means there may be more)
+            with self.subTest("a run's jobs on two pages", count=count):
+                gh = Pages({J: ("jobs", jobs(35), 30, count)})
+                s, got, part, why = M.jobs_of(gh, REPO, 5)
+                self.assertEqual((s, len(got), part, why), (200, 35, "", ""), gh.calls)
+                self.assertEqual(gh.calls, [J, J + "?page=2"])
+        with self.subTest("the bound, named"):
+            gh = Pages({J: ("jobs", jobs(400), 30, True)})
+            s, got, part, why = M.jobs_of(gh, REPO, 5)
+            self.assertEqual(len(got), 30 * M.LIST_ANSWERS)
+            self.assertEqual((part, why), (f"{30 * M.LIST_ANSWERS} of 400", M.AT_THE_BOUND))
+            self.assertEqual(len(gh.calls), M.LIST_ANSWERS)
+        with self.subTest("a later answer not read"):
+            gh = Pages({J: ("jobs", jobs(35), 30, True)}, broken=[(J, 2)])
+            s, got, part, why = M.jobs_of(gh, REPO, 5)
+            self.assertEqual((part, why), ("30 of 35", "GitHub's answer 2 of that list could not be read (HTTP 502)"))
+        # status: waiting runs on two pages, a run's jobs on two pages, and a run under way with a job that waits
+        Q, U = f"repos/{REPO}/actions/runs?status=queued&per_page=50", f"repos/{REPO}/actions/runs?status=in_progress&per_page=50"
+        runs = [{"id": 1000 + i, "name": "CI"} for i in range(51)]
+        lists = {Q: ("workflow_runs", runs, 50, True), U: ("workflow_runs", [{"id": 7, "name": "Long"}], 50, True)}
+        for r in runs:
+            lists[f"repos/{REPO}/actions/runs/{r['id']}/jobs?per_page=100"] = ("jobs", jobs(1, "queued"), 100, True)
+        lists[f"repos/{REPO}/actions/runs/1000/jobs?per_page=100"] = ("jobs", jobs(101, "queued"), 100, True)
+        lists[f"repos/{REPO}/actions/runs/7/jobs?per_page=100"] = ("jobs", jobs(2, "in_progress") + jobs(1, "queued"),
+                                                                   100, True)
+        gh = Pages(lists)
+        out, unread = M.queued_jobs(gh, REPO)
+        self.assertEqual(unread, "")
+        self.assertEqual(len(out), 50 + 101 + 1, "every waiting run, every page of a run's jobs, and the run under way")
+        self.assertIn(Q + "&page=2", gh.calls)
+        self.assertIn(f"repos/{REPO}/actions/runs/1000/jobs?per_page=100&page=2", gh.calls)
+        self.assertIn("Long", {x["workflow"] for x in out})
+        # look's secrets: 101 names on two pages
+        S_ = f"repos/{REPO}/actions/secrets?per_page=100"
+        gh = Pages({S_: ("secrets", [{"name": f"S{i}"} for i in range(101)], 100, True),
+                    f"repos/{REPO}/environments?per_page=100": ("environments", [], 100, True)})
+        rep = M.Report(out=Out())
+        M.check_secrets(gh, REPO, "User", rep)
+        self.assertTrue(rep.lines[0].startswith("warn 101 secret(s) a job of this repository can read: S0, S1"), rep.lines)
+        self.assertIn("S100", rep.lines[0])
+        # a secrets list cut at a later answer is named, never called whole
+        gh = Pages({S_: ("secrets", [{"name": f"S{i}"} for i in range(101)], 100, True),
+                    f"repos/{REPO}/environments?per_page=100": ("environments", [], 100, True)}, broken=[(S_, 2)])
+        rep = M.Report(out=Out())
+        M.check_secrets(gh, REPO, "User", rep)
+        self.assertIn("warn could not read: repository secrets beyond the 100 of 101 read (GitHub's answer 2 of that "
+                      "list could not be read (HTTP 502))", rep.lines)
 
     def test_G1_24_a_stopped_look_keeps_the_last_good_survey(self):
         # Row R234 (seen 2026-12-01 in the record of a walk on a stock Ubuntu 24.04.5 virtual machine): status named the
@@ -3570,6 +3647,8 @@ class StatusGH(StandIn):
                 return 200, {"labels": [{"name": x} for x in r["labels"]]}
             if method == "GET" and path == f"repos/{rp}/actions/runs?status=queued&per_page=50":
                 return 200, {"workflow_runs": [{"id": 900, "name": "CI"}] if self.queued else []}
+            if method == "GET" and path == f"repos/{rp}/actions/runs?status=in_progress&per_page=50":  # R237
+                return 200, {"workflow_runs": list(getattr(self, "under_way", []))}
             if method == "GET" and path == f"repos/{rp}/actions/runs/900/jobs?per_page=100":
                 return 200, {"jobs": self.queued}
             m = re.fullmatch(rf"repos/{re.escape(rp)}/actions/runs/(\d+)/jobs\?filter=all&per_page=100", path)
@@ -3980,8 +4059,7 @@ class G5(unittest.TestCase):
         # The queue: only jobs asking for our labels count; the oldest's age.
         self.assertIn(f"ok queue for {REPO}: 1 job(s) waiting for our runner, the oldest for 4 min", lines)
         gh = StatusGH()
-        self.assertIn(f"ok queue for {REPO}: no run that has not begun has a job waiting for our runner (runs already "
-                      "under way are not read)", run_cmd(M.status, REPO, host=host, gh=gh)[1])
+        self.assertIn(f"ok queue for {REPO}: no run, not begun or under way, has a job waiting for our runner", run_cmd(M.status, REPO, host=host, gh=gh)[1])  # R237: runs under way are read
 
     def test_G5_1_status_never_says_idle_from_a_job_process_read_that_could_not_answer(self):
         # Row R170 (AN ERROR IS NEVER AN ABSENCE), read in the code 2026-11-24: status took a pgrep that could not answer (an exit other
@@ -8348,7 +8426,8 @@ class G8(unittest.TestCase):
 
     def test_G1_25_jobs_read_in_part_are_not_the_whole_run(self):
         # R235: GitHub gives 30 jobs of a run in one answer. A job that is not among those read is never "not in run
-        # N"; more counted than given and none given is never "no jobs". Reading every page is R237's.
+        # N"; more counted than given and none given is never "no jobs". R237 reads every page; here GitHub's second
+        # answer is not given (404), so the run is still read in part, and why is said.
         files = {".github/workflows/ci.yml": CI_YML}
         others = [{"name": f"other {i}", "status": "completed", "conclusion": "success", "labels": ["ubuntu-latest"],
                    "runner_name": "GitHub Actions 1"} for i in range(30)]
@@ -8372,7 +8451,8 @@ class G8(unittest.TestCase):
                 self.assertNotIn("not in run", said)
                 self.assertNotIn("skipped by a condition", said)
         for count, jobs, want, never in (
-                (31, others, "jobs start here (last finished run 2026-12-01T10:00:00Z, 30 of 31 jobs read)", "30 job(s)"),
+                (31, others, "jobs start here (last finished run 2026-12-01T10:00:00Z, 30 of 31 jobs read: GitHub's answer "
+                             "2 of that list could not be read (HTTP 404))", "30 job(s)"),
                 (1, [], "the jobs of run 7 could not be read (HTTP 200)", "made no job"),
                 (30, others, "30 job(s)", "jobs read"), (0, [], "made no job", "could not be read")):
             with self.subTest(place="recent runs", count=count):
@@ -8388,8 +8468,8 @@ class G8(unittest.TestCase):
                 self.assertNotIn(never, said)
 
     def test_G1_25_status_says_no_job_waits_only_of_what_it_read(self):
-        # R235: the list of waiting runs, or the jobs of one, not read or read in part, is never "no job waiting"; and
-        # the ok line says that runs already under way are not read.
+        # R235: the list of waiting runs, or the jobs of one, not read or read in part, is never "no job waiting". R237
+        # reads on; here GitHub's next answer is not given (404), so each is still read in part, and said so.
         limit = M.parse_stamp("2026-12-01T17:30:00Z")
         ours = [{"id": 1, "name": "check", "status": "queued", "labels": ["minions"], "created_at": "2026-11-22T22:56:00Z"}]
         none = [{"id": 2, "name": "macos", "status": "queued", "labels": ["macos-latest"]}]
@@ -8431,8 +8511,7 @@ class G8(unittest.TestCase):
         self.assertIn("at least 1 job(s) waiting for our runner", got[0] + got[1])
         self.assertIn("whether more jobs wait for our runner is not known", got[0] + got[1])
         said = lines_of(jobs, (200, {"jobs": none, "total_count": 1}), none)
-        self.assertEqual(said, [f"ok queue for {REPO}: no run that has not begun has a job waiting for our runner (runs "
-                                "already under way are not read)"])
+        self.assertEqual(said, [f"ok queue for {REPO}: no run, not begun or under way, has a job waiting for our runner"])  # R237: runs under way are read too
 
     def test_G8_28_an_interrupted_command_names_only_its_own_step(self):
         # R233: the journal's last line can be the watch's (a pass every five minutes). Seen on a stock VM,

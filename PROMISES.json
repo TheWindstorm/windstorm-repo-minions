@@ -3344,7 +3344,7 @@
    "codon": "G1.26",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G1_26_every_page_and_the_runs_under_way_are_read",
    "owner": "maintainer",
    "proven": "",
    "filed": "",

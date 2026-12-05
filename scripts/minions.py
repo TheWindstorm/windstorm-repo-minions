@@ -1446,7 +1446,7 @@ def recent_runs(gh: GitHub, repo: str, rep: Report) -> bool:
     for run in runs:
         if run.get("status") != "completed":
             continue
-        s, jobs, part = jobs_of(gh, repo, run["id"])
+        s, jobs, part, why = jobs_of(gh, repo, run["id"])
         when = run.get("created_at", "?")
         if jobs is None:
             rep.warn(f"the last finished run ({when}): {jobs_unread(gh, repo, run['id'], s)}")
@@ -1456,7 +1456,8 @@ def recent_runs(gh: GitHub, repo: str, rep: Report) -> bool:
             rep.stop(f"the last finished run ({when}): {words}")
             return False
         if kind == "ok":
-            rep.ok(f"jobs start here (last finished run {when}, {part + ' jobs read' if part else f'{len(jobs)} job(s)'})")
+            rep.ok(f"jobs start here (last finished run {when}, "
+                   f"{f'{part} jobs read: {why}' if part else f'{len(jobs)} job(s)'})")
             return True
         if kind == "broken":
             rep.warn(f"the last finished run ({when}): {words}")
@@ -1514,7 +1515,7 @@ def start_test(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int = 90,
                        f"{(host.now() + dt.timedelta(seconds=wait_s)).strftime('%H:%M:%SZ')} at the latest")
             host.sleep(poll_s)
             deadline -= poll_s
-        js, jobs, _ = jobs_of(gh, repo, run_id) if run_id else (200, [], "")
+        js, jobs, _, _ = jobs_of(gh, repo, run_id) if run_id else (200, [], "", "")
         if run_id:
             s, d = gh.api("GET", f"repos/{repo}/actions/runs/{run_id}")
             if s == 200:
@@ -1554,15 +1555,52 @@ def left_out(d, got: list, page: int) -> str:
     return f"the first {len(got)}" if len(got) >= page else ""
 
 
-def jobs_of(gh: GitHub, repo: str, run_id) -> tuple[int, list[dict] | None, str]:
-    """R235: GitHub's status, the run's jobs, and "" or how many of them were read (left_out). The jobs in three
-    answers: a list with jobs, an empty list, and None when they were not read. None is never taken for no jobs."""
-    s, d = gh.api("GET", f"repos/{repo}/actions/runs/{run_id}/jobs")
-    jobs = d.get("jobs") if s == 200 and isinstance(d, dict) else None
-    if not isinstance(jobs, list):
-        return s, None, ""
-    part = left_out(d, jobs, 30)
-    return s, (jobs or (None if part else [])), part
+LIST_ANSWERS = 10  # R237: the bound: at most this many of GitHub's answers are read for one list
+AT_THE_BOUND = f"the most this tool reads of one list: {LIST_ANSWERS} of GitHub's answers"
+
+
+def read_on(gh: GitHub, path: str, key: str, page: int) -> tuple[int, list | None, str, str]:
+    """R237: a list of GitHub's read to its end. The first answer as asked (path, unchanged); then, while GitHub's
+    answer says there is more (its total_count above the number read, or with no count a full page of `page`), the
+    next page (page=2, 3, ...), up to LIST_ANSWERS answers. Returns GitHub's status of the first answer, the items
+    (None when the first answer was not read: never taken for none), and "" or what was read with why it stopped:
+    part as left_out words it ("12 of 40", "the first 1000"), and why (the bound, or a later answer not read)."""
+    s, d = gh.api("GET", path)
+    items = d.get(key) if s == 200 and isinstance(d, dict) else None
+    if not isinstance(items, list):
+        return s, None, "", ""
+    got = list(items)
+    total = d.get("total_count")
+    total = total if isinstance(total, int) and not isinstance(total, bool) else None
+    last, n = len(items), 1
+
+    def more() -> bool:
+        return total > len(got) if total is not None else last >= page
+
+    while more() and last > 0:
+        if n >= LIST_ANSWERS:
+            return 200, got, left_out({"total_count": total} if total is not None else {}, got, page), AT_THE_BOUND
+        n += 1
+        s2, d2 = gh.api("GET", f"{path}{'&' if '?' in path else '?'}page={n}")
+        nxt = d2.get(key) if s2 == 200 and isinstance(d2, dict) else None
+        if not isinstance(nxt, list):
+            part = f"{len(got)} of {total}" if total is not None else f"the first {len(got)}"
+            return 200, got, part, f"GitHub's answer {n} of that list could not be read (HTTP {s2})"
+        got += nxt
+        last = len(nxt)
+    if total is not None and total > len(got):  # the count says more, and GitHub's next answer held none
+        return 200, got, f"{len(got)} of {total}", "GitHub's answers ended before the count it gave"
+    return 200, got, "", ""
+
+
+def jobs_of(gh: GitHub, repo: str, run_id) -> tuple[int, list[dict] | None, str, str]:
+    """R235: GitHub's status, the run's jobs, "" or how many of them were read (left_out), and why the rest was not.
+    The jobs in three answers: a list with jobs, an empty list, and None when they were not read. None is never taken
+    for no jobs. R237: read on to the end of the list, within LIST_ANSWERS answers."""
+    s, jobs, part, why = read_on(gh, f"repos/{repo}/actions/runs/{run_id}/jobs", "jobs", 30)
+    if jobs is None:
+        return s, None, "", ""
+    return s, (jobs or (None if part else [])), part, why
 
 
 def jobs_unread(gh: GitHub, repo: str, run_id, s: int) -> str:
@@ -1633,27 +1671,28 @@ def check_secrets(gh: GitHub, repo: str, owner_kind: str | None, rep: Report) ->
     """G1.5: the names (never values) of the Actions secrets a job of this repository can read."""
     found: list[str] = []
     unread: list[str] = []
-    s, d = gh.api("GET", f"repos/{repo}/actions/secrets?per_page=100")
-    if s == 200:
-        found += [x["name"] for x in (d or {}).get("secrets", [])]
-    else:
-        unread.append("repository secrets")
-    s, d = gh.api("GET", f"repos/{repo}/environments?per_page=100")
-    if s == 200:
-        for env in (d or {}).get("environments", []):
-            es, ed = gh.api("GET", f"repos/{repo}/environments/{env['name']}/secrets?per_page=100")
-            if es == 200:
-                found += [f"{x['name']} (environment {env['name']})" for x in (ed or {}).get("secrets", [])]
-            else:
-                unread.append(f"environment {env['name']}")
-    elif s != 404:
-        unread.append("environments")
+
+    def names(path: str, key: str, what: str) -> list | None:
+        """R237: the list read to its end, within the bound; what was not read of it is named in unread."""
+        s_, got, part, why = read_on(gh, path, key, 100)
+        if got is None:
+            if not (key == "environments" and s_ == 404):
+                unread.append(what)
+            return None
+        if part:
+            unread.append(f"{what} beyond the {part} read ({why})")
+        return got
+
+    for x in names(f"repos/{repo}/actions/secrets?per_page=100", "secrets", "repository secrets") or []:
+        found.append(x["name"])
+    for env in names(f"repos/{repo}/environments?per_page=100", "environments", "environments") or []:
+        for x in names(f"repos/{repo}/environments/{env['name']}/secrets?per_page=100", "secrets",
+                       f"environment {env['name']}") or []:
+            found.append(f"{x['name']} (environment {env['name']})")
     if owner_kind == "Organization":
-        s, d = gh.api("GET", f"repos/{repo}/actions/organization-secrets?per_page=100")
-        if s == 200:
-            found += [f"{x['name']} (organisation)" for x in (d or {}).get("secrets", [])]
-        else:
-            unread.append("organisation secrets")
+        for x in names(f"repos/{repo}/actions/organization-secrets?per_page=100", "secrets",
+                       "organisation secrets") or []:
+            found.append(f"{x['name']} (organisation)")
     if found:
         rep.warn(f"{len(found)} secret(s) a job of this repository can read: {', '.join(found)} "
                  "(names only; a job on your computer can read their values)")
@@ -5985,23 +6024,24 @@ def both_sides_words(r: dict | None, gh_at: dt.datetime, active: str, worker: li
 
 def queued_jobs(gh: GitHub, repo: str) -> tuple[list[dict], str]:
     """The repository's jobs waiting for a runner, with the labels they ask for and when they were made, and "" or
-    what was not read (R235: never taken for no job). Only runs that have not begun are asked for."""
-    s, d = gh.api("GET", f"repos/{repo}/actions/runs?status=queued&per_page=50")
-    runs = d.get("workflow_runs") if s == 200 and isinstance(d, dict) else None
-    if not isinstance(runs, list):
-        return [], f"the list of waiting runs could not be read (HTTP {s}). " + github_next(s, repo, gh=gh)
-    part = left_out(d, runs, 50)
-    unread = f"{part} waiting runs were read: GitHub gave no more in one answer" if part else ""
+    what was not read (R235: never taken for no job). R237: runs that have not begun and runs under way (a run under
+    way can hold a job that waits for our runner), each list and each run's jobs read to the end, within the bound."""
+    runs, unread = [], ""
+    for state, said in (("queued", "waiting runs"), ("in_progress", "runs under way")):
+        s, got, part, why = read_on(gh, f"repos/{repo}/actions/runs?status={state}&per_page=50", "workflow_runs", 50)
+        if got is None:
+            return [], f"the list of {said} could not be read (HTTP {s}). " + github_next(s, repo, gh=gh)
+        runs += [r for r in got if r.get("id") not in {x.get("id") for x in runs}]
+        if part:
+            unread = unread or f"{part} {said} were read ({why})"
     out = []
     for run in runs:
-        s2, d2 = gh.api("GET", f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")
-        jobs = d2.get("jobs") if s2 == 200 and isinstance(d2, dict) else None
-        if not isinstance(jobs, list):
+        s2, jobs, part, why = read_on(gh, f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100", "jobs", 100)
+        if jobs is None:
             unread = unread or jobs_unread(gh, repo, run["id"], s2)
             continue
-        part = left_out(d2, jobs, 100)
         if part:
-            unread = unread or f"{part} jobs of run {run['id']} were read: GitHub gave no more in one answer"
+            unread = unread or f"{part} jobs of run {run['id']} were read ({why})"
         for j in jobs:
             if j.get("status") == "queued":
                 out.append({"id": j.get("id"), "name": j.get("name"), "workflow": run.get("name") or run.get("path"),
@@ -6283,8 +6323,7 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
             else:
                 rest.append(("ok", line))
         elif not q_unread:
-            rest.append(("ok", f"queue for {rp}: no run that has not begun has a job waiting for our runner (runs already "
-                               "under way are not read)"))
+            rest.append(("ok", f"queue for {rp}: no run, not begun or under way, has a job waiting for our runner"))
         if q_unread:  # R235: what was not read is never "no job waiting"
             rest.append(("warn", f"queue for {rp}: not read whole, so whether {'more jobs wait' if q else 'a job waits'} "
                                  f"for our runner is not known: {q_unread}"))
@@ -7784,13 +7823,13 @@ def move_verify(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int, pol
         if run is None:
             all_ok = False
             continue
-        js, jobs, part = jobs_of(gh, repo, run["id"])
+        js, jobs, part, why = jobs_of(gh, repo, run["id"])
         if jobs is None:  # R235: not read is not "not in run N"
             rep.stop(f"{path}: {jobs_unread(gh, repo, run['id'], js)}. Its moved jobs are not called moved")
             all_ok = False
             continue
         if part:  # R235: a job not among those read can be among the rest: never "not in run N"
-            rep.stop(f"{path}: {part} jobs of run {run['id']} were read (GitHub gave no more in one answer), so they "
+            rep.stop(f"{path}: {part} jobs of run {run['id']} were read ({why}), so they "
                      "were not read whole: a moved job can be among the rest, and this workflow's jobs are not all "
                      "called moved. Running it again reads the same part; look at the run's own page on GitHub: "
                      f"https://github.com/{repo}/actions/runs/{run['id']}")
