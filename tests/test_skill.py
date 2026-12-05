@@ -393,22 +393,29 @@ class Skill(unittest.TestCase):
         h = next(s for s in spans if s.endswith(" -h"))
         self.assertEqual(h, "python3 -I windstorm-repo-minions/scripts/minions.py -h")
         self.assertIn("the line `Windstorm Repo Minions` that", section)
-        self.assertIn("prints (`python` in place of `python3` on Windows)", section)
+        self.assertIn("`python3 -I windstorm-repo-minions/scripts/minions.py -h` prints.", section)
         out = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "minions.py"), "-h"],
                              capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
         version = re.search(r'^VERSION = "([0-9.]+)"', fread(os.path.join(ROOT, "scripts", "minions.py")), re.M).group(1)
         self.assertIn(f"Windstorm Repo Minions {version}", out.stdout.splitlines())
-    def test_G8_33_the_windows_command_is_python(self):
-        # Row R245 (issue 454): on a Windows whose python3 was the Microsoft Store's stand-in, the skill's own command
-        # printed "Python was not found" and never reached the tool; python -I did. Both places that say how to run
-        # the tool say the Windows form.
-        said = ("On Windows, run {} with `python -I` in place of `python3 -I`: there `python3` may be the Microsoft "
-                "Store's stand-in, which prints \"Python was not found\" and runs nothing. If `python` prints that same "
-                "message, Python is not installed on this computer: install it from python.org or the Microsoft "
-                "Store, then run the line again.")
-        self.assertIn("Run it with `python3 -I`. " + said.format("it"), flat(fread(SKILL)))
-        self.assertIn("as `SKILL.md` describes. " + said.format("the tool"), flat(fread(os.path.join(ROOT, "README.md"))))
+    def test_G8_37_while_windows_is_not_built_both_places_say_not_yet(self):
+        # R245's Windows command was taken back on 2026-12-05: the code it speaks for stops at its first import on
+        # Windows. Until R239 is built, both places that say how to run the tool carry the plain line, word for word,
+        # once, and neither gives a Windows command (nor does the README's Report a problem line, R244). R239's commit
+        # takes this test out and brings back G8.33's words and that line's Windows aside.
+        with open(os.path.join(ROOT, "PROMISES.json"), encoding="utf-8") as f:
+            rows = {r["id"]: r for r in json.load(f)["rows"]}
+        self.assertFalse(rows.get("R239", {}).get("test"),
+                         "R239 is built: take this test out in the same commit and bring back G8.33's words")
+        line = "Windows: not yet; there this version ends in Python's own error before it does anything. Due 0.1.3."
+        skill, readme = flat(fread(SKILL)), flat(fread(os.path.join(ROOT, "README.md")))
+        self.assertIn("Run it with `python3 -I`. " + line, skill)
+        self.assertIn("as `SKILL.md` describes. " + line, readme)
+        for name, text in (("SKILL.md", skill), ("README.md", readme)):
+            self.assertEqual(text.count(line), 1, name)
+            self.assertNotIn("in place of `python3", text, name)
+
 
 def code_lines(t: str) -> list:
     """Every code line of a markdown text: each inline span (outside fenced blocks), then each fenced block's lines."""
