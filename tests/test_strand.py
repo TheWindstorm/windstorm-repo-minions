@@ -22,7 +22,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
@@ -146,12 +148,23 @@ def names_that_ran(tests_dir: str = TESTS) -> set:
         # the tool under test, calling os._exit(0); a parent leaving after a fork) wrote none: nothing of it counts,
         # and the gate fails, whatever that exit was. Outcomes come from the runner's own result (addSuccess), never
         # from report text a test can write into (the eighth case).
+        # R249: it starts at the head of a group of its own and writes to a file, never a pipe; at the gate's limit
+        # every process of that group is stopped, the file is named, and nothing of it counts.
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "outcome.json")
-            p = subprocess.run([sys.executable, "-c", OUTCOME_RUNNER, tests_dir, name, out], capture_output=True,
-                               text=True, timeout=1800)
+            with open(os.path.join(d, "output.txt"), "wb") as said:
+                try:
+                    group = OwnGroup([sys.executable, "-c", OUTCOME_RUNNER, tests_dir, name, out], said)
+                except GroupNotMade as e:
+                    NOT_COUNTED.append(f"{name}: the gate could not start it at the head of a group of its own here "
+                                       f"({e}), so none of its tests counts as passed (R249)")
+                    continue
+                try:
+                    code = group.wait(name, FILE_LIMIT)
+                finally:
+                    group.close()
             if not os.path.exists(out):
-                raise AssertionError(f"{name} ended before its run finished (exit {p.returncode}, no outcome written): "
+                raise AssertionError(f"{name} ended before its run finished (exit {code}, no outcome written): "
                                      "an early end is never a pass (R169)")
             got = jload(out)
         ran |= set(got["passed"])
@@ -164,9 +177,171 @@ def names_that_ran(tests_dir: str = TESTS) -> set:
     return ran
 
 
+class GroupNotMade(Exception):
+    """R249: the gate could not start a test file at the head of a group of its own on this system."""
+
+
+class OwnGroup:
+    """R249: one test file's process, started at the head of a group of its own, its output to an open file (never a
+    pipe, so once it is stopped nothing is left to wait on). Linux and macOS: a new session, whose id is the head's
+    pid. Windows: a Job Object the process is put into while it is still suspended, before it runs a line, so every
+    process it starts is in the job too; closing the job ends any of them still running."""
+
+    def __init__(self, argv, out):
+        self.job = None
+        if os.name != "nt":
+            self.proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                         start_new_session=True)
+            return
+        import ctypes
+        k, nt, limits = _windows_job_calls()
+        job = k.CreateJobObjectW(None, None)
+        if not job:
+            raise GroupNotMade(f"CreateJobObjectW failed, Windows error {ctypes.get_last_error()}")
+        try:
+            info = limits()
+            info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if not k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):  # extended limits
+                raise GroupNotMade(f"SetInformationJobObject failed, Windows error {ctypes.get_last_error()}")
+            proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                    creationflags=0x4)  # CREATE_SUSPENDED
+            try:
+                if not k.AssignProcessToJobObject(job, int(proc._handle)):
+                    raise GroupNotMade(f"AssignProcessToJobObject failed, Windows error {ctypes.get_last_error()}")
+                status = nt.NtResumeProcess(int(proc._handle))
+                if status != 0:
+                    raise GroupNotMade(f"NtResumeProcess failed, status {status:#x}")
+            except GroupNotMade:
+                proc.kill()  # it never ran a line: it was still suspended
+                proc.wait(timeout=60)
+                raise
+        except BaseException:
+            k.CloseHandle(job)
+            raise
+        self.proc, self.job, self.k = proc, job, k
+
+    def wait(self, name: str, limit: int) -> int:
+        """The head's exit code once it ends; at the limit every process of the group is stopped and the file named."""
+        try:
+            return self.proc.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            pass
+        # the head has not been waited on, so on Linux and macOS the group's id is still its own
+        if self.job:
+            self.k.TerminateJobObject(self.job, 1)
+        else:
+            import signal
+            os.killpg(self.proc.pid, signal.SIGKILL)
+        try:
+            self.proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            raise AssertionError(f"{name} ran over the gate's limit of {limit} seconds, and its process had not ended "
+                                 "60 seconds after it was stopped (R249): nothing of it counts") from None
+        raise AssertionError(f"{name} ran over the gate's limit of {limit} seconds and was stopped, with every process "
+                             "it started (R249): nothing of it counts")
+
+    def close(self):
+        if self.job:
+            self.k.CloseHandle(self.job)
+            self.job = None
+
+
+def _windows_job_calls():
+    """R249: the Windows calls a Job Object needs, typed, and its extended limit structure."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class Io(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint64) for n in ("ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                                                   "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", Io), ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    k.SetInformationJobObject.restype = wintypes.BOOL
+    k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    k.AssignProcessToJobObject.restype = wintypes.BOOL
+    k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k.TerminateJobObject.restype = wintypes.BOOL
+    k.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    k.CloseHandle.restype = wintypes.BOOL
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    nt = ctypes.WinDLL("ntdll")
+    nt.NtResumeProcess.restype = ctypes.c_long
+    nt.NtResumeProcess.argtypes = [wintypes.HANDLE]
+    return k, nt, Extended
+
+
+def still_running(pid: int) -> bool:
+    """R249: whether the process with this pid is still running; one that ended and waits to be reaped is not. It sends
+    no signal: on Windows os.kill(pid, 0) would send CTRL_C_EVENT."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        h = k.OpenProcess(0x00100000 | 0x1000, False, pid)  # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            return k.WaitForSingleObject(h, 0) == 0x102  # WAIT_TIMEOUT: it has not ended
+        finally:
+            k.CloseHandle(h)
+    if os.path.isdir("/proc/self"):
+        try:
+            with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
+                return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+        except FileNotFoundError:
+            return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def end_planted(pid: int) -> None:
+    """R249: end one process a test planted itself, by its exact pid, so no test leaves it behind."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        h = k.OpenProcess(0x0001, False, pid)  # PROCESS_TERMINATE
+        if h:
+            k.TerminateProcess(h, 1)
+            k.CloseHandle(h)
+        return
+    import signal
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def why_not_passed(names) -> str:
     """R226: for each name that did not pass, what its own file's run said of it (empty where it failed nowhere)."""
-    parts = [x for n in sorted(names) for x in FAILED_THERE.get(n, [])]
+    parts = [x for n in sorted(names) for x in FAILED_THERE.get(n, [])] + (NOT_COUNTED if names else [])
     return "".join(f"\n{x}" for x in parts)
 
 
@@ -201,6 +376,8 @@ with open(out, "w") as f:
 
 
 NOT_RUN_HERE: list = []
+NOT_COUNTED: list = []  # R249: files none of whose tests counted, each with why
+FILE_LIMIT = 1800  # R249: seconds one other test file may run in the gate before every process it started is stopped
 FAILED_THERE: dict = {}  # R226: test name -> what each other file's own run said of it when it failed or errored
 LEFT_OPEN: list = []  # R177: the ResourceWarnings each other test file's own run raised
 
@@ -571,6 +748,73 @@ class Strand(unittest.TestCase):
             self.assertEqual(len(got), want, got)
             if want:
                 self.assertIn("test_probe.py: unclosed file", got[0])
+
+    def test_G9_26_the_gates_limit_stops_every_process_a_test_file_started(self):
+        """R249 (2026-12-05): at its limit the gate stopped a test file's own process only, so a process that file had
+        started ran on; and on Windows the gate then waited, with no limit, on output pipes such a process holds
+        open (read in Python's subprocess.py). Each file now starts at the head of a group of its own (a new session
+        on Linux and macOS, a Job Object on Windows) and writes to a file, never a pipe. At the limit the whole group
+        is stopped, the file is named, and the gate returns within the limit and a margin. Where no group can be
+        made, none of that file's tests counts as passed, and the gate says why."""
+        me = sys.modules[__name__]
+        limit, margin = 5, 30
+        with tempfile.TemporaryDirectory() as d:
+            tests = os.path.join(d, "tests")
+            os.mkdir(tests)
+            pid_file = os.path.join(d, "planted.pid")
+            planted = os.path.join(d, "planted.py")
+            with open(planted, "w", encoding="utf-8") as f:
+                f.write("import os, sys, time\n"
+                        "with open(sys.argv[1], 'w') as f:\n"
+                        "    f.write(str(os.getpid()))\n"
+                        "time.sleep(300)\n")
+            with open(os.path.join(tests, "test_probe.py"), "w", encoding="utf-8") as f:
+                # the process it starts holds the gate's own output channel (fds 1 and 2), as a pipe or a file
+                f.write("import subprocess, sys, time, unittest\n\n"
+                        "class T(unittest.TestCase):\n"
+                        "    def test_probe_hangs(self):\n"
+                        f"        subprocess.Popen([sys.executable, {planted!r}, {pid_file!r}], stdout=1, stderr=2)\n"
+                        "        time.sleep(300)\n")
+            start = time.monotonic()
+            try:
+                with mock.patch.object(me, "FILE_LIMIT", limit):
+                    names_that_ran(tests)
+                said = "(the gate returned with no word of its limit)"
+            except Exception as e:  # noqa: BLE001  what the gate said, whatever its kind, is read below
+                said = f"{type(e).__name__}: {e}"
+            took = time.monotonic() - start
+            pid = int(fread(pid_file)) if os.path.exists(pid_file) else None
+            try:
+                deadline = time.monotonic() + 15
+                while pid and still_running(pid) and time.monotonic() < deadline:
+                    time.sleep(0.2)
+                left = bool(pid) and still_running(pid)
+            finally:
+                if pid and still_running(pid):
+                    end_planted(pid)
+        self.assertIsNotNone(pid, "the planted process never started, so this test read nothing")
+        self.assertFalse(left, "a process the test file started was still running after the gate's limit")
+        self.assertLess(took, limit + margin, f"the gate took {took:.0f} seconds to return from a {limit}-second limit")
+        self.assertIn(f"test_probe.py ran over the gate's limit of {limit} seconds and was stopped, with every process "
+                      "it started (R249): nothing of it counts", said)
+        # where no group can be made, that file's tests are not counted, and the gate says why
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "test_probe.py"), "w", encoding="utf-8") as f:
+                f.write("import unittest\n\nclass T(unittest.TestCase):\n    def test_probe_passes(self):\n        pass\n")
+
+            def refused(*a, **k):
+                raise GroupNotMade("a planted refusal")
+            before = len(NOT_COUNTED)
+            with mock.patch.object(me, "OwnGroup", refused):
+                ran = names_that_ran(d)
+        try:
+            self.assertEqual(ran, set())
+            line = ("test_probe.py: the gate could not start it at the head of a group of its own here (a planted "
+                    "refusal), so none of its tests counts as passed (R249)")
+            self.assertEqual(NOT_COUNTED[before:], [line])
+            self.assertIn(line, why_not_passed({"test_probe_passes"}))
+        finally:
+            del NOT_COUNTED[before:]
 
     def test_G9_14_a_run_that_ends_early_or_prints_a_pass_is_never_green(self):
         """R169 (the gate recipe's eighth and ninth cases, 2026-11-24). Ninth: a test (or the tool under test,
