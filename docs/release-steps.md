@@ -3,11 +3,16 @@
 The road a version takes from its release head to its release page, in order. The maintainer runs each step by hand
 and reads each step's own output before the next one. Nothing in this list runs by itself.
 
-1. **The suite with the tag at its head** (row R219), before the tag exists anywhere else:
+1. **The suite with the tag at its head** (row R219), before the tag exists anywhere else. The release line
+   carries `.claude-plugin/plugin.json`, naming `windstorm-repo-minions` and version X.Y.Z, so Claude Code's plugin
+   list shows the version (row R247); main carries none. CATALOG is the family catalog, read where it is kept, as it
+   will stand at the tag: this skill's entry pins vX.Y.Z and COMMIT.
 
-       python3 scripts/tag_head_suite.py vX.Y.Z COMMIT
+       python3 scripts/tag_head_suite.py vX.Y.Z COMMIT --catalog CATALOG
 
-   It makes a fresh clone of this repository with none of its tags, makes the annotated tag vX.Y.Z on COMMIT in
+   It refuses a release line's tree without `--catalog`, and hands CATALOG to every test file; `test_G9_24` reads
+   there that the tool's version, the changelog's top heading, the manifest and the catalog's entry name one
+   version. It makes a fresh clone of this repository with none of its tags, makes the annotated tag vX.Y.Z on COMMIT in
    that clone only, and checks the tag out. It then runs every test file to its end, each in its own process, and
    then the gate (`tests/test_strand.py`). Go on only when its last line starts with `ok: the whole suite passed`.
    A line `STOP:` names what failed and the clone it kept to read. Nothing was tagged or pushed.

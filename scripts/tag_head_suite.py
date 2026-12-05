@@ -2,12 +2,17 @@
 """The suite with the tag at its head, before the tag is pushed (row R219, codon G9.19; the family's rule of
 2026-11-26).
 
-    python3 scripts/tag_head_suite.py vX.Y.Z [COMMIT] [--source REPO]
+    python3 scripts/tag_head_suite.py vX.Y.Z [COMMIT] [--source REPO] [--catalog FILE]
 
 Makes a fresh clone of REPO (default: the repository this script is in), with none of its tags; makes the
 annotated tag vX.Y.Z on COMMIT (default: REPO's HEAD) in that clone only; checks the tag out, so the clone's head is
 that tag; then runs every test file to its end, each in its own process as CI does (its own "Ran N tests" and "OK"
 lines), and then the gate, tests/test_strand.py, whose own last line must say "gate: passed: ".
+
+A release line's tree (it carries .claude-plugin/plugin.json) is tagged only with --catalog FILE: the family
+catalog as read where it is kept, before the tag (row R247). Each test file is handed it as MINIONS_CATALOG, and
+test_G9_24 reads there that this skill's entry pins this version's tag and the commit tagged. Without a release
+line's manifest no catalog is read, and none is handed on.
 
 Exit 0 and a last line "ok: ..." only when all of it passed: then, and only then, the tag is made by hand where it
 is pushed from, and pushed. Exit 1 and a line "STOP: ..." otherwise; the clone is kept and named, to read.
@@ -38,10 +43,13 @@ class Stop(Exception):
     pass
 
 
-def run_file(clone, name):
+def run_file(clone, name, catalog=""):
     """One test file to its end, in its own process; passed only with its own exit 0, Ran and OK lines."""
+    env = {k: v for k, v in os.environ.items() if k != "MINIONS_CATALOG"}  # never one handed down by chance
+    if catalog:
+        env["MINIONS_CATALOG"] = catalog
     p = subprocess.run([sys.executable, os.path.join("tests", name), "-v"], cwd=clone, stdout=subprocess.PIPE,
-                       stderr=subprocess.STDOUT, text=True, timeout=3600)
+                       stderr=subprocess.STDOUT, text=True, timeout=3600, env=env)
     out = p.stdout
     with open(os.path.join(clone, f".tag-head-{name}.log"), "w", encoding="utf-8") as f:
         f.write(out)
@@ -57,12 +65,16 @@ def main(argv):
     ap.add_argument("tag")
     ap.add_argument("commit", nargs="?", default="HEAD")
     ap.add_argument("--source", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    ap.add_argument("--catalog", default="", help="the family catalog's file, read where it is kept, before the tag")
     a = ap.parse_args(argv)
     if not TAG.fullmatch(a.tag):
         ap.error(f"{a.tag!r} is not a version tag vX.Y.Z")
     tag, source = a.tag, a.source
+    catalog = os.path.abspath(a.catalog) if a.catalog else ""
     try:
         commit = git("rev-parse", "--verify", a.commit + "^{commit}", cwd=source)
+        if catalog and not os.path.isfile(catalog):
+            raise Stop(f"the family catalog's file {catalog} is not there to read")
     except Stop as e:
         print(f"STOP: {e}")
         return 1
@@ -84,8 +96,17 @@ def main(argv):
                        if n.startswith("test_") and n.endswith(".py"))
         if GATE not in names:
             raise Stop(f"tests/{GATE}, the gate, is not in the tree at {tag}")
+        release_line = os.path.lexists(os.path.join(clone, ".claude-plugin", "plugin.json"))
+        if release_line and not catalog:
+            raise Stop(f"the tree at {tag} is a release line's (it carries .claude-plugin/plugin.json): name the family "
+                       "catalog, read where it is kept, with --catalog FILE")
+        if catalog and not release_line:
+            raise Stop(f"--catalog names a family catalog, but the tree at {tag} carries no .claude-plugin/plugin.json: "
+                       "only a release line is tagged with one")
+        if catalog:
+            print(f"the family catalog handed to every test file: {catalog}")
         for name in [n for n in names if n != GATE] + [GATE]:
-            out = run_file(clone, name)
+            out = run_file(clone, name, catalog)
             print(f"ok tests/{name}: {RAN.search(out).group(0).strip()}")
         last = (out.rstrip("\n").splitlines() or [""])[-1]
         if not last.startswith("gate: passed: "):

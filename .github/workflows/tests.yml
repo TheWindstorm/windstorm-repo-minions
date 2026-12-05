@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.10", "3.11", "3.12", "3.13"]
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,6 +33,24 @@ jobs:
           for t in tests/test_*.py; do
             log="$RUNNER_TEMP/$(basename "$t").log"
             python "$t" -v 2>&1 | tee "$log" || exit 1
+            grep -qE '^Ran [0-9]+ tests? in ' "$log" && grep -qE '^OK( \(.*\))?$' "$log" || { echo "::error::$t ended without its runner's summary: a run that ends early is not a pass"; exit 1; }
+          done
+          tail -n 1 "$RUNNER_TEMP/test_strand.py.log" | grep -qE '^gate: passed: ' || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
+  # Row R248: the suite on GitHub's Ubuntu 26.04 image, named by its image and never by latest, with that image's
+  # own python3 (no setup-python): the Python a person on Ubuntu 26.04 runs the tool with. Its gh is only read.
+  ubuntu-26-04:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -o pipefail
+          py=$(command -v python3) || { echo "::error::this image has no python3"; exit 1; }
+          [ "$py" = /usr/bin/python3 ] || { echo "::error::python3 is $py, not the system's own /usr/bin/python3"; exit 1; }
+          python3 -c "import platform, sys; print(sys.executable, sys.version.split()[0], platform.freedesktop_os_release().get('PRETTY_NAME'))"
+          { gh --version | head -n 1; dpkg-query -W -f='gh package ${Version}\n' gh; } || echo "gh: not on this image"
+          for t in tests/test_*.py; do
+            log="$RUNNER_TEMP/$(basename "$t").log"
+            python3 "$t" -v 2>&1 | tee "$log" || exit 1
             grep -qE '^Ran [0-9]+ tests? in ' "$log" && grep -qE '^OK( \(.*\))?$' "$log" || { echo "::error::$t ended without its runner's summary: a run that ends early is not a pass"; exit 1; }
           done
           tail -n 1 "$RUNNER_TEMP/test_strand.py.log" | grep -qE '^gate: passed: ' || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
@@ -160,3 +178,28 @@ jobs:
             echo "::error::this runner's gh has no 'skill' command, so the Agent Skills validator did not run (rule: it is a gate, never a warning)"
             exit 1
           fi
+  # The family's Windows rule (2026-12-03): the suite on GitHub's own Windows runner, Windows' own Python, native (not WSL),
+  # a stock Windows every run. The image is named (windows-2025), never "latest". The step runs in Git for Windows'
+  # bash only to keep R169's reading of each file's own "Ran" and "OK" lines; every test runs in Windows' Python.
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - shell: bash
+        run: |
+          set -o pipefail
+          # Row R239: the suite's temporary folder under the runner's own temp, never under the account's home.
+          suite="$RUNNER_TEMP/suite"; mkdir -p "$suite"; export TMPDIR="$suite" TEMP="$suite" TMP="$suite"
+          python -c "import os, platform, sys, tempfile; print(sys.executable, sys.version.split()[0], platform.platform(), os.name, tempfile.gettempdir())"
+          # Every file runs, even after one is red, so one run shows all that breaks on Windows; the job is red if any is.
+          red=0
+          for t in tests/test_*.py; do
+            log="$RUNNER_TEMP/$(basename "$t").log"
+            python "$t" -v 2>&1 | tee "$log" || { echo "::error::$t exited non-zero"; red=1; }
+            grep -qE '^Ran [0-9]+ tests? in ' "$log" && grep -qE '^OK( \(.*\))?$' "$log" || { echo "::error::$t ended without its runner's summary and OK: a run that ends early is not a pass"; red=1; }
+          done
+          tail -n 1 "$RUNNER_TEMP/test_strand.py.log" | grep -qE '^gate: passed: ' || { echo "::error::the gate's own last line is not there: it did not run to its end"; red=1; }
+          exit $red
