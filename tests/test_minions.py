@@ -3681,6 +3681,129 @@ class G9Version(unittest.TestCase):
             self.assertTrue(version_places.heading_names(status.group(1), M.VERSION),
                             "README: the status heading names the version its install lines install")
 
+    def test_G9_24_the_plugin_list_shows_the_version(self):
+        # R247 (seen 2026-12-03 on a fresh Ubuntu 26.04 desktop: with no manifest, Claude Code's plugin list named the
+        # version as a commit's first 12 characters). A release line (its README carries install lines) carries
+        # .claude-plugin/plugin.json naming this skill and the tool's version; main carries none. The tool's VERSION,
+        # the changelog's top heading, the manifest and the family catalog's entry name one version.
+        # Which line this tree is, from its branch: main's README is pinned to the last tag, so the text cannot tell.
+        # The tag-head suite hands the catalog (below) only on the tag road, which is a release line's.
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        catalog = os.environ.get("MINIONS_CATALOG", "")
+        branch = subprocess.run(["git", "symbolic-ref", "-q", "--short", "HEAD"], cwd=root, capture_output=True,
+                                text=True).stdout.strip()
+        line = version_places.line_of(catalog, os.environ.get("GITHUB_BASE_REF", ""),
+                                      os.environ.get("GITHUB_REF_NAME", ""), branch)
+        path = os.path.join(root, *version_places.MANIFEST.split("/"))
+        text = None
+        if os.path.lexists(path):
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+        if line or text is not None:  # a line not known (a bare checkout) still has its manifest read, if it has one
+            self.assertEqual(version_places.manifest_faults(text, M.VERSION, line != "main"), [])
+        with open(os.path.join(root, "CHANGELOG.md"), encoding="utf-8") as f:
+            top = next(x for x in f if x.startswith("## "))[3:].strip()
+        if line == "release" or text is not None:
+            self.assertEqual(top.split()[0], M.VERSION, "a release line: the changelog's top heading names its version")
+        # The family catalog's entry, read where it is kept before the tag: the release steps hand its file to the
+        # tag-head suite, which names it here. A tree tested without it (CI, a person's run) does not read it.
+        if catalog:
+            with open(catalog, encoding="utf-8") as f:
+                cat_text = f.read()
+            head = subprocess.run(["git", "rev-parse", "HEAD^{commit}"], cwd=root, capture_output=True, text=True)
+            self.assertEqual(head.returncode, 0, "the commit at this tree's head could not be read")
+            self.assertEqual(version_places.catalog_faults(cat_text, M.VERSION, head.stdout.strip()), [])
+        # Each reader refuses each fault: planted, never the real files.
+        good = json.dumps({"name": version_places.PLUGIN_NAME, "version": "9.9.9"})
+        for name, txt, rel, want in (
+                ("main, none", None, False, ""), ("main, one", good, False, "main carries no manifest"),
+                ("release, right", good, True, ""), ("release, none", None, True, "a release line carries"),
+                ("another version", good.replace("9.9.9", "9.9.10"), True, "names version '9.9.10'"),
+                ("another name", good.replace("windstorm-repo-minions", "repo-minions"), True, "names the plugin"),
+                ("no version", json.dumps({"name": version_places.PLUGIN_NAME}), True, "names version None"),
+                ("not json", "{", True, "not JSON"), ("a list", "[]", True, "not one JSON object")):
+            with self.subTest("manifest: " + name):
+                got = version_places.manifest_faults(txt, "9.9.9", rel)
+                self.assertEqual(got, []) if not want else self.assertTrue(got and want in got[0], got)
+        for args, want in ((("cat.json", "", "", ""), "release"), (("", "release-9.9.9", "1/merge", ""), "release"),
+                           (("", "main", "1/merge", "release-9.9.9"), "main"), (("", "", "main", ""), "main"),
+                           (("", "", "release-sync-3", ""), "main"), (("", "", "", "release-9.9.9"), "release"),
+                           (("", "", "", "r247"), "main"), (("", "", "", ""), "")):
+            with self.subTest("line: " + repr(args)):
+                self.assertEqual(version_places.line_of(*args), want)
+        sha = "94ef23916cd98ff5e04ffb39ec3a4b5abb16c43e"
+
+        def cat(*entries):
+            return json.dumps({"name": "thewindstorm", "plugins": [{"name": "another", "source": "./x"}, *entries]})
+        entry = {"name": version_places.PLUGIN_NAME, "source": {
+            "source": "url", "url": "https://github.com/TheWindstorm/windstorm-repo-minions.git", "ref": "v9.9.9",
+            "sha": sha}}
+        no_sha = {**entry, "source": {k: v for k, v in entry["source"].items() if k != "sha"}}
+        for name, txt, want in (
+                ("right", cat(entry), ""), ("no commit named", cat(no_sha), ""),
+                ("the last version's tag", cat({**entry, "source": {**entry["source"], "ref": "v9.9.8"}}), "pins 'v9.9.8'"),
+                ("another commit", cat({**entry, "source": {**entry["source"], "sha": "0" * 40}}), "pins commit"),
+                ("another repository", cat({**entry, "source": {**entry["source"], "url": "https://github.com/a/b"}}),
+                 "not this repository"),
+                ("no entry", cat(), "0 entries"), ("two entries", cat(entry, entry), "2 entries"),
+                ("no source", cat({"name": version_places.PLUGIN_NAME}), "no source"),
+                ("not json", "{", "not JSON"), ("no list", "{}", "no list of plugins")):
+            with self.subTest("catalog: " + name):
+                got = version_places.catalog_faults(txt, "9.9.9", sha)
+                self.assertEqual(got, []) if not want else self.assertTrue(got and want in got[0], got)
+        # The tag road hands the catalog on: the tag-head suite tags a release line's tree only with --catalog FILE,
+        # hands each test file that file as MINIONS_CATALOG, and hands none to a tree that is not a release line's.
+        script = os.path.join(root, "scripts", "tag_head_suite.py")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "MINIONS_CATALOG"}
+        env.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+        with tempfile.TemporaryDirectory() as d:
+            run = lambda *a: subprocess.run(a, cwd=d, env=env, capture_output=True, text=True)
+            os.mkdir(os.path.join(d, "tests"))
+            seen = os.path.join(d, "..", os.path.basename(d) + "-seen")
+            with open(os.path.join(d, "tests", "test_strand.py"), "w", encoding="utf-8") as f:
+                f.write("import os, sys\n"
+                        f"open({seen!r}, 'w').write(os.environ.get('MINIONS_CATALOG', '-'))\n"
+                        "print('Ran 1 test in 0.0s'); print('OK'); print('gate: passed: 1 test(s)')\n")
+            cat_file = os.path.join(d, "..", os.path.basename(d) + "-catalog.json")
+            with open(cat_file, "w", encoding="utf-8") as f:
+                f.write("{}")
+
+            def road(args, code, said, handed):
+                if os.path.exists(seen):
+                    os.remove(seen)
+                r = run(sys.executable, script, "v9.9.9", "--source", d, *args)
+                for kept in re.findall(r"outside the clone (\S+), which is kept", r.stdout):
+                    shutil.rmtree(kept, ignore_errors=True)
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+                self.assertIn(said, r.stdout)
+                if handed is None:
+                    self.assertFalse(os.path.exists(seen), "a stop runs no test file")
+                else:
+                    self.assertEqual(_read(seen), handed)
+            try:
+                run("git", "init", "-q"); run("git", "add", "."); run("git", "commit", "-qm", "main-like")
+                for name, args, code, said, handed in (
+                        ("not a release line, no catalog", [], 0, "ok: the whole suite passed", "-"),
+                        ("not a release line, a catalog", ["--catalog", cat_file], 1, "only a release line", None)):
+                    with self.subTest("tag road: " + name):
+                        road(args, code, said, handed)
+                os.mkdir(os.path.join(d, ".claude-plugin"))
+                with open(os.path.join(d, ".claude-plugin", "plugin.json"), "w", encoding="utf-8") as f:
+                    f.write("{}")
+                run("git", "add", "."); run("git", "commit", "-qm", "release-like")
+                for name, args, code, said, handed in (
+                        ("a release line, no catalog", [], 1, "--catalog FILE", None),
+                        ("a release line, a catalog not there", ["--catalog", cat_file + "x"], 1, "not there", None),
+                        ("a release line, a catalog", ["--catalog", cat_file], 0, "ok: the whole suite passed",
+                         os.path.abspath(cat_file))):
+                    with self.subTest("tag road: " + name):
+                        road(args, code, said, handed)
+            finally:
+                for p in (seen, cat_file):
+                    if os.path.exists(p):
+                        os.remove(p)
+
 
 class G5(unittest.TestCase):
     def test_G5_20_no_line_says_the_hook_holds_without_its_caveat(self):

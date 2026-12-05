@@ -6,6 +6,7 @@ Every `git clone` in a text has one of three answers, never a fourth: this repos
 checked; the letter case of the host, the owner and the name is ignored, as GitHub ignores it), or an address in
 OTHERS (another party's repository a text may name), or NOT READ, and a test fails naming its line. No clone is
 skipped because the reader could not read it."""
+import json
 import re
 
 OWNER_NAME = "thewindstorm/windstorm-repo-minions"
@@ -61,3 +62,69 @@ def heading_names(heading: str, version: str) -> bool:
     """Whether a status heading names exactly this version, and no other version that starts with it."""
     # R194: no digit, letter, dot, plus or hyphen after it, so 0.1.0-rc1, 0.1.0+local and 0.1.0rc1 are not 0.1.0
     return re.match(rf"{re.escape(version)}(?![0-9A-Za-z.+-])", heading) is not None
+
+
+# R247: the plugin list's version. The name this skill has in the family catalog, and its manifest's own path.
+PLUGIN_NAME = "windstorm-repo-minions"
+MANIFEST = ".claude-plugin/plugin.json"
+
+
+def manifest_faults(text, version: str, release_line: bool) -> list[str]:
+    """What is wrong with the plugin manifest of a tree, as words; none when right. A release line (its README carries
+    install lines) carries one, naming this skill and the tool's version; main carries none. text is None when the
+    file is not there."""
+    if not release_line:
+        return [] if text is None else [f"{MANIFEST}: main carries no manifest, only a release line does"]
+    if text is None:
+        return [f"{MANIFEST}: a release line carries the manifest, so Claude Code's plugin list shows its version"]
+    try:
+        got = json.loads(text)
+    except ValueError:
+        return [f"{MANIFEST}: not JSON"]
+    if not isinstance(got, dict):
+        return [f"{MANIFEST}: not one JSON object"]
+    out = []
+    if got.get("name") != PLUGIN_NAME:
+        out.append(f"{MANIFEST}: names the plugin {got.get('name')!r}, the family catalog {PLUGIN_NAME!r}")
+    if got.get("version") != version:
+        out.append(f"{MANIFEST}: names version {got.get('version')!r}, the tool {version!r}")
+    return out
+
+
+def catalog_faults(text, version: str, commit: str = "") -> list[str]:
+    """What is wrong with this skill's entry in the family catalog (its marketplace.json, as read where it is kept),
+    as words; none when right. The entry is named PLUGIN_NAME, comes from this repository, and pins the tag of this
+    version (and, where it names a commit, the commit the tag names)."""
+    try:
+        got = json.loads(text)
+    except ValueError:
+        return ["the family catalog: not JSON"]
+    plugins = got.get("plugins") if isinstance(got, dict) else None
+    if not isinstance(plugins, list):
+        return ["the family catalog: no list of plugins"]
+    mine = [p for p in plugins if isinstance(p, dict) and p.get("name") == PLUGIN_NAME]
+    if len(mine) != 1:
+        return [f"the family catalog: {len(mine)} entries named {PLUGIN_NAME}, never other than one"]
+    src = mine[0].get("source")
+    if not isinstance(src, dict):
+        return [f"the family catalog: the entry {PLUGIN_NAME} has no source to read"]
+    out = []
+    if _plain(str(src.get("url", ""))) not in OURS:
+        out.append(f"the family catalog: the entry {PLUGIN_NAME} comes from {src.get('url')!r}, not this repository")
+    if src.get("ref") != f"v{version}":
+        out.append(f"the family catalog: the entry {PLUGIN_NAME} pins {src.get('ref')!r}, the tool is v{version}")
+    if commit and "sha" in src and src.get("sha") != commit:
+        out.append(f"the family catalog: the entry {PLUGIN_NAME} pins commit {src.get('sha')!r}, the tag names {commit}")
+    return out
+
+
+def line_of(catalog: str, base_ref: str, ref_name: str, branch: str) -> str:
+    """"release" or "main" (every branch that is not a release line goes into main), or "" when not known: a bare
+    checkout with no branch, outside CI and the tag road. The tag road (the catalog handed in) is a release line's; in
+    CI a pull request is the line it goes into, a push its own branch; else the checkout's own branch."""
+    if catalog:
+        return "release"
+    name = base_ref or ref_name or branch
+    if not name:
+        return ""
+    return "release" if re.fullmatch(r"release-[0-9]+\.[0-9]+\.[0-9]+", name) else "main"
