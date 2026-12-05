@@ -330,10 +330,60 @@ def _marks_moved(x, src: tuple[str, str], dst: tuple[str, str]):
     return x
 
 
+def quiet_stream(out) -> None:
+    """R252 (G8.36): whoever read this stream stopped reading. From here it writes to the null device (its file is
+    pointed there), so neither a later line nor Python's own flush at exit meets the closed pipe again."""
+    try:
+        fd = os.open(os.devnull, os.O_WRONLY)
+    except OSError:
+        return
+    try:
+        os.dup2(fd, out.fileno())
+    except (OSError, ValueError, AttributeError):
+        pass
+    finally:
+        os.close(fd)
+
+
+def reader_stopped(e: OSError) -> bool:
+    """R252 (G8.36): whether a write's error says that whoever read the output stopped reading. Linux and macOS say so
+    with a broken pipe (EPIPE), Windows with OSError [Errno 22] (EINVAL, seen in this repository's CI). Any other
+    error, a full disk under output sent to a file among them, is not a reader that stopped, and is raised as before."""
+    return isinstance(e, BrokenPipeError) or e.errno in (errno.EPIPE, errno.EINVAL)
+
+
+def write_line(line: str, out) -> bool:
+    """R252 (G8.36): one line printed; False when the reader has stopped reading. The command goes on to its own end
+    and its own exit code; only the printing stops."""
+    try:
+        print(line, file=out, flush=True)
+        return True
+    except OSError as e:
+        if not reader_stopped(e):
+            raise
+        quiet_stream(out)
+        return False
+
+
 def say_lines(text: str, out) -> None:
     """Rule 31: a line printed outside a Report (main's own last words), rendered the same way."""
     for line in render(text):
-        print(line, file=out, flush=True)
+        if not write_line(line, out):
+            return
+
+
+def end_output() -> None:
+    """R252 (G8.36): Python flushes the output once more as it exits, after the command's code is chosen; to a reader
+    that stopped, that flush printed a traceback and changed the code to 120. It is done here first, in a catch."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except OSError as e:
+            if not reader_stopped(e):
+                raise
+            quiet_stream(stream)
+        except (ValueError, AttributeError):  # closed, or not a stream at all
+            pass
 
 
 class Report:
@@ -389,16 +439,10 @@ class Report:
         self.lines.append(line)
         if self.out_closed:
             return
-        try:
-            print(line, file=self.out, flush=True)
-        except BrokenPipeError:
+        if not write_line(line, self.out):
             # G8.13: whoever read the output stopped reading (`| head`, seen). The command still finishes its work
-            # and its exit code; it stops printing, and never dies half-done with a traceback.
+            # and its exit code; it stops printing, and never dies half-done with a traceback (R252: on every system).
             self.out_closed = True
-            try:
-                os.dup2(os.open(os.devnull, os.O_WRONLY), self.out.fileno())
-            except (OSError, ValueError, AttributeError):
-                pass
 
     def ok(self, text: str) -> None:
         self._put("ok", text)
@@ -851,10 +895,15 @@ class Host:
         return sys.stdin.isatty()
 
     def read_enter(self) -> bool:
-        """G7.15: the person presses Enter in their own terminal; False when nothing can be read (no key, closed)."""
+        """G7.15: the person presses Enter in their own terminal. False only for no answer: the input ended, or it is
+        closed or not there. R242: whatever bytes come before Enter, Enter is Enter (main() makes standard input
+        forgiving before it is read), so an error of decoding is never taken for "no Enter"."""
+        stdin = sys.stdin
+        if stdin is None or stdin.closed:
+            return False
         try:
-            return sys.stdin.readline() != ""
-        except (OSError, ValueError):
+            return stdin.readline() != ""
+        except OSError:  # the terminal went away while it waited
             return False
 
     def sudo_validate(self) -> int:
@@ -3098,8 +3147,13 @@ class Quiet:
         if keep:
             if head:
                 say_lines(head, self.real)
-            self.real.write("".join(self.buf))
-            self.real.flush()
+            try:
+                self.real.write("".join(self.buf))
+                self.real.flush()
+            except OSError as e:  # R252: the reader stopped; the command goes on to its own code
+                if not reader_stopped(e):
+                    raise
+                quiet_stream(self.real)
         self.buf = []
 
     def __getattr__(self, name):
@@ -10160,12 +10214,26 @@ def umask_floor() -> int:
     return given | 0o022
 
 
+def stdin_forgiving() -> None:
+    """R242: standard input is read with errors="replace" on every system: a byte that is not of its code page (a
+    key in another code page, a paste) becomes a replacement mark, never an error, so Enter after it is still Enter.
+    Nothing to do where there is no standard input, or where it cannot be changed."""
+    change = getattr(sys.stdin, "reconfigure", None)
+    if change is None:
+        return
+    try:
+        change(errors="replace")
+    except (OSError, ValueError):  # closed, or a stream that keeps its own errors
+        pass
+
+
 def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: GitHub | None = None) -> int:
     """G8.3's table: the command's own code (0, 2, 3, 4); 64 typed wrong; 1 the tool failed; 130 interrupted."""
     a = parser().parse_args(argv)
     host = host or Host()
     out = out or sys.stdout
-    umask_floor()
+    umask_floor()  # R134: before anything else
+    stdin_forgiving()  # R242: next, before anything is read from standard input
     host.own_step = ""  # R233: no step of this command yet
     if sys.version_info < PYTHON_FLOOR:  # R95: before any step, so nothing is made that this Python cannot finish
         say_lines(python_floor_line(sys.version_info), out)
@@ -10217,5 +10285,23 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
         return EXIT_FAILED
 
 
+def null_for_closed_streams() -> None:
+    """R252: a stream closed before the run (`>&-`) starts as None in Python, and a write to None is no OSError. It
+    gets a writer on the null device before the first line: its words are dropped and the command keeps its own code.
+    The null device also takes the closed descriptor, so a program the tool starts gets it there."""
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            try:
+                setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+            except OSError:
+                pass
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    null_for_closed_streams()
+    try:
+        _code = main()
+    except SystemExit as _e:  # argparse's own exits (--help, typed wrong): their code, after the same flush
+        _code = _e.code
+    end_output()  # R252: Python's own flush at exit never meets a reader that stopped
+    sys.exit(_code)

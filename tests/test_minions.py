@@ -8454,6 +8454,54 @@ class P1a(unittest.TestCase):
         self.assertEqual(M.uninstall(None, everything=True, host=host, gh=gh, out=out, interactive=False), M.EXIT_NEED)
         self.assertIn(f"run `python3 -I {M.tool_path()} uninstall --all` there", out.getvalue().splitlines()[-1])
 
+    def test_G7_22_a_byte_that_is_not_utf8_before_enter_still_lets_setup_go_on(self):
+        # Row R242: Enter was read strictly as UTF-8, and a decode error was taken for "no Enter was read": a person
+        # whose terminal sent one byte that is not UTF-8 before Enter (a key in another code page, a paste) pressed
+        # Enter and was told no Enter was read. Now: main(), right after the umask, makes its standard input forgiving, and
+        # only no answer (the end of the input, or an input that is closed or not there) is "no Enter". A real child,
+        # its standard input a real pipe, read strictly as UTF-8 (as Python opens it under a UTF-8 locale such as
+        # en_US.UTF-8); the tool runs through main(), with this file's stand-in computer and GitHub, and the real
+        # Host.read_enter.
+        code = (
+            "import functools, io, sys\n"
+            "sys.stdin = io.TextIOWrapper(sys.stdin.buffer, encoding='utf-8', errors='strict')\n"
+            "sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace', line_buffering=True)\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "import test_minions as T\n"
+            "M = T.M\n"
+            "host, sha = T.setup_host()\n"
+            "T.fresh_look(host)\n"
+            "host.read_enter = functools.partial(M.Host.read_enter, host)\n"
+            "M.setup = functools.partial(M.setup, gh=T.setup_gh(sha))\n"
+            "print('main returned', M.main(['setup', T.REPO], host=host))\n")
+
+        def run(given):
+            p = subprocess.run([sys.executable, "-I", "-X", "utf8=0", "-c", code, os.path.join(ROOT, "tests")],
+                               input=given, capture_output=True, timeout=120, env=dict(os.environ))
+            return p.returncode, p.stdout.decode("utf-8", "replace").splitlines(), p.stderr.decode("utf-8", "replace")
+
+        rc, lines, err = run(b"\xff\n")  # 0xff is never a byte of UTF-8
+        self.assertEqual(rc, 0, err)
+        self.assertTrue([x for x in lines if x.startswith("need you: read the lines above, then press Enter here")],
+                        lines)
+        self.assertIn("ok you read the lines and pressed Enter", lines)
+        self.assertFalse([x for x in lines if "no Enter was read" in x], lines)
+        self.assertEqual(lines[-1], f"main returned {M.EXIT_OK}", lines)
+        # No answer stays no Enter: the input ends with nothing in it; nothing is changed.
+        rc, lines, err = run(b"")
+        self.assertEqual(rc, 0, err)
+        self.assertTrue([x for x in lines if x.startswith("stop no Enter was read: nothing was changed")], lines)
+        self.assertNotIn("ok you read the lines and pressed Enter", lines)
+        self.assertEqual(lines[-1], f"main returned {M.EXIT_STOP}", lines)
+        # Host.read_enter: no answer is False (input closed, or not there); a decode error is not taken for one.
+        strict = io.TextIOWrapper(io.BytesIO(b"\xff\n"), encoding="utf-8", errors="strict")
+        with mock.patch.object(M.sys, "stdin", strict), self.assertRaises(UnicodeDecodeError):
+            M.Host().read_enter()
+        strict.close()
+        for gone in (strict, None):
+            with mock.patch.object(M.sys, "stdin", gone):
+                self.assertFalse(M.Host().read_enter())
+
     def test_G8_20_a_printed_command_line_quotes_every_path_a_folder_with_a_space(self):
         # R175 (2026-11-24): every path in a printed command line is quoted for the shell, so
         # a copy of the tool in a folder with a space in its name is one argument when the line is pasted as printed.
@@ -9383,6 +9431,118 @@ class G8Words(unittest.TestCase):
                             f"python3 -I {script} look not-a-name 2>&1 | head -c 0"],
                            capture_output=True, text=True, timeout=60)
         self.assertNotIn("Traceback", r.stdout + r.stderr)
+
+    def test_G8_36_a_line_printed_to_a_reader_that_stopped_never_ends_in_a_traceback(self):
+        # Row R252, seen 2026-12-05 through the command: `look OWNER/REPO | head -c 0` ended in a
+        # BrokenPipeError traceback and exit 120, where a stop promises exit 2. Each kind of line, run as a person
+        # runs the command, goes to a reader that stopped before the first line (the read end of the pipe is closed
+        # before the command starts): the command ends with that line's own code, no traceback, at most one line on
+        # stderr. The same command to a reader that reads shows the case prints the kind of line it is named for.
+        script = os.path.join(ROOT, "scripts", "minions.py")
+        floor = ("import runpy, sys; sys.version_info = (3, 9, 25, 'final', 0); sys.argv = sys.argv[1:]; "
+                 "runpy.run_path(sys.argv[0], run_name='__main__')")  # the tool's own file, below its Python floor
+        cases = (("a stop", [script, "look", M.PLACEHOLDER], M.EXIT_STOP, "stop "),
+                 ("a need-you", [script, "look", "o/n"], M.EXIT_NEED, "need you: "),
+                 ("a success", [script, "restore"], M.EXIT_OK, "ok "),
+                 ("the help", [script, "--help"], M.EXIT_OK, "usage: "),  # argparse's own, flushed only at exit
+                 ("the floor", ["-c", floor, script, "look", "o/n"], M.EXIT_STOP, "stop this tool needs Python 3.10"))
+        with tempfile.TemporaryDirectory(dir=TMP) as home:
+            os.chmod(home, 0o700)
+            own = os.path.join(home, "bin")  # this test's own gh: a login it cannot use, so look asks for one
+            os.mkdir(own)
+            with open(os.path.join(own, "gh"), "w", encoding="utf-8") as f:
+                f.write('#!/bin/sh\nif [ "$1 $2" = "auth token" ]; then echo made-up-value; exit 0; fi\nexit 4\n')
+            os.chmod(os.path.join(own, "gh"), 0o755)
+            env = dict(os.environ, HOME=home, PATH=own + os.pathsep + os.environ["PATH"])
+            for name, argv, want, first in cases:
+                with self.subTest(name):
+                    read = subprocess.run([sys.executable, "-I", *argv], capture_output=True, text=True, env=env,
+                                          cwd=home, timeout=120)
+                    self.assertEqual(read.returncode, want, read.stdout + read.stderr)
+                    self.assertTrue(read.stdout.startswith(first), read.stdout)
+                    r, w = os.pipe()
+                    os.close(r)  # the reader stopped before the first line
+                    try:
+                        p = subprocess.run([sys.executable, "-I", *argv], stdout=w, stderr=subprocess.PIPE, env=env,
+                                           cwd=home, timeout=120)
+                    finally:
+                        os.close(w)
+                    err = p.stderr.decode("utf-8", "replace")
+                    self.assertNotIn("Traceback", err)
+                    self.assertLessEqual(len(err.splitlines()), 1, err)
+                    self.assertEqual(p.returncode, want, err)
+                for closed in ((1,), (1, 2)):  # closed before the run (`>&-`, `>&- 2>&-`): Python starts with it None
+                    with self.subTest(name, closed=closed):
+                        p = subprocess.run([sys.executable, "-I", *argv], stdin=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL if 2 in closed else subprocess.PIPE, env=env,
+                                           cwd=home, timeout=120, preexec_fn=lambda c=closed: [os.close(fd) for fd in c])
+                        err = (p.stderr or b"").decode("utf-8", "replace")
+                        self.assertNotIn("Traceback", err)
+                        self.assertLessEqual(len(err.splitlines()), 1, err)
+                        self.assertEqual(p.returncode, want, err)
+            # A person's step comes back to a stream closed before the run: the round after it prints through the held
+            # round's writer (R208 (k)), which wrote to the closed stream itself and ended in "the tool itself failed",
+            # exit 1, where the stop promises 2 (seen 2026-12-05, doctor's admin ask, here and in v0.1.1). Here sudo is
+            # asked and nothing is typed (this test's own sudo, which takes nothing), so doctor ends on its own stop.
+            os.makedirs(os.path.join(home, ".minions"), mode=0o700, exist_ok=True)
+            rec = os.path.join(home, ".minions", "minions.json")
+            with open(rec, "w", encoding="utf-8") as f:
+                json.dump({"runners": {"o/n": {"name": "a-runner"}}}, f)
+            os.chmod(rec, 0o600)
+            with open(os.path.join(own, "sudo"), "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\nexit 1\n")
+            os.chmod(os.path.join(own, "sudo"), 0o755)
+            import pty
+            for closed in ((), (1,), (1, 2)):
+                with self.subTest("doctor's admin ask, at a terminal", closed=closed):
+                    lead, tty = pty.openpty()  # the person's own terminal on standard input: the ask is made
+                    try:
+                        p = subprocess.run([sys.executable, "-I", script, "doctor"], stdin=tty,
+                                           stdout=subprocess.PIPE if 1 not in closed else None,
+                                           stderr=subprocess.DEVNULL if 2 in closed else subprocess.PIPE, env=env,
+                                           cwd=home, timeout=120, preexec_fn=lambda c=closed: [os.close(fd) for fd in c])
+                    finally:
+                        os.close(tty)
+                        os.close(lead)
+                    err = (p.stderr or b"").decode("utf-8", "replace")
+                    if not closed:
+                        self.assertIn("stop sudo did not take the password", p.stdout.decode("utf-8", "replace"))
+                    self.assertNotIn("Traceback", err)
+                    self.assertLessEqual(len(err.splitlines()), 1, err)
+                    self.assertEqual(p.returncode, M.EXIT_STOP, err)
+        # Windows says a reader stopped with OSError [Errno 22], not a broken pipe (seen in this repository's CI):
+        # a report's line and a line outside one take it the same way, and the report keeps its own code.
+        import errno
+
+        class Stopped(io.StringIO):
+            def flush(self):
+                raise OSError(errno.EINVAL, "Invalid argument")
+
+        rep = M.Report(out=Stopped())
+        rep.ok("one")
+        rep.stop("two")
+        self.assertTrue(rep.out_closed)
+        self.assertEqual(rep.code(), M.EXIT_STOP)
+        M.say_lines("stop three", Stopped())
+        # Only a reader that stopped goes quiet. Any other error on a write (a full disk under output sent to a file)
+        # is raised as before, never taken for a reader that stopped: the command does not end with its own code
+        # as if every line had been printed.
+
+        class Full(io.StringIO):
+            def flush(self):
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+        with self.assertRaises(OSError):
+            M.say_lines("ok four", Full())
+        with self.assertRaises(OSError):
+            M.Report(out=Full()).ok("five")
+        quiet = M.Quiet(Full())
+        quiet.write("six\n")
+        with self.assertRaises(OSError):
+            quiet.settle(True)
+        from unittest import mock
+        with mock.patch.object(M.sys, "stdout", Full()), self.assertRaises(OSError):
+            M.end_output()
 
 
 class RuleTwo(unittest.TestCase):
