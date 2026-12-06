@@ -753,6 +753,75 @@ class G1(unittest.TestCase):
         self.assertTrue(any(x.startswith("ok jobs start here (last finished run") for x in lines), lines)
         self.assertNotIn(("DELETE", f"repos/{REPO}/git/refs/heads/BRANCH"), gh.calls)
 
+    def test_G1_30_the_start_test_says_only_what_it_did_with_its_run(self):
+        # R256 (seen 2026-12-06 on a stock Ubuntu 24.04 guest: GitHub made the start test's run 3 min 44 s after the
+        # push, after the tool had stopped waiting and deleted its branch, and the tool had printed that the run and
+        # the branch were deleted, read back gone).
+        branch = "minions-start-test-abc123"
+        # 1. No run seen, in the wait or at the one look after the branch is gone: no line says a run was deleted.
+        gh = StandIn([], overrides={("DELETE", f"repos/{REPO}/git/refs/heads/{branch}"): (204, None),
+                                    ("GET", f"repos/{REPO}/git/ref/heads/{branch}"): (404, {}),
+                                    ("GET", f"repos/{REPO}/actions/runs?branch={branch}&per_page=5"):
+                                    (200, {"workflow_runs": []})})
+        out = Out()
+        M.cleanup_start_test(gh, linux_host(), REPO, branch, None, M.Report(out))
+        said = out.getvalue().splitlines()
+        self.assertIn("ok start test: the branch is deleted, read back gone; no run was seen, so none was deleted",
+                      said)
+        self.assertFalse(any(re.search(r"\brun\b[^;]*\b(is|are) deleted|deleted run|the run and the branch", x)
+                             for x in said), said)
+        late = [x for x in said if x.startswith("warn start test: GitHub may still make a run of it later")]
+        self.assertEqual(len(late), 1, said)
+        for words in (f"on the deleted branch {branch}", "waits for a machine that never comes",
+                      "until GitHub ends it on its own after 24 hours (GitHub's documented limit for a job "
+                      "waiting for a self-hosted runner)", "this tool does not delete it",
+                      f"https://github.com/{REPO}/actions"):
+            self.assertIn(words, late[0])
+        self.assertLess(said.index("ok start test: the branch is deleted, read back gone; no run was seen, so none "
+                                   "was deleted"), said.index(late[0]))
+        self.assertNotIn(("DELETE", f"repos/{REPO}/actions/runs/None"), gh.calls)
+        # 2. A run found at that one look is taken away, and only then is a run said deleted; no late-run warning.
+        gh = StandIn([], overrides={("DELETE", f"repos/{REPO}/git/refs/heads/{branch}"): (204, None),
+                                    ("GET", f"repos/{REPO}/git/ref/heads/{branch}"): (404, {}),
+                                    ("GET", f"repos/{REPO}/actions/runs?branch={branch}&per_page=5"):
+                                    (200, {"workflow_runs": [{"id": 777}]}),
+                                    ("POST", f"repos/{REPO}/actions/runs/777/cancel"): (202, {}),
+                                    ("DELETE", f"repos/{REPO}/actions/runs/777"): (204, None),
+                                    ("GET", f"repos/{REPO}/actions/runs/777"): (404, {})})
+        out = Out()
+        M.cleanup_start_test(gh, linux_host(), REPO, branch, None, M.Report(out))
+        said = out.getvalue().splitlines()
+        self.assertIn("ok start test: the run and the branch are deleted, read back gone", said)
+        self.assertFalse(any("may still make a run" in x for x in said), said)
+        # 3. The run seen in the wait and deleted: as before, and no late-run warning.
+        gh = StandIn([], overrides={("GET", f"repos/{REPO}/actions/runs/555"): (404, {}),
+                                    ("DELETE", f"repos/{REPO}/actions/runs/555"): (204, None),
+                                    ("DELETE", f"repos/{REPO}/git/refs/heads/{branch}"): (204, None),
+                                    ("GET", f"repos/{REPO}/git/ref/heads/{branch}"): (404, {})})
+        out = Out()
+        M.cleanup_start_test(gh, linux_host(), REPO, branch, 555, M.Report(out))
+        said = out.getvalue().splitlines()
+        self.assertIn("ok start test: the run and the branch are deleted, read back gone", said)
+        self.assertFalse(any("may still make a run" in x for x in said), said)
+        # 4. No time is promised for the delete: the person's words (README, SKILL.md) and the tool's start-test
+        # words (look's yes, the start test, its cleanup, the commit GitHub shows) hold neither phrase.
+        with open(M.__file__, encoding="utf-8") as f:
+            tool = f.read()
+        yes = re.search(r"say yes to one start test:.*?--start-test", tool, re.S)
+        self.assertIsNotNone(yes)
+        places = {"README.md": _read(os.path.join(ROOT, "README.md")),
+                  "SKILL.md": _read(os.path.join(ROOT, "skills", "repo-minions", "SKILL.md")),
+                  "look's yes": yes.group(0),
+                  "start_test": inspect.getsource(M.start_test),
+                  "cleanup_start_test": inspect.getsource(M.cleanup_start_test),
+                  "late_run_words": inspect.getsource(M.late_run_words),
+                  "classify_run": inspect.getsource(M.classify_run)}
+        for name, text in places.items():
+            flat = " ".join(text.replace('"', " ").split())
+            for phrase in ("within minutes", "at once"):
+                self.assertFalse(phrase in flat, f"{name} promises a time for the delete: {phrase!r}")
+        self.assertIn("Repo Minions start test (temporary branch)", places["start_test"])
+
     def test_G1_5_look_names_the_secrets_a_job_could_read(self):
         sec = {"total_count": 2, "secrets": [{"name": "DEPLOY_KEY"}, {"name": "NPM_TOKEN"}]}
         env = {"total_count": 1, "environments": [{"name": "prod"}]}
@@ -12344,10 +12413,17 @@ def look(host=None, out=None):
     return 0
 
 @guard
-def move(host=None, out=None):  # a command that works for longer than several passes beside the watch
-    d = M.load_state(host)
+def move(host=None, out=None):  # a command that works for longer than several passes beside the watch: it holds
+    d = M.load_state(host)        # the lock until told (its go file), so no clock decides how many passes it covers
     open(extra[0], "w").close()  # it holds the lock now
-    time.sleep(float(extra[1]))
+    ceiling = float(os.environ.get("LOCK_HOLD_CEILING_S", "120"))  # its own bound, far under any job's timeout
+    end = time.monotonic() + ceiling
+    while not os.path.exists(extra[1]) and time.monotonic() < end:
+        time.sleep(0.02)
+    if not os.path.exists(extra[1]):  # never a hang and never a quiet pass: it ends non-zero and says why
+        sys.stderr.write(f"move holder: its go file never came within {ceiling:g} s\n")
+        sys.stderr.flush()
+        os._exit(4)
     d.setdefault("moves", {})["o/long"] = {"t": 1}
     M.save_state(host, d)
     ran["whole"] += 1
@@ -12519,9 +12595,13 @@ class G6Lock(unittest.TestCase):
         home = made_home()
         sd = os.path.join(home, ".minions")
         holding = os.path.join(TMP, f"holding-{os.getpid()}-{time.monotonic_ns()}")
-        mv = lock_writer("move", home, 1, 0, 1, holding, "1.5")
+        go = holding + ".go"
+        mv = lock_writer("move", home, 1, 0, 1, holding, go)
         wait_file(holding)
-        watch = lock_result(lock_writer("watch", home, M.SEEN_PASSES + 2, 0, 3))
+        try:  # the holder holds until the watch's passes have all been read (a fixed 1.5 s lost that race under load)
+            watch = lock_result(lock_writer("watch", home, M.SEEN_PASSES + 2, 0, 3))
+        finally:
+            open(go, "w").close()
         self.assertEqual(watch["whole"], 0)
         self.assertEqual(watch["codes"], {str(M.EXIT_OK): M.SEEN_PASSES - 1, str(M.EXIT_STOP): 3}, watch)
         last = watch["outs"][-1]
@@ -12529,7 +12609,10 @@ class G6Lock(unittest.TestCase):
         self.assertIn(f"this tool's move, process {mv.pid}", last)
         self.assertIn("Your way out: let that command end", last)
         self.assertEqual(M.held_passes(home_host(home)), M.SEEN_PASSES + 2)
-        self.assertEqual(lock_result(mv)["whole"], 1)
+        mv_out, _ = mv.communicate(timeout=300)
+        self.assertEqual(mv.returncode, 0, "the move holder ended non-zero: its go file never came within its own "
+                         "ceiling (its line is on standard error)")
+        self.assertEqual(json.loads(mv_out.strip().splitlines()[-1])["whole"], 1)
         after = lock_result(lock_writer("watch", home, 1, 0, 4))
         self.assertEqual((after["whole"], after["codes"]), (1, {"0": 1}))
         self.assertEqual(M.held_passes(home_host(home)), 0)
@@ -12592,7 +12675,19 @@ class G6Lock(unittest.TestCase):
             child = int(kids[0]) if kids else None
             time.sleep(0.02)
         self.assertIsNotNone(child, "the long child started")
+        # The child is the program only once it has run it: from its fork to that exec it is still a copy of the
+        # tool, holding the tool's own open lock until the exec closes it (the lock is not passed to what it runs).
+        # 3.10 in the gate's run, 2026-12-06: the tool killed in that window, and the lock read held.
+        running, end = b"", time.monotonic() + 10
+        while running != b"sleep\x0060\x00" and time.monotonic() < end:
+            try:
+                with open(f"/proc/{child}/cmdline", "rb") as f:
+                    running = f.read()
+            except OSError:
+                running = b""
+            time.sleep(0.02)
         try:
+            self.assertEqual(running, b"sleep\x0060\x00", "the long child runs sleep 60")
             p.kill()
             p.wait(10)
             close_pipes(p)
