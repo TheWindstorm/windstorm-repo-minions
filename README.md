@@ -75,7 +75,9 @@ The tool the skill runs is `scripts/minions.py`. It uses only Python's standard 
   `uninstall`, each in your own terminal);
 - a yes in words if your computer already serves something live (a website, a database, a container), or another
   computer;
-- a yes before the tool sends one test job that runs on no machine and is deleted at once;
+- a yes before the tool sends one test job that runs on no machine: its branch is deleted when the test ends, and
+  its run too once GitHub has made it (a run GitHub makes later can stay, waiting for a machine that never comes,
+  until GitHub ends it on its own);
 - merging the pull request that moves your jobs (the tool never merges);
 - a yes for each job that publishes or deploys, if you want it moved too.
 

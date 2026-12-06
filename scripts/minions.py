@@ -1553,7 +1553,7 @@ def start_test(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int = 90,
             tree = post(gh, f"repos/{repo}/git/trees",
                         {"tree": [{"path": START_FILE, "mode": "100644", "type": "blob", "sha": blob["sha"]}]})
             commit = post(gh, f"repos/{repo}/git/commits",
-                          {"message": "Repo Minions start test (deleted within minutes)", "tree": tree["sha"],
+                          {"message": "Repo Minions start test (temporary branch)", "tree": tree["sha"],
                            "parents": []})
             post(gh, f"repos/{repo}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
             ref_made = True
@@ -1653,8 +1653,12 @@ def read_back_gone(gh: GitHub, host: Host, path: str) -> bool | None:
 
 
 def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, run_id, rep: Report) -> None:
-    """Cancel and delete the run, delete the branch, and read back that both are gone. Runs even after an error."""
+    """Cancel and delete the run, delete the branch, and read back that both are gone. Runs even after an error.
+    R256: each line says only what was done and read. With no run seen (none in the wait, none at the one look after
+    the branch is gone), the branch alone is said deleted, and the person is told that GitHub may still make a run
+    later, that it waits for a machine that never comes until GitHub ends it, and where to see it."""
     left, unread = [], []
+    took_run = bool(run_id)
 
     def note(what: str, gone: bool | None) -> None:
         if gone is False:
@@ -1684,6 +1688,7 @@ def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, ru
                 host.sleep(3)
                 gh.api("DELETE", f"repos/{repo}/actions/runs/{late['id']}")
                 note(f"run {late['id']}", read_back_gone(gh, host, f"repos/{repo}/actions/runs/{late['id']}"))
+                took_run = True
     if branch or run_id:
         if left:
             rep.warn("start test: could not remove " + " and ".join(left) + "; remove it by hand")
@@ -1691,7 +1696,22 @@ def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, ru
             rep.warn("start test: deleted " + " and ".join(unread) + ", but GitHub gave no clear answer when asked "
                      "whether it is gone (three tries); look for it on the repository's Actions and branches pages")
         if not left and not unread:
-            rep.ok("start test: the run and the branch are deleted, read back gone")
+            rep.ok("start test: the run and the branch are deleted, read back gone" if took_run else
+                   "start test: the branch is deleted, read back gone; no run was seen, so none was deleted")
+        if branch and not took_run:
+            rep.warn(late_run_words(repo, branch))
+
+
+def late_run_words(repo: str, branch: str) -> str:
+    """R256: what may follow a start test that saw no run (seen 2026-12-06: GitHub made the run 3 min 44 s after the
+    push, after the tool had stopped waiting and deleted its branch). No time is promised for this tool's own delete;
+    GitHub's documented limit is named as GitHub's (docs.github.com/en/actions/reference/limits, Job queue time: "A
+    job can be in the queue for 24 hours before it is automatically cancelled.", read 2026-12-06)."""
+    return (f"start test: GitHub may still make a run of it later, on the deleted branch {branch}. Such a run waits "
+            "for a machine that never comes, until GitHub ends it on its own after 24 hours (GitHub's documented "
+            "limit for a job waiting for a self-hosted runner), and this tool does not delete it. To "
+            f"see it: the repository's Actions page, https://github.com/{repo}/actions (a run named \"Repo Minions "
+            "start test\")")
 
 
 # ------------------------------------------------------------------------------------------------------------ G1.5
@@ -9989,7 +10009,9 @@ def _look(repo: str, start: bool, host: Host, gh: GitHub, rep: Report, found: di
         recent_runs(gh, repo, rep)
     else:
         rep.need("say yes to one start test: it pushes a temporary branch with one workflow file, its job runs on "
-                 "no machine, and the branch and the run are deleted within minutes; then run "
+                 "no machine; the branch is deleted when the test ends, and its run too once GitHub has made it (a "
+                 "run GitHub makes later can stay, waiting for a machine that never comes, until GitHub ends it on its "
+                 "own); then run "
                  f"{C0}look {repo} --start-test{C1}", blocks=False)
         recent_runs(gh, repo, rep)
     if rep.stopped:

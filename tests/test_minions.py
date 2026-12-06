@@ -753,6 +753,75 @@ class G1(unittest.TestCase):
         self.assertTrue(any(x.startswith("ok jobs start here (last finished run") for x in lines), lines)
         self.assertNotIn(("DELETE", f"repos/{REPO}/git/refs/heads/BRANCH"), gh.calls)
 
+    def test_G1_30_the_start_test_says_only_what_it_did_with_its_run(self):
+        # R256 (seen 2026-12-06 on a stock Ubuntu 24.04 guest: GitHub made the start test's run 3 min 44 s after the
+        # push, after the tool had stopped waiting and deleted its branch, and the tool had printed that the run and
+        # the branch were deleted, read back gone).
+        branch = "minions-start-test-abc123"
+        # 1. No run seen, in the wait or at the one look after the branch is gone: no line says a run was deleted.
+        gh = StandIn([], overrides={("DELETE", f"repos/{REPO}/git/refs/heads/{branch}"): (204, None),
+                                    ("GET", f"repos/{REPO}/git/ref/heads/{branch}"): (404, {}),
+                                    ("GET", f"repos/{REPO}/actions/runs?branch={branch}&per_page=5"):
+                                    (200, {"workflow_runs": []})})
+        out = Out()
+        M.cleanup_start_test(gh, linux_host(), REPO, branch, None, M.Report(out))
+        said = out.getvalue().splitlines()
+        self.assertIn("ok start test: the branch is deleted, read back gone; no run was seen, so none was deleted",
+                      said)
+        self.assertFalse(any(re.search(r"\brun\b[^;]*\b(is|are) deleted|deleted run|the run and the branch", x)
+                             for x in said), said)
+        late = [x for x in said if x.startswith("warn start test: GitHub may still make a run of it later")]
+        self.assertEqual(len(late), 1, said)
+        for words in (f"on the deleted branch {branch}", "waits for a machine that never comes",
+                      "until GitHub ends it on its own after 24 hours (GitHub's documented limit for a job "
+                      "waiting for a self-hosted runner)", "this tool does not delete it",
+                      f"https://github.com/{REPO}/actions"):
+            self.assertIn(words, late[0])
+        self.assertLess(said.index("ok start test: the branch is deleted, read back gone; no run was seen, so none "
+                                   "was deleted"), said.index(late[0]))
+        self.assertNotIn(("DELETE", f"repos/{REPO}/actions/runs/None"), gh.calls)
+        # 2. A run found at that one look is taken away, and only then is a run said deleted; no late-run warning.
+        gh = StandIn([], overrides={("DELETE", f"repos/{REPO}/git/refs/heads/{branch}"): (204, None),
+                                    ("GET", f"repos/{REPO}/git/ref/heads/{branch}"): (404, {}),
+                                    ("GET", f"repos/{REPO}/actions/runs?branch={branch}&per_page=5"):
+                                    (200, {"workflow_runs": [{"id": 777}]}),
+                                    ("POST", f"repos/{REPO}/actions/runs/777/cancel"): (202, {}),
+                                    ("DELETE", f"repos/{REPO}/actions/runs/777"): (204, None),
+                                    ("GET", f"repos/{REPO}/actions/runs/777"): (404, {})})
+        out = Out()
+        M.cleanup_start_test(gh, linux_host(), REPO, branch, None, M.Report(out))
+        said = out.getvalue().splitlines()
+        self.assertIn("ok start test: the run and the branch are deleted, read back gone", said)
+        self.assertFalse(any("may still make a run" in x for x in said), said)
+        # 3. The run seen in the wait and deleted: as before, and no late-run warning.
+        gh = StandIn([], overrides={("GET", f"repos/{REPO}/actions/runs/555"): (404, {}),
+                                    ("DELETE", f"repos/{REPO}/actions/runs/555"): (204, None),
+                                    ("DELETE", f"repos/{REPO}/git/refs/heads/{branch}"): (204, None),
+                                    ("GET", f"repos/{REPO}/git/ref/heads/{branch}"): (404, {})})
+        out = Out()
+        M.cleanup_start_test(gh, linux_host(), REPO, branch, 555, M.Report(out))
+        said = out.getvalue().splitlines()
+        self.assertIn("ok start test: the run and the branch are deleted, read back gone", said)
+        self.assertFalse(any("may still make a run" in x for x in said), said)
+        # 4. No time is promised for the delete: the person's words (README, SKILL.md) and the tool's start-test
+        # words (look's yes, the start test, its cleanup, the commit GitHub shows) hold neither phrase.
+        with open(M.__file__, encoding="utf-8") as f:
+            tool = f.read()
+        yes = re.search(r"say yes to one start test:.*?--start-test", tool, re.S)
+        self.assertIsNotNone(yes)
+        places = {"README.md": _read(os.path.join(ROOT, "README.md")),
+                  "SKILL.md": _read(os.path.join(ROOT, "skills", "repo-minions", "SKILL.md")),
+                  "look's yes": yes.group(0),
+                  "start_test": inspect.getsource(M.start_test),
+                  "cleanup_start_test": inspect.getsource(M.cleanup_start_test),
+                  "late_run_words": inspect.getsource(M.late_run_words),
+                  "classify_run": inspect.getsource(M.classify_run)}
+        for name, text in places.items():
+            flat = " ".join(text.replace('"', " ").split())
+            for phrase in ("within minutes", "at once"):
+                self.assertFalse(phrase in flat, f"{name} promises a time for the delete: {phrase!r}")
+        self.assertIn("Repo Minions start test (temporary branch)", places["start_test"])
+
     def test_G1_5_look_names_the_secrets_a_job_could_read(self):
         sec = {"total_count": 2, "secrets": [{"name": "DEPLOY_KEY"}, {"name": "NPM_TOKEN"}]}
         env = {"total_count": 1, "environments": [{"name": "prod"}]}
