@@ -655,6 +655,66 @@ class G1(unittest.TestCase):
         _, lines = look(StandIn(self.recent), linux_host())
         self.assertTrue(any(x.startswith("need you: say yes to one start test") for x in lines), lines)
 
+    def test_G1_28_a_login_question_that_runs_out_of_time_is_said_as_that(self):
+        # R254, seen on a stock Ubuntu 24.04 guest (12-06, the second 0.1.2 walk): a look whose gh was held past the
+        # tool's time limit was told the GitHub CLI "could not be found or run with this PATH", and that running it
+        # again changes nothing. Here the real Host asks a stand-in gh that sleeps past the limit (1 second here, so
+        # the suite does not wait 20), and a gh that is not there.
+        home = tempfile.mkdtemp(dir=TMP)
+        slow_bin = tempfile.mkdtemp(dir=TMP)
+        with open(os.path.join(slow_bin, "gh"), "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\nexec sleep 5\n")
+        os.chmod(os.path.join(slow_bin, "gh"), 0o755)
+
+        class Real(M.Host):  # the tool's own Host.run: subprocess, its timeout, its except
+            def __init__(self, path):
+                self.path, self.gh_place = path, os.path.join(home, "gh")
+
+            def environ(self):
+                return {"PATH": self.path, "HOME": home, "LANG": "C"}
+
+            def home(self):
+                return home
+
+            def run(self, argv, timeout=20):
+                return M.Host.run(self, argv, timeout=1)
+
+        # 1. the call ran out of time: said as that, with the limit, never PATH
+        kept, why = M.login_kept(Real(f"{slow_bin}:{machine_guard.BIN}:/usr/bin:/bin"))
+        self.assertEqual(kept, "unread")
+        self.assertIn("gh did not answer in time", why)
+        self.assertIn("gh auth token", why)
+        self.assertIn("within 1 second,", why)
+        self.assertNotIn("PATH", why)
+        self.assertNotIn("could not be found", why)
+        # 2. no gh to start keeps the PATH words, and says no time (the suite's guard keeps its own gh on every child's
+        # PATH, so here subprocess raises what it raises for a name not found on PATH)
+        with mock.patch.object(M.subprocess, "run", side_effect=FileNotFoundError(2, "No such file or directory", "gh")):
+            kept, why = M.login_kept(Real(f"{slow_bin}:{machine_guard.BIN}:/usr/bin:/bin"))
+        self.assertEqual(kept, "unread")
+        self.assertTrue(why.startswith("the GitHub CLI (gh) could not be found or run with this PATH"), why)
+        self.assertNotIn("did not answer in time", why)
+        # 3. look and setup, given the answer the real Host gave: one stop, with the one next step
+        late = Real(f"{slow_bin}:{machine_guard.BIN}:/usr/bin:/bin").run(["gh", "auth", "token", "--hostname", "github.com"])
+        self.assertEqual(late[0], 127)
+        host, sha = setup_host()
+        fresh_look(host)
+        host.runs[("gh", "auth", "token")] = late
+        for road, (code, lines) in (("look", look(StandIn([]), linux_host(runs={("gh", "auth", "token"): late}))),
+                                    ("setup", run_setup(setup_gh(sha), host))):
+            with self.subTest(road=road):
+                self.assertEqual(code, M.EXIT_STOP, lines)
+                stops = [x for x in lines if x.startswith("stop ")]
+                self.assertEqual(len(stops), 1, lines)
+                stop = stops[0]
+                self.assertTrue(stop.startswith("stop gh did not answer in time: asked whether it has a login for "
+                                                "github.com (gh auth token), it gave no answer within 1 second"), stop)
+                self.assertIn("This tool made nothing, on this computer or on GitHub. Your next step: run the same "
+                              "command again; if this same line comes back, check that this computer reaches GitHub",
+                              stop)
+                self.assertNotIn("changes nothing", stop)
+                self.assertNotIn("PATH", stop)
+
     def test_G1_4_the_start_test_leaves_nothing_and_names_a_zero_job_startup_failure(self):
         # 1. The recorded real start test: jobs start; the run and the branch are deleted and read back gone.
         gh = StandIn(self.start)

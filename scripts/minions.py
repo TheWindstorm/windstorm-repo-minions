@@ -615,11 +615,20 @@ class Out(str):
     reaches a parse. Both streams are read only through `said()`: the words shown at a refusal, and the few answers a
     program writes on standard error, each named where it is read."""
     err: str
+    timed_out: int = 0  # R254: the call ran out of the tool's time limit, in seconds (Host's runs); 0: it did not
 
     def __new__(cls, out: str = "", err: str = ""):
         o = super().__new__(cls, out)
         o.err = err
         return o
+
+
+def ran_out(e: subprocess.TimeoutExpired, timeout: int) -> "Out":
+    """R254: a call that ran out of the tool's time limit keeps exit 127 for every caller, as before, and is marked as
+    that (`timed_out`), so the words never call it a program that could not be found."""
+    o = Out("", str(e))
+    o.timed_out = timeout
+    return o
 
 
 def answer_of(p: subprocess.CompletedProcess) -> "Out":
@@ -676,6 +685,8 @@ class Host:
             p = subprocess.run(argv, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env,
                                **admin_cwd(argv))
             return p.returncode, answer_of(p)
+        except subprocess.TimeoutExpired as e:  # R254
+            return 127, ran_out(e, timeout)
         except (OSError, subprocess.SubprocessError) as e:
             return 127, Out("", str(e))
 
@@ -685,6 +696,8 @@ class Host:
         try:
             p = subprocess.run(argv, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
             return p.returncode, answer_of(p)
+        except subprocess.TimeoutExpired as e:  # R254
+            return 127, ran_out(e, timeout)
         except (OSError, subprocess.SubprocessError) as e:
             return 127, Out("", str(e))
 
@@ -695,6 +708,8 @@ class Host:
             p = subprocess.run(argv, input=None if input is None else input.encode("utf-8", "surrogateescape"),
                                capture_output=True, timeout=timeout, env=env, **admin_cwd(argv))
             return p.returncode, answer_of(p)
+        except subprocess.TimeoutExpired as e:  # R254
+            return 127, ran_out(e, timeout)
         except (OSError, subprocess.SubprocessError) as e:
             return 127, Out("", str(e))
 
@@ -1230,6 +1245,18 @@ def login_read(host: Host) -> tuple[str, str | None, str]:
 
 
 NO_LOGIN = "could not read your GitHub login"
+LATE = "gh did not answer in time"  # R254: login_kept's words for a call that ran out of the tool's time limit
+
+
+def late_step(cmd: str = "run the same command again") -> str:
+    """R254: the next step after a gh call that ran out of time. gh 2.106 and later may ask GitHub to renew a login
+    that expires while `gh auth token` runs, and may wait for another gh that holds its settings (its own source,
+    pkg/cmd/auth/token and internal/config at v2.106.1); a busy computer can hold any call."""
+    return (f"{cmd}; if this same line comes back, check that this computer reaches GitHub "
+            "(https://www.githubstatus.com says whether GitHub is up) and that no other gh command on it is stuck, "
+            f"first; then {cmd}")
+
+
 TOKEN_SHAPE = re.compile(r"gh[opsur]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+")
 
 
@@ -1258,6 +1285,10 @@ def login_kept(host: Host) -> tuple[str, str]:
     if rc == 1 and str(out) == "" and any(re.fullmatch(r"unknown flag: --hostname", head) for head in err):
         return hosts_file_login(host)
     first = [x for x in err if not TOKEN_SHAPE.search(x)][:2]
+    n = getattr(out, "timed_out", 0)
+    if n:  # R254: gh started and gave no answer in the time allowed; never said as a gh that is not there
+        return "unread", (f"{LATE}: asked whether it has a login for github.com (gh auth token), it gave no answer "
+                          f"within {n} second{'' if n == 1 else 's'}, so its login could not be read")
     if rc == 127:  # Host.run: gh not found with this PATH, or it could not be started: the words are Python's, not gh's
         return "unread", ("the GitHub CLI (gh) could not be found or run with this PATH, so it could not be asked "
                           "for its login" + (f": {as_read(first[0])}" if first else ""))
@@ -1387,7 +1418,8 @@ def check_gh_road(host: Host, rep: Report, repo: str | None = None) -> bool:
         keyring_step_words(host, repo, rep, why)
         return False
     if kept == "unread":
-        rep.stop(f"{why}. This tool made nothing, on this computer or on GitHub. " + settle_first())
+        rep.stop(f"{why}. This tool made nothing, on this computer or on GitHub. "
+                 + (f"Your next step: {late_step()}" if why.startswith(LATE) else settle_first()))  # R254
         return False
     answer, name, why = login_read(host)
     if answer == "no":
