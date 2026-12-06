@@ -12413,10 +12413,17 @@ def look(host=None, out=None):
     return 0
 
 @guard
-def move(host=None, out=None):  # a command that works for longer than several passes beside the watch
-    d = M.load_state(host)
+def move(host=None, out=None):  # a command that works for longer than several passes beside the watch: it holds
+    d = M.load_state(host)        # the lock until told (its go file), so no clock decides how many passes it covers
     open(extra[0], "w").close()  # it holds the lock now
-    time.sleep(float(extra[1]))
+    ceiling = float(os.environ.get("LOCK_HOLD_CEILING_S", "120"))  # its own bound, far under any job's timeout
+    end = time.monotonic() + ceiling
+    while not os.path.exists(extra[1]) and time.monotonic() < end:
+        time.sleep(0.02)
+    if not os.path.exists(extra[1]):  # never a hang and never a quiet pass: it ends non-zero and says why
+        sys.stderr.write(f"move holder: its go file never came within {ceiling:g} s\n")
+        sys.stderr.flush()
+        os._exit(4)
     d.setdefault("moves", {})["o/long"] = {"t": 1}
     M.save_state(host, d)
     ran["whole"] += 1
@@ -12588,9 +12595,13 @@ class G6Lock(unittest.TestCase):
         home = made_home()
         sd = os.path.join(home, ".minions")
         holding = os.path.join(TMP, f"holding-{os.getpid()}-{time.monotonic_ns()}")
-        mv = lock_writer("move", home, 1, 0, 1, holding, "1.5")
+        go = holding + ".go"
+        mv = lock_writer("move", home, 1, 0, 1, holding, go)
         wait_file(holding)
-        watch = lock_result(lock_writer("watch", home, M.SEEN_PASSES + 2, 0, 3))
+        try:  # the holder holds until the watch's passes have all been read (a fixed 1.5 s lost that race under load)
+            watch = lock_result(lock_writer("watch", home, M.SEEN_PASSES + 2, 0, 3))
+        finally:
+            open(go, "w").close()
         self.assertEqual(watch["whole"], 0)
         self.assertEqual(watch["codes"], {str(M.EXIT_OK): M.SEEN_PASSES - 1, str(M.EXIT_STOP): 3}, watch)
         last = watch["outs"][-1]
@@ -12598,7 +12609,10 @@ class G6Lock(unittest.TestCase):
         self.assertIn(f"this tool's move, process {mv.pid}", last)
         self.assertIn("Your way out: let that command end", last)
         self.assertEqual(M.held_passes(home_host(home)), M.SEEN_PASSES + 2)
-        self.assertEqual(lock_result(mv)["whole"], 1)
+        mv_out, _ = mv.communicate(timeout=300)
+        self.assertEqual(mv.returncode, 0, "the move holder ended non-zero: its go file never came within its own "
+                         "ceiling (its line is on standard error)")
+        self.assertEqual(json.loads(mv_out.strip().splitlines()[-1])["whole"], 1)
         after = lock_result(lock_writer("watch", home, 1, 0, 4))
         self.assertEqual((after["whole"], after["codes"]), (1, {"0": 1}))
         self.assertEqual(M.held_passes(home_host(home)), 0)
