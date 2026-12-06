@@ -3676,6 +3676,21 @@
    "issue": 492,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R254",
+   "seen": "2026-12-05, seen on a stock Ubuntu 24.04 test machine with the distribution's Python 3.12, in our walk of 0.1.2, and read in the code: a look was stopped by a signal (the walk's own, while the look held this tool's lock) inside its call to gh auth token, which the tool gives 20 seconds, and went on 60 seconds later. It stopped with \"the GitHub CLI (gh) could not be found or run with this PATH, so it could not be asked for its login: 'Command '['gh', 'auth', 'token', '--hostname', 'github.com']' timed out after 20 seconds'\", then \"Running it again changes nothing while it answers so.\" The line is true, as it quotes the time limit, but it leads with PATH, which was not the cause, and its next step says that running again changes nothing, which is not so after a time limit. Its kind is MISS. In the code, a call to gh that could not be run and a call that ran out of time both come back as the same answer (Host.run's 127), which the reading of gh's login (login_kept) always words as PATH. The same line comes where gh takes more than 20 seconds to answer (a slow or captive network, such as a hotel's or a train's Wi-Fi) and where a look is stopped with Ctrl-Z and resumed more than 20 seconds later. A computer's sleep does not bring it on Linux: the time limit is counted on a clock that does not count time the system is suspended (Python's subprocess counts time.monotonic, which is CLOCK_MONOTONIC there).",
+   "promise": "Where look and setup ask gh for its login and the call ends at the tool's time limit, the stop says so: it names the call, the limit in seconds and one next step, to try again and, if the same line comes back, to check the network; it never leads with PATH and never says that running again changes nothing. A gh that is not there, or cannot be started, keeps the PATH wording. A test gives the reading of the login a stand-in gh that sleeps past the limit, and a PATH with no gh on it, and reads each stop by its words; each is red before the cure.",
+   "codon": "G1.28",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "filed": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
