@@ -112,7 +112,9 @@ folder).
   Ask whether to use another computer or to run jobs here anyway. Only on their yes in words, run
   `setup OWNER/REPO --beside-live-too`.
 - **The start test's yes.** Before `--start-test`, say what it does, in look's own words: one temporary branch
-  with one workflow file, a job that runs on no machine, then the run and the branch are deleted and read back gone.
+  with one workflow file, a job that runs on no machine; the branch is deleted when the test ends, and its run too
+  once GitHub has made it; a run GitHub makes later can stay, waiting for a machine that never comes, until GitHub
+  ends it on its own.
   Run it only after the person says yes.
 - **Merging the move pull request.** The tool never merges. Say: "I opened pull request #N. Please read it and
   merge it yourself when you are happy with it."
