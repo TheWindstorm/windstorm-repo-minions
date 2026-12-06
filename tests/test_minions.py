@@ -12675,7 +12675,19 @@ class G6Lock(unittest.TestCase):
             child = int(kids[0]) if kids else None
             time.sleep(0.02)
         self.assertIsNotNone(child, "the long child started")
+        # The child is the program only once it has run it: from its fork to that exec it is still a copy of the
+        # tool, holding the tool's own open lock until the exec closes it (the lock is not passed to what it runs).
+        # 3.10 in the gate's run, 2026-12-06: the tool killed in that window, and the lock read held.
+        running, end = b"", time.monotonic() + 10
+        while running != b"sleep\x0060\x00" and time.monotonic() < end:
+            try:
+                with open(f"/proc/{child}/cmdline", "rb") as f:
+                    running = f.read()
+            except OSError:
+                running = b""
+            time.sleep(0.02)
         try:
+            self.assertEqual(running, b"sleep\x0060\x00", "the long child runs sleep 60")
             p.kill()
             p.wait(10)
             close_pipes(p)
