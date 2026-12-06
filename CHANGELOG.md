@@ -2,7 +2,7 @@
 
 ## 0.1.2 (2026-12-04)
 
-What the tool says is what it read. Thirteen rows due in this version; how each was seen is in its row in `PROMISES.json`.
+What the tool says is what it read. Fourteen rows due in this version; how each was seen is in its row in `PROMISES.json`.
 
 - The README says "Tell Claude Code", and that no other coding agent was seen by us following its steps. Its install
   section and the skill's "Before setup" begin with a step 0: an agent that its person reaches through OpenClaw, Hermes
@@ -39,6 +39,11 @@ What the tool says is what it read. Thirteen rows due in this version; how each 
 - With no GitHub login saved on this computer at all, `look` and `setup` said your GitHub login could not be read, as
   if one were there. They now say that no GitHub login is saved on this computer for github.com, and give
   `gh auth login` as the one next step (row R255).
+- The start test says only what it did with its run. Where it saw no run, it says the branch is deleted and read back
+  gone, and that no run was seen, so none was deleted; a warning follows that GitHub may still make a run later on the
+  deleted branch, where it waits for a machine that never comes until GitHub ends it after 24 hours, and that this
+  tool does not delete it. Look's yes, the README and the skill say the run is deleted too once GitHub has made it,
+  and promise no time for the delete (row R256).
 - Windows is not supported yet: there this version ends in Python's own error before it does anything. It is due in
   0.1.3 (row R239).
 
