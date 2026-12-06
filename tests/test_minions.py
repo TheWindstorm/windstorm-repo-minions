@@ -9714,9 +9714,13 @@ class RuleTwo(unittest.TestCase):
         self.assertIn("gh reads it from your shell's GH_TOKEN, which the check every 5 minutes does not have",
                       next(x for x in lines if x.startswith("stop ")))
         self.assertIn("allowed on your GitHub account, on every repository", " ".join(lines))
-        lines = look(StandIn([]), linux_host(runs={("gh", "auth", "token"): no_token}))[1]
-        self.assertIn("gh names no place where it keeps one here, and it may have none saved yet",  # R204: also true
-                      next(x for x in lines if x.startswith("stop ")))  # of a gh never logged in
+        # gh's file names github.com and gh's status names no place: a login may be there, so "may have none saved yet"
+        # (R255: a gh never logged in, with no such file, is told none is saved: test_G1_29)
+        named = linux_host(runs={("gh", "auth", "token"): no_token})
+        named.files[os.path.join(named.gh_env()["GH_CONFIG_DIR"], "hosts.yml")] = "github.com:\n    user: example-person\n"
+        lines = look(StandIn([]), named)[1]
+        self.assertIn("gh names no place where it keeps one here, and it may have none saved yet",
+                      next(x for x in lines if x.startswith("stop ")))
         # a gh whose own help names no `--insecure-storage` (no keyring there): the plain step, never a flag it lacks
         lines = look(StandIn([]), linux_host(runs={("gh", "auth", "token"): no_token,
                                                    ("gh", "auth", "login", "--hostname", "github.com", "--help"): (0, "  -w, --web  Open a browser\n")}))[1]
@@ -9825,13 +9829,15 @@ class RuleTwo(unittest.TestCase):
         # a newcomer who has not logged in: look says the login step, never "running it again changes nothing", and
         # what was read: gh's file is not there (never "could not be read")
         newcomer = host_with(flag, None)
+        newcomer.environ = lambda: {"HOME": "/home/you", "PATH": "/usr/bin:/bin"}
         code, lines = look(StandIn([]), newcomer)
         self.assertTrue(any("gh auth login" in x for x in lines), lines)
         self.assertFalse(any("Running it again changes nothing" in x for x in lines), lines)
         stop = next(x for x in lines if x.startswith("stop "))
         hosts_path = os.path.join(newcomer.gh_env()["GH_CONFIG_DIR"], "hosts.yml")
-        self.assertIn(f"when nobody is logged in: {hosts_path} is not there, so gh has no login saved here yet. This "
-                      "tool made nothing", stop)
+        # R255: and it says none is saved, never that a login could not be read
+        self.assertIn(f"stop no GitHub login is saved on this computer for github.com: {hosts_path} is not there, so gh "
+                      "has no login saved here yet, and no token for gh is in your shell. This tool made nothing", stop)
         self.assertNotIn("could not be read", stop)
         # a file there with no login: gh names no place, and the stop says only what is true of it
         code, lines = look(StandIn([]), host_with(flag, none))
@@ -9887,6 +9893,105 @@ class RuleTwo(unittest.TestCase):
         self.assertEqual([x for x in lines if made_up in x or "second line" in x], [])
         self.assertEqual([p for p, v in host.files.items() if isinstance(v, (str, bytes)) and
                           (made_up in (v if isinstance(v, str) else v.decode("utf-8", "replace")))], [])
+
+    def test_G1_29_no_login_saved_is_said_as_none_never_as_could_not_be_read(self):
+        # R255 (read in the code at c78b479, 2026-12-06): with no GitHub login saved at all, gh 2.17 and later answer
+        # that they have no token for github.com, and look and setup stopped with "could not read your GitHub login":
+        # words that say a login is there. The worlds, each with its own words, and the person's shell always named.
+        no_token = (1, M.Out("", "no oauth token found for github.com\n"))
+        flag = (1, M.Out("", "unknown flag: --hostname\n\nUsage:  gh auth <command> [flags]\n"))  # gh 2.4.0, as seen
+        clean = {"HOME": "/home/you", "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+        def world(answer, hosts=None, env=None, status=None, unreadable=False):
+            runs = {("gh", "auth", "token"): answer}
+            if status is not None:
+                runs[("own", "gh", "auth", "status")] = status
+            h = linux_host(runs=runs)
+            h.environ = lambda: dict(env if env is not None else clean)
+            path = os.path.join(h.gh_env()["GH_CONFIG_DIR"], "hosts.yml")
+            if hosts is not None:
+                h.files[path] = hosts
+            if unreadable:
+                h.unreadable = {path}
+            return h, path
+        def stop_of(host):
+            code, lines = look(StandIn([]), host)
+            self.assertEqual(code, M.EXIT_STOP, lines)
+            return next(x for x in lines if x.startswith("stop ")), lines
+        other = "ghe.example.com:\n    oauth_token: made-up-other-host-value\n    user: example-person\n"  # another host
+        keyring_file = "github.com:\n    user: example-person\n    git_protocol: https\n"
+        # 1. no login at all: none said, with what was read, the one step, the six lines; never "could not read"
+        for name, answer, hosts in (("gh 2.17 and later, no file", no_token, None),
+                                    ("gh 2.17 and later, a file naming another host only", no_token, other),
+                                    ("gh 2.4.0, no file", flag, None)):
+            with self.subTest(name):
+                host, path = world(answer, hosts, status=(1, "You are not logged into any GitHub hosts. To log in, run: gh auth login\n"))
+                stop, lines = stop_of(host)
+                self.assertTrue(stop.startswith("stop no GitHub login is saved on this computer for github.com: "), stop)
+                self.assertIn(f"{path} is not there, so gh has no login saved here yet" if hosts is None else
+                              f"{path} holds no login for github.com", stop)
+                self.assertIn("and no token for gh is in your shell", stop)
+                self.assertNotIn(M.NO_LOGIN, stop)
+                self.assertNotIn("could not", stop)
+                self.assertIn("This tool made nothing, on this computer or on GitHub", stop)
+                self.assertRegex(stop, r"Your next step, in your own terminal, if you choose it after the lines below: "
+                                       r"`gh auth login( --insecure-storage)?`, then `look " + re.escape(REPO) + "` again$")
+                self.assertEqual(len([x for x in lines if x.startswith("tell the person ")]), 6, lines)
+                self.assertNotIn("made-up-other-host-value", " ".join(lines))
+                self.assertEqual(os.listdir(host.state_dir()), [], "the stop made the tool's record")
+                self.assertNotIn(("gh", "api", "-i", "user", "--hostname", "github.com"), host.ran)
+        # setup says the same, asks GitHub nothing, and makes nothing
+        host, sha = setup_host()
+        fresh_look(host)
+        host.runs[("gh", "auth", "token")] = no_token
+        host.runs[("own", "gh", "auth", "status")] = (1, "You are not logged into any GitHub hosts. To log in, run: gh auth login\n")
+        host.environ = lambda: dict(clean)
+        gh = setup_gh(sha)
+        code, lines = run_setup(gh, host)
+        self.assertEqual(code, M.EXIT_STOP, lines)
+        stop = next(x for x in lines if x.startswith("stop "))
+        self.assertTrue(stop.startswith("stop no GitHub login is saved on this computer for github.com: "), stop)
+        self.assertNotIn(M.NO_LOGIN, stop)
+        self.assertEqual(admin_steps(host), [])
+        self.assertEqual(gh.calls, [])
+        self.assertNotIn("setting_up", M.load_state(host))
+        # 2. a login only in the keyring: gh's file names github.com, gh's own status names the keyring: could not read
+        host, _ = world(no_token, keyring_file, status=(0, "github.com\n  ✓ Logged in to github.com account example-person (keyring)\n"))
+        stop, _ = stop_of(host)
+        self.assertTrue(stop.startswith(f"stop {M.NO_LOGIN} the way this computer's check every 5 minutes will read it, "
+                                        "when nobody is logged in: gh keeps it in this computer's keyring"), stop)
+        self.assertNotIn("no GitHub login is saved", stop)
+        # the same file, gh's status naming no place (a keyring a shell without a session cannot open): a login may be
+        # there, so it is never said to be none
+        host, _ = world(no_token, keyring_file, status=(1, ""))
+        stop, _ = stop_of(host)
+        self.assertTrue(stop.startswith(f"stop {M.NO_LOGIN} "), stop)
+        self.assertNotIn("no GitHub login is saved", stop)
+        # 3. a login only in a shell's token variable: gh's status names it, or names nothing; never none
+        for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
+            with self.subTest(name):
+                env = dict(clean, **{name: "made-up-shell-value"})
+                for status in ((0, f"github.com\n  ✓ Logged in to github.com account example-person ({name})\n"), (1, "")):
+                    host, _ = world(no_token, None, env=env, status=status)
+                    stop, lines = stop_of(host)
+                    self.assertTrue(stop.startswith(f"stop {M.NO_LOGIN} "), stop)
+                    self.assertNotIn("no GitHub login is saved", stop)
+                    self.assertNotIn("made-up-shell-value", " ".join(lines))
+        # 4. gh's file cannot be read: could not be read, gh's own words quoted, never none, never the keyring words
+        denied = (1, M.Out("", "warning: failed to load config: open /x/hosts.yml: permission denied\n"
+                               "failed to create root command: failed to read configuration: open /x/hosts.yml: permission denied\n"))
+        for name, answer, unreadable in (("gh 2.17 and later", denied, False), ("gh 2.4.0", flag, True)):
+            with self.subTest(name):
+                host, _ = world(answer, keyring_file, unreadable=unreadable)
+                stop, _ = stop_of(host)
+                self.assertNotIn("no GitHub login is saved", stop)
+                self.assertNotIn("keyring", stop)
+                self.assertIn("could not be", stop)
+                self.assertIn("permission denied" if not unreadable else "Permission denied", stop)
+        # gh says it has none, and its file cannot be read by this tool: never none (what is there was not read)
+        host, _ = world(no_token, None, unreadable=True)
+        stop, _ = stop_of(host)
+        self.assertTrue(stop.startswith(f"stop {M.NO_LOGIN} "), stop)
+        self.assertNotIn("no GitHub login is saved", stop)
 
     def test_G1_20_a_login_github_refuses_makes_no_record_on_a_fresh_home(self):
         # R160, owner 11-24: the need to log in comes after the login was read as the watch reads it, and before

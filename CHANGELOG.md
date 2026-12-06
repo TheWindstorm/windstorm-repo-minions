@@ -2,7 +2,7 @@
 
 ## 0.1.2 (2026-12-04)
 
-What the tool says is what it read. Twelve rows due in this version; how each was seen is in its row in `PROMISES.json`.
+What the tool says is what it read. Thirteen rows due in this version; how each was seen is in its row in `PROMISES.json`.
 
 - The README says "Tell Claude Code", and that no other coding agent was seen by us following its steps. Its install
   section and the skill's "Before setup" begin with a step 0: an agent that its person reaches through OpenClaw, Hermes
@@ -36,6 +36,9 @@ What the tool says is what it read. Twelve rows due in this version; how each wa
   is asked once the login has it; `look --start-test` pushes nothing then and says why (row R246).
 - Whatever you type before Enter, Enter is Enter: a byte that is not UTF-8 no longer reads as no answer at a wait for
   Enter (row R242).
+- With no GitHub login saved on this computer at all, `look` and `setup` said your GitHub login could not be read, as
+  if one were there. They now say that no GitHub login is saved on this computer for github.com, and give
+  `gh auth login` as the one next step (row R255).
 - Windows is not supported yet: there this version ends in Python's own error before it does anything. It is due in
   0.1.3 (row R239).
 

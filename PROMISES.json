@@ -2015,7 +2015,7 @@
   {
    "id": "R144",
    "seen": "2026-11-24, family rule 2, read in the code at the release head: every GitHub call ran `gh api` with no --hostname and with the person's whole environment, while the login was checked with `gh auth status --hostname github.com`. So an exported GH_TOKEN or GITHUB_TOKEN would replace the saved login, an exported GH_HOST would move every call, and the watch, run without the person's shell, would act by another road than setup did. Not seen on a machine yet.",
-   "promise": "The tool's own GitHub calls go to github.com as the login gh saved, always: every gh call names --hostname github.com; GH_TOKEN, GITHUB_TOKEN, GH_HOST, GH_ENTERPRISE_TOKEN and GITHUB_ENTERPRISE_TOKEN are not handed to the tool's gh; look and setup name the account they act as (the active one, where gh has saved several), and say which of those they found in the shell and do not use, and why. Where gh keeps its saved login (GH_CONFIG_DIR, then XDG_CONFIG_HOME) is read and kept, and every gh call of the tool, the watch's too, reads it there. No saved login for github.com: need you, with gh auth login. Proxy and certificate settings stay as the person has them.",
+   "promise": "The tool's own GitHub calls go to github.com as the login gh saved, always: every gh call names --hostname github.com; GH_TOKEN, GITHUB_TOKEN, GH_HOST, GH_ENTERPRISE_TOKEN and GITHUB_ENTERPRISE_TOKEN are not handed to the tool's gh; look and setup name the account they act as (the active one, where gh has saved several), and say which of those they found in the shell and do not use, and why. Where gh keeps its saved login (GH_CONFIG_DIR, then XDG_CONFIG_HOME) is read and kept, and every gh call of the tool, the watch's too, reads it there. No saved login for github.com: stop, with gh auth login as the one next step. Proxy and certificate settings stay as the person has them.",
    "codon": "G1.17",
    "test": "test_G1_17_the_tools_gh_goes_to_github_com_as_the_saved_login",
    "owner": "maintainer",
@@ -2023,7 +2023,7 @@
    "ship_in": "0.1.0",
    "proven": "",
    "issue": 337,
-   "moved_why": "",
+   "moved_why": "2026-12-06, words only: \"need you\" became \"stop\". The later ruling governs: the ruling of 2026-11-24, option A (row R160), made no login read a stop with gh auth login as the one next step, before anything is made; this row's \"need you\" was the older word, and the code has said stop since R160.",
    "moved_by_person": ""
   },
   {
@@ -3517,6 +3517,20 @@
    "owner": "maintainer",
    "proven": "",
    "issue": 467,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R255",
+   "seen": "2026-12-06, read in the code at c78b479 (the 0.1.2 head), then seen the same day on a Linux machine of ours, not a stock one, with gh 2.106.1 and a home that never held a login: look ended 2 with the words below. Kind: something false, on the README's first road: on a gh that has `gh auth token` (2.17 and later), on a computer where no GitHub login is saved at all, gh answers that it has no token for github.com, and look and setup stop with the words: \"could not read your GitHub login the way this computer's check every 5 minutes will read it, when nobody is logged in: gh names no place where it keeps one here, and it may have none saved yet\". Of a computer with no login those words say a login is there and could not be read. The same words are true where the login is kept only in a keyring or only in a shell's token variable, and with gh 2.4.0 and no hosts.yml the stop has the same head. Nothing is made in any of these. It holds 0.1.2.",
+   "promise": "Where gh, asked as the check every 5 minutes asks it and in the person's own shell, has no login for github.com, and none of the four token variables is in the shell, look and setup say that no GitHub login is saved on this computer for github.com, and stop with gh auth login as the one next step, nothing made. \"Could not read your GitHub login\" is said only where a login may be there (gh's status names the keyring or a shell's token variable, a token variable is in the shell, or gh's file names github.com) and cannot be read that way, or where gh's answer could not be read. No new gh phrase is matched. A test for each world (none at all; a login only in a keyring; only a shell's token variable; gh 2.4.0 with no hosts.yml; a hosts.yml that cannot be read), red before the cure.",
+   "codon": "G1.29",
+   "first_ship_in": "0.1.2",
+   "ship_in": "0.1.2",
+   "test": "test_G1_29_no_login_saved_is_said_as_none_never_as_could_not_be_read",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 470,
    "moved_why": "",
    "moved_by_person": ""
   }

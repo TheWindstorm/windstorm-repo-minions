@@ -1286,18 +1286,45 @@ def login_step(host: Host) -> str:
     return cmd("gh auth login --insecure-storage" if "--insecure-storage" in out else "gh auth login")
 
 
+def none_saved(host: Host, hosts: str, where: str) -> str:
+    """R255 (read in the code 2026-12-06): when gh, asked as the watch asks it, has no login for github.com, whether
+    none is saved on this computer at all, said only from what was read: gh's own status in the person's shell names
+    no place it keeps one (not the keyring, not a variable of the shell), none of the four token variables is in that
+    shell, and gh's file is not there or names no github.com (a login kept in a keyring is named in that file too).
+    Returns what was read, for the stop's words, or "" where a login may be there: then the stop says it could not be
+    read, as before. A file that cannot be read is never none. No phrase of gh's is matched for it."""
+    if where.startswith(("gh keeps", "gh reads")):
+        return ""
+    env = host.environ()
+    if any(env.get(n) for n in GH_NOT_HANDED if n != "GH_HOST"):
+        return ""
+    text, why = host.read_checked(hosts)
+    if why is not None:
+        return ""
+    if text is None:
+        return f"{hosts}{NO_FILE}"
+    for line in lines_of(text):
+        if line and not line[0].isspace() and line.split(":", 1)[0].strip(BLANKS).strip("'\"") == "github.com":
+            return ""
+    return f"{hosts} holds no login for github.com"
+
+
 def keyring_step_words(host: Host, repo: str | None, rep: Report, why: str = "") -> None:
     """R160 (owner's ruling 11-24, option A): the stop, the one step, and the six things the person hears before
     choosing it (the git question's line added by the owner's ruling of 11-24, as seen on a desktop login). This tool
     made nothing when this is said. R204: where login_kept read that gh's file is not there, the stop says that."""
     where, scopes = login_where(host)
     hosts = os.path.join(host.gh_env().get("GH_CONFIG_DIR") or gh_config_dir(host.environ(), host.home()), "hosts.yml")
-    if why == f"{NO_LOGIN}: {hosts}{NO_FILE}" and not where.startswith(("gh keeps", "gh reads")):
-        where = f"{hosts}{NO_FILE}"  # the same path hosts_file_login read
+    none = none_saved(host, hosts, where)
+    if none:  # R255: no login is there, so none is said, never that one could not be read
+        head = f"no GitHub login is saved on this computer for github.com: {none}, and no token for gh is in your shell"
+    else:
+        if why == f"{NO_LOGIN}: {hosts}{NO_FILE}" and not where.startswith(("gh keeps", "gh reads")):
+            where = f"{hosts}{NO_FILE}"  # the same path hosts_file_login read
+        head = f"{NO_LOGIN} the way this computer's check every 5 minutes will read it, when nobody is logged in: {where}"
     again = f"{C0}look {repo}{C1}" if repo else "the same command"
-    rep.stop(f"{NO_LOGIN} the way this computer's check every 5 minutes will read it, when nobody is logged in: "
-             f"{where}. This tool made nothing, on this computer or on GitHub. Your next step, in your own terminal, if you "
-             f"choose it after the lines below: {login_step(host)}, then {again} again")
+    rep.stop(f"{head}. This tool made nothing, on this computer or on GitHub. Your next step, in your own terminal, if "
+             f"you choose it after the lines below: {login_step(host)}, then {again} again")
     rep.tell(f"What that step does: gh then keeps your GitHub login in {hosts}, as plain text, which your account and "
              "this computer's admins can read.")
     rep.tell("What that login can do: everything gh was allowed on your GitHub account"
