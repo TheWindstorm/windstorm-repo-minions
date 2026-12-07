@@ -2893,7 +2893,7 @@
    "ship_in": "0.1.0",
    "test": "test_G1_23_a_gh_with_no_auth_token_is_read_from_its_file_and_a_stop_carries_only_its_error_words",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-07 (UTC), seen once, steered only as the walk's script types (each command as printed), on a stock Ubuntu 22.04.5 virtual machine (Python 3.10.12) with the distribution's gh 2.4.0 (2022-03-23, from apt) and the private proof repository, at the release head 5811571, in the jammy walk of 0.1.2's fifth sitting. The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine. The walk: sha256 9e9d778f9c128e139b2f5a7bc9b36d1d0da25e1d40cd3abec75df85821f343ea. Seen: with no GitHub login saved, look stopped with the none answer and the login step: gh's file is not there, so gh has no login saved here yet; gh's own answer to that call was read as the real gh 2.4.0 gives it (exit 1, nothing on standard output, unknown flag: --hostname as one line on standard error). With gh's file at mode 000, gh's folder at mode 000, and gh's file a folder, look stopped each time with could not be read, quoting gh's one error line as read and its standard output by length only (0 characters). After the login by standard input, look and setup read the login for github.com from gh's own file and named the account they act as, and the walk went on through setup, a job on the machine and uninstall --all. No token shape in any log of the walk or file of the machine outside gh's own file. Not seen here: a gh file that holds no login for github.com, a warning line before or after gh's unknown flag line, a stop on two lines of gh's standard error, and a gh that could not be started.",
    "issue": 392,
    "moved_why": "",
    "moved_by_person": ""
@@ -3559,6 +3559,20 @@
    "owner": "maintainer",
    "proven": "",
    "issue": 474,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R258",
+   "seen": "2026-12-06, read in Python's documentation, then tried in a stand-in on Linux with Python 3.12.3: on Windows, Python writes standard output to a pipe or a file in the system's ANSI code page (cp1252 on a Windows set to English, for example), with an error handler that refuses a character the code page has no place for, and standard error writes such a character as an escape instead (Python 3.12's documentation of sys.stdout and of PyConfig.stdio_errors). In the stand-in, its output set to cp1252 that way, a line naming a repository in Chinese characters ended in Python's own UnicodeEncodeError and exit 1; on standard error the same name came out as \\u escapes, not as itself. The tool's own words are ASCII, so the fault comes only from a name it repeats (a repository, a branch, a folder, a person's name, or GitHub's own words). Not seen on Windows: there this version stops at its first line before it prints anything (R239).",
+   "promise": "On Windows, right after the Python version check, before any other line and before the Windows floor's check (R239), the tool makes its standard output and standard error write UTF-8, with a character that cannot be written replaced, never raised, so a line that repeats a name in any script comes through a pipe or a file whole, as UTF-8, and no command ends in Python's own encoding error. A stream that has no way to be changed so (one a caller replaced) is left as it is, and nothing raises. The tool's own words stay ASCII. A test starts a real child of the tool with its output a pipe, UTF-8 mode off and PYTHONUTF8 and PYTHONIOENCODING unset, gives it a repository name with characters outside cp1252, and reads the raw bytes: the name comes through as UTF-8, with no traceback. Its Windows case counts only from the Windows job's PASSED line by name; elsewhere it says it was not run there.",
+   "codon": "G7.23",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 479,
    "moved_why": "",
    "moved_by_person": ""
   }
