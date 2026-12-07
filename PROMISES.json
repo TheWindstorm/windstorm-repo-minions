@@ -3213,7 +3213,7 @@
    "ship_in": "0.1.2",
    "test": "test_G9_22_the_gates_read_their_version_or_fail",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-07 (UTC), seen twice in this repository's own CI on GitHub's ubuntu-24.04 runners, partial: one of the two gates refusing, and the list of rows being read. At the release head 7bf9084, whose tool line reads VERSION = \"0.1.2\", push run 47822396127 failed its four test jobs (Python 3.10 to 3.13) on one test only, the gate that the version after needs proof on a real machine, naming exactly \"R133 shipped in 0.1.0 and no real machine has proven it yet\" and the same of R179: rows shipped in an earlier version with no proven line and no filed word. Both were still on the list of rows being read, which is honoured at 0.1.1 only, so at 0.1.2 the gate asked them as any other row. Once both proven lines were written and the list emptied on main (a79cdbe), push run 47887666827 of the release head 7e9deae, the same version, passed that gate in all four test jobs, and the tag v0.1.2 stands on that head. Not seen by us: the other gate refusing a row due in the version read and not built, and a version line that is not there, stands twice, cannot be read or reads 0.0.0. Held by test_G9_22.",
    "issue": 428,
    "moved_why": "",
    "moved_by_person": ""
@@ -3271,7 +3271,7 @@
    "ship_in": "0.1.2",
    "test": "test_G5_30_each_of_the_six_texts_carries_the_hook_caveat",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-07 (UTC), seen once, partial: two of the six texts, steered only as the walk's script types (each command as printed), on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt) with the private proof repository, at the release head 7bf9084 (the walk's copy adds only the README's clone line, ee8614e), in the noble walk of 0.1.2's seventh sitting. The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine and at the tag v0.1.2. Seen, each with the caveat: setup printed that the job hook here lets a job run only while the watch has read that in the last 15 minutes (unless a job that already ran here switched that hook off); and the hook file setup wrote (73 lines, read on the machine) says in its comment that it refuses the job unless the watch read this repository private in the last 15 minutes, and that a job that already ran here can have switched this hook off; the watch is the gate. Not seen by us: setup's stop after the watch's first pass, which needs that pass to fail; the line after a command that held the record for three passes; the public stop and resume's refusal, each of which needs our runner on a repository GitHub reads public, which the skill refuses to make. Held by test_G5_30.",
    "filed": "",
    "issue": 434,
    "moved_why": "",
@@ -3529,7 +3529,7 @@
    "ship_in": "0.1.2",
    "test": "test_G1_29_no_login_saved_is_said_as_none_never_as_could_not_be_read",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-07 (UTC), seen twice, partial: three of the five worlds the row names, and look only, each steered only as the walk's script types (each command as printed). On a stock Ubuntu 22.04.5 virtual machine (Python 3.10.12) with the distribution's gh 2.4.0 (from apt) at the release head 5811571, in the jammy walk of 0.1.2's fifth sitting; and on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt) at the release head 7bf9084 (the walk's copy adds only the README's clone line, ee8614e), in the noble walk of 0.1.2's seventh sitting; both with the private proof repository. The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on both machines and at the tag v0.1.2. The walk: sha256 9e9d778f9c128e139b2f5a7bc9b36d1d0da25e1d40cd3abec75df85821f343ea. Seen: with no GitHub login saved at all (gh's file not there; none of the four token variables, nor GH_CONFIG_DIR, in the person's login shell or on the road look was typed on), look ended 2 on both machines with: no GitHub login is saved on this computer for github.com: gh's file is not there, so gh has no login saved here yet, and no token for gh is in your shell; this tool made nothing. Its next step was gh's login (gh auth login with gh 2.4.0, gh auth login --insecure-storage with gh 2.45.0), then the same look again. gh's own answer there was exit 1 with nothing on standard output: no oauth token found for github.com from gh 2.45.0, and unknown flag: --hostname from gh 2.4.0, the world of gh 2.4.0 with no hosts.yml. With gh's file at mode 000, look ended 2 on both saying that gh could not be asked whether it has a login, quoting gh's permission-denied line, and never that none is saved. Not seen by us: a login kept only in a keyring, a login only in a shell's token variable, and setup's stop in these worlds. Held by test_G1_29.",
    "issue": 470,
    "moved_why": "",
    "moved_by_person": ""
