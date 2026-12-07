@@ -918,6 +918,19 @@ class G1(unittest.TestCase):
         look(gh, linux_host(), start=True)
         self.assertLess(gh.calls.index(("GET", listing)), gh.calls.index(("POST", f"repos/{REPO}/git/blobs")))
 
+    def test_G1_32_the_start_workflow_names_no_time_for_the_delete(self):
+        """Row R259. The workflow file the start test commits is shown by GitHub in that commit: its comment names no
+        time for the delete of the branch or the run. Any word that names a time is a fault, not only R256's two
+        phrases. The job's own timeout-minutes key is a setting of the job, not words, and is not read."""
+        words = [line.lstrip("# ") for line in M.START_WORKFLOW.splitlines() if line.lstrip().startswith("#")]
+        self.assertTrue(words, "the start workflow has no comment to read")
+        text = " ".join(words).lower()
+        self.assertIn("delete", text, "the comment no longer speaks of the delete: read it again for this test")
+        time_words = (r"\b(within|at once|immediately|instantly|right away|soon|quickly|shortly|promptly|seconds?|"
+                      r"minutes?|hours?|days?|\d+\s*(s|m|h|min|sec)\b)")
+        found = sorted({m.group(0) for m in re.finditer(time_words, text)})
+        self.assertEqual(found, [], f"the start workflow's comment names a time for the delete: {found}")
+
     def test_G1_5_look_names_the_secrets_a_job_could_read(self):
         sec = {"total_count": 2, "secrets": [{"name": "DEPLOY_KEY"}, {"name": "NPM_TOKEN"}]}
         env = {"total_count": 1, "environments": [{"name": "prod"}]}

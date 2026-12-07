@@ -117,7 +117,8 @@ START_FILE = ".github/workflows/minions-start-test.yml"
 START_LABEL = "minions-start-test-no-runner"
 START_WORKFLOW = f"""name: minions-start-test
 # Made by Windstorm Repo Minions' start test. It asks for a label no runner carries, so its job waits and runs on
-# no machine. The test cancels and deletes the run and deletes this branch within a minute or two.
+# no machine. When the test ends it deletes this branch, and the run too if GitHub has made it by then; a run GitHub
+# makes later waits until GitHub ends it.
 on: [push]
 permissions: {{}}
 jobs:
