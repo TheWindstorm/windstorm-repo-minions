@@ -3575,6 +3575,20 @@
    "issue": 479,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R259",
+   "seen": "2026-12-07, read in the code of 0.1.2 (the same at the tag v0.1.2): the start test's workflow file, which the tool commits to its temporary branch and which GitHub shows in that commit, says in its comment that the test deletes this branch within a minute or two. R256 promises no time for the delete in the commit GitHub shows; its test reads two phrases only (within minutes, at once), in other places, and not this file.",
+   "promise": "The start test's workflow file names no time for the delete of its branch or its run. A test reads the workflow file's text itself, beside the places R256's test reads, and fails on any word that names a time for the delete, not only the two phrases; it is red before the cure, on today's within a minute or two.",
+   "codon": "G1.32",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 488,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
