@@ -2007,7 +2007,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
-   "proven": "",
+   "proven": "2026-12-06 (UTC), seen once, not steered beyond the settings tests/lived-in.md lists, on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) and the private proof repository, at the release head 5811571 (runner 2.338.2), in the lived-in round of 0.1.2's fifth sitting, after a whole walk of the README's road on the same machine. The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine. The round: typed by a script, sha256 1ac05238c5134572962a5bdde539ed1dccb4d3cf339318982198999de173573d, under a driver, sha256 254769ec92c27eed5af2bdef301853f70183d968867ce0bb8de1e5d4e6e154c2, which ended by itself with exit 0. The person's shell: LANG, LC_ALL and LANGUAGE in German (language-pack-de from apt), a made-up token in GH_TOKEN and GITHUB_TOKEN, sudoers keeping GIT_*, GH_TOKEN, GITHUB_TOKEN and LC_ALL, gh's login moved to the folder GH_CONFIG_DIR names. Seen: the runner's configuration, at registration (setup) and at removal (uninstall --all), ran with HOME, USER, LOGNAME, SHELL, PATH and LANG=C.UTF-8, the input token's name and bash's own PWD, OLDPWD, SHLVL and _, and no other name (read by name from /proc in 316 and 225 rounds, none unread); during the round's one real job the runner user's processes held LANG=C.UTF-8 and no name of the person's shell, and the runner's .env held LANG=C.UTF-8 and the two job-hook lines. Not seen here: a locale line other than LANG put into the runner's .env, and its removal.",
    "issue": 336,
    "moved_why": "",
    "moved_by_person": ""
@@ -2021,7 +2021,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
-   "proven": "",
+   "proven": "2026-12-06 (UTC), seen once, not steered beyond the settings tests/lived-in.md lists, on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) and the private proof repository, at the release head 5811571 (runner 2.338.2), in the lived-in round of 0.1.2's fifth sitting, after a whole walk of the README's road on the same machine. The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine. The round: typed by a script, sha256 1ac05238c5134572962a5bdde539ed1dccb4d3cf339318982198999de173573d, under a driver, sha256 254769ec92c27eed5af2bdef301853f70183d968867ce0bb8de1e5d4e6e154c2, which ended by itself with exit 0. The person's shell: LANG, LC_ALL and LANGUAGE in German (language-pack-de from apt), a made-up token in GH_TOKEN and GITHUB_TOKEN, sudoers keeping GIT_*, GH_TOKEN, GITHUB_TOKEN and LC_ALL, gh's login moved to the folder GH_CONFIG_DIR names. Seen: look and setup named the account they act as, the login gh saved for github.com, read from the folder GH_CONFIG_DIR names, and named GH_TOKEN, GITHUB_TOKEN, GH_HOST, GH_ENTERPRISE_TOKEN and GITHUB_ENTERPRISE_TOKEN as found in the shell and not used, with why; with GH_HOST set to a host that does not exist, look still read github.com as the saved login and went on to its start-test step (exit 3); setup, the real job, the watch's passes and uninstall --all all went to github.com, and the watch read the login from that same folder. Not seen here: several saved logins, no saved login, and a proxy or certificate setting (the machine has none).",
    "issue": 337,
    "moved_why": "2026-12-06, words only: \"need you\" became \"stop\". The later ruling governs: the ruling of 2026-11-24, option A (row R160), made no login read a stop with gh auth login as the one next step, before anything is made; this row's \"need you\" was the older word, and the code has said stop since R160.",
    "moved_by_person": ""
@@ -2035,7 +2035,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
-   "proven": "",
+   "proven": "2026-12-06 (UTC), seen once, not steered beyond the settings tests/lived-in.md lists, on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) and the private proof repository, at the release head 5811571 (runner 2.338.2), in the lived-in round of 0.1.2's fifth sitting, after a whole walk of the README's road on the same machine. The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine. The round: typed by a script, sha256 1ac05238c5134572962a5bdde539ed1dccb4d3cf339318982198999de173573d, under a driver, sha256 254769ec92c27eed5af2bdef301853f70183d968867ce0bb8de1e5d4e6e154c2, which ended by itself with exit 0. The person's shell: LANG, LC_ALL and LANGUAGE in German (language-pack-de from apt), a made-up token in GH_TOKEN and GITHUB_TOKEN, sudoers keeping GIT_*, GH_TOKEN, GITHUB_TOKEN and LC_ALL, gh's login moved to the folder GH_CONFIG_DIR names. Seen: the round whole, with tests/lived-in.md at that head (sha256 a7d2dd24ed418312dc96028365c21eccfb87732efb7dfa1056b11e9f2a809a17): look; setup; one real job (w-py.yml, run 47692940710, success, started on the machine's runner at 19:41:06Z); setup again, with the runner's unit, process and sums the same; the watch's passes before, during and after a 19-minute cut of the machine's network; uninstall --all, its census none in every line. What reached the runner user's processes, files, .env and service was read by name: no name of the person's shell and no planted value in a file. HTTPS_PROXY was said as not tried (the machine has no proxy).",
    "issue": 338,
    "moved_why": "",
    "moved_by_person": ""
@@ -2427,7 +2427,7 @@
    "ship_in": "0.1.0",
    "test": "test_G6_29_the_words_the_tool_reads_are_never_in_the_persons_language",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-06 (UTC), seen once, not steered beyond the settings tests/lived-in.md lists, on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) and the private proof repository, at the release head 5811571 (runner 2.338.2), in the lived-in round of 0.1.2's fifth sitting, after a whole walk of the README's road on the same machine. The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine. The round: typed by a script, sha256 1ac05238c5134572962a5bdde539ed1dccb4d3cf339318982198999de173573d, under a driver, sha256 254769ec92c27eed5af2bdef301853f70183d968867ce0bb8de1e5d4e6e154c2, which ended by itself with exit 0. The person's shell: LANG, LC_ALL and LANGUAGE in German (language-pack-de from apt), a made-up token in GH_TOKEN and GITHUB_TOKEN, sudoers keeping GIT_*, GH_TOKEN, GITHUB_TOKEN and LC_ALL, gh's login moved to the folder GH_CONFIG_DIR names. Seen: in that German shell (ls answered there in German; sudo asked for the password in German), look, setup twice, status, the real job, the watch's passes and uninstall --all each ended as they do on an English machine: every step's ok lines, status exit 0 after the cut, uninstall's census none in every line. Not read here: each program's environment by name as the tool starts it.",
    "issue": 360,
    "moved_why": "",
    "moved_by_person": ""
