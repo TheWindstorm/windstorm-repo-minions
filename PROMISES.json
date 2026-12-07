@@ -3213,7 +3213,7 @@
    "ship_in": "0.1.2",
    "test": "test_G9_22_the_gates_read_their_version_or_fail",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-07 (UTC), seen twice in this repository's own CI on GitHub's ubuntu-24.04 runners, partial: one of the two gates refusing, and the list of rows being read. At the release head 7bf9084, whose tool line reads VERSION = \"0.1.2\", push run 47822396127 failed its four test jobs (Python 3.10 to 3.13) on one test only, the gate that the version after needs proof on a real machine, naming exactly \"R133 shipped in 0.1.0 and no real machine has proven it yet\" and the same of R179: rows shipped in an earlier version with no proven line and no filed word. Both were still on the list of rows being read, which is honoured at 0.1.1 only, so at 0.1.2 the gate asked them as any other row. Once both proven lines were written and the list emptied on main (a79cdbe), push run 47887666827 of the release head 7e9deae, the same version, passed that gate in all four test jobs, and the tag v0.1.2 stands on that head. Not seen by us: the other gate refusing a row due in the version read and not built, and a version line that is not there, stands twice, cannot be read or reads 0.0.0. Held by test_G9_22.",
    "issue": 428,
    "moved_why": "",
    "moved_by_person": ""
