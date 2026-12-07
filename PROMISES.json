@@ -3241,7 +3241,7 @@
    "ship_in": "0.1.2",
    "test": "test_G7_20_the_stops_and_the_branch_line_name_githubs_answer_by_what_it_was",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-07 (UTC), seen twice, partial: one stop of four at one answer of GitHub's, steered only as the walk's script types (each command as printed), on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt), at the release head 7bf9084 (the walk's copy adds only the README's clone line, ee8614e), in the noble walks of 0.1.2's sixth and seventh sittings. The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine and at the tag v0.1.2. Seen: look, given a made-up repository name in TheWindstorm, stopped on GitHub's 404 by what it was, in each walk: \"is not there for this login (HTTP 404): the account gh is logged in as (named by look) has no access to it, or it was renamed or removed\", exit 2. The sixth walk as a whole was not a pass, for a fault of the walk's own in another cell (it read status too soon after the watch's stop); this cell's lines were whole in both. The walks' 401 line came from the login check, not from look's read of the repository, and is not counted here. Not seen by us: look's stop at 401, 403, 429 with no time, 5xx and no answer; resume's, setup's and move's stops at any answer; a spent limit as 403 or as 429, which would spend an allowance others share; the branch line after a refused pull request. Held by test_G7_20.",
    "filed": "",
    "issue": 431,
    "moved_why": "",
