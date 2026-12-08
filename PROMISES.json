@@ -3617,6 +3617,20 @@
    "issue": 490,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R262",
+   "seen": "2026-12-08, on a stock Ubuntu 26.04.1 virtual machine: Ubuntu 26.04's default sudo is sudo-rs (0.2.13); with no admin ticket, sudo -n true says sudo: interactive authentication is required, where the classic sudo says sudo: a password is required. sudo -v, then sudo -n true from a second child of the same process at the same terminal, ended with exit 0. Read in the code of 0.1.2 (the same on main at 6762029), not yet seen through the tool: the tool knows sudo's refusal only by the words a password is required (scripts/minions.py lines 3654, 8765, 8782, 8831), so doctor with no terminal and no admin ticket under Ubuntu 26.04's default sudo would say the runner's credential files are not 600 and its job hooks are not root's, and count both as promises not kept. R248's walk on Ubuntu 26.04 meets it and fills this line.",
+   "promise": "Both wordings of sudo's refusal (a password is required; interactive authentication is required) are said as not read. Any other non-zero exit of sudo -n with words this tool does not know is said as could not be read, with sudo's own words: never not 600, never not root's, and never counted as a promise not kept; a wording of sudo to come does not turn into a false verdict. A non-zero exit with no words at all, at doctor's three reads by stat (which writes a line for each file it cannot read), is said as could not be read too: silence is not stat's answer. The line added when an admin step is refused (G2.12) gives the same three answers, and adds nothing to a silent exit, which stays the step's own. Tests feed each of the four places both wordings and one unknown text, and doctor's three reads a silent exit, red first on 6762029.",
+   "codon": "G2.31",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 492,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
