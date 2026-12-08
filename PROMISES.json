@@ -3603,6 +3603,20 @@
    "issue": 489,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R261",
+   "seen": "2026-12-08 on a stock Ubuntu 24.04 virtual machine, the released tag v0.1.2: a look held still for 60 seconds (as a computer that sleeps mid-command holds it) made its read of the GitHub CLI's login (gh auth token) take longer than the tool's 20-second limit. The tool stopped with: the GitHub CLI (gh) could not be found or run with this PATH, so it could not be asked for its login; the real cause stood only in Python's own quoted words (timed out after 20 seconds). gh was there and had a login. The stop made nothing and the answer was rightly could not be read; only the cause it names is wrong: one answer is kept for not found, could not start and did not answer in time, and all three are worded as the first.",
+   "promise": "A program that does not answer within the tool's limit is its own answer, apart from not found and could not start, in every place the tool runs a program and reads its answer. The line says the program did not answer within N seconds, that nothing was changed, and the one next step: run it again; if the computer slept or the network is slow, once it is awake. It is still could not be read, never not here and never none. A test, red before the cure: a stand-in gh that sleeps past the limit, run through the tool's own command, the line read whole; one more case each for a gh that is not found and one that cannot be started, so the three stay apart.",
+   "codon": "G7.24",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 490,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
