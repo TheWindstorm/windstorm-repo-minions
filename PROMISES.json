@@ -3589,6 +3589,20 @@
    "issue": 488,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R260",
+   "seen": "2026-12-08, read in the code of 0.1.2 (the same at the tag v0.1.2), the case named, not yet on a machine: look counts the runner services on the computer from systemd's list of loaded units only, then prints N other runner service(s) of yours here and N other runner service(s) here that do not run as you, and nothing at 0. A runner service that is disabled and does not run is often not loaded (seen on systemd 255, as the tool's own note where it reads unit files says), so it is left out of the count, or nothing is said, as if there were none.",
+   "promise": "look's count of runner services here says what it counted: it counts the unit files too, so a runner service that is not loaded is counted (yours named on --show-names, another person's counted, never named), or the line says it counts only the loaded ones. If the unit files cannot be read, the line says so and prints no number as if whole; silence is never read as none. A test makes the world of a disabled runner service that is not loaded, and the world where the unit files cannot be read; it is red before the cure.",
+   "codon": "G1.33",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 489,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
