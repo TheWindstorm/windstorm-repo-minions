@@ -3670,7 +3670,7 @@
    "codon": "G2.31",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G2_31_a_sudo_refusal_in_any_words_is_never_a_broken_promise",
    "owner": "maintainer",
    "proven": "",
    "issue": 492,

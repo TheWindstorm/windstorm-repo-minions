@@ -348,7 +348,8 @@ class FakeHost(M.Host):
         if inner is None:
             return self._answer(argv, input)
         rc, out = self._answer(inner, input)
-        if rc in (0, 1) and not out.strip():
+        # R262: both streams read for "it said nothing": sudo's refusal is on standard error, and a refused test prints no mark
+        if rc in (0, 1) and not M.said(out).strip():
             return 0, (M.TEST_THERE if rc == 0 else M.TEST_NOT_THERE) + "\n"
         return rc, out
 
@@ -1452,6 +1453,89 @@ def run_doctor(host, sha, **kw):
 
 
 class G2(unittest.TestCase):
+    def test_G2_31_a_sudo_refusal_in_any_words_is_never_a_broken_promise(self):
+        # R262 (seen 2026-12-08 on a stock Ubuntu 26.04.1 virtual machine): Ubuntu 26.04's default sudo (sudo-rs) refuses
+        # `sudo -n` with no admin ticket in other words than the classic sudo. Both wordings read as not read; words of
+        # sudo's not known here read as could not be read; neither is ever "not 600", "not root's" or a promise not kept.
+        # Each place and each wording is its own subtest, so a red run names every case.
+        classic, rs = "sudo: a password is required\n", "sudo: interactive authentication is required\n"
+        unknown = "sudo: the ticket store is not readable here\n"
+        hint = "sudo's permission ran out or belongs to another terminal"
+        cases = ((classic, "refused"), (rs, "refused"), (unknown, "unknown"))
+        # 1. sudo() itself (G2.12's line): the same three answers, and a step whose own program answered is its own.
+        for text, kind in cases:
+            with self.subTest(place="sudo()", words=text.strip()):
+                host = linux_host(runs={("sudo", "-n", "true"): (1, M.Out("", text))})
+                rc, out = M.sudo(host, ["true"])
+                self.assertEqual(rc, 1)
+                self.assertEqual(hint in M.said(out), kind == "refused", M.said(out))
+                self.assertIn(text.strip(), M.said(out))
+                if kind == "unknown":
+                    self.assertIn("in words this tool does not know", M.said(out))
+        with self.subTest(place="sudo()", words="the step's own program answered"):
+            host = linux_host(runs={("sudo", "-n", "stat"): (1, M.Out("", "stat: cannot statx 'x': No such file or directory\n"))})
+            rc, out = M.sudo(host, ["stat", "x"])
+            self.assertEqual(rc, 1)
+            self.assertNotIn(hint, M.said(out))
+            self.assertNotIn("does not know", M.said(out))
+        with self.subTest(place="sudo()", words="a silent exit is the step's own"):
+            host = linux_host(runs={("sudo", "-n", "test"): (1, M.Out("", ""))})
+            rc, out = M.sudo(host, ["test", "-e", "x"])
+            self.assertEqual((rc, out.sudo_said), (1, ""))
+            self.assertNotIn("does not know", M.said(out))
+        with self.subTest(place="sudo()", words="both streams kept from an answer of another kind"):
+            class Other(str):
+                err = "sudo: the ticket store is not readable here\n"
+            class Bare:  # no stand-in's streams between: the host's answer reaches sudo() as given
+                def run(self, argv, timeout=20):
+                    return 1, Other("")
+            bare = Bare()
+            rc, out = M.sudo(bare, ["true"])
+            self.assertIn("the ticket store is not readable here", M.said(out))
+            self.assertEqual(out.sudo_said, "unknown")
+        # 2. doctor with no terminal and no admin ticket: the home's mode, the credential files, the job hooks.
+        for text, kind in cases:
+            host, sha = doctor_world()
+            answer = host._answer
+
+            def no_sudo(argv, input=None, text=text):
+                if argv[:1] in (["sudo"], ("sudo",)):
+                    return 1, M.Out("", text)
+                return answer(argv, input)
+            host._answer = no_sudo
+            code, lines = run_doctor(host, sha)
+            for what in ("the mode of /home/minions-runner", "the credential files", "the job hooks"):
+                with self.subTest(place=f"doctor: {what}", words=text.strip()):
+                    said = "not read" if kind == "refused" else f"could not be read: {text.strip()}"
+                    self.assertIn(f"warn {REPO}: {what}: {said}", lines)
+            with self.subTest(place="doctor: no false verdict, nothing counted broken", words=text.strip()):
+                for false in ("not 600", "not root's", "promise(s) not kept", "credential files are 600",
+                              "job hooks are root's"):
+                    self.assertFalse([x for x in lines if false in x], (false, lines))
+                self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertTrue(lines[0].startswith("warn admin rights are not open here and no terminal can ask"))
+                self.assertEqual(lines[-1], "ok every promise of the install read back as kept, of those that could be read")
+        # 3. admin rights open, but each stat run by sudo -n exits 1 with no words at all (unseen: a future sudo that
+        # refuses silently, or a step stopped before it spoke). stat writes a line for each file it cannot read, so
+        # silence is not stat's answer: could not be read at each place, never a verdict.
+        host, sha = doctor_world()
+        answer = host._answer
+
+        def silent(argv, input=None):
+            if argv[:1] in (["sudo"], ("sudo",)) and "stat" in argv:
+                return 1, M.Out("", "")
+            return answer(argv, input)
+        host._answer = silent
+        code, lines = run_doctor(host, sha)
+        for what in ("the mode of /home/minions-runner", "the credential files", "the job hooks"):
+            with self.subTest(place=f"doctor: {what}", words="a silent exit 1"):
+                self.assertIn(f"warn {REPO}: {what}: could not be read: exit 1, and no words", lines)
+        with self.subTest(place="doctor: no false verdict, nothing counted broken", words="a silent exit 1"):
+            for false in ("not 600", "not root's", "promise(s) not kept", "credential files are 600",
+                          "job hooks are root's", "open to others"):
+                self.assertFalse([x for x in lines if false in x], (false, lines))
+            self.assertEqual(code, M.EXIT_OK, lines)
+
     def test_G6_12_the_runner_says_the_skill_was_removed_and_the_way_off(self):
         # The family's rule 8 (2026-11-23): a runner is what the person set up, so it goes on after
         # Claude Code's own plugin uninstall, and its own report says so, with the one command that takes it off.

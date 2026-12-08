@@ -3790,14 +3790,40 @@ def root_file(host: Host, path: str, text: str, mode: str = "0644") -> tuple[int
     return 0, ""
 
 
+# R262 (G2.31): sudo's refusal of `sudo -n` with no admin ticket, in each wording seen: the classic sudo's, and
+# sudo-rs's (Ubuntu 26.04's default sudo, seen 2026-12-08 on a stock Ubuntu 26.04.1 virtual machine)
+def sudo_answer(rc: int, out: str) -> str:
+    """R262 (G2.31): what a `sudo -n` step's exit and words say, in three answers. "refused": sudo refused for want of
+    the password, in a wording known here. "unknown": it did not run the step and said why in words not known here
+    (it wrote at least one line, and every line it wrote is sudo's own). "": it ran, or the step's own program
+    answered (a silent exit is the step's own: sudo refuses in words), so the answer is that program's to read. An
+    "unknown" is said as could not be read, never as a promise not kept. Both refusal wordings are on
+    docs/phrases.md: sudo 1.9's and sudo-rs's (Ubuntu 26.04's default sudo)."""
+    if rc == 0:
+        return ""
+    if "a password is required" in said(out) or "interactive authentication is required" in said(out):
+        return "refused"
+    lines = [x.strip(BLANKS) for x in lines_of(said(out)) if x.strip(BLANKS)]
+    return "unknown" if lines and all(x.startswith(("sudo:", "sudo-rs:")) for x in lines) else ""
+
+
 def sudo(host: Host, argv: list[str], input: str | None = None, timeout: int = 600) -> tuple[int, str]:
-    """An admin step: always `sudo -n` (the password was asked once, before the first step)."""
+    """An admin step: always `sudo -n` (the password was asked once, before the first step). The answer carries
+    `sudo_said`, sudo_answer's word for it (R262), read where a refusal must not read as a verdict."""
     full = ["sudo", "-n"] + argv
     rc, out = host.run_in(full, input, timeout) if input is not None else host.run(full, timeout)
-    if rc != 0 and "a password is required" in said(out):  # G2.12: sudo's refusal, on its standard error (R168)
+    kind = sudo_answer(rc, out)
+    if kind == "refused":  # G2.12: sudo's refusal, on its standard error (R168), in either wording (R262)
         out = Out(str(out), getattr(out, "err", "").rstrip("\n") + (
             "\nsudo's permission ran out or belongs to another terminal: run the same command again from the terminal "
             "where you typed the password (what was done is read back, never done twice)"))
+    elif kind == "unknown":  # R262: words of sudo's not known here: they stand as sudo gave them, and no cause is said
+        out = Out(str(out), getattr(out, "err", "").rstrip("\n") + (
+            "\nsudo answered in words this tool does not know (above): whether it ran this step, and what the step "
+            "would have read or done, is not known"))
+    else:  # both streams kept, whatever kind of answer the host gave
+        out = out if isinstance(out, Out) else Out(str(out), getattr(out, "err", ""))
+    out.sudo_said = kind
     return rc, out
 
 
@@ -8923,8 +8949,11 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
         rep.ok(f"{repo}: {RUNNER_USER} is in its own group only, no admin rights")
     rc, mode = sudo(host, ["stat", "-c", "%a", f"/home/{RUNNER_USER}"])
     if rc != 0:
-        rep.warn(f"{repo}: the mode of /home/{RUNNER_USER}: not read" + (  # R168: stat's own refusal, its words
-            "" if "a password is required" in said(mode) else f": {last_line(mode)[:160] or 'nothing'}"))
+        k = stat_said(rc, mode)  # R262: sudo's refusal in either wording; sudo's unknown words or none; stat's own
+        rep.warn(f"{repo}: the mode of /home/{RUNNER_USER}: " + (
+            "not read" if k == "refused" else
+            f"could not be read: {sudo_first(mode, rc)[:160]}" if k == "unknown" else
+            f"not read: {last_line(mode)[:160] or 'nothing'}"))
     elif mode.strip(BLANKS) not in ("750", "700"):
         bad("runner home", f"/home/{RUNNER_USER} is open to others (mode {mode.strip(BLANKS)}): "
                            f"{C0}sudo chmod 750 /home/{RUNNER_USER}{C1}")
@@ -8941,8 +8970,10 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
     rows = [words_of(x, 2) for x in lines_of(out) if x.strip(BLANKS)]
     if ukind == "absent":
         rep.warn(f"{repo}: the credential files: not read: {gone_why}")
-    elif "a password is required" in said(out):  # R168: sudo's refusal is on its standard error
+    elif stat_said(rc, out) == "refused":  # R168: sudo's refusal is on its standard error (R262: either wording)
         rep.warn(f"{repo}: the credential files: not read")
+    elif stat_said(rc, out) == "unknown":  # R262: never "not 600", never counted as a promise not kept
+        rep.warn(f"{repo}: the credential files: could not be read: {sudo_first(out, rc)[:160]}")
     elif rc != 0 or len(rows) != 3 or any(r[0] != "600" or r[1] != RUNNER_USER for r in rows):
         bad("credential files", f"the runner's credential files are not 600 and its own ({tail(out, 3)}): "
                                 f"{C0}sudo -u {RUNNER_USER} chmod 600 {shlex.join(files)}{C1}, or {again}")
@@ -8990,8 +9021,10 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
     # G4.3, G4.4: the two job hooks, root's and read-only to the runner.
     d = hook_dir(repo)
     rc, out = sudo(host, ["stat", "-c", "%a %U", f"{d}/job-started.sh", f"{d}/job-completed.sh"])
-    if "a password is required" in said(out):  # R168: sudo's refusal is on its standard error
+    if stat_said(rc, out) == "refused":  # R168: sudo's refusal is on its standard error (R262: either wording)
         rep.warn(f"{repo}: the job hooks: not read")
+    elif stat_said(rc, out) == "unknown":  # R262: never "not root's", never counted as a promise not kept
+        rep.warn(f"{repo}: the job hooks: could not be read: {sudo_first(out, rc)[:160]}")
     elif rc != 0 or [x.strip(BLANKS) for x in lines_of(out) if x.strip(BLANKS)] != ["755 root", "755 root"]:
         bad("job hooks", f"the job hooks are not root's and read-only to the runner ({tail(out)}): {again}")
     else:
@@ -9672,6 +9705,21 @@ def end_runner_users_processes(host: Host, rep: Report) -> bool:
             return False
         rep.ok(f"processes of {RUNNER_USER} left by its jobs ({what}) are ended, read back")
     return True
+
+
+def sudo_first(out: str, rc: int | None = None) -> str:
+    """R262: sudo's own first line of a step it did not run (the line this tool adds after it is not sudo's); with no
+    words at all, the exit alone."""
+    return next((x.strip(BLANKS) for x in lines_of(said(out)) if x.strip(BLANKS)), "") or (
+        f"exit {rc}, and no words" if rc is not None else "nothing")
+
+
+def stat_said(rc: int, out: str) -> str:
+    """R262: sudo_answer's word for a `stat` run by `sudo -n`. stat writes a line for every file it cannot read, so a
+    non-zero exit with no words at all is not stat's answer (sudo, or what stopped it, said nothing): "unknown", said
+    as could not be read, never as a verdict on the files."""
+    k = getattr(out, "sudo_said", "")
+    return "unknown" if rc != 0 and not k and not said(out).strip(BLANKS) else k
 
 
 def last_line(out: str) -> str:
