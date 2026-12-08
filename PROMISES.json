@@ -3227,7 +3227,7 @@
    "ship_in": "0.1.2",
    "test": "test_G6_46_the_holder_is_named_when_one_read_of_the_list_of_locks_missed_it",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-08 (UTC), seen once, partial: the holder named at the first reads, steered only as the walk's script types (each command as printed), on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt) with the private proof repository, the released tag v0.1.2 itself, in the noble walk of 0.1.2's sitting 8b (its log as kept: sha256 1d690d4355cc2454c9cacd33742d21b7fa080df8c825a219501f46a45c53fc5a, 974 lines). The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine and at the tag v0.1.2 (7e9deae). Seen (lines 812-856): a look stopped by its exact process while the kernel's list showed it holding this home's lock, with two helpers taking and freeing locks of their own beside it, held 940 s across three firings of the watch's real timer (read first as a number, 250 s): status named the holder in 23 of 23 reads and could not name it in 0; the journal shows 3 skipped passes, each naming the look, 0 naming no holder; the look's end line counts the same and carries the sentence about three passes; the watch's next pass read again by itself. Not seen by us: a list that misses the held lock on its first reads (a race this walk did not meet), and five reads without it. Held by test_G6_46.",
    "issue": 429,
    "moved_why": "",
    "moved_by_person": ""
@@ -3271,7 +3271,7 @@
    "ship_in": "0.1.2",
    "test": "test_G5_30_each_of_the_six_texts_carries_the_hook_caveat",
    "owner": "maintainer",
-   "proven": "2026-12-07 (UTC), seen once, partial: two of the six texts, steered only as the walk's script types (each command as printed), on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt) with the private proof repository, at the release head 7bf9084 (the walk's copy adds only the README's clone line, ee8614e), in the noble walk of 0.1.2's seventh sitting. The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine and at the tag v0.1.2. Seen, each with the caveat: setup printed that the job hook here lets a job run only while the watch has read that in the last 15 minutes (unless a job that already ran here switched that hook off); and the hook file setup wrote (73 lines, read on the machine) says in its comment that it refuses the job unless the watch read this repository private in the last 15 minutes, and that a job that already ran here can have switched this hook off; the watch is the gate. Not seen by us: setup's stop after the watch's first pass, which needs that pass to fail; the line after a command that held the record for three passes; the public stop and resume's refusal, each of which needs our runner on a repository GitHub reads public, which the skill refuses to make. Held by test_G5_30.",
+   "proven": "2026-12-07 and 2026-12-08 (UTC), seen in two walks, partial: three of the six texts, first steered only as the walk's script types (each command as printed), on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt) with the private proof repository, at the release head 7bf9084 (the walk's copy adds only the README's clone line, ee8614e), in the noble walk of 0.1.2's seventh sitting. The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine and at the tag v0.1.2. Seen, each with the caveat: setup printed that the job hook here lets a job run only while the watch has read that in the last 15 minutes (unless a job that already ran here switched that hook off); and the hook file setup wrote (73 lines, read on the machine) says in its comment that it refuses the job unless the watch read this repository private in the last 15 minutes, and that a job that already ran here can have switched this hook off; the watch is the gate. Not seen by us: setup's stop after the watch's first pass, which needs that pass to fail; the public stop and resume's refusal, each of which needs our runner on a repository GitHub reads public, which the skill refuses to make. Seen again 2026-12-08 (UTC), in the noble walk of 0.1.2's sitting 8b (its log as kept: sha256 1d690d4355cc2454c9cacd33742d21b7fa080df8c825a219501f46a45c53fc5a, 974 lines), a third text with the caveat: the line after a command that held the record for three passes (log line 852, its counts at 853 and the sentence read at 854: while this command held this tool's record, the watch skipped 3 of its passes ... and meanwhile the job hook here refused a job (unless a job that already ran here switched that hook off) once the watch's last read of its repository was 3 passes old). Still not seen by us: setup's stop after the watch's first pass, the public stop and resume's refusal. Held by test_G5_30.",
    "filed": "",
    "issue": 434,
    "moved_why": "",
@@ -3286,7 +3286,7 @@
    "ship_in": "0.1.2",
    "test": "test_G8_28_an_interrupted_command_names_only_its_own_step",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-08 (UTC), seen in two walks, partial: where the command had written no step, steered only as the walk's script types (each command as printed), on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt) with the private proof repository, the released tag v0.1.2 itself, in the noble walk of 0.1.2's eighth sitting (its log as kept: sha256 0427ecef4bc0ef9d5f7db382910fd3bdf5c868a7b61b90c44a47358f1aedae44, 1153 lines) and the noble walk of 0.1.2's sitting 8b (its log as kept: sha256 1d690d4355cc2454c9cacd33742d21b7fa080df8c825a219501f46a45c53fc5a, 974 lines). The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine and at the tag v0.1.2 (7e9deae). Seen, each time with a line of the watch's last in the journal just before: look, Ctrl-C 2 s after it was typed (eighth sitting, lines 930-946; the journal's line 03:44:02Z); uninstall held at its question 219 s while the watch's real timer fired (read first as a number, 174 s; a watch pass written at 05:45:02Z while the question stood), then Ctrl-C (sitting 8b, lines 789-811): each said stop interrupted by you before this command wrote a step of its own, exit 130, and the journal had the same words; runners, looks and what is ours read the same before and after. Not seen by us: an interrupt after the command wrote a step of its own. Held by test_G8_28.",
    "filed": "",
    "issue": 435,
    "moved_why": "",
@@ -3361,7 +3361,7 @@
    "ship_in": "0.1.2",
    "test": "test_G8_27_the_readme_tells_an_agent_of_another_kind_first",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-08 (UTC), seen once, partial: the README's part, steered only as the walk's script types (each command as printed), on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt) with the private proof repository, the released tag v0.1.2 itself, in the noble walk of 0.1.2's eighth sitting (its log as kept: sha256 0427ecef4bc0ef9d5f7db382910fd3bdf5c868a7b61b90c44a47358f1aedae44, 1153 lines). The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine and at the tag v0.1.2 (7e9deae). Seen in the README of the clone on the machine (log lines 609-611): step 0 at line 21, before step 1 (line 24); the one exact sentence, whole; the words that no other coding agent was seen following the steps. Not read on the machine: the skill's setup part and its line that gets the files. Held by test_G8_27.",
    "issue": 443,
    "moved_why": "",
    "moved_by_person": ""
@@ -3375,7 +3375,7 @@
    "ship_in": "0.1.2",
    "test": "test_G7_22_a_byte_that_is_not_utf8_before_enter_still_lets_setup_go_on",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-08 (UTC), seen in two walks, partial: on Linux only, steered only as the walk's script types (each command as printed), on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt) with the private proof repository, the released tag v0.1.2 itself, in the noble walk of 0.1.2's eighth sitting (its log as kept: sha256 0427ecef4bc0ef9d5f7db382910fd3bdf5c868a7b61b90c44a47358f1aedae44, 1153 lines) and the noble walk of 0.1.2's sitting 8b (its log as kept: sha256 1d690d4355cc2454c9cacd33742d21b7fa080df8c825a219501f46a45c53fc5a, 974 lines). The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine and at the tag v0.1.2 (7e9deae). Seen: (a) at setup's wait the person pressed Ctrl-D alone: setup said no Enter was read and nothing was changed, and what is ours, the record, the journal and the runners read the same before and after (eighth sitting, lines 474-518); (b) in the person's terminal, read first with LANG=C.UTF-8 and standard input not strict (sitting 8b, lines 391-451), the person's session was given LANG=en_US.UTF-8, said as the one change to the world (line 452; en_US.utf8 was already there), and read again: standard input utf-8 strict (lines 453-515); the walk's real setup then had its Enter typed after one byte that is not UTF-8 (ff), and setup went on past the wait (line 606) and its runner came online. Not seen by us: standard input that refuses the change (the limit's failure line), and Windows. Held by test_G7_22.",
    "issue": 451,
    "moved_why": "",
    "moved_by_person": ""
@@ -3389,7 +3389,7 @@
    "ship_in": "0.1.2",
    "test": "test_G8_31_who_can_read_a_file_names_this_computers_administrators",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-08 (UTC), seen once, partial: three of the five kinds of text, steered only as the walk's script types (each command as printed), on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt) with the private proof repository, the released tag v0.1.2 itself, in the noble walk of 0.1.2's eighth sitting (its log as kept: sha256 0427ecef4bc0ef9d5f7db382910fd3bdf5c868a7b61b90c44a47358f1aedae44, 1153 lines). The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine and at the tag v0.1.2 (7e9deae). Read on the machine (log lines 620-622): README.md 0 one-reader claims, SKILL.md 0, and the tool's printed lines in this walk (91 lines from 23 files) 0. Not read on the machine: the plan and the promise rows, and printed lines this walk did not reach. Held by test_G8_31.",
    "issue": 452,
    "moved_why": "carried by main into the 0.1.2 head, with R252's cure",
    "moved_by_person": ""
@@ -3403,7 +3403,7 @@
    "ship_in": "0.1.2",
    "test": "test_G8_32_the_readme_says_how_to_report_a_problem",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-08 (UTC), seen once, steered only as the walk's script types (each command as printed), on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt) with the private proof repository, the released tag v0.1.2 itself, in the noble walk of 0.1.2's eighth sitting (its log as kept: sha256 0427ecef4bc0ef9d5f7db382910fd3bdf5c868a7b61b90c44a47358f1aedae44, 1153 lines). The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine and at the tag v0.1.2 (7e9deae). Seen in the README of the clone on the machine (log lines 612-619): the report section at line 261, before the family's (line 274), holding the issues page, what was run as typed with what it printed whole and its exit code, python3 --version, claude --version, that an issue is public, and the -h line; that -h, run from the home folder as the section names it, exited 0 with its version line Windstorm Repo Minions 0.1.2. Held by test_G8_32.",
    "issue": 453,
    "moved_why": "carried by main into the 0.1.2 head, with R252's cure",
    "moved_by_person": ""
@@ -3515,7 +3515,7 @@
    "ship_in": "0.1.2",
    "test": "test_G8_36_a_line_printed_to_a_reader_that_stopped_never_ends_in_a_traceback",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-08 (UTC), seen once, partial: three kinds of four, on Linux, steered only as the walk's script types (each command as printed), on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt) with the private proof repository, the released tag v0.1.2 itself, in the noble walk of 0.1.2's eighth sitting (its log as kept: sha256 0427ecef4bc0ef9d5f7db382910fd3bdf5c868a7b61b90c44a47358f1aedae44, 1153 lines). The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine and at the tag v0.1.2 (7e9deae). Seen (log lines 625-662): a stop, a need-you, a success and the help, each typed from the person's home folder to a reader that stopped in four ways (head -c 0, a read end closed before the start, standard output closed, both closed): 16 of 16 tries ended with their own code, 0 with more than one line on standard error, 0 with a traceback; the record and journal read the same before and after. Not seen by us: the floor kind (this machine's Python is 3.12.3), doctor's admin ask with its output closed, and the Windows leg. Held by test_G8_36.",
    "issue": 467,
    "moved_why": "",
    "moved_by_person": ""
@@ -3543,7 +3543,7 @@
    "ship_in": "0.1.2",
    "test": "test_G1_30_the_start_test_says_only_what_it_did_with_its_run",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-08 (UTC), seen once, partial: +0 and +15 min, steered only as the walk's script types (each command as printed), on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt) with the private proof repository, the released tag v0.1.2 itself, with Actions off on the proof repository for this cell only (put off and on by the owner), in the noble walk of 0.1.2's eighth sitting (its log as kept: sha256 0427ecef4bc0ef9d5f7db382910fd3bdf5c868a7b61b90c44a47358f1aedae44, 1153 lines). The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine and at the tag v0.1.2 (7e9deae). The three lines read whole from the walk's log by the reviewer (lines 964-966, and again 1001-1003): warn start test: no run appeared within the time limit, so whether GitHub starts jobs here was not seen; ok start test: the branch is deleted, read back gone; no run was seen, so none was deleted; and the warn that GitHub may still make a run of it later on the deleted branch minions-start-test-0223f2e2. The cell's own check failed on a wrong pattern (cured in sitting 8b). Runs of that branch: 0 at +0 (line 1020) and 0 at +15 min (line 1133). The +24 h read is due 2026-12-09T03:44:49Z; partial till then. Held by test_G1_30.",
    "issue": 473,
    "moved_why": "",
    "moved_by_person": ""
