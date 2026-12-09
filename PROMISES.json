@@ -3456,11 +3456,11 @@
   {
    "id": "R245",
    "seen": "2026-12-04, a Windows 11 whose python was Python 3.14 and with no py launcher: the skill's own command, python3 -I .../minions.py look, printed the Microsoft Store's \"Python was not found\" and exited 49 in Git Bash (9009 in PowerShell); the tool was never reached. With python -I it was. Built once on main, taken back on 2026-12-05 because the code it speaks for does not run on Windows yet; comes back with R239.",
-   "promise": "Wherever the skill or the README tells how to run the tool (python3 -I), it says that on Windows it is run with python -I, because there python3 may be the Microsoft Store's stand-in, which prints \"Python was not found\" and runs nothing; and that if python prints that same message, Python is not installed: install it from python.org or the Microsoft Store, then run the line again. Words only; no new tool. A test reads both places.",
+   "promise": "Wherever the skill or the README tells how to run the tool (python3 -I), it says, in this order, that on Windows this version stops and says so, before it does anything, and that Windows is planned for 0.2.0 (R239's WINDOWS_PLANNED, which the test reads from the tool; owner's ruling 2026-12-09); that to see that message or the version it is run there with python -I, because there python3 may be the Microsoft Store's stand-in, which prints \"Python was not found\" and runs nothing; and that if python prints that same message, Python is not installed: install it from python.org or the Microsoft Store, then run the line again. Words only; no new tool. A test reads both places, the first sentence included.",
    "codon": "G8.33",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G8_33_the_windows_command_is_python",
    "owner": "maintainer",
    "proven": "",
    "issue": 454,
