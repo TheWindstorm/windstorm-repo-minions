@@ -8951,7 +8951,7 @@ class G8(unittest.TestCase):
         # system read as Windows, runs each command through main() in an empty home of its own. Then the script itself
         # as a person types it (python -I scripts/minions.py look OWNER/REPO): on Windows exactly that, with nothing
         # put in front of it; elsewhere the same file run as __main__ with the same hiding. The home is empty and is
-        # every place Windows' Python reads as home or temporary (USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP), so
+        # every place a Windows Python reads as home or temporary (USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP), so
         # "nothing made" is read there too.
         import argparse
         hide = (
@@ -9004,7 +9004,10 @@ class G8(unittest.TestCase):
         src = _read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")
         body = src[src.index("\ndef main("):]
         self.assertLess(body.index("umask_floor()"), body.index('platform.system() == "Windows"'))
-        # CI holds this test and the version line (-h) on a stock Windows, each by its name, with the oldest Python a
+        # R239's order (owner 2026-12-09): the Windows stop before the Python version check, so on Windows a Python
+        # below the floor still says what is not there yet on Windows.
+        self.assertLess(body.index('platform.system() == "Windows"'), body.index("sys.version_info < PYTHON_FLOOR"))
+        # CI holds this test, R258's (G7_23) and the version line (-h) on a stock Windows, each by its name, with the oldest Python a
         # person may still have there and the newest, on a leg that must pass (owner 2026-12-09); the whole suite runs
         # there too, as an inventory that never makes the run red, named for what it is.
         def jobs(text):  # each job of a workflow, by name: the lines from "  name:" to the next job
@@ -9031,6 +9034,7 @@ class G8(unittest.TestCase):
                 if want not in pythons(leg):
                     out.append(f"windows-promise: its Pythons are {pythons(leg)}; {want} is not among them")
             for line in ('"tests/test_minions.py G8.test_G8_29_on_windows_every_command_says_what_is_not_there_yet"',
+                         '"tests/test_minions.py P1a.test_G7_23_on_windows_a_name_outside_the_code_page_comes_through_a_pipe_whole"',
                          '"tests/test_skill.py Skill.test_G8_32_the_readme_says_how_to_report_a_problem"',
                          "python \"$1\" -v \"$2\" 2>&1 | tr -d '\\r' | tee \"$log\" || {",
                          'grep -qE "^$name \\(.*\\) \\.\\.\\. ok$" "$log" || {',
@@ -9055,6 +9059,7 @@ class G8(unittest.TestCase):
                  "  windows-promise:\n    runs-on: windows-2025\n    continue-on-error: true\n", "may fail"),
                 ("by latest", "  windows-promise:\n    runs-on: windows-2025", "  windows-promise:\n    runs-on: windows-latest",
                  "windows-promise: not on windows-2025"),
+                ("no UTF-8 output", '"tests/test_minions.py P1a.test_G7_23_on_windows_a_name_outside_the_code_page_comes_through_a_pipe_whole" \\\n', "", "lacks '\"tests/test_minions.py P1a"),
                 ("no version line", '"tests/test_skill.py Skill.test_G8_32_the_readme_says_how_to_report_a_problem"',
                  '"tests/test_skill.py Skill.test_G8_33_the_windows_command_is_python"', "lacks '\"tests/test_skill.py"),
                 ("ok not read", 'ok$" "$log" || {', 'ok$" "$log"; true || {', "lacks 'grep -qE \"^$name"),
@@ -9248,6 +9253,104 @@ class P1a(unittest.TestCase):
         out = Out()
         self.assertEqual(M.uninstall(None, everything=True, host=host, gh=gh, out=out, interactive=False), M.EXIT_NEED)
         self.assertIn(f"run `python3 -I {M.tool_path()} uninstall --all` there", out.getvalue().splitlines()[-1])
+
+    def test_G7_23_on_windows_a_name_outside_the_code_page_comes_through_a_pipe_whole(self):
+        # R258 (G7.23), ruled 2026-12-09: on Windows a pipe or a file takes the code page (cp1252 on GitHub's Windows
+        # runner), where a line naming something in another script ended the command in Python's own encoding error.
+        # Now main() makes standard output and standard error write UTF-8 right after standard input is set, before
+        # the Windows stop (R239) and the Python version check (R95), a character that cannot be written replaced.
+        name = "zażółć-名前-Ω"
+        with self.assertRaises(UnicodeEncodeError):  # the name is not of the code page
+            name.encode("cp1252")
+
+        def stream():
+            raw = io.BytesIO()
+            return raw, io.TextIOWrapper(raw, encoding="cp1252", errors="strict", write_through=True)
+
+        class Replaced:  # a caller's own stream: it has no reconfigure
+            def __init__(self):
+                self.parts = []
+
+            def write(self, text):
+                self.parts.append(text)
+                return len(text)
+
+            def flush(self):
+                pass
+
+        class Refuses(Replaced):  # one that has a reconfigure and will not be changed
+            def reconfigure(self, **kw):
+                raise TypeError("this stream keeps its own encoding")
+
+        windows = mock.patch.object(M.platform, "system", return_value="Windows")
+        # On Windows both streams are changed, and the name comes through as UTF-8; what cannot be written (a lone
+        # surrogate) is replaced, never raised.
+        (out_raw, out), (err_raw, err) = stream(), stream()
+        with windows, mock.patch.object(M.sys, "stdout", out), mock.patch.object(M.sys, "stderr", err):
+            M.streams_utf8()
+            for s in (out, err):
+                self.assertEqual((s.encoding, s.errors), ("utf-8", "replace"))
+            M.say_lines(f"ok {name}", out)
+            err.write(name + " \ud800\n")
+        self.assertIn(f"ok {name}\n".encode("utf-8"), out_raw.getvalue())
+        self.assertEqual(err_raw.getvalue(), (name + " ?\n").encode("utf-8"))
+        # A stream with no way to be changed so is left as it is, and nothing raises (the promise's last sentence).
+        for kind in (Replaced, Refuses):
+            with self.subTest(stream=kind.__name__):
+                a, b = kind(), kind()
+                with windows, mock.patch.object(M.sys, "stdout", a), mock.patch.object(M.sys, "stderr", b):
+                    M.streams_utf8()
+                    M.say_lines(f"ok {name}", a)
+                self.assertEqual("".join(a.parts), f"ok {name}\n")
+                self.assertEqual(b.parts, [])
+        # Elsewhere nothing is changed.
+        (_, out), (_, err) = stream(), stream()
+        with mock.patch.object(M.platform, "system", return_value="Linux"), \
+                mock.patch.object(M.sys, "stdout", out), mock.patch.object(M.sys, "stderr", err):
+            M.streams_utf8()
+        self.assertEqual((out.encoding, err.encoding), ("cp1252", "cp1252"))
+        # main() runs it before any line: the Windows stop line is written by a UTF-8 stream; and below the floor
+        # it runs too, nothing raises, and the Windows stop still comes before the version check.
+        for version in (sys.version_info, (3, 8, 10, "final", 0)):
+            with self.subTest(version=version[:2]):
+                (out_raw, out), (_, err) = stream(), stream()
+                with windows, mock.patch.object(M.sys, "stdout", out), mock.patch.object(M.sys, "stderr", err), \
+                        mock.patch.object(M.sys, "version_info", version):
+                    code = M.main(["look", REPO], host=FakeHost())
+                self.assertEqual(code, M.EXIT_STOP)
+                self.assertEqual((out.encoding, err.encoding), ("utf-8", "utf-8"))
+                self.assertTrue(out_raw.getvalue().startswith(b"stop this version of the tool does not run on Windows"),
+                                out_raw.getvalue())
+        # Its place: right after standard input is set, before the Windows stop and the version check.
+        src = _read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")
+        body = src[src.index("\ndef main("):]
+        at = [body.index(x) for x in ("umask_floor()", "stdin_forgiving()", "streams_utf8()",
+                                       'platform.system() == "Windows"', "sys.version_info < PYTHON_FLOOR")]
+        self.assertEqual(at, sorted(at), at)
+        # A real child: UTF-8 mode off, PYTHONUTF8 and PYTHONIOENCODING unset, its output a pipe. On Windows the code
+        # page is the real one. Elsewhere the child wraps its own output in a strict cp1252 stream before the tool is
+        # imported (-I ignores PYTHONIOENCODING, so it cannot stand in) and reads its system as Windows: a stand-in,
+        # so only the Windows job's PASSED line counts for Windows.
+        code = ("import io, platform, sys\n"
+                + ("" if os.name == "nt" else
+                   "platform.system = lambda: 'Windows'\n"
+                   "sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='cp1252', errors='strict', "
+                   "line_buffering=True)\n"
+                   "sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='cp1252', errors='strict', "
+                   "line_buffering=True)\n")
+                + "sys.path.insert(0, sys.argv[1])\n"
+                "import minions as M\n"
+                "rc = M.main(['look', sys.argv[2]])\n"
+                "M.say_lines('ok ' + sys.argv[3], sys.stdout)\n"
+                "print('main returned', rc)\n")
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+        home = tempfile.mkdtemp(dir=TMP)
+        env.update(HOME=home, USERPROFILE=home)
+        p = subprocess.run([sys.executable, "-X", "utf8=0", "-I", "-c", code, os.path.join(ROOT, "scripts"), REPO,
+                            name], capture_output=True, timeout=60, env=env)
+        self.assertEqual((p.returncode, p.stderr), (0, b""), p.stdout)
+        self.assertIn(f"ok {name}\n".encode("utf-8").replace(b"\n", os.linesep.encode()), p.stdout)
+        self.assertTrue(p.stdout.endswith(f"main returned {M.EXIT_STOP}{os.linesep}".encode()), p.stdout)
 
     def test_G7_22_a_byte_that_is_not_utf8_before_enter_still_lets_setup_go_on(self):
         # Row R242: Enter was read strictly as UTF-8, and a decode error was taken for "no Enter was read": a person

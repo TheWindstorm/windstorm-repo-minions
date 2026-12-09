@@ -10458,6 +10458,25 @@ def stdin_forgiving() -> None:
         pass
 
 
+def streams_utf8() -> None:
+    """R258: on Windows, standard output and standard error write UTF-8, a character that cannot be written replaced,
+    never raised: a pipe or a file there takes the code page (cp1252 on GitHub's Windows runner), where a name in
+    another script ends the command in Python's own encoding error. It runs before the Windows stop (R239) and the
+    Python version check (R95), so the floor's own words pass through it: getattr and a try, the grammar of the
+    oldest Python the floor check reads. A stream with no way to be changed so (one a caller replaced) is left as it
+    is, and nothing raises. Elsewhere nothing is changed."""
+    if platform.system() != "Windows":
+        return
+    for stream in (sys.stdout, sys.stderr):
+        change = getattr(stream, "reconfigure", None)
+        if change is None:
+            continue
+        try:
+            change(encoding="utf-8", errors="replace")
+        except Exception:  # R258: whatever a stream that is not Python's own raises, it is left as it is
+            pass
+
+
 def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: GitHub | None = None) -> int:
     """G8.3's table: the command's own code (0, 2, 3, 4); 64 typed wrong; 1 the tool failed; 130 interrupted."""
     a = parser().parse_args(argv)
@@ -10465,6 +10484,7 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
     out = out or sys.stdout
     umask_floor()  # R134: before anything else
     stdin_forgiving()  # R242: next, before anything is read from standard input
+    streams_utf8()  # R258: next, before any line, so the lines below come through whole on Windows too
     if platform.system() == "Windows":  # R239: before anything of this computer is read or made
         say_lines(WINDOWS_NOT_YET, out)
         return EXIT_STOP

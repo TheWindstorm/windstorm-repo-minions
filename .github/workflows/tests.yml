@@ -178,9 +178,10 @@ jobs:
             echo "::error::this runner's gh has no 'skill' command, so the Agent Skills validator did not run (rule: it is a gate, never a warning)"
             exit 1
           fi
-  # Row R239: what 0.1.3 promises on Windows, on a stock Windows (windows-2025, named, never "latest") with Windows' own
-  # Python: the oldest a person may still have there (3.9, below the tool's floor: the Windows stop comes first) and
-  # the newest. Only the tests that hold that promise run here, each by its name, and this leg must pass.
+  # Row R239: what 0.1.3 promises on Windows, on a stock Windows (windows-2025, named, never "latest") with a native
+  # Windows Python (GitHub's setup-python build), not WSL: the oldest a person may still have there (3.9, below the
+  # tool's floor: the Windows stop comes first) and the newest. Only the tests that hold that promise run here, each by
+  # its name, and this leg must pass; row R258's UTF-8 output on Windows is one of them.
   windows-promise:
     runs-on: windows-2025
     strategy:
@@ -198,8 +199,9 @@ jobs:
           suite="$RUNNER_TEMP/suite"; mkdir -p "$suite"; export TMPDIR="$suite" TEMP="$suite" TMP="$suite"
           python -c "import os, platform, sys, tempfile; print(sys.executable, sys.version.split()[0], platform.platform(), os.name, tempfile.gettempdir())"
           # Each test by its name: green only with its own line ending in "ok", and its file's "Ran 1 test" and "OK"
-          # (Windows' Python ends a line with a carriage return; it is taken off before the lines are read).
+          # (a Windows Python ends a line with a carriage return; it is taken off before the lines are read).
           for spec in "tests/test_minions.py G8.test_G8_29_on_windows_every_command_says_what_is_not_there_yet" \
+                      "tests/test_minions.py P1a.test_G7_23_on_windows_a_name_outside_the_code_page_comes_through_a_pipe_whole" \
                       "tests/test_skill.py Skill.test_G8_32_the_readme_says_how_to_report_a_problem"; do
             set -- $spec; name="${2#*.}"; log="$RUNNER_TEMP/$name.log"
             python "$1" -v "$2" 2>&1 | tr -d '\r' | tee "$log" || { echo "::error::$name exited non-zero"; exit 1; }
