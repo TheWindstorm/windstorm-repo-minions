@@ -776,9 +776,17 @@ class G1(unittest.TestCase):
         self.assertEqual(len(late), 1, said)
         for words in (f"on the deleted branch {branch}", "waits for a machine that never comes",
                       "until GitHub ends it on its own after 24 hours (GitHub's documented limit for a job "
-                      "waiting for a self-hosted runner)", "this tool does not delete it",
-                      f"https://github.com/{REPO}/actions"):
+                      "waiting for a self-hosted runner)", f"https://github.com/{REPO}/actions",
+                      "Without your yes this tool deletes nothing of it: your next look names it, and with your yes "
+                      f"`look {REPO} --delete-start-test-runs` deletes it"):
             self.assertIn(words, late[0])
+        # R257 (G1.31), from 0.1.3: the warning's last sentence is R257's. "this tool does not delete it" (R256's
+        # words, true of 0.1.2) is gone; the yes that deletes the run is named in full, on a line of its own.
+        self.assertNotIn("does not delete", late[0])
+        printed = out.printed()
+        at = [i for i, x in enumerate(printed) if x.startswith("warn start test: GitHub may still make a run")]
+        self.assertTrue(printed[at[0]].endswith("with your yes the command below deletes it"), printed[at[0]])
+        self.assertEqual(printed[at[0] + 1], f"look {REPO} --delete-start-test-runs")  # a line of its own
         self.assertLess(said.index("ok start test: the branch is deleted, read back gone; no run was seen, so none "
                                    "was deleted"), said.index(late[0]))
         self.assertNotIn(("DELETE", f"repos/{REPO}/actions/runs/None"), gh.calls)
@@ -823,6 +831,88 @@ class G1(unittest.TestCase):
             for phrase in ("within minutes", "at once"):
                 self.assertFalse(phrase in flat, f"{name} promises a time for the delete: {phrase!r}")
         self.assertIn("Repo Minions start test (temporary branch)", places["start_test"])
+
+    def test_G1_31_a_late_start_test_run_is_found_at_the_next_look(self):
+        # R257 (seen 2026-12-06, the sitting of R256: GitHub made the start test's run after the tool's wait; it stayed
+        # on the repository and no later command read it). Recorded answers, 2026-12-09: GitHub's list of the start
+        # test's runs on a repository where that run still stood (look-late-start-run.jsonl), and its 404 where no
+        # start test ever ran (spliced into the look fixtures, where look now asks it). The warning that names this
+        # yes after a start test that saw no run is read whole in test_G1_30 (its R257 part).
+        listing = f"repos/{REPO}/actions/workflows/minions-start-test.yml/runs?per_page=100"
+        rec = load("look-late-start-run.jsonl")
+        self.assertEqual([(r["method"], r["path"], r["status"]) for r in rec], [("GET", listing, 200)])
+        late = rec[0]["data"]
+        run = late["workflow_runs"][0]
+        named = (f"run {run['id']} on the branch {run['head_branch']}, made {run['created_at']}, completed, "
+                 f"{run['conclusion']}")
+        self.assertTrue(run["head_branch"].startswith(M.START_BRANCH_PREFIX))
+
+        def lines(gh, delete=False, host=None):
+            out = Out()
+            M.late_start_runs(gh, host or linux_host(), REPO, M.Report(out), delete)
+            return out.getvalue().splitlines()
+        # 1. Where no start test ever ran (GitHub's recorded 404), look says nothing of it and asks it once.
+        gh = StandIn(self.recent)
+        code, said = look(gh, linux_host())
+        self.assertEqual(gh.calls.count(("GET", listing)), 1)
+        self.assertEqual(gh.misses, [])
+        self.assertFalse(any("earlier start test" in x for x in said), said)
+        # 2. A run left on the repository is named by what GitHub said of it, with the yes that deletes it, and
+        # nothing is changed without that yes.
+        found = [r if r["path"] != listing else rec[0] for r in self.recent]
+        self.assertEqual(sum(r["path"] == listing for r in found), 1)
+        gh = StandIn(found)
+        code, said = look(gh, linux_host())
+        self.assertEqual(code, M.EXIT_NEED, said)
+        self.assertEqual(gh.misses, [])
+        self.assertIn(f"warn start test: a run of an earlier start test is still on the repository: {named}", said)
+        ask = [x for x in said if x.startswith("need you: say yes to delete it")]
+        self.assertEqual(len(ask), 1, said)
+        self.assertIn(f"look {REPO} --delete-start-test-runs", ask[0])
+        self.assertFalse([c for c in gh.calls if c[0] in ("POST", "DELETE", "PUT", "PATCH")], gh.calls)
+        self.assertTrue(M.parser().parse_args(["look", REPO, "--delete-start-test-runs"]).delete_start_runs)
+        self.assertFalse(M.parser().parse_args(["look", REPO]).delete_start_runs)
+        # 3. With the yes, in three answers: gone (read back 404), still there, could not be read (no clear answer
+        # in three tries). A run that still waits is cancelled first; a completed one is not.
+        run_path = f"repos/{REPO}/actions/runs/{run['id']}"
+        for answer, want in (((404, {}), f"ok start test: deleted, read back gone: {named}"),
+                             ((200, run), f"warn start test: still there after its delete: {named}; remove it by "
+                                          f"hand on https://github.com/{REPO}/actions"),
+                             ((502, None), "warn start test: deleted, but GitHub gave no clear answer when asked "
+                                           f"whether it is gone (three tries), so it could not be read: {named}")):
+            gh = StandIn(rec, overrides={("DELETE", run_path): (204, None), ("GET", run_path): answer})
+            said = lines(gh, delete=True)
+            self.assertTrue(any(x.startswith(want) for x in said), (want, said))
+            self.assertIn(("DELETE", run_path), gh.calls)
+            self.assertNotIn(("POST", run_path + "/cancel"), gh.calls)
+            self.assertFalse(any(x.startswith("need you:") for x in said), said)
+        waiting = copy.deepcopy(late)
+        waiting["workflow_runs"][0].update(status="queued", conclusion=None)
+        gh = StandIn([], overrides={("GET", listing): (200, waiting), ("POST", run_path + "/cancel"): (202, {}),
+                                    ("DELETE", run_path): (204, None), ("GET", run_path): (404, {})})
+        said = lines(gh, delete=True)
+        self.assertLess(gh.calls.index(("POST", run_path + "/cancel")), gh.calls.index(("DELETE", run_path)))
+        self.assertTrue(any(x.startswith("ok start test: deleted, read back gone: ") and x.endswith(", queued")
+                            for x in said), said)
+        # 4. A list that could not be read is said so, with GitHub's answer named; never taken for no run.
+        gh = StandIn([], overrides={("GET", listing): (500, {"message": "Server Error"})})
+        said = lines(gh)
+        self.assertTrue(any(x.startswith("warn start test: whether a run of an earlier start test is still on the "
+                                         "repository could not be read (HTTP 500)") for x in said), said)
+        # 5. Only runs on a branch of the start test's own are named: a run of that file on any other branch is not.
+        other = copy.deepcopy(late)
+        other["workflow_runs"][0]["head_branch"] = "main"
+        self.assertEqual(lines(StandIn([], overrides={("GET", listing): (200, other)})), [])
+        # 6. A list read in part says so.
+        part = copy.deepcopy(late)
+        part["total_count"] = 101
+        said = lines(StandIn([], overrides={("GET", listing): (200, part)}))
+        self.assertIn("warn start test: GitHub's list of the start test's runs was read in part (1 of 101); a run "
+                      "past it is not named here", said)
+        # 7. With the start test's yes too, the late runs are read before its branch is pushed, so its own is apart.
+        gh = StandIn(self.start)
+        look(gh, linux_host(), start=True)
+        self.assertLess(gh.calls.index(("GET", listing)), gh.calls.index(("POST", f"repos/{REPO}/git/blobs")))
 
     def test_G1_5_look_names_the_secrets_a_job_could_read(self):
         sec = {"total_count": 2, "secrets": [{"name": "DEPLOY_KEY"}, {"name": "NPM_TOKEN"}]}

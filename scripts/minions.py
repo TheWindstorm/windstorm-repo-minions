@@ -1773,6 +1773,65 @@ def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, ru
             rep.warn(late_run_words(repo, branch))
 
 
+def late_start_runs(gh: GitHub, host: Host, repo: str, rep: Report, delete: bool = False) -> None:
+    """R257: a start-test run GitHub made after the test's wait stays on the repository, and nothing read it (seen
+    2026-12-06). Every look reads the runs of the start test's workflow file once. Each run on a branch of ours is
+    named; with the person's yes (--delete-start-test-runs) it is cancelled and deleted, and each is said in three
+    answers: gone (read back), still there, could not be read. GitHub answers 404 for a workflow file it never ran
+    here: no start test made a run, so there is nothing to name."""
+    name = START_FILE.rsplit("/", 1)[1]
+    s, d = gh.api("GET", f"repos/{repo}/actions/workflows/{name}/runs?per_page=100")
+    if s == 404:
+        return
+    got = (d or {}).get("workflow_runs") if s == 200 and isinstance(d, dict) else None
+    if not isinstance(got, list):
+        rep.warn(f"start test: whether a run of an earlier start test is still on the repository could not be read "
+                 f"(HTTP {s}). " + github_next(s, repo, gh=gh))
+        return
+    part = left_out(d, got, 100)
+    runs = [r for r in got if str(r.get("head_branch") or "").startswith(START_BRANCH_PREFIX)]
+    if part:
+        rep.warn(f"start test: GitHub's list of the start test's runs was read in part ({part}); "
+                 "a run past it is not named here")
+    if not runs:
+        return
+    if not delete:
+        for r in runs:
+            rep.warn(f"start test: a run of an earlier start test is still on the repository: {late_run_named(r)}")
+        rep.need(f"say yes to delete {'it' if len(runs) == 1 else f'these {len(runs)} runs'} (a run that still "
+                 f"waits is cancelled, then deleted; nothing else is touched); then run "
+                 f"{C0}look {repo} --delete-start-test-runs{C1}", blocks=False)
+        return
+    for r in runs:
+        run_id = r.get("id")
+        if r.get("status") != "completed":
+            gh.api("POST", f"repos/{repo}/actions/runs/{run_id}/cancel")
+            for _ in range(12):
+                cs, cd = gh.api("GET", f"repos/{repo}/actions/runs/{run_id}")
+                if cs != 200 or (cd or {}).get("status") == "completed":
+                    break
+                host.sleep(3)
+        gh.api("DELETE", f"repos/{repo}/actions/runs/{run_id}")
+        gone = read_back_gone(gh, host, f"repos/{repo}/actions/runs/{run_id}")
+        if gone:
+            rep.ok(f"start test: deleted, read back gone: {late_run_named(r)}")
+        elif gone is False:
+            rep.warn(f"start test: still there after its delete: {late_run_named(r)}; remove it by hand on "
+                     f"https://github.com/{repo}/actions")
+        else:
+            rep.warn(f"start test: deleted, but GitHub gave no clear answer when asked whether it is gone (three "
+                     f"tries), so it could not be read: {late_run_named(r)}; look for it on "
+                     f"https://github.com/{repo}/actions")
+
+
+def late_run_named(r: dict) -> str:
+    """R257: a start-test run by what GitHub said of it, with nothing added."""
+    state = r.get("status") or "?"
+    if state == "completed" and r.get("conclusion"):
+        state = f"completed, {r['conclusion']}"
+    return f"run {r.get('id')} on the branch {r.get('head_branch')}, made {r.get('created_at') or '?'}, {state}"
+
+
 def late_run_words(repo: str, branch: str) -> str:
     """R256: what may follow a start test that saw no run (seen 2026-12-06: GitHub made the run 3 min 44 s after the
     push, after the tool had stopped waiting and deleted its branch). No time is promised for this tool's own delete;
@@ -1780,9 +1839,10 @@ def late_run_words(repo: str, branch: str) -> str:
     job can be in the queue for 24 hours before it is automatically cancelled.", read 2026-12-06)."""
     return (f"start test: GitHub may still make a run of it later, on the deleted branch {branch}. Such a run waits "
             "for a machine that never comes, until GitHub ends it on its own after 24 hours (GitHub's documented "
-            "limit for a job waiting for a self-hosted runner), and this tool does not delete it. To "
-            f"see it: the repository's Actions page, https://github.com/{repo}/actions (a run named \"Repo Minions "
-            "start test\")")
+            "limit for a job waiting for a self-hosted runner). To see it: the repository's Actions page, "
+            f"https://github.com/{repo}/actions (a run named \"Repo Minions start test\"). Without your yes this tool "
+            f"deletes nothing of it: your next look names it, and with your yes {C0}look {repo} "
+            f"--delete-start-test-runs{C1} deletes it")
 
 
 # ------------------------------------------------------------------------------------------------------------ G1.5
@@ -10088,7 +10148,7 @@ def say_aside(host: Host, rep: Report, aside: list[str]) -> None:
 
 @record_guard
 def look(repo: str, start: bool, host: Host | None = None, gh: GitHub | None = None, out=None,
-         show_names: bool = False) -> int:
+         show_names: bool = False, delete_start_runs: bool = False) -> int:
     host = host or Host()
     gh = gh or GitHub(host)
     rep = Report(out)
@@ -10097,7 +10157,7 @@ def look(repo: str, start: bool, host: Host | None = None, gh: GitHub | None = N
         return rep.code()
     found: dict = {}
     try:
-        return _look(repo, start, host, gh, rep, found, show_names)
+        return _look(repo, start, host, gh, rep, found, show_names, delete_start_runs)
     finally:
         try:
             record_look(host, repo, rep, found.get("survey"))
@@ -10105,7 +10165,8 @@ def look(repo: str, start: bool, host: Host | None = None, gh: GitHub | None = N
             rep.warn(f"could not write this look down in {host.state_dir()}: {e}; setup will ask for a new look")
 
 
-def _look(repo: str, start: bool, host: Host, gh: GitHub, rep: Report, found: dict, show_names: bool = False) -> int:
+def _look(repo: str, start: bool, host: Host, gh: GitHub, rep: Report, found: dict, show_names: bool = False,
+          delete_start_runs: bool = False) -> int:
     if not check_github_cli(host, rep, repo):
         return rep.code()
     if not check_admin(host, rep):
@@ -10113,6 +10174,7 @@ def _look(repo: str, start: bool, host: Host, gh: GitHub, rep: Report, found: di
     data = check_repository(gh, host, repo, rep)
     if data is None:
         return rep.code()
+    late_start_runs(gh, host, repo, rep, delete_start_runs)  # R257: before a new test, so its own run is not mixed in
     if start:
         start_test(gh, host, repo, rep)
     elif lacks_workflow(host):
@@ -10312,6 +10374,8 @@ def parser() -> Parser:
     lk.add_argument("repo", type=repo_arg, help="owner/name of a private GitHub repository")
     lk.add_argument("--start-test", action="store_true",
                     help="with your yes: one job on a temporary branch, run on no machine, then deleted")
+    lk.add_argument("--delete-start-test-runs", dest="delete_start_runs", action="store_true",
+                    help="with your yes: delete the runs an earlier start test left on the repository")
     lk.add_argument("--show-names", action="store_true",
                     help="name the containers and other runner services found here (their names may be your projects')")
     st = sub.add_parser("setup", help="install one runner for one private repository on this computer (Linux)")
@@ -10414,7 +10478,8 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
         return EXIT_STOP
     try:
         if a.cmd == "look":
-            return look(a.repo, a.start_test, host=host, gh=gh, out=out, show_names=a.show_names)
+            return look(a.repo, a.start_test, host=host, gh=gh, out=out, show_names=a.show_names,
+                        delete_start_runs=a.delete_start_runs)
         if a.cmd == "setup":
             return setup(a.repo, host=host, limits=a.limits, beside_live=a.beside_live)
         if a.cmd == "drain":

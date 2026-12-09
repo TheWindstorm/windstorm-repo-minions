@@ -119,6 +119,10 @@ folder).
   once GitHub has made it; a run GitHub makes later can stay, waiting for a machine that never comes, until GitHub
   ends it on its own.
   Run it only after the person says yes.
+- **A start test's run left behind.** If look names a run of an earlier start test still on the repository, say
+  what it names (the run, its branch, when GitHub made it, its state) and that the delete touches nothing else (a
+  run that still waits is cancelled, then deleted). Run `look OWNER/REPO --delete-start-test-runs` only after the
+  person says yes.
 - **Merging the move pull request.** The tool never merges. Say: "I opened pull request #N. Please read it and
   merge it yourself when you are happy with it."
 - **A publishing job.** A job that publishes or deploys (a release, a package upload, a deploy) is left where it

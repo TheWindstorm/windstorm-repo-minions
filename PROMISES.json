@@ -3581,7 +3581,7 @@
   },
   {
    "id": "R256",
-   "seen": "2026-12-06, seen on a stock Ubuntu 24.04 virtual machine in the fourth sitting of 0.1.2 (head 248e307): look --start-test waited 90 s, saw no run, warned that no run appeared, deleted its branch and printed \"ok start test: the run and the branch are deleted, read back gone\". GitHub made the run 3 min 44 s after the push, after the tool had stopped waiting and deleted its branch; it stood queued on the deleted branch, waiting for a machine that never comes. Seen once. Kind: something false: look's yes (\"the branch and the run are deleted within minutes\"), the ok line on the no-run path, README (\"deleted at once\"), SKILL.md, and the commit GitHub shows (\"deleted within minutes\") promise a delete the tool had not done. It holds 0.1.2.",
+   "seen": "2026-12-06, seen on a stock Ubuntu 24.04 virtual machine in the fourth sitting of 0.1.2 (head 248e307): look --start-test waited 90 s, saw no run, warned that no run appeared, deleted its branch and printed \"ok start test: the run and the branch are deleted, read back gone\". GitHub made the run 3 min 44 s after the push, after the tool had stopped waiting and deleted its branch; it stood queued on the deleted branch, waiting for a machine that never comes. Seen once. Kind: something false: look's yes (\"the branch and the run are deleted within minutes\"), the ok line on the no-run path, README (\"deleted at once\"), SKILL.md, and the commit GitHub shows (\"deleted within minutes\") promise a delete the tool had not done. It holds 0.1.2. From 0.1.3, the warning's last sentence is R257's (G1.31): in place of \"this tool does not delete it\" it says \"Without your yes this tool deletes nothing of it: your next look names it, and with your yes the command below deletes it\", the command (look OWNER/REPO --delete-start-test-runs) on a line of its own.",
    "promise": "Each line of the start test says only what was done and read: with no run seen, the branch is said deleted, read back gone, and that no run was seen, so none was deleted, then a warn that GitHub may still make a run of it later on that deleted branch, which waits for a machine that never comes until GitHub ends it on its own after 24 hours (GitHub's documented limit for a job waiting for a self-hosted runner), that this tool does not delete it, and where to see it (the repository's Actions page). Look's yes, the README and SKILL.md say the branch is deleted when the test ends and its run too once GitHub has made it, and that a run GitHub makes later can stay until GitHub ends it. No time is promised for the delete: neither \"within minutes\" nor \"at once\" in any of them, nor in the commit GitHub shows. A test reads the no-run path's words whole, red before the cure.",
    "codon": "G1.30",
    "first_ship_in": "0.1.2",
@@ -3596,11 +3596,11 @@
   {
    "id": "R257",
    "seen": "2026-12-06, the same sitting as R256: a start-test run GitHub made after the tool's wait stays on the repository, queued, and no later command of the tool reads it.",
-   "promise": "At its next look, the tool finds a start-test run GitHub made after its wait (a run on a branch that begins minions-start-test-) and names it, or removes it with the person's yes, in three answers: gone, still there, could not be read.",
+   "promise": "At its next look, the tool finds a start-test run GitHub made after its wait (a run on a branch that begins minions-start-test-) and names it, or removes it with the person's yes, in three answers: gone, still there, could not be read. From then, the warning after a start test that saw no run (R256's) ends, in place of \"this tool does not delete it\": \"Without your yes this tool deletes nothing of it: your next look names it, and with your yes the command below deletes it\", the command (look OWNER/REPO --delete-start-test-runs) on a line of its own; test_G1_30_the_start_test_says_only_what_it_did_with_its_run reads those words whole, as printed, and that \"does not delete\" is gone.",
    "codon": "G1.31",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G1_31_a_late_start_test_run_is_found_at_the_next_look",
    "owner": "maintainer",
    "proven": "",
    "issue": 474,
