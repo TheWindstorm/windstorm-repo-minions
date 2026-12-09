@@ -750,12 +750,12 @@ class Strand(unittest.TestCase):
                 self.assertIn("test_probe.py: unclosed file", got[0])
 
     def test_G9_26_the_gates_limit_stops_every_process_a_test_file_started(self):
-        """R249 (2026-12-05): at its limit the gate stopped a test file's own process only, so a process that file had
-        started ran on; and on Windows the gate then waited, with no limit, on output pipes such a process holds
-        open (read in Python's subprocess.py). Each file now starts at the head of a group of its own (a new session
-        on Linux and macOS, a Job Object on Windows) and writes to a file, never a pipe. At the limit the whole group
-        is stopped, the file is named, and the gate returns within the limit and a margin. Where no group can be
-        made, none of that file's tests counts as passed, and the gate says why."""
+        # R249 (2026-12-05): at its limit the gate stopped a test file's own process only, so a process that file had
+        # started ran on; and on Windows the gate then waited, with no limit, on output pipes such a process holds
+        # open (read in Python's subprocess.py). Each file now starts at the head of a group of its own (a new session
+        # on Linux and macOS, a Job Object on Windows) and writes to a file, never a pipe. At the limit the whole group
+        # is stopped, the file is named, and the gate returns within the limit and a margin. Where no group can be
+        # made, none of that file's tests counts as passed, and the gate says why.
         me = sys.modules[__name__]
         limit, margin = 5, 30
         with tempfile.TemporaryDirectory() as d:

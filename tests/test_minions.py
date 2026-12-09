@@ -9192,6 +9192,7 @@ class G8(unittest.TestCase):
                     out.append(f"windows-promise: its Pythons are {pythons(leg)}; {want} is not among them")
             for line in ('"tests/test_minions.py G8.test_G8_29_on_windows_every_command_says_what_is_not_there_yet"',
                          '"tests/test_minions.py P1a.test_G7_23_on_windows_a_name_outside_the_code_page_comes_through_a_pipe_whole"',
+                         '"tests/test_strand.py Strand.test_G9_26_the_gates_limit_stops_every_process_a_test_file_started"',
                          '"tests/test_skill.py Skill.test_G8_32_the_readme_says_how_to_report_a_problem"',
                          "python \"$1\" -v \"$2\" 2>&1 | tr -d '\\r' | tee \"$log\" || {",
                          'grep -qE "^$name \\(.*\\) \\.\\.\\. ok$" "$log" || {',
@@ -9208,6 +9209,8 @@ class G8(unittest.TestCase):
         self.assertEqual(faults(real), [])
         self.assertIn("    def test_G8_32_the_readme_says_how_to_report_a_problem(self):",
                       _read(os.path.join(ROOT, "tests", "test_skill.py"), encoding="utf-8"))
+        self.assertIn("    def test_G9_26_the_gates_limit_stops_every_process_a_test_file_started(self):",
+                      _read(os.path.join(ROOT, "tests", "test_strand.py"), encoding="utf-8"))
         # Each fault planted on a copy, never the real file.
         for name, old, new, want in (
                 ("no 3.9", 'python: ["3.9", ', 'python: [', "3.9 is not among them"),
@@ -9217,6 +9220,7 @@ class G8(unittest.TestCase):
                 ("by latest", "  windows-promise:\n    runs-on: windows-2025", "  windows-promise:\n    runs-on: windows-latest",
                  "windows-promise: not on windows-2025"),
                 ("no UTF-8 output", '"tests/test_minions.py P1a.test_G7_23_on_windows_a_name_outside_the_code_page_comes_through_a_pipe_whole" \\\n', "", "lacks '\"tests/test_minions.py P1a"),
+                ("no group stop", '"tests/test_strand.py Strand.test_G9_26_the_gates_limit_stops_every_process_a_test_file_started" \\\n', "", "lacks '\"tests/test_strand.py Strand"),
                 ("no version line", '"tests/test_skill.py Skill.test_G8_32_the_readme_says_how_to_report_a_problem"',
                  '"tests/test_skill.py Skill.test_G8_33_the_windows_command_is_python"', "lacks '\"tests/test_skill.py"),
                 ("ok not read", 'ok$" "$log" || {', 'ok$" "$log"; true || {', "lacks 'grep -qE \"^$name"),
