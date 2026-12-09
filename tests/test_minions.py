@@ -3,6 +3,10 @@
 GitHub is stood in for by answers recorded from a real private repository (tests/fixtures/*.jsonl, scrubbed by
 tests/fixtures/scrub.py); the computer by FakeHost. Run: python tests/test_minions.py -v
 """
+# Annotations are read lazily: Windows CI runs this file on Python 3.9, where "bytes | None" is an error at
+# import time.
+from __future__ import annotations
+
 import ast
 import atexit
 import copy
@@ -8944,9 +8948,13 @@ class G8(unittest.TestCase):
         # before any word of the tool. Now the Unix-only modules are optional at import, and on Windows main() stops
         # every command right after the umask, in its own words (ASCII only, so any code page prints them), naming
         # the version planned for Windows, and makes nothing. A real child, fcntl, grp and pwd hidden from it and its
-        # system read as Windows, runs each command through main() in an empty home of its own.
+        # system read as Windows, runs each command through main() in an empty home of its own. Then the script itself
+        # as a person types it (python -I scripts/minions.py look OWNER/REPO): on Windows exactly that, with nothing
+        # put in front of it; elsewhere the same file run as __main__ with the same hiding. The home is empty and is
+        # every place Windows' Python reads as home or temporary (USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP), so
+        # "nothing made" is read there too.
         import argparse
-        code = (
+        hide = (
             "import importlib.abc, platform, sys\n"
             "class Hide(importlib.abc.MetaPathFinder):\n"
             "    def find_spec(self, name, path=None, target=None):\n"
@@ -8956,36 +8964,109 @@ class G8(unittest.TestCase):
             "for m in ('fcntl', 'grp', 'pwd'):\n"
             "    sys.modules.pop(m, None)\n"
             "sys.meta_path.insert(0, Hide())\n"
-            "platform.system = lambda: 'Windows'\n"
-            "sys.path.insert(0, sys.argv[1])\n"
-            "import minions as M\n"
-            "print('main returned', M.main(sys.argv[2:]))\n")
+            "platform.system = lambda: 'Windows'\n")
+        code = hide + ("sys.path.insert(0, sys.argv[1])\n"
+                       "import minions as M\n"
+                       "print('main returned', M.main(sys.argv[2:]))\n")
+        script = os.path.join(ROOT, "scripts", "minions.py")
+        as_main = hide + "import runpy\nsys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')\n"
         commands = [["look", REPO], ["setup", REPO], ["move", REPO], ["status"], ["watch"], ["resume", REPO],
                     ["drain", "--restart"], ["doctor"], ["restore"], ["uninstall", "--all"]]
         subs = next(a for a in M.parser()._actions if isinstance(a, argparse._SubParsersAction))
         self.assertEqual(sorted(c[0] for c in commands), sorted(subs.choices), "every command is tried")
+        typed = [sys.executable, "-I", script] if os.name == "nt" else [sys.executable, "-I", "-c", as_main, script]
         for argv in commands:
-            with self.subTest(argv=argv):
-                home = tempfile.mkdtemp(dir=TMP)
-                env = dict(os.environ, HOME=home, **{k: os.path.join(home, k.lower()) for k in (
-                    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME")})
-                p = subprocess.run([sys.executable, "-I", "-c", code, os.path.join(ROOT, "scripts"), *argv],
-                                   capture_output=True, timeout=60, env=env)
-                out, err = p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
-                self.assertEqual((p.returncode, err), (0, ""), out)
-                lines = out.splitlines()
-                self.assertEqual(lines[-1], f"main returned {M.EXIT_STOP}", out)
-                said = " ".join(lines[:-1])
-                self.assertTrue(said.startswith("stop "), out)
-                for words in ("Windows", f"planned for Windows in {M.WINDOWS_PLANNED}",
-                              "Nothing was changed, on this computer or on GitHub"):
-                    self.assertIn(words, said)
-                self.assertTrue(out.isascii(), out)
-                self.assertEqual(os.listdir(home), [], "nothing made")
+            for road, cmd in (("main()", [sys.executable, "-I", "-c", code, os.path.join(ROOT, "scripts")]),
+                              ("the script as typed", typed)):
+                with self.subTest(argv=argv, road=road):
+                    home = tempfile.mkdtemp(dir=TMP)
+                    env = dict(os.environ, HOME=home, USERPROFILE=home, TEMP=home, TMP=home, TMPDIR=home,
+                               **{k: os.path.join(home, k.lower()) for k in (
+                                   "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+                                   "APPDATA", "LOCALAPPDATA")})
+                    p = subprocess.run([*cmd, *argv], capture_output=True, timeout=60, env=env)
+                    out, err = p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
+                    lines = out.splitlines()
+                    if road == "main()":
+                        self.assertEqual((p.returncode, err), (0, ""), out)
+                        self.assertEqual(lines[-1], f"main returned {M.EXIT_STOP}", out)
+                        lines = lines[:-1]
+                    else:
+                        self.assertEqual((p.returncode, err), (M.EXIT_STOP, ""), out)
+                    said = " ".join(lines)
+                    self.assertTrue(said.startswith("stop "), out)
+                    for words in ("Windows", f"planned for Windows in {M.WINDOWS_PLANNED}",
+                                  "Nothing was changed, on this computer or on GitHub"):
+                        self.assertIn(words, said)
+                    self.assertTrue(out.isascii(), out)
+                    self.assertEqual(os.listdir(home), [], "nothing made")
         # The words come from one place, right after the umask (R134 keeps umask_floor() main()'s first call).
         src = _read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")
         body = src[src.index("\ndef main("):]
         self.assertLess(body.index("umask_floor()"), body.index('platform.system() == "Windows"'))
+        # CI holds this test and the version line (-h) on a stock Windows, each by its name, with the oldest Python a
+        # person may still have there and the newest, on a leg that must pass (owner 2026-12-09); the whole suite runs
+        # there too, as an inventory that never makes the run red, named for what it is.
+        def jobs(text):  # each job of a workflow, by name: the lines from "  name:" to the next job
+            parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", text.split("\njobs:\n", 1)[1], flags=re.M)
+            return dict(zip(parts[1::2], parts[2::2]))
+
+        def pythons(job):
+            m = re.search(r"^\s+python: \[(.*)\]$", job, re.M)
+            return re.findall(r'"([0-9.]+)"', m.group(1)) if m else []
+
+        def faults(text):
+            js, out = jobs(text), []
+            on = sorted(n for n, b in js.items() if re.search(r"^    runs-on: windows-", b, re.M))
+            if on != ["windows-inventory", "windows-promise"]:
+                return [f"the jobs on Windows are {on}"]
+            leg, inv = js["windows-promise"], js["windows-inventory"]
+            for n, b in (("windows-promise", leg), ("windows-inventory", inv)):
+                if not re.search(r"^    runs-on: windows-2025\s*$", b, re.M):
+                    out.append(f"{n}: not on windows-2025")
+            if "continue-on-error" in leg:
+                out.append("windows-promise: may fail without the run being red")
+            newest = max(pythons(js.get("test", "")), key=lambda v: tuple(map(int, v.split("."))), default="?")
+            for want in ("3.9", newest):
+                if want not in pythons(leg):
+                    out.append(f"windows-promise: its Pythons are {pythons(leg)}; {want} is not among them")
+            for line in ('"tests/test_minions.py G8.test_G8_29_on_windows_every_command_says_what_is_not_there_yet"',
+                         '"tests/test_skill.py Skill.test_G8_32_the_readme_says_how_to_report_a_problem"',
+                         "python \"$1\" -v \"$2\" 2>&1 | tr -d '\\r' | tee \"$log\" || {",
+                         'grep -qE "^$name \\(.*\\) \\.\\.\\. ok$" "$log" || {',
+                         "grep -qE '^Ran 1 test in ' \"$log\" && grep -qE '^OK$' \"$log\" || {"):
+                if line not in leg:
+                    out.append(f"windows-promise: lacks {line!r}")
+            if not re.search(r"^    continue-on-error: true\s*$", inv, re.M):
+                out.append("windows-inventory: its red would make the run red")
+            if 'name: "windows: inventory, Linux-only tests red until 0.2.0"' not in inv:
+                out.append("windows-inventory: its name does not say what it is")
+            return out
+
+        real = _read(os.path.join(ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8")
+        self.assertEqual(faults(real), [])
+        self.assertIn("    def test_G8_32_the_readme_says_how_to_report_a_problem(self):",
+                      _read(os.path.join(ROOT, "tests", "test_skill.py"), encoding="utf-8"))
+        # Each fault planted on a copy, never the real file.
+        for name, old, new, want in (
+                ("no 3.9", 'python: ["3.9", ', 'python: [', "3.9 is not among them"),
+                ("not the newest", '"3.9", "3.14"]', '"3.9", "3.13"]', "3.14 is not among them"),
+                ("the leg may fail", "  windows-promise:\n    runs-on: windows-2025\n",
+                 "  windows-promise:\n    runs-on: windows-2025\n    continue-on-error: true\n", "may fail"),
+                ("by latest", "  windows-promise:\n    runs-on: windows-2025", "  windows-promise:\n    runs-on: windows-latest",
+                 "windows-promise: not on windows-2025"),
+                ("no version line", '"tests/test_skill.py Skill.test_G8_32_the_readme_says_how_to_report_a_problem"',
+                 '"tests/test_skill.py Skill.test_G8_33_the_windows_command_is_python"', "lacks '\"tests/test_skill.py"),
+                ("ok not read", 'ok$" "$log" || {', 'ok$" "$log"; true || {', "lacks 'grep -qE \"^$name"),
+                ("inventory turns red", "    continue-on-error: true\n", "", "would make the run red"),
+                ("inventory unnamed", '    name: "windows: inventory, Linux-only tests red until 0.2.0"\n', "",
+                 "does not say what it is"),
+                ("a third Windows job", "\n  windows-inventory:\n", "\n  windows:\n    runs-on: windows-2025\n"
+                 "\n  windows-inventory:\n", "the jobs on Windows are")):
+            with self.subTest(plant=name):
+                self.assertEqual(real.count(old), 1, name)  # each plant changes one place, the one named
+                got = faults(real.replace(old, new))
+                self.assertTrue(any(want in g for g in got), (name, got))
 
     def test_G8_5_no_system_call_waits_on_a_pager(self):
         host, sha = setup_host()

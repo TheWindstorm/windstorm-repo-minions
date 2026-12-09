@@ -178,11 +178,41 @@ jobs:
             echo "::error::this runner's gh has no 'skill' command, so the Agent Skills validator did not run (rule: it is a gate, never a warning)"
             exit 1
           fi
-  # The family's Windows rule (2026-12-03): the suite on GitHub's own Windows runner, Windows' own Python, native (not WSL),
-  # a stock Windows every run. The image is named (windows-2025), never "latest". The step runs in Git for Windows'
-  # bash only to keep R169's reading of each file's own "Ran" and "OK" lines; every test runs in Windows' Python.
-  windows:
+  # Row R239: what 0.1.3 promises on Windows, on a stock Windows (windows-2025, named, never "latest") with Windows' own
+  # Python: the oldest a person may still have there (3.9, below the tool's floor: the Windows stop comes first) and
+  # the newest. Only the tests that hold that promise run here, each by its name, and this leg must pass.
+  windows-promise:
     runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - shell: bash
+        run: |
+          set -o pipefail
+          suite="$RUNNER_TEMP/suite"; mkdir -p "$suite"; export TMPDIR="$suite" TEMP="$suite" TMP="$suite"
+          python -c "import os, platform, sys, tempfile; print(sys.executable, sys.version.split()[0], platform.platform(), os.name, tempfile.gettempdir())"
+          # Each test by its name: green only with its own line ending in "ok", and its file's "Ran 1 test" and "OK"
+          # (Windows' Python ends a line with a carriage return; it is taken off before the lines are read).
+          for spec in "tests/test_minions.py G8.test_G8_29_on_windows_every_command_says_what_is_not_there_yet" \
+                      "tests/test_skill.py Skill.test_G8_32_the_readme_says_how_to_report_a_problem"; do
+            set -- $spec; name="${2#*.}"; log="$RUNNER_TEMP/$name.log"
+            python "$1" -v "$2" 2>&1 | tr -d '\r' | tee "$log" || { echo "::error::$name exited non-zero"; exit 1; }
+            grep -qE "^$name \(.*\) \.\.\. ok$" "$log" || { echo "::error::$name has no line of its own ending in ok"; exit 1; }
+            grep -qE '^Ran 1 test in ' "$log" && grep -qE '^OK$' "$log" || { echo "::error::$name: its file did not end in Ran 1 test and OK"; exit 1; }
+          done
+  # Row R239: the whole suite on the same Windows, kept as an inventory of what breaks there. Most tests are Linux-only
+  # (os.O_NOFOLLOW, termios, preexec_fn, the tool's own Windows stop) and stay red until 0.2.0 marks them, so this leg
+  # never makes the run red; its totals are read by job at every push. Every file runs to its end, even after one is red.
+  windows-inventory:
+    name: "windows: inventory, Linux-only tests red until 0.2.0"
+    runs-on: windows-2025
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -194,7 +224,6 @@ jobs:
           # Row R239: the suite's temporary folder under the runner's own temp, never under the account's home.
           suite="$RUNNER_TEMP/suite"; mkdir -p "$suite"; export TMPDIR="$suite" TEMP="$suite" TMP="$suite"
           python -c "import os, platform, sys, tempfile; print(sys.executable, sys.version.split()[0], platform.platform(), os.name, tempfile.gettempdir())"
-          # Every file runs, even after one is red, so one run shows all that breaks on Windows; the job is red if any is.
           red=0
           for t in tests/test_*.py; do
             log="$RUNNER_TEMP/$(basename "$t").log"

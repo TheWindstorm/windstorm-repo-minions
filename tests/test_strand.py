@@ -747,7 +747,7 @@ class Hygiene(unittest.TestCase):
         self.assertEqual(faults(real), [])
         # Each fault planted on a copy, never the real file.
         for name, old, new, want in (
-                ("no 3.14", ', "3.14"]', "]", "3.14 is not among them"),
+                ("no 3.14", '"3.13", "3.14"]', '"3.13"]', "3.14 is not among them"),
                 ("no 3.10", '"3.10", ', "", "3.10 is not among them"),
                 ("26.04 by latest", "runs-on: ubuntu-26.04", "runs-on: ubuntu-latest", "0 jobs run on ubuntu-26.04"),
                 ("its own Python", "    runs-on: ubuntu-26.04\n    steps:\n      - uses: actions/checkout@v4\n",
