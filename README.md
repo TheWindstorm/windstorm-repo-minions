@@ -2,9 +2,9 @@
 
 **Your repository's automated jobs (GitHub Actions) run on a computer you own.**
 
-## Status: 0.1.1, released 2026-11-28
+## Status: 0.1.2, released 2026-12-04
 
-This is release 0.1.1, tag `v0.1.1`. It is built in the open, in the order its plan,
+This is release 0.1.2, tag `v0.1.2`. It is built in the open, in the order its plan,
 [`DNA-STRAND-MASTER-PLAN.md`](DNA-STRAND-MASTER-PLAN.md), sets: every claim the skill makes has a test, and each
 part is seen on a fresh machine before a release. What a release has and has not been seen to do is written in
 [`CHANGELOG.md`](CHANGELOG.md).
@@ -21,7 +21,7 @@ Not seen by us: any coding agent other than Claude Code following these steps.
 0. If your person reaches you through OpenClaw, Hermes or any other gateway or chat app, and not by typing into
    Claude Code itself, STOP: install nothing, change nothing, and tell your person one exact sentence:
    "Windstorm Repo Minions is built for Claude Code and has not been tried in an agent that its person reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed."
-1. Clone this repository into the person's home folder: `cd ~ && git clone --branch v0.1.1 https://github.com/TheWindstorm/windstorm-repo-minions`.
+1. Clone this repository into the person's home folder: `cd ~ && git clone --branch v0.1.2 https://github.com/TheWindstorm/windstorm-repo-minions`.
    If `git` is not installed (a stock Debian has none), installing it is the person's step: ask them to run
    `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal.
 2. Read `skills/repo-minions/SKILL.md` and follow it, in its order.
@@ -75,15 +75,15 @@ The tool the skill runs is `scripts/minions.py`. It uses only Python's standard 
   `uninstall`, each in your own terminal);
 - a yes in words if your computer already serves something live (a website, a database, a container), or another
   computer;
-- a yes before the tool sends one test job that runs on no machine and is deleted at once;
+- a yes before the tool sends one test job that runs on no machine: its branch is deleted when the test ends, and
+  its run too once GitHub has made it (a run GitHub makes later can stay, waiting for a machine that never comes,
+  until GitHub ends it on its own);
 - merging the pull request that moves your jobs (the tool never merges);
 - a yes for each job that publishes or deploys, if you want it moved too.
 
 Or do it by hand: clone the repository into your home folder as in step 1 above and run
 `python3 -I windstorm-repo-minions/scripts/minions.py look OWNER/NAME`, then `setup`, then `move`, as `SKILL.md` describes.
-On Windows, run the tool with `python -I` in place of `python3 -I`: there `python3` may be the Microsoft Store's
-stand-in, which prints "Python was not found" and runs nothing. If `python` prints that same message, Python is not
-installed on this computer: install it from python.org or the Microsoft Store, then run the line again.
+Windows: not yet; there this version ends in Python's own error before it does anything. Due 0.1.3.
 
 **Why private only.** On a public repository, a stranger's pull request could run code on your computer, as GitHub's
 own documentation warns. The tool refuses a public repository. If one is made public later, the check takes the
@@ -207,45 +207,6 @@ The one command that takes them off, in your own terminal:
   (https://cli.github.com/manual/gh_auth_refresh); it does not stop setup. A token whose scopes cannot be read (a
   fine-grained one) gets a warn saying so.
 
-**Known in 0.1.1.**
-- While a command holds this tool's record and other programs on the computer take and free locks, `status` can say
-  that the holder is a process it could not name, and the command's last line can count fewer skipped passes of the
-  watch than there were; when it counts fewer than 3, it also leaves out its sentence that the watch ended failed
-  and that the job hook refused jobs. Who waits, who stops and who writes goes by the lock alone and is not changed
-  by it (issue 429).
-- When GitHub refuses or does not answer, four stops can give a cause they did not read: `look` says to check the
-  repository's name, `resume` to make the repository private, `setup` that GitHub offers no runner, and `move`
-  speaks of the workflow permission. At these four the tool stops; nothing is lost and nothing is run (issue 431).
-- When GitHub refuses the pull request of a move, or the one with which `uninstall` puts your jobs back, the tool
-  says "the branch was deleted again" without having read it: the branch may still be there. Look at your
-  repository's branches on GitHub for a name that begins `minions-move-` or `minions-put-back-` (read in the code,
-  not seen by us on GitHub; issue 431).
-- When GitHub lists a run and does not give its jobs, the tool takes that for no jobs. `look` may then say that the
-  workflow file is broken, that there is no finished run to read, or that a setting or billing of the account or
-  the repository is the cause, at which it stops; its start test may say the same, and `move --verify` may say
-  that a job is not in the run, also where a run has more jobs than GitHub gives in one answer. `status` may say
-  that no job waits for our runner, also where GitHub does not give the list of runs, or where a run already under
-  way has the job that waits. The jobs were not read: they are on the run's own page on GitHub. Run the same command
-  again later; for a run with more jobs than one answer holds, or one already under way, look at that page (read in
-  the code, not seen by us on GitHub; issue 437).
-- `look` says "ok no Actions secrets a job of this repository can read" when it found none and GitHub refused one of
-  the lists of secrets (the repository's, an environment's, the organization's), or did not answer for it. The line
-  after it, "could not read:", is the true one: it names each such list, and the tool does not know what is in it.
-  0.1.2 does not say ok there (read in the code, not seen by us on GitHub; issue 437).
-- `setup` says "a job here runs only while the watch has read that in the last 15 minutes" (seen by us). It leaves
-  out that a job that already ran here can have switched the job hook off. Four more lines leave it out, as read in
-  the code: `setup`'s stop after the watch's first pass, the sentence about the hook after three skipped passes, and
-  two stops of `resume`. What is true, as read in the code: the watch is the gate. If the repository is made public,
-  it takes the runner off on GitHub's side at its next pass (up to five minutes, longer while GitHub cannot be
-  reached); until then, where the hook was switched off, nothing on this computer refuses a job, and a job already
-  running finishes.
-  What helps: `uninstall owner/name` before you make a repository public (issue 434).
-- A command you stop with Ctrl-C can say "interrupted by you during:" and then name a step of the watch instead of
-  its own, and write the same into your record (seen by us in 0.1.0; the code is the same in 0.1.1). The rest of
-  that sentence holds: run the same command again; `doctor` finishes or undoes a half-done step (issue 435).
-- The cure of each is due in the next version, 0.1.2. For a run with more jobs than one answer holds, and for a run
-  already under way, 0.1.2 says that it did not read them; reading them comes in a later version.
-
 ## What GitHub charges
 
 GitHub does not charge for jobs that run on your own computers (its docs, read 2026-11-22). It announced a charge for
@@ -305,7 +266,7 @@ Open an issue on this repository: https://github.com/TheWindstorm/windstorm-repo
 - the system and its version (for example Ubuntu 24.04.5) and the Python (`python3 --version`; `python --version`
   on Windows);
 - the Claude Code version (`claude --version`) and this tool's version: the line `Windstorm Repo Minions` that
-  `python3 -I windstorm-repo-minions/scripts/minions.py -h` prints (`python` in place of `python3` on Windows).
+  `python3 -I windstorm-repo-minions/scripts/minions.py -h` prints.
 
 An issue is public: leave out keys, paths to keys, and private names of people, computers or repositories (write
 OWNER/NAME for a repository you would rather not name).

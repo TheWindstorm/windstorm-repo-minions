@@ -83,8 +83,7 @@ def version(root: str = ROOT) -> tuple:
 
 
 # Rows of 0.1.0 that shipped with no proven line and are being read one by one.
-BEING_READ = frozenset((
-    "R133", "R143", "R144", "R145", "R172", "R179", "R204"))
+BEING_READ = frozenset()
 BEING_READ_AT = (0, 1, 1)  # honoured at this version and at no other
 
 

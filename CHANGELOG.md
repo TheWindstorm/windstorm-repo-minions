@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.1.2 (2026-12-04)
+
+What the tool says is what it read. Fourteen rows due in this version; how each was seen is in its row in `PROMISES.json`.
+
+- The README says "Tell Claude Code", and that no other coding agent was seen by us following its steps. Its install
+  section and the skill's "Before setup" begin with a step 0: an agent that its person reaches through OpenClaw, Hermes
+  or another chat gateway installs nothing, changes nothing and tells the person so in one sentence (row R228).
+- Where a command or `status` says who holds this tool's record, the kernel's list of locks is read again, five times at
+  most and for half a second at most, before the tool says that it could not name the holder; passes of the watch that
+  could name no holder are said apart (row R229).
+- Four stops (look's read of the repository, resume, setup's list of runners, move's push of its branch) name GitHub's
+  answer by what it was and give no cause they did not read. Where a refused pull request leaves a branch, its delete is
+  read back and the line says gone, still there or not read (row R230).
+- Six texts that say the hook or the watch refuses a job carry the same caveat as the others: it holds unless a job that
+  already ran here switched the hook off. A computer set up before 0.1.2 keeps the old words in its hook file until
+  `setup` runs again (row R232).
+- A command that is interrupted names only a step it wrote itself in that run (row R233).
+- Jobs of a run that were not read are never taken for none, and a list of Actions secrets that was not read is never
+  said to hold none; `status` says of which runs it read the jobs. Tried against a stand-in for GitHub; GitHub's refusals
+  were not seen by us (row R235). A run with more jobs than one answer holds, and the jobs of a run already under way,
+  are not read yet; the tool says so, and reading them is row R237, due 0.1.3.
+- This repository's own release gates read the version they judge by from the tool's own line, and fail where it is not
+  there; until 0.1.1 they judged by 0.0.0 (row R227).
+- A line printed to a program that has stopped reading (`| head`, a closed pipe) ends with the command's own exit code
+  and no traceback, for every line the tool prints: a stop, a need-you, an ok, the help and the Python floor alike.
+  So does a line whose output was closed before the command started (`>&-`): a command that asked for your step
+  ended with exit 1 there (row R252).
+- Wherever the README, the skill or the tool says who can read or change a file, it names this computer's
+  administrators beside your account or the runner user. Words only: the modes and owners the tool sets are unchanged
+  (row R243).
+- The README has a "Report a problem" section: where to report, what to put in a report, and that a report is public
+  (row R244).
+- When your GitHub login lacks the workflow permission, `look` does not ask for the start test's yes, and says the yes
+  is asked once the login has it; `look --start-test` pushes nothing then and says why (row R246).
+- Whatever you type before Enter, Enter is Enter: a byte that is not UTF-8 no longer reads as no answer at a wait for
+  Enter (row R242).
+- With no GitHub login saved on this computer at all, `look` and `setup` said your GitHub login could not be read, as
+  if one were there. They now say that no GitHub login is saved on this computer for github.com, and give
+  `gh auth login` as the one next step (row R255).
+- The start test says only what it did with its run. Where it saw no run, it says the branch is deleted and read back
+  gone, and that no run was seen, so none was deleted; a warning follows that GitHub may still make a run later on the
+  deleted branch, where it waits for a machine that never comes until GitHub ends it after 24 hours, and that this
+  tool does not delete it. Look's yes, the README and the skill say the run is deleted too once GitHub has made it,
+  and promise no time for the delete (row R256).
+- Windows is not supported yet: there this version ends in Python's own error before it does anything. It is due in
+  0.1.3 (row R239).
+
 ## 0.1.1 (2026-11-28)
 
 Five rows due in 0.1.1 were cured and each was seen on a stock Ubuntu 24.04.5 virtual machine or in this

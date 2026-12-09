@@ -12,13 +12,11 @@ user of their own with no admin rights, inside processor and memory limits, and 
 
 The whole tool is one script: `scripts/minions.py`, two levels above this skill's base directory
 (`../../scripts/minions.py` from there). It uses only the Python standard library and the GitHub CLI (`gh`). Run it
-with `python3 -I`. On Windows, run it with `python -I` in place of `python3 -I`: there `python3` may be the Microsoft
-Store's stand-in, which prints "Python was not found" and runs nothing. If `python` prints that same message, Python
-is not installed on this computer: install it from python.org or the Microsoft Store, then run the line again. If the
+with `python3 -I`. Windows: not yet; there this version ends in Python's own error before it does anything. Due 0.1.3. If the
 file is not there, this skill was
 installed without its plugin: read step 0 under
 "Before setup", then get it with
-`cd ~ && git clone --branch v0.1.1 https://github.com/TheWindstorm/windstorm-repo-minions`, in the person's home folder. If `git`
+`cd ~ && git clone --branch v0.1.2 https://github.com/TheWindstorm/windstorm-repo-minions`, in the person's home folder. If `git`
 is not installed (a stock Debian has none), installing it is the person's step, like any `need you`: ask them to
 run `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. Nothing
 that `setup` installs runs from the clone, but `status` and `uninstall` are run from it later, and a clone under
@@ -114,7 +112,9 @@ folder).
   Ask whether to use another computer or to run jobs here anyway. Only on their yes in words, run
   `setup OWNER/REPO --beside-live-too`.
 - **The start test's yes.** Before `--start-test`, say what it does, in look's own words: one temporary branch
-  with one workflow file, a job that runs on no machine, then the run and the branch are deleted and read back gone.
+  with one workflow file, a job that runs on no machine; the branch is deleted when the test ends, and its run too
+  once GitHub has made it; a run GitHub makes later can stay, waiting for a machine that never comes, until GitHub
+  ends it on its own.
   Run it only after the person says yes.
 - **Merging the move pull request.** The tool never merges. Say: "I opened pull request #N. Please read it and
   merge it yourself when you are happy with it."

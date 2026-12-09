@@ -48,7 +48,7 @@ try:  # R239: Unix only; on Windows main() stops every command first, in its own
 except ImportError:
     fcntl = grp = pwd = None
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 
 # Family rule 31 (B), (iv), (v), 2026-11-24: no line this tool prints or logs carries
 # a backtick or a dollar-parenthesis; a command the person is to type stands alone on a line of its own, its last
@@ -334,10 +334,60 @@ def _marks_moved(x, src: tuple[str, str], dst: tuple[str, str]):
     return x
 
 
+def quiet_stream(out) -> None:
+    """R252 (G8.36): whoever read this stream stopped reading. From here it writes to the null device (its file is
+    pointed there), so neither a later line nor Python's own flush at exit meets the closed pipe again."""
+    try:
+        fd = os.open(os.devnull, os.O_WRONLY)
+    except OSError:
+        return
+    try:
+        os.dup2(fd, out.fileno())
+    except (OSError, ValueError, AttributeError):
+        pass
+    finally:
+        os.close(fd)
+
+
+def reader_stopped(e: OSError) -> bool:
+    """R252 (G8.36): whether a write's error says that whoever read the output stopped reading. Linux and macOS say so
+    with a broken pipe (EPIPE), Windows with OSError [Errno 22] (EINVAL, seen in this repository's CI). Any other
+    error, a full disk under output sent to a file among them, is not a reader that stopped, and is raised as before."""
+    return isinstance(e, BrokenPipeError) or e.errno in (errno.EPIPE, errno.EINVAL)
+
+
+def write_line(line: str, out) -> bool:
+    """R252 (G8.36): one line printed; False when the reader has stopped reading. The command goes on to its own end
+    and its own exit code; only the printing stops."""
+    try:
+        print(line, file=out, flush=True)
+        return True
+    except OSError as e:
+        if not reader_stopped(e):
+            raise
+        quiet_stream(out)
+        return False
+
+
 def say_lines(text: str, out) -> None:
     """Rule 31: a line printed outside a Report (main's own last words), rendered the same way."""
     for line in render(text):
-        print(line, file=out, flush=True)
+        if not write_line(line, out):
+            return
+
+
+def end_output() -> None:
+    """R252 (G8.36): Python flushes the output once more as it exits, after the command's code is chosen; to a reader
+    that stopped, that flush printed a traceback and changed the code to 120. It is done here first, in a catch."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except OSError as e:
+            if not reader_stopped(e):
+                raise
+            quiet_stream(stream)
+        except (ValueError, AttributeError):  # closed, or not a stream at all
+            pass
 
 
 class Report:
@@ -393,16 +443,10 @@ class Report:
         self.lines.append(line)
         if self.out_closed:
             return
-        try:
-            print(line, file=self.out, flush=True)
-        except BrokenPipeError:
+        if not write_line(line, self.out):
             # G8.13: whoever read the output stopped reading (`| head`, seen). The command still finishes its work
-            # and its exit code; it stops printing, and never dies half-done with a traceback.
+            # and its exit code; it stops printing, and never dies half-done with a traceback (R252: on every system).
             self.out_closed = True
-            try:
-                os.dup2(os.open(os.devnull, os.O_WRONLY), self.out.fileno())
-            except (OSError, ValueError, AttributeError):
-                pass
 
     def ok(self, text: str) -> None:
         self._put("ok", text)
@@ -1272,18 +1316,45 @@ def login_step(host: Host) -> str:
     return cmd("gh auth login --insecure-storage" if "--insecure-storage" in out else "gh auth login")
 
 
+def none_saved(host: Host, hosts: str, where: str) -> str:
+    """R255 (read in the code 2026-12-06): when gh, asked as the watch asks it, has no login for github.com, whether
+    none is saved on this computer at all, said only from what was read: gh's own status in the person's shell names
+    no place it keeps one (not the keyring, not a variable of the shell), none of the four token variables is in that
+    shell, and gh's file is not there or names no github.com (a login kept in a keyring is named in that file too).
+    Returns what was read, for the stop's words, or "" where a login may be there: then the stop says it could not be
+    read, as before. A file that cannot be read is never none. No phrase of gh's is matched for it."""
+    if where.startswith(("gh keeps", "gh reads")):
+        return ""
+    env = host.environ()
+    if any(env.get(n) for n in GH_NOT_HANDED if n != "GH_HOST"):
+        return ""
+    text, why = host.read_checked(hosts)
+    if why is not None:
+        return ""
+    if text is None:
+        return f"{hosts}{NO_FILE}"
+    for line in lines_of(text):
+        if line and not line[0].isspace() and line.split(":", 1)[0].strip(BLANKS).strip("'\"") == "github.com":
+            return ""
+    return f"{hosts} holds no login for github.com"
+
+
 def keyring_step_words(host: Host, repo: str | None, rep: Report, why: str = "") -> None:
     """R160 (owner's ruling 11-24, option A): the stop, the one step, and the six things the person hears before
     choosing it (the git question's line added by the owner's ruling of 11-24, as seen on a desktop login). This tool
     made nothing when this is said. R204: where login_kept read that gh's file is not there, the stop says that."""
     where, scopes = login_where(host)
     hosts = os.path.join(host.gh_env().get("GH_CONFIG_DIR") or gh_config_dir(host.environ(), host.home()), "hosts.yml")
-    if why == f"{NO_LOGIN}: {hosts}{NO_FILE}" and not where.startswith(("gh keeps", "gh reads")):
-        where = f"{hosts}{NO_FILE}"  # the same path hosts_file_login read
+    none = none_saved(host, hosts, where)
+    if none:  # R255: no login is there, so none is said, never that one could not be read
+        head = f"no GitHub login is saved on this computer for github.com: {none}, and no token for gh is in your shell"
+    else:
+        if why == f"{NO_LOGIN}: {hosts}{NO_FILE}" and not where.startswith(("gh keeps", "gh reads")):
+            where = f"{hosts}{NO_FILE}"  # the same path hosts_file_login read
+        head = f"{NO_LOGIN} the way this computer's check every 5 minutes will read it, when nobody is logged in: {where}"
     again = f"{C0}look {repo}{C1}" if repo else "the same command"
-    rep.stop(f"{NO_LOGIN} the way this computer's check every 5 minutes will read it, when nobody is logged in: "
-             f"{where}. This tool made nothing, on this computer or on GitHub. Your next step, in your own terminal, if you "
-             f"choose it after the lines below: {login_step(host)}, then {again} again")
+    rep.stop(f"{head}. This tool made nothing, on this computer or on GitHub. Your next step, in your own terminal, if "
+             f"you choose it after the lines below: {login_step(host)}, then {again} again")
     rep.tell(f"What that step does: gh then keeps your GitHub login in {hosts}, as plain text, which your account and "
              "this computer's admins can read.")
     rep.tell("What that login can do: everything gh was allowed on your GitHub account"
@@ -1513,7 +1584,7 @@ def start_test(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int = 90,
             tree = post(gh, f"repos/{repo}/git/trees",
                         {"tree": [{"path": START_FILE, "mode": "100644", "type": "blob", "sha": blob["sha"]}]})
             commit = post(gh, f"repos/{repo}/git/commits",
-                          {"message": "Repo Minions start test (deleted within minutes)", "tree": tree["sha"],
+                          {"message": "Repo Minions start test (temporary branch)", "tree": tree["sha"],
                            "parents": []})
             post(gh, f"repos/{repo}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
             ref_made = True
@@ -1653,8 +1724,12 @@ def read_back_gone(gh: GitHub, host: Host, path: str) -> bool | None:
 
 
 def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, run_id, rep: Report) -> None:
-    """Cancel and delete the run, delete the branch, and read back that both are gone. Runs even after an error."""
+    """Cancel and delete the run, delete the branch, and read back that both are gone. Runs even after an error.
+    R256: each line says only what was done and read. With no run seen (none in the wait, none at the one look after
+    the branch is gone), the branch alone is said deleted, and the person is told that GitHub may still make a run
+    later, that it waits for a machine that never comes until GitHub ends it, and where to see it."""
     left, unread = [], []
+    took_run = bool(run_id)
 
     def note(what: str, gone: bool | None) -> None:
         if gone is False:
@@ -1684,6 +1759,7 @@ def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, ru
                 host.sleep(3)
                 gh.api("DELETE", f"repos/{repo}/actions/runs/{late['id']}")
                 note(f"run {late['id']}", read_back_gone(gh, host, f"repos/{repo}/actions/runs/{late['id']}"))
+                took_run = True
     if branch or run_id:
         if left:
             rep.warn("start test: could not remove " + " and ".join(left) + "; remove it by hand")
@@ -1691,7 +1767,22 @@ def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, ru
             rep.warn("start test: deleted " + " and ".join(unread) + ", but GitHub gave no clear answer when asked "
                      "whether it is gone (three tries); look for it on the repository's Actions and branches pages")
         if not left and not unread:
-            rep.ok("start test: the run and the branch are deleted, read back gone")
+            rep.ok("start test: the run and the branch are deleted, read back gone" if took_run else
+                   "start test: the branch is deleted, read back gone; no run was seen, so none was deleted")
+        if branch and not took_run:
+            rep.warn(late_run_words(repo, branch))
+
+
+def late_run_words(repo: str, branch: str) -> str:
+    """R256: what may follow a start test that saw no run (seen 2026-12-06: GitHub made the run 3 min 44 s after the
+    push, after the tool had stopped waiting and deleted its branch). No time is promised for this tool's own delete;
+    GitHub's documented limit is named as GitHub's (docs.github.com/en/actions/reference/limits, Job queue time: "A
+    job can be in the queue for 24 hours before it is automatically cancelled.", read 2026-12-06)."""
+    return (f"start test: GitHub may still make a run of it later, on the deleted branch {branch}. Such a run waits "
+            "for a machine that never comes, until GitHub ends it on its own after 24 hours (GitHub's documented "
+            "limit for a job waiting for a self-hosted runner), and this tool does not delete it. To "
+            f"see it: the repository's Actions page, https://github.com/{repo}/actions (a run named \"Repo Minions "
+            "start test\")")
 
 
 # ------------------------------------------------------------------------------------------------------------ G1.5
@@ -3175,8 +3266,13 @@ class Quiet:
         if keep:
             if head:
                 say_lines(head, self.real)
-            self.real.write("".join(self.buf))
-            self.real.flush()
+            try:
+                self.real.write("".join(self.buf))
+                self.real.flush()
+            except OSError as e:  # R252: the reader stopped; the command goes on to its own code
+                if not reader_stopped(e):
+                    raise
+                quiet_stream(self.real)
         self.buf = []
 
     def __getattr__(self, name):
@@ -10027,7 +10123,9 @@ def _look(repo: str, start: bool, host: Host, gh: GitHub, rep: Report, found: di
         recent_runs(gh, repo, rep)
     else:
         rep.need("say yes to one start test: it pushes a temporary branch with one workflow file, its job runs on "
-                 "no machine, and the branch and the run are deleted within minutes; then run "
+                 "no machine; the branch is deleted when the test ends, and its run too once GitHub has made it (a "
+                 "run GitHub makes later can stay, waiting for a machine that never comes, until GitHub ends it on its "
+                 "own); then run "
                  f"{C0}look {repo} --start-test{C1}", blocks=False)
         recent_runs(gh, repo, rep)
     if rep.stopped:
@@ -10357,5 +10455,23 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
         return EXIT_FAILED
 
 
+def null_for_closed_streams() -> None:
+    """R252: a stream closed before the run (`>&-`) starts as None in Python, and a write to None is no OSError. It
+    gets a writer on the null device before the first line: its words are dropped and the command keeps its own code.
+    The null device also takes the closed descriptor, so a program the tool starts gets it there."""
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            try:
+                setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+            except OSError:
+                pass
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    null_for_closed_streams()
+    try:
+        _code = main()
+    except SystemExit as _e:  # argparse's own exits (--help, typed wrong): their code, after the same flush
+        _code = _e.code
+    end_output()  # R252: Python's own flush at exit never meets a reader that stopped
+    sys.exit(_code)
