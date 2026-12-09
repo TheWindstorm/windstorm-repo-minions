@@ -9324,9 +9324,15 @@ class P1a(unittest.TestCase):
         # Its place: right after standard input is set, before the Windows stop and the version check.
         src = _read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")
         body = src[src.index("\ndef main("):]
-        at = [body.index(x) for x in ("umask_floor()", "stdin_forgiving()", "streams_utf8()",
-                                       'platform.system() == "Windows"', "sys.version_info < PYTHON_FLOOR")]
-        self.assertEqual(at, sorted(at), at)
+        marks = ("umask_floor()", "stdin_forgiving()", "streams_utf8()", 'platform.system() == "Windows"',
+                 "sys.version_info < PYTHON_FLOOR")
+        # A red names its own reason: a missing call is said as missing, never as Python's "substring not found".
+        self.assertIn("streams_utf8()", body, "streams_utf8() is not called in main() before the Windows stop")
+        for x in marks:
+            self.assertIn(x, body, f"{x} is not in main()")
+        at = [body.index(x) for x in marks]
+        self.assertEqual(at, sorted(at), "main() does not run these in this order: " + ", ".join(marks) +
+                         f" (found at {at})")
         # A real child: UTF-8 mode off, PYTHONUTF8 and PYTHONIOENCODING unset, its output a pipe. On Windows the code
         # page is the real one. Elsewhere the child wraps its own output in a strict cp1252 stream before the tool is
         # imported (-I ignores PYTHONIOENCODING, so it cannot stand in) and reads its system as Windows: a stand-in,
