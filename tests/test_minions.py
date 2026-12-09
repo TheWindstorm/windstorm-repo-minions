@@ -9292,8 +9292,10 @@ class P1a(unittest.TestCase):
                 self.assertEqual((s.encoding, s.errors), ("utf-8", "replace"))
             M.say_lines(f"ok {name}", out)
             err.write(name + " \ud800\n")
-        self.assertIn(f"ok {name}\n".encode("utf-8"), out_raw.getvalue())
-        self.assertEqual(err_raw.getvalue(), (name + " ?\n").encode("utf-8"))
+        # A text stream ends a line with this system's own line end: "\r\n" on Windows (seen on GitHub's Windows
+        # runner, CI run 48402176139), as the real child below does.
+        self.assertIn(f"ok {name}{os.linesep}".encode("utf-8"), out_raw.getvalue())
+        self.assertEqual(err_raw.getvalue(), f"{name} ?{os.linesep}".encode("utf-8"))
         # A stream with no way to be changed so is left as it is, and nothing raises (the promise's last sentence).
         for kind in (Replaced, Refuses):
             with self.subTest(stream=kind.__name__):
