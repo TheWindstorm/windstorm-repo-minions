@@ -39,6 +39,15 @@ pack, `LANG=de_DE.UTF-8` and `LANGUAGE=de_DE:de`, on 2026-11-24.
   - seen: sudo 1.9.15p5. On the German guest, a call that carried the shell's language answered
     `sudo: Ein Passwort ist notwendig`; the same call with `C.UTF-8` and no `LANGUAGE` answered in English.
   - translated: yes, so it is asked in `C.UTF-8`.
+- program: sudo-rs (the default `sudo` of Ubuntu 26.04)
+  - asked: `sudo -n ...` (never waits for a password)
+  - phrase: `interactive authentication is required`
+  - stream: standard error
+  - seen: sudo-rs 0.2.13 on a stock Ubuntu 26.04.1, which answered `sudo: interactive authentication is required`
+    where sudo 1.9 answers `sudo: a password is required`. Either wording reads as "not read" (R262). Any other answer
+    that is sudo's own (at least one line, and every line starts `sudo:` or `sudo-rs:`) reads as "could not be read",
+    never as a promise not kept.
+  - translated: not seen.
 - program: id (on a Mac only; Linux asks getent)
   - asked: `id -u minions-runner`
   - phrase: `no such user`

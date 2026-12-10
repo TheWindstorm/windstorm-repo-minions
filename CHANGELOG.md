@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Known, 2026-12-10: a program that does not answer in time can still be read as an answer in some places
+  (row R266, due 0.1.4).
+
 ## 0.1.2 (2026-12-04)
 
 What the tool says is what it read. Fourteen rows due in this version; how each was seen is in its row in `PROMISES.json`.

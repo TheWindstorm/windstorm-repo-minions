@@ -12,7 +12,10 @@ user of their own with no admin rights, inside processor and memory limits, and 
 
 The whole tool is one script: `scripts/minions.py`, two levels above this skill's base directory
 (`../../scripts/minions.py` from there). It uses only the Python standard library and the GitHub CLI (`gh`). Run it
-with `python3 -I`. Windows: not yet; there this version ends in Python's own error before it does anything. Due 0.1.3. If the
+with `python3 -I`. On Windows, this version stops and says so, before it does anything: Windows is planned for 0.2.0. To
+see that message or the version, run it with `python -I` in place of `python3 -I`: there `python3` may be the Microsoft
+Store's stand-in, which prints "Python was not found" and runs nothing. If `python` prints that same message, Python is
+not installed on this computer: install it from python.org or the Microsoft Store, then run the line again. If the
 file is not there, this skill was
 installed without its plugin: read step 0 under
 "Before setup", then get it with
@@ -116,6 +119,10 @@ folder).
   once GitHub has made it; a run GitHub makes later can stay, waiting for a machine that never comes, until GitHub
   ends it on its own.
   Run it only after the person says yes.
+- **A start test's run left behind.** If look names a run of an earlier start test still on the repository, say
+  what it names (the run, its branch, when GitHub made it, its state) and that the delete touches nothing else (a
+  run that still waits is cancelled, then deleted). Run `look OWNER/REPO --delete-start-test-runs` only after the
+  person says yes.
 - **Merging the move pull request.** The tool never merges. Say: "I opened pull request #N. Please read it and
   merge it yourself when you are happy with it."
 - **A publishing job.** A job that publishes or deploys (a release, a package upload, a deploy) is left where it
