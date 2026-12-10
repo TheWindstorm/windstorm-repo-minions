@@ -199,6 +199,7 @@ jobs:
           set -o pipefail
           py=/usr/bin/python3
           "$py" -c "import platform, sys; print(sys.executable, sys.version.split()[0], 'macOS', platform.mac_ver()[0], 'pycache_prefix', sys.pycache_prefix)"
+          echo "bash for the tests: $(command -v bash): $(bash --version | head -n 1)"
           ver=$("$py" -c "import platform; print(platform.python_version())")
           cache="$HOME/Library/Caches/com.apple.python"
           list() { if [ -d "$cache" ]; then find "$cache" -exec stat -f '%m %z %N' {} + | sort; else echo "no $cache"; fi; }
