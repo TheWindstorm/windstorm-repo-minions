@@ -3775,7 +3775,7 @@
    "ship_in": "0.1.4",
    "test": "test_G9_28_ci_runs_the_gate_on_apples_python_on_a_named_macos_image",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-10, in this repository's CI on GitHub's macos-15 image (macos-15-arm64, image 20261130.0572.1, macOS 15.8.2), run 48624067701, job 149429863694, at the pull request's merge of f244890 onto df5211b (the tree main took): the job printed first Apple's python3, /Applications/Xcode_16.4.app/Contents/Developer/usr/bin/python3, 3.9.6, on macOS 15.8.2, with its pycache_prefix in the runner's own ~/Library/Caches/com.apple.python; the tool run with -I said its floor line with 3.9.6 and exited 2; the gate ran to its own last line (gate: FAILED: 28 test(s) of the gate, as on any Python below the floor); test_G9_27 ended ok; the cache folder read before the first run and after the last was the same; the totals were printed, not judged; and the job ended green, the only Mac job of that pull request's run.",
    "issue": 503,
    "moved_why": "",
    "moved_by_person": ""
@@ -3789,7 +3789,7 @@
    "ship_in": "0.1.4",
    "test": "test_G9_29_the_release_place_step_is_read_by_a_macs_own_bash",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-10, in this repository's CI on GitHub's macos-15 image (macos-15-arm64, image 20261130.0572.1, macOS 15.8.2), run 48624067701, job 149429863694, at the pull request's merge of f244890 onto df5211b (the tree main took): the job printed bash for the tests: /bin/bash: GNU bash, version 3.2.57(1)-release (arm64-apple-darwin24), and after the gate test_G9_10, test_G9_16 and test_G9_21, which run the release-place step with bash -c, each ended ok, as did test_G9_29; the job ended green.",
    "issue": 504,
    "moved_why": "",
    "moved_by_person": ""
