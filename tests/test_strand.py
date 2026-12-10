@@ -1175,6 +1175,56 @@ class Hygiene(unittest.TestCase):
             self.assertLess(moved.index(tool), moved.index(before))
             self.assertTrue(any("the tool as the README runs it comes too late" in g for g in faults(moved)), faults(moved))
 
+    def test_G9_29_the_release_place_step_is_read_by_a_macs_own_bash(self):
+        # Row R269 (seen 2026-12-10 on a Mac test account, macOS 13.7.8: the gate's tests of the release-place step ran
+        # it with bash -c, and the Mac's bash stopped at the step's line 29, syntax error near unexpected token "(";
+        # GNU bash 3.2.57 built from source says the same at the same line). Bash before 4.0 cannot read a case inside
+        # $( ) whose patterns have no opening parenthesis; a pattern written (D) is read by every bash. The Mac job of
+        # tests.yml then needs the three tests that run the step to end in ok on that image's bash, 3.2.
+        names = ("test_G9_10_main_carries_install_lines_only_pinned_to_a_released_tag",
+                 "test_G9_16_a_gate_reads_a_version_only_where_it_stands_whole",
+                 "test_G9_21_a_release_line_differs_from_main_only_in_what_names_its_version")
+        gate = '"$py" tests/test_strand.py -v 2>&1 | tee "$log"'
+
+        def faults(text):
+            out = []
+            for m in re.finditer(r"\$\(\s*case\s(.*?)\besac\s*\)", text, re.S):
+                head, _, arms = m.group(1).partition(" in ")
+                for arm in (a.strip() for a in arms.split(";;")):
+                    if arm and not arm.startswith("("):
+                        out.append(f"a case in $( ) on {head.strip()} has a pattern with no opening parenthesis: "
+                                   f"{arm.split(')')[0]})")
+            lines = [x.strip() for x in text.splitlines()]
+            check = [k for k, x in enumerate(lines) if x.startswith("for t in " + " ".join(names) + "; do grep -qE "
+                                                                    "\"^$t \\(.*\\) \\.\\.\\. ok$\" \"$log\" || {")]
+            ran = [k for k, x in enumerate(lines) if x.startswith(gate)]
+            if len(check) != 1:
+                out.append(f"the Mac job's check of the three tests is there {len(check)} times, not once")
+            elif len(ran) != 1 or check[0] < ran[0]:
+                out.append("the Mac job's check of the three tests does not come after the gate")
+            return out
+
+        real = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
+        self.assertEqual(faults(real), [])
+        self.assertEqual(len(re.findall(r"\$\(\s*case\s", real)), 1)  # the one case in $( ) there is today
+        arm = 'in (D) echo deleted ;; (A) echo added ;; (*) echo'
+        for name, old, new, want in (
+                ("D) as before", arm, arm.replace("(D)", "D)"), "no opening parenthesis: D)"),
+                ("*) as before", arm, arm.replace("(*)", "*)"), "no opening parenthesis: *)"),
+                ("the case over lines", '$(case "$st" in (D)', '$(\n  case "$st" in D)', "no opening parenthesis: D)"),
+                ("one test not named", " " + names[2] + "; do", "; do", "is there 0 times"),
+                ("the check turned off", "for t in " + names[0], "true || for t in " + names[0], "is there 0 times")):
+            with self.subTest(name):
+                self.assertEqual(real.count(old), 1, name)
+                got = faults(real.replace(old, new))
+                self.assertTrue(any(want in g for g in got), (name, got))
+        with self.subTest("an order planted: the check before the gate"):
+            line = next(x for x in real.splitlines(keepends=True) if x.strip().startswith("for t in " + names[0]))
+            moved = real.replace(line, "").replace("          " + gate, line + "          " + gate, 1)
+            self.assertEqual(moved.count(line), 1)
+            self.assertLess(moved.index(line), moved.index(gate))
+            self.assertIn("the Mac job's check of the three tests does not come after the gate", faults(moved))
+
     def test_a_commits_checks_run_once(self):
         # The family's rule 17 (2026-11-23): on pull requests, and on pushes only to main and the release branch
         # (release-x.y.z), so a pull request's commit, a release-sync-N one too, is not checked twice. Since the

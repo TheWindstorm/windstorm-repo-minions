@@ -97,7 +97,7 @@ jobs:
                 [ -n "$x" ] || continue
                 meta=${x%%$'\t'*}; f=${x#*$'\t'}
                 set -- $meta; om=${1#:}; nm=$2; st=$5
-                if [ "$st" != M ] && ! { [ "$st" = A ] && [ "$f" = .claude-plugin/plugin.json ]; }; then echo "::error::$f is $(case "$st" in D) echo deleted ;; A) echo added ;; *) echo "changed in kind ($st)" ;; esac) on $LINE; a release line only edits what names its version"; bad=1; continue; fi
+                if [ "$st" != M ] && ! { [ "$st" = A ] && [ "$f" = .claude-plugin/plugin.json ]; }; then echo "::error::$f is $(case "$st" in (D) echo deleted ;; (A) echo added ;; (*) echo "changed in kind ($st)" ;; esac) on $LINE; a release line only edits what names its version"; bad=1; continue; fi
                 if [ "$st" = M ] && [ "$om" != "$nm" ]; then echo "::error::$f changed its mode ($om to $nm) on $LINE"; bad=1; continue; fi
                 case "$f" in
                   README.md|CHANGELOG.md|.claude-plugin/plugin.json) ;;
@@ -186,9 +186,10 @@ jobs:
   # Row R268: the gate on GitHub's macOS 15 image, named by its image and never by latest, with Apple's own python3
   # (/usr/bin/python3, the developer tools' Python; no setup-python): the Python a person on a Mac has (row R263).
   # That Python is below the tool's floor, so the tool's own tests stop at the floor there and their totals are only
-  # printed. The job is green when four things hold: the tool, run as the README runs it, says its floor line, exits 2
-  # and writes nothing; the gate runs to its own last line; row R263's test ends in ok; and nothing is new or changed
-  # in Apple's byte-code folder under the home, read before the first run and after the last.
+  # printed. The job is green when five things hold: the tool, run as the README runs it, says its floor line, exits 2
+  # and writes nothing; the gate runs to its own last line; row R263's test ends in ok; the gate's three tests of the
+  # release-place step end in ok on this image's bash, a Mac's own /bin/bash 3.2 (row R269); and nothing is new or
+  # changed in Apple's byte-code folder under the home, read before the first run and after the last.
   macos-15:
     runs-on: macos-15
     timeout-minutes: 60
@@ -211,6 +212,7 @@ jobs:
           "$py" tests/test_strand.py -v 2>&1 | tee "$log" || echo "the gate on $py $ver ended red; read below what is checked here"
           tail -n 1 "$log" | grep -qE '^gate: (passed|FAILED): [0-9]+ test\(s\) of the gate' || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
           grep -qE '^test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home \(.*\) \.\.\. ok$' "$log" || { echo "::error::row R263's test did not end in ok on $py $ver"; exit 1; }
+          for t in test_G9_10_main_carries_install_lines_only_pinned_to_a_released_tag test_G9_16_a_gate_reads_a_version_only_where_it_stands_whole test_G9_21_a_release_line_differs_from_main_only_in_what_names_its_version; do grep -qE "^$t \(.*\) \.\.\. ok$" "$log" || { echo "::error::$t did not end in ok on this image's bash, $(bash --version | head -n 1)"; exit 1; }; done
           list > "$RUNNER_TEMP/home-after.txt"
           diff "$RUNNER_TEMP/home-before.txt" "$RUNNER_TEMP/home-after.txt" || { echo "::error::something was written in $cache"; exit 1; }
           echo "totals on $py $ver, below the tool's floor:"; grep -E '^(Ran [0-9]+ tests? in |OK|FAILED)' "$log" || true

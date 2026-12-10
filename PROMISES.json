@@ -3779,6 +3779,20 @@
    "issue": 503,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R269",
+   "seen": "2026-12-10 on a Mac test account (macOS 13.7.8 on an Intel iMac, not a stock machine), at main df5211b: the gate's three tests of the release-place step (G9_10, G9_16, G9_21) run that step with bash -c, and the Mac's bash stopped at the step's line 29, syntax error near unexpected token \"(\", so 22 of their cases failed. GNU bash 3.2.57, built from its source on Linux, says the same at the same line; GitHub's macOS 15 image carries bash 3.2.57 too. Line 29 holds a case inside $( ) whose patterns have no opening parenthesis, which bash before 4.0 cannot read. Every Linux job runs bash 5, so CI never saw it. Its kind is MISS (the maintainer's ruling, 2026-12-10).",
+   "promise": "The gate's own tests of the release-place step pass on a Mac's own /bin/bash: in tests.yml every case inside $( ) gives each of its patterns its opening parenthesis, so every bash reads it, and the Mac job of tests.yml (G9.28) needs the three tests that run the step to end in ok on that image's bash, after the gate. A test, red before the cure, holds both, each fault planted on a copy.",
+   "codon": "G9.29",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "test": "test_G9_29_the_release_place_step_is_read_by_a_macs_own_bash",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 504,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
