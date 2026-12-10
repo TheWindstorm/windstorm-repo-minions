@@ -660,6 +660,7 @@ class G1(unittest.TestCase):
         # tool's time limit was told the GitHub CLI "could not be found or run with this PATH", and that running it
         # again changes nothing. Here the real Host asks a stand-in gh that sleeps past the limit (1 second here, so
         # the suite does not wait 20), and a gh that is not there.
+        self.addCleanup(M.RAN_OUT.clear)  # R264: this test's late calls are not the next test's run
         home = tempfile.mkdtemp(dir=TMP)
         slow_bin = tempfile.mkdtemp(dir=TMP)
         with open(os.path.join(slow_bin, "gh"), "w", encoding="utf-8") as f:
@@ -7986,6 +7987,43 @@ class G6(unittest.TestCase):
                     M.check_workflows(gh, REPO, {}, rep)
                     self.assertIn(f"could not list the workflows (HTTP {s}: ", " ".join(folded(rep.lines)))
                     self.assertIn(short, " ".join(folded(rep.lines)))
+
+    def test_G7_25_after_a_time_limit_no_stop_says_running_it_again_changes_nothing(self):
+        # R264, read in the code at 897e835: a call of the tool's Host that runs out of its time limit comes back
+        # could not be read, and the stops after it ended in settle_first's "Running it again changes nothing",
+        # untrue after a time limit. Here the real Host asks a stand-in systemctl that sleeps past a 1-second limit,
+        # through unit_next's stop and one uninstall stop (gone_or_stop); with nothing late the old words stand.
+        ran_out = getattr(M, "RAN_OUT", None)
+        if ran_out is not None:
+            ran_out.clear()
+            self.addCleanup(ran_out.clear)
+        old = ("Running it again changes nothing while it answers so. Your next step: settle what it says first; "
+               "then run the same command again")
+        self.assertEqual(M.settle_first(), old)  # nothing has run out of time in this run: unchanged
+        slow = os.path.join(tempfile.mkdtemp(dir=TMP), "systemctl")
+        with open(slow, "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\nexec sleep 5\n")
+        os.chmod(slow, 0o755)
+
+        class Real(M.Host):  # the tool's own Host.run: subprocess, its timeout, its except
+            def run(self, argv, timeout=20):
+                return M.Host.run(self, [slow, *argv[1:]] if argv[:1] == ["systemctl"] else argv, timeout=1)
+
+        unit = "minions-runner.service"
+        read = M.unit_read(Real(), unit)
+        self.assertEqual(read[0], "unread", read)
+        rep = M.Report(io.StringIO())
+        self.assertFalse(M.gone_or_stop(Real(), unit, rep, "python3 -I minions.py uninstall --all"))
+        stops = {"unit_next": M.unit_next(unit, read, "run the same command again"),
+                 "uninstall, gone_or_stop": " ".join(rep.lines)}
+        for name, text in stops.items():
+            with self.subTest(stop=name):
+                self.assertNotIn("changes nothing", text)
+                self.assertIn("gave no answer within the tool's time limit (1 second)", text)
+                self.assertIn("if this same line comes back", text)
+        if ran_out is not None:
+            ran_out.clear()
+        self.assertEqual(M.settle_first(), old)  # nothing late again: the true case keeps its words
 
     def test_G7_19_every_stop_of_setups_first_steps_taken_as_printed_twice_does_not_come_back(self):
         # R174: the same for setup's first steps: the look, the runner user, its home, the Enter and the admin password.

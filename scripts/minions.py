@@ -520,6 +520,14 @@ def c_language(env) -> dict:
 # with what can be different then. A read that did not answer names what must change first; a stop after a wait
 # names what it waited for and how long, and what to do when the same lines come back.
 def settle_first(cmd: str = "run the same command again") -> str:
+    """R264: after a call of this run that ran out of the tool's time limit (RAN_OUT), running it again may well get
+    the answer, so the stop never says it changes nothing then; with nothing late, the words are as they were."""
+    if RAN_OUT:
+        n = max(RAN_OUT)
+        unit = "second" if n == 1 else "seconds"
+        return (f"A program this run asked gave no answer within the tool's time limit ({n} {unit}), so running it "
+                f"again may get its answer. Your next step: {cmd}; if this same line comes back, settle what it says "
+                f"first; then {cmd}")
     return f"Running it again changes nothing while it answers so. Your next step: settle what it says first; then {cmd}"
 
 
@@ -623,11 +631,15 @@ class Out(str):
         return o
 
 
+RAN_OUT: list[int] = []  # R264: the limits, in seconds, of this run's calls that ran out of time (one process, one run)
+
+
 def ran_out(e: subprocess.TimeoutExpired, timeout: int) -> "Out":
     """R254: a call that ran out of the tool's time limit keeps exit 127 for every caller, as before, and is marked as
     that (`timed_out`), so the words never call it a program that could not be found."""
     o = Out("", str(e))
     o.timed_out = timeout
+    RAN_OUT.append(timeout)  # R264: settle_first reads it
     return o
 
 
