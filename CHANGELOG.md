@@ -1,7 +1,36 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 (2026-12-10)
 
+On Windows the tool says what it does not do yet, and its words keep to what it read. Twenty rows due in this version;
+how each was seen, or what it still waits for, is in its row in `PROMISES.json`.
+
+- On Windows, every command stops at its first act and says, in its own words, that Windows is planned for 0.2.0; it
+  makes nothing, on this computer or on GitHub. The README's "What you need" and the skill say, part by part, what
+  works on Windows; WSL is its own world, not yet walked (row R239). There, standard output and standard error write
+  UTF-8, so a name in any script comes through a pipe or a file whole (row R258).
+- The README and the skill say how to reach the installed Python on Windows (`python -I`), and what to do when only
+  the Microsoft Store's stand-in answers (rows R240, R245). Seen on a Windows 11 laptop's test account with that
+  account's own Python; a stock Windows 11 with python.org's install manager is not walked yet.
+- Every text file keeps LF line ends in every checkout, Windows included (row R241).
+- A look that stops before it surveyed the computer leaves the last survey as it was, with that survey's own time
+  (row R234). A later `uninstall --all` says of each thing whether this run removed it or it was gone before this run
+  began (row R236).
+- At its next look, the tool finds a start-test run GitHub made after its wait and names it, or removes it with your
+  yes (row R257); the start test's workflow file names no time for that delete (row R259).
+- Both wordings of sudo's refusal are said as not read; other words of sudo are said as could not be read, never as a
+  promise not kept (row R262). A next step names only what this run met, never an act you did not do (row R265).
+- Where gh does not answer in time when asked for its login, the stop says so and names the next step (row R254).
+  Where a program the tool asked ran out of the tool's time limit, no stop of that run says that running it again
+  changes nothing (row R264).
+- Built and tested, each waiting for a report from a real machine, by the maintainer's ruling: GitHub's lists are read
+  to their end within a bound the tool names, the jobs of runs under way included (row R237); every stop that puts an
+  answer of GitHub's in its words reads the limit first (row R231); the plugin manifest names this version (row R247);
+  the README's sentence on chat-gateway agents stands in its first 20 lines (row R250); no Claude Code hook is in what
+  is released (row R251).
+- This repository's CI runs on Python 3.14 and on GitHub's ubuntu-26.04 image too, and a stock Ubuntu 26.04 walked the
+  README's road with its own python3 and gh (row R248). The test gate stops each test file's whole process group at
+  its limit (row R249).
 - Known, 2026-12-10: a program that does not answer in time can still be read as an answer in some places
   (row R266, due 0.1.4).
 
