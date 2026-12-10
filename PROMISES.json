@@ -3660,7 +3660,7 @@
    "codon": "G7.24",
    "first_ship_in": "0.1.4",
    "ship_in": "0.1.4",
-   "test": "",
+   "test": "test_G7_24_a_program_that_did_not_answer_in_time_is_said_so",
    "owner": "maintainer",
    "proven": "",
    "issue": 490,

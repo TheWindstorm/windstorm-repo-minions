@@ -546,6 +546,8 @@ def answer_kind(s: int, gh=None) -> str:
     warning's or a line's) both name it from here. The limit is read first (R179)."""
     if spent(gh, s):
         return "limit"
+    if s == 0 and getattr(gh, "late", 0):  # R261: gh gave no answer within its limit; its words are gh.why
+        return "late"
     return {429: "calls", 401: "login", 404: "access", 403: "rights", 0: "none"}.get(
         s, "unheld" if 200 <= s < 300 else "github")
 
@@ -562,6 +564,7 @@ def answer_named(s: int, gh=None) -> str:
             "access": "not there for this login: no access to it, or it was renamed or removed",
             "rights": "GitHub refused this login: the account gh is logged in as lacks the rights for it",
             "none": "no answer from GitHub" + (f" ({gh.why})" if getattr(gh, "why", "") else ""),
+            "late": getattr(gh, "why", ""),  # R261
             "unheld": "GitHub's answer did not hold what was asked",
             }.get(kind, "an answer from GitHub's own side, which often clears within minutes")
 
@@ -576,6 +579,8 @@ def github_next(s: int, repo: str, cmd: str = "run the same command again", gh=N
     if kind == "limit":
         return (f"{limit_words(until)}. Running it before then changes nothing. Your next step: wait until "
                 f"{until.strftime('%H:%MZ')} first; then {cmd}")
+    if kind == "late":  # R261: the call, its limit, what it changed, and the late call's one next step
+        return f"{gh.why}. Your next step: {late_step(cmd)}"
     if kind == "calls":
         return came_back("GitHub", "GitHub refused for too many calls (HTTP 429) and named no time; that clears by "
                          "itself", "GitHub must take calls from this login again")
@@ -624,6 +629,7 @@ class Out(str):
     program writes on standard error, each named where it is read."""
     err: str
     timed_out: int = 0  # R254: the call ran out of the tool's time limit, in seconds (Host's runs); 0: it did not
+    found: str = ""  # R261: a program that could not be started although PATH holds it: where; "" for any other answer
 
     def __new__(cls, out: str = "", err: str = ""):
         o = super().__new__(cls, out)
@@ -640,6 +646,20 @@ def ran_out(e: subprocess.TimeoutExpired, timeout: int) -> "Out":
     o = Out("", str(e))
     o.timed_out = timeout
     RAN_OUT.append(timeout)  # R264: settle_first reads it
+    return o
+
+
+def not_started(e: OSError, argv: list[str], env) -> "Out":
+    """R261: a program that could not be started keeps exit 127 for every caller, as before. Python raises the same
+    exception, naming the same program, for a program that is not on PATH and for one whose first line names an
+    interpreter that is not there (seen 2026-12-10, Python 3.12.3: FileNotFoundError, errno 2, the name as given);
+    only PATH tells them apart, so where PATH holds the program it is marked as found (`found`), and the words never
+    call it not found."""
+    o = Out("", str(e))
+    name = str(argv[0]) if argv else ""
+    path = (env if env is not None else os.environ).get("PATH")
+    o.found = (shutil.which(name, path=path) or "") if name and os.sep not in name else (
+        name if name and os.path.exists(name) else "")
     return o
 
 
@@ -699,7 +719,9 @@ class Host:
             return p.returncode, answer_of(p)
         except subprocess.TimeoutExpired as e:  # R254
             return 127, ran_out(e, timeout)
-        except (OSError, subprocess.SubprocessError) as e:
+        except OSError as e:  # R261: not found, or found and not started: apart
+            return 127, not_started(e, argv, env)
+        except subprocess.SubprocessError as e:
             return 127, Out("", str(e))
 
     def run_own(self, argv: list[str], timeout: int = 20) -> tuple[int, str]:
@@ -710,7 +732,9 @@ class Host:
             return p.returncode, answer_of(p)
         except subprocess.TimeoutExpired as e:  # R254
             return 127, ran_out(e, timeout)
-        except (OSError, subprocess.SubprocessError) as e:
+        except OSError as e:  # R261
+            return 127, not_started(e, argv, None)
+        except subprocess.SubprocessError as e:
             return 127, Out("", str(e))
 
     def run_in(self, argv: list[str], input: str, timeout: int = 600) -> tuple[int, str]:
@@ -722,7 +746,9 @@ class Host:
             return p.returncode, answer_of(p)
         except subprocess.TimeoutExpired as e:  # R254
             return 127, ran_out(e, timeout)
-        except (OSError, subprocess.SubprocessError) as e:
+        except OSError as e:  # R261
+            return 127, not_started(e, argv, env)
+        except subprocess.SubprocessError as e:
             return 127, Out("", str(e))
 
     def read(self, path: str) -> str | None:
@@ -1031,16 +1057,26 @@ class GitHub:
         if body is not None:
             argv += ["--input", "-"]
             stdin = json.dumps(body)
+        env = (self.host.gh_env() if getattr(self, "host", None) is not None
+               else gh_environ(os.environ, gh_config_dir(os.environ, os.path.expanduser("~"))))
+        self.late = 0  # R261: this call's own answer, whatever an earlier call got
         try:
             p = subprocess.run(argv, input=stdin, capture_output=True, text=True, errors="surrogateescape", timeout=60,
-                               env=self.host.gh_env() if getattr(self, "host", None) is not None
-                               else gh_environ(os.environ, gh_config_dir(os.environ, os.path.expanduser("~"))))
+                               env=env)
             raw = p.stdout
-        except FileNotFoundError:
-            self.why = ("the GitHub CLI (gh) could not be found with this PATH: "
-                        + (os.environ.get("PATH") or "(none)"))
+        except subprocess.TimeoutExpired:  # R261: gh gave no answer in time: said as that, never as could not be run
+            self.late = 60
+            RAN_OUT.append(60)  # R264: counted with this run's late calls, so no stop says running it again changes nothing
+            self.why = (f"{LATE}: a GitHub call (gh api {method} {path}) gave no answer within 60 seconds"
+                        + ("; it only reads, so nothing was changed by it" if method == "GET" else
+                           ", so whether GitHub did it was not read"))
             return 0, {"message": self.why}
-        except (OSError, subprocess.SubprocessError) as e:
+        except OSError as e:  # R261: not found, or found with this PATH and not started: apart
+            found = not_started(e, argv, env).found
+            self.why = (f"the GitHub CLI (gh) was found with this PATH ({found}) but could not be started: {e}" if found
+                        else "the GitHub CLI (gh) could not be found with this PATH: " + (env.get("PATH") or "(none)"))
+            return 0, {"message": self.why}
+        except subprocess.SubprocessError as e:
             self.why = f"the GitHub CLI could not be run: {e}"
             return 0, {"message": self.why}
         status, data = parse_include(raw)
@@ -1266,7 +1302,8 @@ def late_step(cmd: str = "run the same command again") -> str:
     pkg/cmd/auth/token and internal/config at v2.106.1); a busy computer can hold any call."""
     return (f"{cmd}; if this same line comes back, check that this computer reaches GitHub "
             "(https://www.githubstatus.com says whether GitHub is up) and that no other gh command on it is stuck, "
-            f"first; then {cmd}")
+            f"first; then {cmd}. If this computer slept or its network was slow while it ran, running it again once "
+            "it is awake is enough")  # R261
 
 
 TOKEN_SHAPE = re.compile(r"gh[opsur]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+")
@@ -1301,8 +1338,12 @@ def login_kept(host: Host) -> tuple[str, str]:
     if n:  # R254: gh started and gave no answer in the time allowed; never said as a gh that is not there
         return "unread", (f"{LATE}: asked whether it has a login for github.com (gh auth token), it gave no answer "
                           f"within {n} second{'' if n == 1 else 's'}, so its login could not be read")
-    if rc == 127:  # Host.run: gh not found with this PATH, or it could not be started: the words are Python's, not gh's
-        return "unread", ("the GitHub CLI (gh) could not be found or run with this PATH, so it could not be asked "
+    found = getattr(out, "found", "")
+    if rc == 127 and found:  # R261: PATH holds gh, and it could not be started: never said as not found
+        return "unread", (f"the GitHub CLI (gh) was found with this PATH ({found}) but could not be started, so it "
+                          "could not be asked for its login" + (f": {as_read(first[0])}" if first else ""))
+    if rc == 127:  # Host.run: gh not found with this PATH: the words are Python's, not gh's
+        return "unread", ("the GitHub CLI (gh) could not be found with this PATH, so it could not be asked "
                           "for its login" + (f": {as_read(first[0])}" if first else ""))
     heard = (("on standard error " + ", then ".join(as_read(x) for x in first)) if first else
              "no words on standard error") + f"; its standard output, {len(str(out))} character(s), is not shown"
@@ -7020,7 +7061,8 @@ def blind_words(repo: str, b: dict, every_s: int) -> str:
            "the reason is GitHub's answer named here; the next pass reads again by itself"
            if "GitHub answered HTTP" in b["why"] else
            "make gh reachable, then run setup again from a terminal where gh works (it finds gh's folder again)"
-           if "could not be found" in b["why"] or "could not be run" in b["why"] else
+           if "could not be found" in b["why"] or "could not be started" in b["why"]  # R261
+           or "could not be run" in b["why"] else
            "check this computer's network; the next pass reads again by itself")
     return (f"the watch could not read whether {repo} is still private, {b['passes']} pass(es) in a row since "
             f"{b['since']}: {b['why']}. "

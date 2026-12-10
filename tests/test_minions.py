@@ -689,11 +689,12 @@ class G1(unittest.TestCase):
         self.assertNotIn("PATH", why)
         self.assertNotIn("could not be found", why)
         # 2. no gh to start keeps the PATH words, and says no time (the suite's guard keeps its own gh on every child's
-        # PATH, so here subprocess raises what it raises for a name not found on PATH)
+        # PATH, so here subprocess raises what it raises for a name not found on PATH; R261: on a PATH that holds no gh,
+        # as only PATH tells not found apart from found and not started)
         with mock.patch.object(M.subprocess, "run", side_effect=FileNotFoundError(2, "No such file or directory", "gh")):
-            kept, why = M.login_kept(Real(f"{slow_bin}:{machine_guard.BIN}:/usr/bin:/bin"))
+            kept, why = M.login_kept(Real(tempfile.mkdtemp(dir=TMP)))
         self.assertEqual(kept, "unread")
-        self.assertTrue(why.startswith("the GitHub CLI (gh) could not be found or run with this PATH"), why)
+        self.assertTrue(why.startswith("the GitHub CLI (gh) could not be found with this PATH"), why)
         self.assertNotIn("did not answer in time", why)
         # 3. look and setup, given the answer the real Host gave: one stop, with the one next step
         late = Real(f"{slow_bin}:{machine_guard.BIN}:/usr/bin:/bin").run(["gh", "auth", "token", "--hostname", "github.com"])
@@ -8148,6 +8149,124 @@ class G6(unittest.TestCase):
         if ran_out is not None:
             ran_out.clear()
         self.assertEqual(M.settle_first(), old)  # nothing late again: the true case keeps its words
+
+    def test_G7_24_a_program_that_did_not_answer_in_time_is_said_so(self):
+        # R261, seen 2026-12-08 on a stock Ubuntu 24.04 guest at v0.1.2: a look held still past the tool's time limit
+        # was told gh "could not be found or run with this PATH"; one answer was kept for not found, could not start
+        # and did not answer in time. Here the tool's own Host.run asks a stand-in gh that sleeps past the limit, for
+        # real; the other three answers are Python's own exceptions, as Python 3.12.3 raised them on 2026-12-10 for a gh
+        # that is not on PATH, a gh whose first line names an interpreter that is not there (the same exception, the
+        # same name: only PATH tells them apart) and a gh that is not a program. Those three are given by mock: Python
+        # tries each folder of PATH in turn, and this suite's guard keeps a gh of its own on every child's PATH. look,
+        # the tool's own command, is given each answer; each stop line is read whole.
+        self.addCleanup(M.RAN_OUT.clear)
+        M.RAN_OUT.clear()
+        home = tempfile.mkdtemp(dir=TMP)
+
+        def bin_with(text: bytes):
+            d = tempfile.mkdtemp(dir=TMP)
+            with open(os.path.join(d, "gh"), "wb") as f:
+                f.write(text)
+            os.chmod(os.path.join(d, "gh"), 0o755)
+            return d
+
+        class Real(M.Host):  # the tool's own Host.run: subprocess, its timeout, its except
+            def __init__(self, path):
+                self.path, self.gh_place = path, os.path.join(home, "gh")
+
+            def environ(self):
+                return {"PATH": self.path, "HOME": home, "LANG": "C"}
+
+            def home(self):
+                return home
+
+            def run(self, argv, timeout=20):
+                return M.Host.run(self, argv, timeout=1)
+
+        slow = bin_with(b"#!/bin/sh\nexec sleep 5\n")
+        no_interpreter = bin_with(b"#!/nonexistent-minions-test/sh\n")
+        not_a_program = bin_with(b"\x00\x01\x02\x03 not a program\n")
+        ask = ["gh", "auth", "token", "--hostname", "github.com"]
+        answers = {"late": Real(f"{slow}:{machine_guard.BIN}:/usr/bin:/bin").run(ask)}
+        for kind, path, e in (("not found", tempfile.mkdtemp(dir=TMP), FileNotFoundError(2, "No such file or directory", "gh")),
+                              ("no interpreter", no_interpreter, FileNotFoundError(2, "No such file or directory", "gh")),
+                              ("not a program", not_a_program, OSError(8, "Exec format error", "gh"))):
+            with mock.patch.object(M.subprocess, "run", side_effect=e):
+                answers[kind] = Real(path).run(ask)
+        M.RAN_OUT.clear()  # each look below is a run of its own: what it was given is its only answer
+        made = "This tool made nothing, on this computer or on GitHub."
+        late_words = ("gh did not answer in time: asked whether it has a login for github.com (gh auth token), it gave "
+                      "no answer within 1 second, so its login could not be read")
+        want = {
+            "late": (f"stop {late_words}. {made} Your next step: run the same command again; if this same line comes "
+                     "back, check that this computer reaches GitHub (https://www.githubstatus.com says whether GitHub is "
+                     "up) and that no other gh command on it is stuck, first; then run the same command again. If this "
+                     "computer slept or its network was slow while it ran, running it again once it is awake is "
+                     "enough"),
+            "not found": ("stop the GitHub CLI (gh) could not be found with this PATH, so it could not be asked for its "
+                          f"login: '[Errno 2] No such file or directory: 'gh''. {made} " + M.settle_first()),
+            "no interpreter": (f"stop the GitHub CLI (gh) was found with this PATH ({os.path.join(no_interpreter, 'gh')}) but could not "
+                               "be started, so it could not be asked for its login: '[Errno 2] No such file or directory: "
+                               f"'gh''. {made} " + M.settle_first()),
+            "not a program": (f"stop the GitHub CLI (gh) was found with this PATH ({os.path.join(not_a_program, 'gh')}) but could not "
+                              "be started, so it could not be asked for its login: '[Errno 8] Exec format error: 'gh''. "
+                              f"{made} " + M.settle_first()),
+        }
+        for kind, answer in answers.items():
+            with self.subTest(kind=kind):
+                self.assertEqual(answer[0], 127, answer)
+                code, lines = look(StandIn(load("look-recent-runs.jsonl")),
+                                   linux_host(runs={("gh", "auth", "token"): answer}))
+                self.assertEqual(code, M.EXIT_STOP, lines)
+                stops = [x for x in lines if x.startswith("stop ")]
+                self.assertEqual(len(stops), 1, lines)
+                self.assertEqual(stops[0], want[kind])
+                if kind != "late":
+                    self.assertNotIn("did not answer", stops[0])
+                    self.assertNotIn("once it is awake", stops[0])
+        # 5. A GitHub call (Gh.api, gh run by the tool itself) that runs out of its limit: said as that, counted with
+        # the run's late calls (so no stop of the run says running it again changes nothing), its next step the late
+        # one; a read changed nothing, and of a call that changes something, whether GitHub did it was not read. Not
+        # found and found-but-not-started stay apart there too.
+        M.RAN_OUT.clear()
+        g = M.GitHub(Real(f"{slow}:{machine_guard.BIN}:/usr/bin:/bin"))
+        g._gate = ""  # the login read is part 1-4's; here only the call
+        late_get = ("gh did not answer in time: a GitHub call (gh api GET repos/o/r) gave no answer within 60 seconds; "
+                    "it only reads, so nothing was changed by it")
+        late_post = ("gh did not answer in time: a GitHub call (gh api POST repos/o/r/actions/runners/registration-token) "
+                     "gave no answer within 60 seconds, so whether GitHub did it was not read")
+        for method, path, words in (("GET", "repos/o/r", late_get),
+                                    ("POST", "repos/o/r/actions/runners/registration-token", late_post)):
+            with self.subTest(kind=f"Gh.api late, {method}"):
+                with mock.patch.object(M.subprocess, "run", side_effect=subprocess.TimeoutExpired(["gh"], 60)):
+                    status, data = g.api(method, path)
+                self.assertEqual((status, g.why), (0, words))
+                self.assertEqual(M.answer_named(status, g), words)
+                step = M.github_next(status, "o/r", gh=g)
+                self.assertEqual(step, f"{words}. Your next step: {M.late_step()}")
+                self.assertNotIn("changes nothing", step)
+                self.assertIn("gave no answer within the tool's time limit (60 seconds)", M.settle_first())
+        with self.subTest(kind="Gh.api late, counted"):  # a subtest, so a red lap goes on to the worlds below
+            self.assertEqual(M.RAN_OUT, [60, 60])
+        M.RAN_OUT.clear()
+        for kind, path, e, words in (
+                ("Gh.api not found", tempfile.mkdtemp(dir=TMP), FileNotFoundError(2, "No such file or directory", "gh"),
+                 "the GitHub CLI (gh) could not be found with this PATH: "),
+                ("Gh.api not started", not_a_program, OSError(8, "Exec format error", "gh"),
+                 f"the GitHub CLI (gh) was found with this PATH ({os.path.join(not_a_program, 'gh')}) but could not be "
+                 "started: [Errno 8] Exec format error: 'gh'")):
+            with self.subTest(kind=kind):
+                g = M.GitHub(Real(path))
+                g._gate = ""
+                with mock.patch.object(M.subprocess, "run", side_effect=e):
+                    status, data = g.api("GET", "repos/o/r")
+                self.assertEqual(status, 0)
+                self.assertTrue(g.why.startswith(words), (g.why, words))
+                self.assertNotIn("did not answer", g.why)
+                self.assertEqual(M.RAN_OUT, [])
+                # the watch's own words for a pass that read this: the way out is gh's, never the network's
+                self.assertIn("Your way out: make gh reachable",
+                              M.blind_words("o/r", {"passes": 1, "since": "now", "why": g.why}, 300))
 
     def test_G7_19_every_stop_of_setups_first_steps_taken_as_printed_twice_does_not_come_back(self):
         # R174: the same for setup's first steps: the look, the runner user, its home, the Enter and the admin password.
