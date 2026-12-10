@@ -3699,11 +3699,11 @@
   {
    "id": "R263",
    "seen": "2026-12-09 on a Mac test account (macOS 13.7.8 on an Intel iMac, not a stock machine), at 08757c9, seen once: python3 tests/test_strand.py, started the way CI starts it, with Apple's python3 3.9.6 (the developer tools' Python, where /usr/bin/python3 leads) ended with exit 1 in under a second, before any test, on the guard's own line: machine_guard.MachineReached: outside a test: open in this account's real home: ~/Library/Caches/com.apple.python/.../tests/version_places.cpython-39.pyc. Apple's python3 keeps byte-code under the home (its sys.pycache_prefix is ~/Library/Caches/com.apple.python) in every run without -I, so the gate's first import of its own modules had already written byte-code there before the guard was up, and the guard refused the next one. With -I the same gate ran; Homebrew's Python 3.14.7 keeps no such prefix and ran too. No workflow of ours runs on a Mac (tests.yml runs on Ubuntu and Windows only), so CI cannot see this. The tool itself runs with -I, and the README sends no person to the gate.",
-   "promise": "The gate, started the way CI starts it, runs on Apple's python3 3.9.6 with nothing written under the person's home: before its first import of its own modules it keeps byte-code off (sys.dont_write_bytecode) or inside its own copy (a pycache_prefix there). The guard that watches the home stays as strict as it is: no hole is opened for a byte-code cache. A test, red before the cure: the gate started in a child Python whose byte-code prefix points under a stand-in home, as Apple's Python sets it, writes and reads nothing under that home.",
+   "promise": "The gate, started the way CI starts it, runs on Apple's python3 3.9.6 with nothing written under the person's home: before its first import of its own modules it keeps its byte-code, and its children's, in a folder of its own outside the home (a pycache_prefix there, made fresh and removed at its end), so nothing under the home is written or read. The guard that watches the home stays as strict as it is: no hole is opened for a byte-code cache. A test, red before the cure: the gate started in a child Python whose byte-code prefix points under a stand-in home, as Apple's Python sets it, writes and reads nothing under that home.",
    "codon": "G9.27",
    "first_ship_in": "0.1.4",
    "ship_in": "0.1.4",
-   "test": "",
+   "test": "test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home",
    "owner": "maintainer",
    "proven": "",
    "issue": 495,
