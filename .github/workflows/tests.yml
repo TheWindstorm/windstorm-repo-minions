@@ -1,10 +1,11 @@
 name: tests
-# Rule 17: a commit's checks run once: on pull requests, and on pushes only to main and a release branch
-# (release-x.y.z; a release-sync-N branch is checked on its pull request only).
+# A commit's checks run once: on pull requests, and on pushes only to main, a release branch (release-x.y.z; a
+# release-sync-N branch is checked on its pull request only) and a trial branch (trial-*), so a trial of an exact
+# commit needs no release-like name. Each job names its own time limit.
 on:
   pull_request:
   push:
-    branches: [main, "release-[0-9]*"]
+    branches: [main, "release-[0-9]*", "trial-*"]
 # Rule 17: a newer push to a pull request cancels that pull request's older runs; never on main or a release branch.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -16,6 +17,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -40,6 +42,7 @@ jobs:
   # own python3 (no setup-python): the Python a person on Ubuntu 26.04 runs the tool with. Its gh is only read.
   ubuntu-26-04:
     runs-on: ubuntu-26.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - run: |
@@ -56,6 +59,7 @@ jobs:
           tail -n 1 "$RUNNER_TEMP/test_strand.py.log" | grep -qE '^gate: passed: ' || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
   release-place:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -93,7 +97,7 @@ jobs:
                 [ -n "$x" ] || continue
                 meta=${x%%$'\t'*}; f=${x#*$'\t'}
                 set -- $meta; om=${1#:}; nm=$2; st=$5
-                if [ "$st" != M ] && ! { [ "$st" = A ] && [ "$f" = .claude-plugin/plugin.json ]; }; then echo "::error::$f is $(case "$st" in D) echo deleted ;; A) echo added ;; *) echo "changed in kind ($st)" ;; esac) on $LINE; a release line only edits what names its version"; bad=1; continue; fi
+                if [ "$st" != M ] && ! { [ "$st" = A ] && [ "$f" = .claude-plugin/plugin.json ]; }; then echo "::error::$f is $(case "$st" in (D) echo deleted ;; (A) echo added ;; (*) echo "changed in kind ($st)" ;; esac) on $LINE; a release line only edits what names its version"; bad=1; continue; fi
                 if [ "$st" = M ] && [ "$om" != "$nm" ]; then echo "::error::$f changed its mode ($om to $nm) on $LINE"; bad=1; continue; fi
                 case "$f" in
                   README.md|CHANGELOG.md|.claude-plugin/plugin.json) ;;
@@ -142,6 +146,7 @@ jobs:
           esac
   skill-spec:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -178,6 +183,40 @@ jobs:
             echo "::error::this runner's gh has no 'skill' command, so the Agent Skills validator did not run (rule: it is a gate, never a warning)"
             exit 1
           fi
+  # Row R268: the gate on GitHub's macOS 15 image, named by its image and never by latest, with Apple's own python3
+  # (/usr/bin/python3, the developer tools' Python; no setup-python): the Python a person on a Mac has (row R263).
+  # That Python is below the tool's floor, so the tool's own tests stop at the floor there and their totals are only
+  # printed. The job is green when five things hold: the tool, run as the README runs it, says its floor line, exits 2
+  # and writes nothing; the gate runs to its own last line; row R263's test ends in ok; the gate's three tests of the
+  # release-place step end in ok on this image's bash, a Mac's own /bin/bash 3.2 (row R269); and nothing is new or
+  # changed in Apple's byte-code folder under the home, read before the first run and after the last.
+  macos-15:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -o pipefail
+          py=/usr/bin/python3
+          "$py" -c "import platform, sys; print(sys.executable, sys.version.split()[0], 'macOS', platform.mac_ver()[0], 'pycache_prefix', sys.pycache_prefix)"
+          echo "bash for the tests: $(command -v bash): $(bash --version | head -n 1)"
+          ver=$("$py" -c "import platform; print(platform.python_version())")
+          cache="$HOME/Library/Caches/com.apple.python"
+          list() { if [ -d "$cache" ]; then find "$cache" -exec stat -f '%m %z %N' {} + | sort; else echo "no $cache"; fi; }
+          list > "$RUNNER_TEMP/home-before.txt"
+          floor="$RUNNER_TEMP/floor.log"; rc=0
+          "$py" -I scripts/minions.py look example-org/example-repo > "$floor" 2>&1 || rc=$?
+          cat "$floor"
+          [ "$rc" = 2 ] || { echo "::error::the tool on $py $ver exited $rc, not 2, its stop at the floor"; exit 1; }
+          grep -qF "needs Python 3.10 or newer, and this computer's python3 is $ver; nothing was changed" "$floor" || { echo "::error::the tool on $py $ver did not say its floor line"; exit 1; }
+          log="$RUNNER_TEMP/test_strand.py.log"
+          "$py" tests/test_strand.py -v 2>&1 | tee "$log" || echo "the gate on $py $ver ended red; read below what is checked here"
+          tail -n 1 "$log" | grep -qE '^gate: (passed|FAILED): [0-9]+ test\(s\) of the gate' || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
+          grep -qE '^test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home \(.*\) \.\.\. ok$' "$log" || { echo "::error::row R263's test did not end in ok on $py $ver"; exit 1; }
+          for t in test_G9_10_main_carries_install_lines_only_pinned_to_a_released_tag test_G9_16_a_gate_reads_a_version_only_where_it_stands_whole test_G9_21_a_release_line_differs_from_main_only_in_what_names_its_version; do grep -qE "^$t \(.*\) \.\.\. ok$" "$log" || { echo "::error::$t did not end in ok on this image's bash, $(bash --version | head -n 1)"; exit 1; }; done
+          list > "$RUNNER_TEMP/home-after.txt"
+          diff "$RUNNER_TEMP/home-before.txt" "$RUNNER_TEMP/home-after.txt" || { echo "::error::something was written in $cache"; exit 1; }
+          echo "totals on $py $ver, below the tool's floor:"; grep -E '^(Ran [0-9]+ tests? in |OK|FAILED)' "$log" || true
   # Row R239: what 0.1.3 promises on Windows, on a stock Windows (windows-2025, named, never "latest") with a native
   # Windows Python (GitHub's setup-python build), not WSL: the oldest a person may still have there (3.9, below the
   # tool's floor: the Windows stop comes first) and the newest. Only the tests that hold that promise run here, each by
@@ -185,6 +224,7 @@ jobs:
   # file's whole group (a Job Object) at the gate's limit another.
   windows-promise:
     runs-on: windows-2025
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -216,6 +256,7 @@ jobs:
   windows-inventory:
     name: "windows: inventory, Linux-only tests red until 0.2.0"
     runs-on: windows-2025
+    timeout-minutes: 30
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
