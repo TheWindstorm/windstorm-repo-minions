@@ -3705,7 +3705,7 @@
    "ship_in": "0.1.4",
    "test": "test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-10, on an Intel iMac with macOS 13.7.8 (a test account, not a stock machine), at main df5211b: python3 tests/test_strand.py -v, started the way CI starts it, with Apple's python3 3.9.6 (the developer tools' Python, whose pycache_prefix is ~/Library/Caches/com.apple.python), ran to its end and the guard stopped nothing; test_G9_27 ended ok, and that cache folder held the same 935 entries, with the same times and sizes, before and after. The gate as a whole ended red, as it does on any Python below the tool's 3.10 floor.",
    "issue": 495,
    "moved_why": "",
    "moved_by_person": ""
