@@ -3317,7 +3317,7 @@
    "test": "test_G1_25_jobs_that_could_not_be_read_are_not_no_jobs",
    "owner": "maintainer",
    "proven": "",
-   "filed": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Built and tested against a stand-in for GitHub that refused a run's jobs (403, 429, 502, no answer); a real refusal of a run's jobs by GitHub has not been seen by us. A report from a real machine reopens it.",
    "issue": 437,
    "moved_why": "",
    "moved_by_person": ""
@@ -3477,6 +3477,7 @@
    "test": "test_G1_27_no_start_test_yes_without_the_workflow_permission",
    "owner": "maintainer",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. The fault was seen by us on 2026-12-04, with a login that had no workflow scope; the cure is built and tested. No proof walk yet: it needs a login without the workflow scope, and one is wanted for 0.1.4. A report from a real machine reopens it.",
    "issue": 456,
    "moved_why": "carried by main into the 0.1.2 head, with R252's cure",
    "moved_by_person": ""
