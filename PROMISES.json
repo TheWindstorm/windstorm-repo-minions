@@ -3765,6 +3765,20 @@
    "issue": 499,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R268",
+   "seen": "2026-12-10, read in tests.yml at df5211b, not on a machine: row R263 promises that the gate runs on Apple's python3 3.9.6, the Python a person on a Mac has, and no job of tests.yml runs on a Mac, so CI cannot see that promise break; the family holds that whatever floor is named, CI runs it. Apple's python3 is below the tool's floor (Python 3.10), so the tool's own tests stop at that floor there: the gate on a 3.9 stand-in ended red, and each red test read was the tool's floor stop. Its kind is MISS (the maintainer's ruling, 2026-12-10).",
+   "promise": "One job of tests.yml runs on GitHub's macOS 15 image, named macos-15 and never by latest, with Apple's own /usr/bin/python3 and no setup-python, and prints that Python, its version, the macOS version and its byte-code prefix first. It is green only when the tool, run as the README runs it (python3 -I), says its floor line with this Python's version, exits 2 and writes nothing; the gate, started the way CI starts it, runs to its own last line; row R263's test ends in ok; and nothing is new or changed in Apple's byte-code folder under the home (~/Library/Caches/com.apple.python), read before the first run and after the last. The other totals are printed, not judged. A pull request runs this one Mac job, no matrix. A test, red before the cure, holds the job's shape with each fault planted on a copy.",
+   "codon": "G9.28",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "test": "test_G9_28_ci_runs_the_gate_on_apples_python_on_a_named_macos_image",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 503,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

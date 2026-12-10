@@ -1073,6 +1073,108 @@ class Hygiene(unittest.TestCase):
                 got = faults(real.replace(old, new))
                 self.assertTrue(any(want in g for g in got), (name, got))
 
+    def test_G9_28_ci_runs_the_gate_on_apples_python_on_a_named_macos_image(self):
+        # Row R268 (seen 2026-12-10: row R263 promises Apple's python3 3.9.6, and no job of tests.yml ran on a Mac).
+        # One job on a macOS image named by its number, with Apple's own /usr/bin/python3 and no setup-python; it
+        # prints that Python first, runs the tool as the README runs it to its floor stop, runs the gate to its own
+        # last line, needs row R263's test to end in ok, and reads Apple's byte-code folder before and after.
+        def jobs(text):  # each job of a workflow, by name: the lines from "  name:" to the next job
+            body = text.split("\njobs:\n", 1)[1]
+            parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.M)
+            return dict(zip(parts[1::2], parts[2::2]))
+
+        steps = (  # in this order, each once
+            ("set -o pipefail", "set -o pipefail"),
+            ("Apple's Python", "py=/usr/bin/python3"),
+            ("the version first", "\"$py\" -c \"import platform, sys; print(sys.executable, sys.version.split()[0], "
+                                  "'macOS', platform.mac_ver()[0], 'pycache_prefix', sys.pycache_prefix)\""),
+            ("the folder read before", 'list > "$RUNNER_TEMP/home-before.txt"'),
+            ("the tool as the README runs it", '"$py" -I scripts/minions.py look example-org/example-repo > "$floor" 2>&1'
+                                               ' || rc=$?'),
+            ("its exit 2", '[ "$rc" = 2 ] || {'),
+            ("its floor line", "grep -qF \"needs Python 3.10 or newer, and this computer's python3 is $ver; nothing was "
+                               "changed\" \"$floor\" || {"),
+            ("the gate", '"$py" tests/test_strand.py -v 2>&1 | tee "$log"'),
+            ("the gate's last line", "tail -n 1 \"$log\" | grep -qE '^gate: (passed|FAILED): [0-9]+ test\\(s\\) of the "
+                                     "gate' || {"),
+            ("row R263's test", "grep -qE '^test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_"
+                                "home \\(.*\\) \\.\\.\\. ok$' \"$log\" || {"),
+            ("the folder read after", 'list > "$RUNNER_TEMP/home-after.txt"'),
+            ("nothing new or changed", 'diff "$RUNNER_TEMP/home-before.txt" "$RUNNER_TEMP/home-after.txt" || {'),
+        )
+
+        def faults(text):
+            js, out = jobs(text), []
+            mac = [n for n, b in js.items() if re.search(r"^    runs-on: macos-", b, re.M)]
+            if len(mac) != 1:
+                return [f"{len(mac)} jobs run on macOS, never other than one"]
+            b = js[mac[0]]
+            if not re.search(r"^    runs-on: macos-[0-9]+\s*$", b, re.M):
+                out.append(f"{mac[0]}: its image is not named by its number")
+            if "strategy:" in b:
+                out.append(f"{mac[0]}: a matrix; a pull request runs one Mac job")
+            if "uses: actions/setup-python" in b:  # the words, not a comment above the next job that names it
+                out.append(f"{mac[0]}: sets up its own Python; Apple's own python3 is the one a person has")
+            if not re.search(r"""^\s+list\(\) \{ if \[ -d "\$cache" \]; then find "\$cache" -exec stat -f '%m %z %N' \{\} \+"""
+                             r""" \| sort; else echo "no \$cache"; fi; \}$""", b, re.M) \
+                    or 'cache="$HOME/Library/Caches/com.apple.python"' not in b:
+                out.append(f"{mac[0]}: does not list Apple's byte-code folder under the home")
+            lines, at = [x.strip() for x in b.splitlines()], -1
+            for what, line in steps:  # a line of the job that starts so: "true || ..." in front of it is not one
+                hits = [k for k, x in enumerate(lines) if x.startswith(line)]
+                if len(hits) != 1:
+                    out.append(f"{mac[0]}: {what} is there {len(hits)} times, not once")
+                elif hits[0] < at:
+                    out.append(f"{mac[0]}: {what} comes too late")
+                at = max([at] + hits)
+            return out
+
+        real = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
+        self.assertEqual(faults(real), [])
+        # Each fault planted on a copy, never the real file.
+        gate = '"$py" tests/test_strand.py -v 2>&1 | tee "$log"'
+        version = "\"$py\" -c \"import platform, sys; print(sys.executable"
+        for name, old, new, want in (
+                ("no Mac job", "    runs-on: macos-15\n", "    runs-on: ubuntu-24.04\n", "0 jobs run on macOS"),
+                ("by latest", "runs-on: macos-15", "runs-on: macos-latest", "not named by its number"),
+                ("a matrix", "    runs-on: macos-15\n", "    runs-on: macos-15\n    strategy:\n      matrix:\n"
+                 "        os: [a, b]\n", "a matrix"),
+                ("its own Python", "    runs-on: macos-15\n    steps:\n      - uses: actions/checkout@v4\n",
+                 "    runs-on: macos-15\n    steps:\n      - uses: actions/checkout@v4\n"
+                 "      - uses: actions/setup-python@v5\n", "sets up its own Python"),
+                ("Homebrew's python3", "py=/usr/bin/python3", "py=$(command -v python3)", "Apple's Python is there 0"),
+                ("no version printed", version, "true || " + version, "the version first is there 0"),
+                ("no list of the folder", 'cache="$HOME/Library/Caches/com.apple.python"', 'cache="$RUNNER_TEMP/x"',
+                 "does not list Apple's byte-code folder"),
+                ("the tool without -I", '"$py" -I scripts/minions.py', '"$py" scripts/minions.py',
+                 "the tool as the README runs it is there 0"),
+                ("any exit", '[ "$rc" = 2 ] || {', '[ "$rc" = "$rc" ] || {', "its exit 2 is there 0"),
+                ("no floor line", "grep -qF \"needs Python 3.10 or newer", "true || grep -qF \"needs Python 3.10 or",
+                 "its floor line is there 0"),
+                ("the gate with -I", gate, gate.replace('"$py" ', '"$py" -I '), "the gate is there 0"),
+                ("no last line", "tail -n 1 \"$log\" | grep -qE '^gate: (passed|FAILED)", "true || tail -n 1 \"$log\" "
+                 "| grep -qE '^gate: (passed)", "the gate's last line is there 0"),
+                ("no R263 test", "test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home \\(",
+                 "test_G9_26 \\(", "row R263's test is there 0"),
+                ("no diff", 'diff "$RUNNER_TEMP/home-before.txt"', 'true || diff "$RUNNER_TEMP/home-before.txt"',
+                 "nothing new or changed is there 0"),
+                ("no read after", 'list > "$RUNNER_TEMP/home-after.txt"\n', "",
+                 "the folder read after is there 0"),
+                ("no read before", 'list > "$RUNNER_TEMP/home-before.txt"\n', "",
+                 "the folder read before is there 0")):
+            with self.subTest(name):
+                self.assertEqual(real.count(old), 1, name)  # each plant changes one place, the one named
+                got = faults(real.replace(old, new))
+                self.assertTrue(any(want in g for g in got), (name, got))
+        with self.subTest("an order planted: the folder read after the tool, not before it"):
+            before, tool = 'list > "$RUNNER_TEMP/home-before.txt"\n', '"$py" -I scripts/minions.py look'
+            moved = real.replace("          " + before, "")
+            i = moved.index("          floor=")
+            moved = moved[:i] + moved[i:].replace("          cat \"$floor\"\n", "          cat \"$floor\"\n          " + before, 1)
+            self.assertEqual(moved.count(before), 1)
+            self.assertLess(moved.index(tool), moved.index(before))
+            self.assertTrue(any("the tool as the README runs it comes too late" in g for g in faults(moved)), faults(moved))
+
     def test_a_commits_checks_run_once(self):
         # The family's rule 17 (2026-11-23): on pull requests, and on pushes only to main and the release branch
         # (release-x.y.z), so a pull request's commit, a release-sync-N one too, is not checked twice.

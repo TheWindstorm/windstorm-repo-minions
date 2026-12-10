@@ -178,6 +178,36 @@ jobs:
             echo "::error::this runner's gh has no 'skill' command, so the Agent Skills validator did not run (rule: it is a gate, never a warning)"
             exit 1
           fi
+  # Row R268: the gate on GitHub's macOS 15 image, named by its image and never by latest, with Apple's own python3
+  # (/usr/bin/python3, the developer tools' Python; no setup-python): the Python a person on a Mac has (row R263).
+  # That Python is below the tool's floor, so the tool's own tests stop at the floor there and their totals are only
+  # printed. The job is green when four things hold: the tool, run as the README runs it, says its floor line, exits 2
+  # and writes nothing; the gate runs to its own last line; row R263's test ends in ok; and nothing is new or changed
+  # in Apple's byte-code folder under the home, read before the first run and after the last.
+  macos-15:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -o pipefail
+          py=/usr/bin/python3
+          "$py" -c "import platform, sys; print(sys.executable, sys.version.split()[0], 'macOS', platform.mac_ver()[0], 'pycache_prefix', sys.pycache_prefix)"
+          ver=$("$py" -c "import platform; print(platform.python_version())")
+          cache="$HOME/Library/Caches/com.apple.python"
+          list() { if [ -d "$cache" ]; then find "$cache" -exec stat -f '%m %z %N' {} + | sort; else echo "no $cache"; fi; }
+          list > "$RUNNER_TEMP/home-before.txt"
+          floor="$RUNNER_TEMP/floor.log"; rc=0
+          "$py" -I scripts/minions.py look example-org/example-repo > "$floor" 2>&1 || rc=$?
+          cat "$floor"
+          [ "$rc" = 2 ] || { echo "::error::the tool on $py $ver exited $rc, not 2, its stop at the floor"; exit 1; }
+          grep -qF "needs Python 3.10 or newer, and this computer's python3 is $ver; nothing was changed" "$floor" || { echo "::error::the tool on $py $ver did not say its floor line"; exit 1; }
+          log="$RUNNER_TEMP/test_strand.py.log"
+          "$py" tests/test_strand.py -v 2>&1 | tee "$log" || echo "the gate on $py $ver ended red; read below what is checked here"
+          tail -n 1 "$log" | grep -qE '^gate: (passed|FAILED): [0-9]+ test\(s\) of the gate' || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
+          grep -qE '^test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home \(.*\) \.\.\. ok$' "$log" || { echo "::error::row R263's test did not end in ok on $py $ver"; exit 1; }
+          list > "$RUNNER_TEMP/home-after.txt"
+          diff "$RUNNER_TEMP/home-before.txt" "$RUNNER_TEMP/home-after.txt" || { echo "::error::something was written in $cache"; exit 1; }
+          echo "totals on $py $ver, below the tool's floor:"; grep -E '^(Ran [0-9]+ tests? in |OK|FAILED)' "$log" || true
   # Row R239: what 0.1.3 promises on Windows, on a stock Windows (windows-2025, named, never "latest") with a native
   # Windows Python (GitHub's setup-python build), not WSL: the oldest a person may still have there (3.9, below the
   # tool's floor: the Windows stop comes first) and the newest. Only the tests that hold that promise run here, each by
