@@ -3646,7 +3646,7 @@
    "codon": "G1.33",
    "first_ship_in": "0.1.4",
    "ship_in": "0.1.4",
-   "test": "",
+   "test": "test_G1_33_look_counts_runner_services_that_are_not_loaded",
    "owner": "maintainer",
    "proven": "",
    "issue": 489,

@@ -1147,6 +1147,77 @@ class G1(unittest.TestCase):
                       "they may be another person's; this tool did not make them)", said)
         self.assertNotIn("kept for this tool's other runners", said)
 
+    def test_G1_33_look_counts_runner_services_that_are_not_loaded(self):
+        # R260 (read in the code of 0.1.2, 2026-12-08): look counted runner services from systemd's list of LOADED
+        # units only, and said nothing when that list was not read. A runner service that is disabled and does not
+        # run is often not loaded (seen on systemd 255, R210), so it was left out of the count, or nothing was said,
+        # as if there were none.
+        R, Q = "actions.runner.o-r.box-r.service", "actions.runner.o-q.box-q.service"
+        files = (0, f"UNIT FILE STATE PRESET\n{R} disabled enabled\n{Q} disabled enabled\n\n2 unit files listed.\n")
+        owners = {("systemctl", "show", "-p", "User", "--value", R): (0, "person\n"),
+                  ("systemctl", "show", "-p", "User", "--value", Q): (0, "someone-else\n")}
+
+        def lines_of_look(runs, *flags):
+            host = linux_host(which=("gh", "sudo", "systemctl"), runs={**owners, **runs})
+            out = Out()
+            M.main(["look", REPO, *flags], host=host, out=out, gh=StandIn(self.recent))
+            return out.getvalue().splitlines()
+        # 1. Both disabled and not loaded (list-units names neither): both are counted, the person's named on
+        # --show-names, the other person's never named
+        lines = lines_of_look({("systemctl", "list-units"): (0, ""), ("systemctl", "list-unit-files"): files})
+        with self.subTest("not loaded: counted"):
+            self.assertIn(f"warn 1 other runner service(s) of yours here: not named here (`look {REPO} --show-names` "
+                          "names them)", lines)
+            self.assertIn("warn 1 other runner service(s) here that do not run as you (not named)", lines)
+        lines = lines_of_look({("systemctl", "list-units"): (0, ""), ("systemctl", "list-unit-files"): files},
+                              "--show-names")
+        with self.subTest("not loaded: the person's named on --show-names, the other person's never"):
+            self.assertIn(f"warn 1 other runner service(s) of yours here: {R}", lines)
+            self.assertFalse(any("box-q" in x or "someone-else" in x for x in lines), lines)
+        # 2. One loaded and also in the files: counted once
+        lines = lines_of_look({("systemctl", "list-units"): (0, f"{R} loaded active running X\n"),
+                               ("systemctl", "list-unit-files"): files})
+        with self.subTest("loaded and in the files: counted once"):
+            self.assertIn(f"warn 1 other runner service(s) of yours here: not named here (`look {REPO} --show-names` "
+                          "names them)", lines)
+        # 3. The unit files cannot be read (no count line from systemd), nothing loaded: said so, never silence
+        bus = (1, "Failed to connect to bus: No medium found\n")
+        lines = lines_of_look({("systemctl", "list-units"): (0, ""), ("systemctl", "list-unit-files"): bus})
+        said = [x for x in lines if "runner service" in x]
+        with self.subTest("unit files not read, nothing loaded: said, no number"):
+            self.assertEqual(len(said), 1, lines)
+            self.assertTrue(said[0].startswith("warn "), said)
+            self.assertIn("systemd's unit files could not be read", said[0])
+            self.assertIn("Failed to connect to bus: No medium found", said[0])
+            self.assertIsNone(re.search(r"\b\d+ (other )?runner service", said[0]), said)
+        # 4. The unit files cannot be read, one loaded runner service of another person's: its count says it counts
+        # only the loaded ones
+        lines = lines_of_look({("systemctl", "list-units"): (0, f"{Q} loaded active running X\n"),
+                               ("systemctl", "list-unit-files"): bus})
+        said = [x for x in lines if "runner service" in x]
+        with self.subTest("unit files not read: the count says it is of the loaded ones only"):
+            self.assertEqual(len(said), 1, lines)
+            self.assertTrue(said[0].startswith("warn 1 other runner service(s) here that do not run as you (not "
+                                               "named)"), said)
+            self.assertIn("only the loaded ones were counted: systemd's unit files could not be read", said[0])
+        # 5. The list of loaded units cannot be read, the files can: counted from the files, and the line says so
+        lines = lines_of_look({("systemctl", "list-units"): (1, "Failed to connect to bus: No medium found\n"),
+                               ("systemctl", "list-unit-files"): files})
+        said = [x for x in lines if "runner service" in x]
+        with self.subTest("loaded units not read: counted from the files, said so"):
+            self.assertEqual(len(said), 2, lines)
+            for x in said:
+                self.assertIn("only the ones with a unit file were counted: systemd's list of loaded units could not "
+                              "be read", x)
+        # 6. Neither read: no number, said so
+        lines = lines_of_look({("systemctl", "list-units"): (1, "Failed to connect to bus: No medium found\n"),
+                               ("systemctl", "list-unit-files"): bus})
+        said = [x for x in lines if "runner service" in x]
+        with self.subTest("neither read: said, no number"):
+            self.assertEqual(len(said), 1, lines)
+            self.assertIn("runner services here: not counted", said[0])
+            self.assertIsNone(re.search(r"\b\d+ (other )?runner service", said[0]), said)
+
     def test_G1_8_look_lists_each_jobs_needs_against_the_computer(self):
         wf = """name: ci
 on: [push]

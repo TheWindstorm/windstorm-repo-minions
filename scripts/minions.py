@@ -2199,12 +2199,22 @@ def what_lives_here(host: Host, rep: Report, show_names: bool = False, repo: str
             else:
                 # docker's service is shared by every account allowed to use it: counted, not named
                 out["shared_containers"] += len(words_of(text))
+    out["runners_unread"] = []  # R260: a list of systemd's that was not read, said beside the count, never silence
     if host.system() == "Linux" and host.which("systemctl"):
         rc, text = host.run(systemctl("list-units", "--all", "--plain", "--no-legend",
                                      "actions.runner.*"))
-        if rc == 0:
+        loaded = sorted({words_of(x)[0] for x in lines_of(text) if x.strip(BLANKS)}) if rc == 0 else None
+        if loaded is None:
+            out["runners_unread"].append(("only the ones with a unit file", "systemd's list of loaded units could not "
+                                          f"be read ({first_words(rc, text)})"))
+        # R260 (as R210 reads them for uninstall): a runner service that is disabled and does not run is often not
+        # loaded (seen on systemd 255), so systemd's unit files are read too, and a unit in both is counted once
+        files_u, why_u = own_unit_files(host)
+        if files_u is None:
+            out["runners_unread"].append(("only the loaded ones", f"systemd's unit files could not be read ({why_u})"))
+        if loaded is not None or files_u is not None:
             me = host.user()
-            for unit in [words_of(x)[0] for x in lines_of(text) if x.strip(BLANKS)]:
+            for unit in sorted(set(loaded or []) | {u for u in files_u or [] if u.startswith("actions.runner.")}):
                 if unit in ours:
                     out["ours"].append(unit)
                     continue
@@ -2240,11 +2250,22 @@ def what_lives_here(host: Host, rep: Report, show_names: bool = False, repo: str
                  "(not named: they may be another person's)")
     if out["ours"]:
         rep.ok(f"this tool's own runner here: {', '.join(out['ours'])}")
-    if out["runners"]:
-        rep.warn(f"{len(out['runners'])} other runner service(s) of yours here: " + (
-            ', '.join(out['runners'][:10]) if show_names else f"not named here ({C0}look {repo_word(repo)} --show-names{C1} names them{placed(repo)})"))
-    if out["others_runners"]:
-        rep.warn(f"{out['others_runners']} other runner service(s) here that do not run as you (not named)")
+    unread = out["runners_unread"]
+    # R260: a count from a list that was not read whole says what it counted; with nothing counted, the line says
+    # what was not read, and no number stands as if whole
+    part = f"; {unread[0][0]} were counted: {unread[0][1]}" if len(unread) == 1 else ""
+    if len(unread) > 1:
+        rep.warn("runner services here: not counted: " + "; ".join(why for _, why in unread))
+    elif out["runners"] or out["others_runners"]:
+        if out["runners"]:
+            rep.warn(f"{len(out['runners'])} other runner service(s) of yours here: " + (
+                ', '.join(out['runners'][:10]) if show_names else f"not named here ({C0}look {repo_word(repo)} --show-names{C1} names them{placed(repo)})")
+                + part)
+        if out["others_runners"]:
+            rep.warn(f"{out['others_runners']} other runner service(s) here that do not run as you (not named)" + part)
+    elif unread:
+        rep.warn(f"runner services here: none counted, but not every list was read: {unread[0][1]}, so a runner "
+                 "service here may not be counted")
     # R72: any port open to the network counts, but the computer's own upkeep (remote login, name service, address
     # and time service, local name discovery); a container counts too.
     live = [p for p in ports if p not in UPKEEP_PORTS]
