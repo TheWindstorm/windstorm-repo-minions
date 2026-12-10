@@ -3655,7 +3655,7 @@
   {
    "id": "R261",
    "seen": "2026-12-08 on a stock Ubuntu 24.04 virtual machine, the released tag v0.1.2: a look held still for 60 seconds (as a computer that sleeps mid-command holds it) made its read of the GitHub CLI's login (gh auth token) take longer than the tool's 20-second limit. The tool stopped with: the GitHub CLI (gh) could not be found or run with this PATH, so it could not be asked for its login; the real cause stood only in Python's own quoted words (timed out after 20 seconds). gh was there and had a login. The stop made nothing and the answer was rightly could not be read; only the cause it names is wrong: one answer is kept for not found, could not start and did not answer in time, and all three are worded as the first.",
-   "promise": "A program that does not answer within the tool's limit is its own answer, apart from not found and could not start, in every place the tool runs a program and reads its answer. The line says the program did not answer within N seconds, that nothing was changed, and the one next step: run it again; if the computer slept or the network is slow, once it is awake. It is still could not be read, never not here and never none. A test, red before the cure: a stand-in gh that sleeps past the limit, run through the tool's own command, the line read whole; one more case each for a gh that is not found and one that cannot be started, so the three stay apart.",
+   "promise": "Every call of the GitHub CLI (gh), the login reads and every GitHub call through Gh.api alike, keeps three answers apart: gh did not answer within the tool's limit, gh could not be found with this PATH, and gh was found with this PATH but could not be started. The tool's Host keeps the same three apart for every program it runs. A late gh is said as that: the call, the limit in seconds, that nothing was changed (for a GitHub call that changes something: that whether GitHub did it was not read), and the one next step: run it again; if the computer slept or the network was slow, once it is awake. A late GitHub call is counted with the run's late calls, so no stop of that run says that running it again changes nothing. It is still could not be read, never not here and never none. A program other than gh read late as an answer is row R266. A test, red before the cure: four answers of gh's (late, run for real; not found, an interpreter that is not there, and not a program, as Python raises them) given to look, the tool's own command, each stop line read whole; and a GitHub call through Gh.api that runs out of its limit.",
    "codon": "G7.24",
    "first_ship_in": "0.1.4",
    "ship_in": "0.1.4",
@@ -3734,6 +3734,34 @@
    "owner": "maintainer",
    "proven": "2026-12-10, on a stock Ubuntu 26.04.1 guest at c1c779f, whose sudo is sudo-rs: doctor from an agent's shell after setup, with no terminal and no admin ticket, said on its line on the runner's version that sudo needs the admin password for this step and no terminal here can ask for it, and to run the same command again in the person's own terminal; no line the tool printed in that walk named where a password was typed. The world of a terminal where the command asked for no password was not seen.",
    "issue": 497,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R266",
+   "seen": "2026-12-10, read in the code at c1c779f for row R261, not seen on a machine: every program the tool runs goes through Host.run (and sudo on top of it), which gives back for a program that did not answer in time the same code as one that answered no, with Python's timed-out words as its text. 35 callers read that as the program's answer; beside each, what follows is listed in its issue. 29 lead to an act done, skipped or lost (among them: setup leaves the runner's service enabled and running but neither recorded nor watched when its read-back is late; a job cut by a sleep or a stop is filed with no verdict and never named again; the watch drops the time a runner has been offline; uninstall keeps the runner's account when crontab is late; look and setup stop with \"this account cannot become admin\"), to something reported gone (\"census: runner services: none\" at uninstall; \"no port open to the network\" on macOS), or to a next step that sends the person the wrong way (doctor's broken promises and their steps; gh auth login without --insecure-storage). One more, docker or podman ps late, blames the account's rights. The six that only colour a line nobody acts on are row R267. Its kind is LOSS and FALSE (the maintainer's ruling, 2026-12-10, under the family's standard that an error is never an absence).",
+   "promise": "A program that did not answer in time is never read as its answer. The tool runs programs through one place that keeps three answers apart: the program's answer, a program that could not be found or started, and a program that did not answer in time; a late answer reaches the run's closing line that names the time limit (row R264). At each of the 29 places in its issue that lead to an act, to something reported gone or to a wrong-way step, and at the containers line, a late program is said so in the tool's own words, with the program and its time limit; nothing is done, skipped or recorded on its answer, nothing is reported gone, and the next step is to run the same command again once the computer answers, never a step for a fault that was not seen. A test, red before the cure: look, setup, doctor and uninstall in a world where every program the tool runs is late; each says the program was late where it reads one, none states a fact from a late read, setup leaves no runner service running that is not recorded and watched, and a cut job's record keeps it unjudged for a later run.",
+   "codon": "G7.26",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 498,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R267",
+   "seen": "2026-12-10, in the same read of the code at c1c779f as row R266, not seen on a machine: 42 calls read a late program honestly as not read, failed or did not start, but the tool's own words never say the program did not answer in time, so a person cannot tell a late program from one that failed; several are acts (useradd, the service's enable and start, resume's enable) that may still have been done. Six more state a fact from a late read that no reader acts on (gh names no place for its login inside a stop already decided; the disk named as a spinning disk or an SSD rather than a VM's; the system may sleep; a runner service counted as not running as you; the runner's folder said not handed to root; a service said to run as neither you nor the runner's account). Its kind is MISS, and FALSE but harmless for the six (the maintainer's ruling, 2026-12-10).",
+   "promise": "Where a program did not answer in time, the tool's own words say so, with the program and its time limit, never only not read, failed or did not start; where the late program was asked to do something, the words say it may still have been done; the six lines in its issue say not read, the program did not answer in time, rather than a fact. A test, red before the cure, runs each command with every program late and finds no not read, failed or did not start line without the late words, and none of the six facts.",
+   "codon": "G7.27",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 499,
    "moved_why": "",
    "moved_by_person": ""
   }
