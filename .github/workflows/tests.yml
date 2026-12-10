@@ -1,10 +1,11 @@
 name: tests
-# Rule 17: a commit's checks run once: on pull requests, and on pushes only to main and a release branch
-# (release-x.y.z; a release-sync-N branch is checked on its pull request only).
+# A commit's checks run once: on pull requests, and on pushes only to main, a release branch (release-x.y.z; a
+# release-sync-N branch is checked on its pull request only) and a trial branch (trial-*), so a trial of an exact
+# commit needs no release-like name. Each job names its own time limit.
 on:
   pull_request:
   push:
-    branches: [main, "release-[0-9]*"]
+    branches: [main, "release-[0-9]*", "trial-*"]
 # Rule 17: a newer push to a pull request cancels that pull request's older runs; never on main or a release branch.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -16,6 +17,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -40,6 +42,7 @@ jobs:
   # own python3 (no setup-python): the Python a person on Ubuntu 26.04 runs the tool with. Its gh is only read.
   ubuntu-26-04:
     runs-on: ubuntu-26.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - run: |
@@ -56,6 +59,7 @@ jobs:
           tail -n 1 "$RUNNER_TEMP/test_strand.py.log" | grep -qE '^gate: passed: ' || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
   release-place:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -142,6 +146,7 @@ jobs:
           esac
   skill-spec:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -186,6 +191,7 @@ jobs:
   # in Apple's byte-code folder under the home, read before the first run and after the last.
   macos-15:
     runs-on: macos-15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: |
@@ -215,6 +221,7 @@ jobs:
   # file's whole group (a Job Object) at the gate's limit another.
   windows-promise:
     runs-on: windows-2025
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -246,6 +253,7 @@ jobs:
   windows-inventory:
     name: "windows: inventory, Linux-only tests red until 0.2.0"
     runs-on: windows-2025
+    timeout-minutes: 30
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4

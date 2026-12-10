@@ -1060,8 +1060,8 @@ class Hygiene(unittest.TestCase):
                 ("no 3.14", '"3.13", "3.14"]', '"3.13"]', "3.14 is not among them"),
                 ("no 3.10", '"3.10", ', "", "3.10 is not among them"),
                 ("26.04 by latest", "runs-on: ubuntu-26.04", "runs-on: ubuntu-latest", "0 jobs run on ubuntu-26.04"),
-                ("its own Python", "    runs-on: ubuntu-26.04\n    steps:\n      - uses: actions/checkout@v4\n",
-                 "    runs-on: ubuntu-26.04\n    steps:\n      - uses: actions/checkout@v4\n"
+                ("its own Python", "    runs-on: ubuntu-26.04\n    timeout-minutes: 40\n    steps:\n      - uses: actions/checkout@v4\n",
+                 "    runs-on: ubuntu-26.04\n    timeout-minutes: 40\n    steps:\n      - uses: actions/checkout@v4\n"
                  "      - uses: actions/setup-python@v5\n", "sets up its own Python"),
                 ("any python3", '[ "$py" = /usr/bin/python3 ]', "true", "/usr/bin/python3"),
                 ("python, not python3", 'python3 "$t" -v', 'python "$t" -v', "lacks 'python3 \"$t\""),
@@ -1139,8 +1139,8 @@ class Hygiene(unittest.TestCase):
                 ("by latest", "runs-on: macos-15", "runs-on: macos-latest", "not named by its number"),
                 ("a matrix", "    runs-on: macos-15\n", "    runs-on: macos-15\n    strategy:\n      matrix:\n"
                  "        os: [a, b]\n", "a matrix"),
-                ("its own Python", "    runs-on: macos-15\n    steps:\n      - uses: actions/checkout@v4\n",
-                 "    runs-on: macos-15\n    steps:\n      - uses: actions/checkout@v4\n"
+                ("its own Python", "    runs-on: macos-15\n    timeout-minutes: 60\n    steps:\n      - uses: actions/checkout@v4\n",
+                 "    runs-on: macos-15\n    timeout-minutes: 60\n    steps:\n      - uses: actions/checkout@v4\n"
                  "      - uses: actions/setup-python@v5\n", "sets up its own Python"),
                 ("Homebrew's python3", "py=/usr/bin/python3", "py=$(command -v python3)", "Apple's Python is there 0"),
                 ("no version printed", version, "true || " + version, "the version first is there 0"),
@@ -1177,7 +1177,9 @@ class Hygiene(unittest.TestCase):
 
     def test_a_commits_checks_run_once(self):
         # The family's rule 17 (2026-11-23): on pull requests, and on pushes only to main and the release branch
-        # (release-x.y.z), so a pull request's commit, a release-sync-N one too, is not checked twice.
+        # (release-x.y.z), so a pull request's commit, a release-sync-N one too, is not checked twice. Since the
+        # family's ruling of 2026-11-27, taken at this workflow's next change: pushes to a trial branch (trial-*) too,
+        # so a trial of an exact commit needs no release-like name, and each job names its own time limit.
         wf = os.path.join(ROOT, ".github", "workflows")
         for name in sorted(os.listdir(wf)):
             text = fread(os.path.join(wf, name))
@@ -1185,7 +1187,14 @@ class Hygiene(unittest.TestCase):
             self.assertNotRegex(on, r"\[\s*push", name)
             push = re.search(r"^  push:\s*\n\s+branches:\s*\[(.*)\]\s*$", on, re.M)
             self.assertIsNotNone(push, f"{name}: push names its branches")
-            self.assertEqual({b.strip().strip('"') for b in push.group(1).split(",")}, {"main", "release-[0-9]*"}, name)
+            self.assertEqual({b.strip().strip('"') for b in push.group(1).split(",")},
+                             {"main", "release-[0-9]*", "trial-*"}, name)
+            body = text.split("\njobs:\n", 1)[1]
+            parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.M)
+            jobs = dict(zip(parts[1::2], parts[2::2]))
+            self.assertTrue(jobs, name)
+            for job, lines in jobs.items():
+                self.assertRegex(lines, r"(?m)^    timeout-minutes: [1-9][0-9]*\s*$", f"{name}: {job} names no time limit")
             # Rule 17 again (11-23): a pull request's newer push cancels its older runs, never on main or a release.
             self.assertIn("group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}", text)
             self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text)
