@@ -48,7 +48,7 @@ try:  # R239: Unix only; on Windows main() stops every command first, in its own
 except ImportError:
     fcntl = grp = pwd = None
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 
 # Family rule 31 (B), (iv), (v), 2026-11-24: no line this tool prints or logs carries
 # a backtick or a dollar-parenthesis; a command the person is to type stands alone on a line of its own, its last
