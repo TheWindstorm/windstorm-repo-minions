@@ -2255,7 +2255,7 @@ def what_lives_here(host: Host, rep: Report, show_names: bool = False, repo: str
             out["runners_unread"].append(("only the loaded ones", f"systemd's unit files could not be read ({why_u})"))
         if loaded is not None or files_u is not None:
             me = host.user()
-            for unit in sorted(set(loaded or []) | {u for u in files_u or [] if u.startswith("actions.runner.")}):
+            for unit in sorted(set(loaded or []).union(u for u in files_u or [] if u.startswith("actions.runner."))):
                 if unit in ours:
                     out["ours"].append(unit)
                     continue
