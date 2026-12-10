@@ -10,6 +10,21 @@ Standard library only. Run: python tests/test_strand.py -v
 Until the plan exists (it comes in its own pull request) the plan is read as empty, so these checks pass only
 while no row and no codon test exists either.
 """
+import sys  # R263: first, before anything else is imported
+
+R263_PREFIX = ""  # R263: the gate's own folder for byte-code, where a Python keeps byte-code apart from the sources
+if sys.pycache_prefix is not None:
+    # R263 (seen 2026-12-09 on a Mac test account, macOS 13.7.8; read again 2026-12-10): Apple's python3 3.9.6 keeps
+    # byte-code under the person's home (~/Library/Caches/com.apple.python) in every run without -E or -I. It is built
+    # into that Python, so every child it starts does the same unless PYTHONPYCACHEPREFIX names another place. So,
+    # before anything else is imported, nothing is written; then this run's byte-code, and every child's, goes to a
+    # folder of the gate's own, removed at its end. The guard that watches the home stays as strict as it is.
+    _WRITE, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    import os
+    import tempfile
+    if not os.path.basename(sys.pycache_prefix).startswith("strand-pycache-"):  # not when collect() loads it again
+        R263_PREFIX = sys.pycache_prefix = os.environ["PYTHONPYCACHEPREFIX"] = tempfile.mkdtemp(prefix="strand-pycache-")
+    sys.dont_write_bytecode = _WRITE
 import ast
 import atexit
 import collections
@@ -20,7 +35,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
@@ -29,6 +43,9 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
+
+if R263_PREFIX:
+    atexit.register(shutil.rmtree, R263_PREFIX, True)  # R263: the gate's own byte-code folder goes at its end
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAN = os.path.join(ROOT, "DNA-STRAND-MASTER-PLAN.md")
@@ -915,6 +932,55 @@ class Strand(unittest.TestCase):
         steps = fread(os.path.join(ROOT, "docs", "release-steps.md"))
         self.assertIn("python3 scripts/tag_head_suite.py vX.Y.Z", steps)
         self.assertLess(steps.index("scripts/tag_head_suite.py"), steps.index("git push origin vX.Y.Z"))
+
+    def test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home(self):
+        # R263: Apple's python3 3.9.6 keeps byte-code under the person's home in every run without -E or -I (seen
+        # 2026-12-10 on macOS 13.7.8: built into the interpreter, so a child gets it too unless PYTHONPYCACHEPREFIX
+        # names another place). Here the gate runs in a child Python given that same setting by -X and, for its own
+        # children, by PYTHONPYCACHEPREFIX, both pointing under a stand-in home; the one test it runs starts a child of
+        # its own (a probe file, run as the gate runs every other test file). A byte-code file planted where that child
+        # would read version_places from must stay as planted. What the Python writes as it starts, before the gate's
+        # first line (encodings, site and the like), is the person's Python at work in every run, not the gate: a run
+        # of that Python that does nothing writes it first, and from there the gate's run adds or changes nothing.
+        import importlib.util
+        with tempfile.TemporaryDirectory() as d:
+            prefix = os.path.join(d, "home", "Library", "Caches", "com.apple.python")
+            was = sys.pycache_prefix
+            try:
+                sys.pycache_prefix = prefix
+                planted = importlib.util.cache_from_source(os.path.join(TESTS, "version_places.py"))
+            finally:
+                sys.pycache_prefix = was
+            os.makedirs(os.path.dirname(planted))
+            with open(planted, "wb") as f:
+                f.write(b"planted, not byte-code")
+            stamp = os.stat(planted).st_mtime_ns
+            env = dict(os.environ, PYTHONPYCACHEPREFIX=prefix)
+            env.pop("PYTHONDONTWRITEBYTECODE", None)
+            subprocess.run([sys.executable, "-X", f"pycache_prefix={prefix}", "-c", "pass"],
+                           cwd=ROOT, env=env, check=True, timeout=60)
+
+            def files():
+                return {os.path.relpath(os.path.join(w, n), prefix): (os.stat(os.path.join(w, n)).st_size,
+                                                                      os.stat(os.path.join(w, n)).st_mtime_ns)
+                        for w, _, ns in os.walk(prefix) for n in ns}
+            before = files()
+            r = subprocess.run([sys.executable, "-X", f"pycache_prefix={prefix}", os.path.join(TESTS, "test_strand.py"),
+                                "Strand.test_G9_6_b_why_a_test_did_not_pass_reaches_the_gates_message"],
+                               cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+            said = (r.stdout + r.stderr)[-3000:]
+            with self.subTest("the gate's run ends passed"):
+                self.assertEqual(r.returncode, 0, said)
+                self.assertIn("gate: passed: 1 test(s) of the gate", r.stdout, said)
+            with self.subTest("nothing written under the stand-in home"):
+                after = files()
+                self.assertIn(os.path.relpath(planted, prefix), before)
+                self.assertEqual(sorted(set(after) - set(before)), [], said)
+                self.assertEqual(sorted(k for k in before if after.get(k) != before[k]), [], said)
+            with self.subTest("the planted byte-code file is not read and not replaced"):
+                with open(planted, "rb") as f:
+                    self.assertEqual(f.read(), b"planted, not byte-code")
+                self.assertEqual(os.stat(planted).st_mtime_ns, stamp)
 
     def test_no_codon_is_used_twice_in_the_plan(self):
         seen = collections.Counter(re.findall(r"^\| ((?:G|INV)[0-9.]+) \|", plan_text(), re.M))

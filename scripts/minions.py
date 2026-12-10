@@ -546,6 +546,8 @@ def answer_kind(s: int, gh=None) -> str:
     warning's or a line's) both name it from here. The limit is read first (R179)."""
     if spent(gh, s):
         return "limit"
+    if s == 0 and getattr(gh, "late", 0):  # R261: gh gave no answer within its limit; its words are gh.why
+        return "late"
     return {429: "calls", 401: "login", 404: "access", 403: "rights", 0: "none"}.get(
         s, "unheld" if 200 <= s < 300 else "github")
 
@@ -562,6 +564,7 @@ def answer_named(s: int, gh=None) -> str:
             "access": "not there for this login: no access to it, or it was renamed or removed",
             "rights": "GitHub refused this login: the account gh is logged in as lacks the rights for it",
             "none": "no answer from GitHub" + (f" ({gh.why})" if getattr(gh, "why", "") else ""),
+            "late": getattr(gh, "why", ""),  # R261
             "unheld": "GitHub's answer did not hold what was asked",
             }.get(kind, "an answer from GitHub's own side, which often clears within minutes")
 
@@ -576,6 +579,8 @@ def github_next(s: int, repo: str, cmd: str = "run the same command again", gh=N
     if kind == "limit":
         return (f"{limit_words(until)}. Running it before then changes nothing. Your next step: wait until "
                 f"{until.strftime('%H:%MZ')} first; then {cmd}")
+    if kind == "late":  # R261: the call, its limit, what it changed, and the late call's one next step
+        return f"{gh.why}. Your next step: {late_step(cmd)}"
     if kind == "calls":
         return came_back("GitHub", "GitHub refused for too many calls (HTTP 429) and named no time; that clears by "
                          "itself", "GitHub must take calls from this login again")
@@ -624,6 +629,7 @@ class Out(str):
     program writes on standard error, each named where it is read."""
     err: str
     timed_out: int = 0  # R254: the call ran out of the tool's time limit, in seconds (Host's runs); 0: it did not
+    found: str = ""  # R261: a program that could not be started although PATH holds it: where; "" for any other answer
 
     def __new__(cls, out: str = "", err: str = ""):
         o = super().__new__(cls, out)
@@ -640,6 +646,33 @@ def ran_out(e: subprocess.TimeoutExpired, timeout: int) -> "Out":
     o = Out("", str(e))
     o.timed_out = timeout
     RAN_OUT.append(timeout)  # R264: settle_first reads it
+    return o
+
+
+def late(out) -> int:
+    """R266 (an error is never an absence): the seconds a call ran out of the tool's time limit, 0 when it answered.
+    A late call's exit 127 and empty output are never its program's answer: a caller reads this first."""
+    return getattr(out, "timed_out", 0) or 0
+
+
+def late_words(what: str, out, then: str = "so its answer was not read") -> str:
+    """R266: the words for a read whose program did not answer in time: what was asked, the limit, and that nothing
+    was taken from it."""
+    n = late(out)
+    return f"{what} did not answer in time (no answer within {n} second{'' if n == 1 else 's'}), {then}"
+
+
+def not_started(e: OSError, argv: list[str], env) -> "Out":
+    """R261: a program that could not be started keeps exit 127 for every caller, as before. Python raises the same
+    exception, naming the same program, for a program that is not on PATH and for one whose first line names an
+    interpreter that is not there (seen 2026-12-10, Python 3.12.3: FileNotFoundError, errno 2, the name as given);
+    only PATH tells them apart, so where PATH holds the program it is marked as found (`found`), and the words never
+    call it not found."""
+    o = Out("", str(e))
+    name = str(argv[0]) if argv else ""
+    path = (env if env is not None else os.environ).get("PATH")
+    o.found = (shutil.which(name, path=path) or "") if name and os.sep not in name else (
+        name if name and os.path.exists(name) else "")
     return o
 
 
@@ -699,7 +732,9 @@ class Host:
             return p.returncode, answer_of(p)
         except subprocess.TimeoutExpired as e:  # R254
             return 127, ran_out(e, timeout)
-        except (OSError, subprocess.SubprocessError) as e:
+        except OSError as e:  # R261: not found, or found and not started: apart
+            return 127, not_started(e, argv, env)
+        except subprocess.SubprocessError as e:
             return 127, Out("", str(e))
 
     def run_own(self, argv: list[str], timeout: int = 20) -> tuple[int, str]:
@@ -710,7 +745,9 @@ class Host:
             return p.returncode, answer_of(p)
         except subprocess.TimeoutExpired as e:  # R254
             return 127, ran_out(e, timeout)
-        except (OSError, subprocess.SubprocessError) as e:
+        except OSError as e:  # R261
+            return 127, not_started(e, argv, None)
+        except subprocess.SubprocessError as e:
             return 127, Out("", str(e))
 
     def run_in(self, argv: list[str], input: str, timeout: int = 600) -> tuple[int, str]:
@@ -722,7 +759,9 @@ class Host:
             return p.returncode, answer_of(p)
         except subprocess.TimeoutExpired as e:  # R254
             return 127, ran_out(e, timeout)
-        except (OSError, subprocess.SubprocessError) as e:
+        except OSError as e:  # R261
+            return 127, not_started(e, argv, env)
+        except subprocess.SubprocessError as e:
             return 127, Out("", str(e))
 
     def read(self, path: str) -> str | None:
@@ -1031,16 +1070,26 @@ class GitHub:
         if body is not None:
             argv += ["--input", "-"]
             stdin = json.dumps(body)
+        env = (self.host.gh_env() if getattr(self, "host", None) is not None
+               else gh_environ(os.environ, gh_config_dir(os.environ, os.path.expanduser("~"))))
+        self.late = 0  # R261: this call's own answer, whatever an earlier call got
         try:
             p = subprocess.run(argv, input=stdin, capture_output=True, text=True, errors="surrogateescape", timeout=60,
-                               env=self.host.gh_env() if getattr(self, "host", None) is not None
-                               else gh_environ(os.environ, gh_config_dir(os.environ, os.path.expanduser("~"))))
+                               env=env)
             raw = p.stdout
-        except FileNotFoundError:
-            self.why = ("the GitHub CLI (gh) could not be found with this PATH: "
-                        + (os.environ.get("PATH") or "(none)"))
+        except subprocess.TimeoutExpired:  # R261: gh gave no answer in time: said as that, never as could not be run
+            self.late = 60
+            RAN_OUT.append(60)  # R264: counted with this run's late calls, so no stop says running it again changes nothing
+            self.why = (f"{LATE}: a GitHub call (gh api {method} {path}) gave no answer within 60 seconds"
+                        + ("; it only reads, so nothing was changed by it" if method == "GET" else
+                           ", so whether GitHub did it was not read"))
             return 0, {"message": self.why}
-        except (OSError, subprocess.SubprocessError) as e:
+        except OSError as e:  # R261: not found, or found with this PATH and not started: apart
+            found = not_started(e, argv, env).found
+            self.why = (f"the GitHub CLI (gh) was found with this PATH ({found}) but could not be started: {e}" if found
+                        else "the GitHub CLI (gh) could not be found with this PATH: " + (env.get("PATH") or "(none)"))
+            return 0, {"message": self.why}
+        except subprocess.SubprocessError as e:
             self.why = f"the GitHub CLI could not be run: {e}"
             return 0, {"message": self.why}
         status, data = parse_include(raw)
@@ -1266,7 +1315,8 @@ def late_step(cmd: str = "run the same command again") -> str:
     pkg/cmd/auth/token and internal/config at v2.106.1); a busy computer can hold any call."""
     return (f"{cmd}; if this same line comes back, check that this computer reaches GitHub "
             "(https://www.githubstatus.com says whether GitHub is up) and that no other gh command on it is stuck, "
-            f"first; then {cmd}")
+            f"first; then {cmd}. If this computer slept or its network was slow while it ran, running it again once "
+            "it is awake is enough")  # R261
 
 
 TOKEN_SHAPE = re.compile(r"gh[opsur]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+")
@@ -1301,8 +1351,12 @@ def login_kept(host: Host) -> tuple[str, str]:
     if n:  # R254: gh started and gave no answer in the time allowed; never said as a gh that is not there
         return "unread", (f"{LATE}: asked whether it has a login for github.com (gh auth token), it gave no answer "
                           f"within {n} second{'' if n == 1 else 's'}, so its login could not be read")
-    if rc == 127:  # Host.run: gh not found with this PATH, or it could not be started: the words are Python's, not gh's
-        return "unread", ("the GitHub CLI (gh) could not be found or run with this PATH, so it could not be asked "
+    found = getattr(out, "found", "")
+    if rc == 127 and found:  # R261: PATH holds gh, and it could not be started: never said as not found
+        return "unread", (f"the GitHub CLI (gh) was found with this PATH ({found}) but could not be started, so it "
+                          "could not be asked for its login" + (f": {as_read(first[0])}" if first else ""))
+    if rc == 127:  # Host.run: gh not found with this PATH: the words are Python's, not gh's
+        return "unread", ("the GitHub CLI (gh) could not be found with this PATH, so it could not be asked "
                           "for its login" + (f": {as_read(first[0])}" if first else ""))
     heard = (("on standard error " + ", then ".join(as_read(x) for x in first)) if first else
              "no words on standard error") + f"; its standard output, {len(str(out))} character(s), is not shown"
@@ -1356,6 +1410,10 @@ def login_step(host: Host) -> str:
     `--insecure-storage` where this gh has that flag, read from gh's own help now; a gh without it has no keyring
     and keeps every login in that file already."""
     rc, out = host.run(["gh", "auth", "login", "--hostname", "github.com", "--help"])
+    if late(out):  # R266: a help that gave no answer is not a gh without the flag; both steps are said, by which gh
+        return (cmd("gh auth login --insecure-storage") + " (" + late_words("gh, asked whether it has that flag "
+                "(gh auth login --help),", out, "so which gh this is was not read") + "; where gh answers that it "
+                "has no such flag, " + cmd("gh auth login") + " keeps the login in its own file already)")
     out = said(out)  # R168, on purpose: the flag's name is looked for in gh's help, whichever stream it is on
     return cmd("gh auth login --insecure-storage" if "--insecure-storage" in out else "gh auth login")
 
@@ -1481,10 +1539,14 @@ def check_admin(host: Host, rep: Report) -> bool:
                "setup will ask for the admin password once")
         return True
     if system == "Linux" and host.which("sudo"):
-        rc, _ = host.run(["sudo", "-n", "true"])
+        rc, said_ = host.run(["sudo", "-n", "true"])
         if rc == 0:
             rep.ok("you can become admin on this computer (sudo)")
             return True
+        if late(said_):  # R266: never "cannot become admin" from a sudo that gave no answer
+            rep.stop(late_words("sudo, asked whether this account can become admin (sudo -n true),", said_,
+                                "so whether it can was not read: nothing was touched") + ". " + settle_first())
+            return False
     rep.need("this needs an admin of this computer: making the runner's own user and its boot service needs admin "
              "rights once: run it as an account that can become admin (a member of sudo), or ask this computer's admin")
     rep.stop("not touched anything: this account cannot become admin on this computer. Run it as an account "
@@ -2172,6 +2234,9 @@ def listening_ports(tcp_text: str) -> set[int]:
     return ports
 
 
+LIVE_UNREAD = "what else it serves could not be read"  # R266: a late read of ports or containers, kept for setup
+
+
 def what_lives_here(host: Host, rep: Report, show_names: bool = False, repo: str | None = None) -> dict:
     """G1.7: what a job could disturb or be disturbed by. On a shared computer other users' things are counted,
     never named: only what is the person's own is named (their rootless containers, runner services that run as
@@ -2184,7 +2249,10 @@ def what_lives_here(host: Host, rep: Report, show_names: bool = False, repo: str
             out["ports"] |= listening_ports(host.read(f) or "")
     elif host.system() == "Darwin":
         rc, text = host.run(["netstat", "-an", "-p", "tcp"])
-        if rc == 0:
+        if late(text):  # R266: never "no port open" from a netstat that gave no answer
+            out["ports_late"] = late_words("netstat, asked which ports are open to the network,", text,
+                                           "so they were not read")
+        elif rc == 0:
             for line in lines_of(text):
                 m = re.match(r"tcp\S*\s+\d+\s+\d+\s+(\S+)\.(\d+)\s+\S+\s+LISTEN", line)
                 if m and not m.group(1).startswith(("127.", "::1")):
@@ -2192,19 +2260,33 @@ def what_lives_here(host: Host, rep: Report, show_names: bool = False, repo: str
     for tool in ("docker", "podman"):
         if host.which(tool):
             rc, text = host.run([tool, "ps", "--format", "{{.Names}}"])
-            if rc != 0:
+            if late(text):  # R266: a program that gave no answer is not one this account may not ask
+                out["containers_late"] = late_words(f"{tool}, asked which containers run,", text,
+                                                    "so they were not listed")
+                rep.warn(out["containers_late"])
+            elif rc != 0:
                 rep.warn(f"{tool} is installed but its containers could not be listed from this account")
             elif tool == "podman":
                 out["containers"] += [f"{x} (podman, yours)" for x in words_of(text)]
             else:
                 # docker's service is shared by every account allowed to use it: counted, not named
                 out["shared_containers"] += len(words_of(text))
+    out["runners_unread"] = []  # R260: a list of systemd's that was not read, said beside the count, never silence
     if host.system() == "Linux" and host.which("systemctl"):
         rc, text = host.run(systemctl("list-units", "--all", "--plain", "--no-legend",
                                      "actions.runner.*"))
-        if rc == 0:
+        loaded = sorted({words_of(x)[0] for x in lines_of(text) if x.strip(BLANKS)}) if rc == 0 else None
+        if loaded is None:
+            out["runners_unread"].append(("only the ones with a unit file", "systemd's list of loaded units could not "
+                                          f"be read ({first_words(rc, text)})"))
+        # R260 (as R210 reads them for uninstall): a runner service that is disabled and does not run is often not
+        # loaded (seen on systemd 255), so systemd's unit files are read too, and a unit in both is counted once
+        files_u, why_u = own_unit_files(host)
+        if files_u is None:
+            out["runners_unread"].append(("only the loaded ones", f"systemd's unit files could not be read ({why_u})"))
+        if loaded is not None or files_u is not None:
             me = host.user()
-            for unit in [words_of(x)[0] for x in lines_of(text) if x.strip(BLANKS)]:
+            for unit in sorted(set(loaded or []).union(u for u in files_u or [] if u.startswith("actions.runner."))):
                 if unit in ours:
                     out["ours"].append(unit)
                     continue
@@ -2215,7 +2297,10 @@ def what_lives_here(host: Host, rep: Report, show_names: bool = False, repo: str
                     out["others_runners"] += 1
     elif host.system() == "Darwin":
         rc, text = host.run(["launchctl", "list"])
-        if rc == 0:
+        if late(text):  # R266: never a count of none from a launchctl that gave no answer
+            out["runners_unread"].append(("", late_words("launchctl, asked which services run,", text,
+                                                         "so they were not read")))  # "": nothing was counted
+        elif rc == 0:
             out["runners"] = [words_of(x)[-1] for x in lines_of(text) if "actions.runner." in x]
     ports = sorted(out["ports"])
     # R75: the computer's own upkeep (remote login and the like) is normal on every Linux machine: an ok line that
@@ -2229,7 +2314,9 @@ def what_lives_here(host: Host, rep: Report, show_names: bool = False, repo: str
     if other:
         rep.warn(f"{plural(len(other), 'port')} open to the network here: {', '.join(map(str, other[:20]))}"
                  f"{' ...' if len(other) > 20 else ''}")
-    if not ports:
+    if out.get("ports_late"):
+        rep.warn(out["ports_late"])
+    elif not ports:
         rep.ok("no port open to the network")
     if out["containers"]:
         # G1.16, rule 18: their names may be the person's projects; counted, named only on `--show-names`.
@@ -2240,11 +2327,22 @@ def what_lives_here(host: Host, rep: Report, show_names: bool = False, repo: str
                  "(not named: they may be another person's)")
     if out["ours"]:
         rep.ok(f"this tool's own runner here: {', '.join(out['ours'])}")
-    if out["runners"]:
-        rep.warn(f"{len(out['runners'])} other runner service(s) of yours here: " + (
-            ', '.join(out['runners'][:10]) if show_names else f"not named here ({C0}look {repo_word(repo)} --show-names{C1} names them{placed(repo)})"))
-    if out["others_runners"]:
-        rep.warn(f"{out['others_runners']} other runner service(s) here that do not run as you (not named)")
+    unread = out["runners_unread"]
+    # R260: a count from a list that was not read whole says what it counted; with nothing counted, the line says
+    # what was not read, and no number stands as if whole
+    part = f"; {unread[0][0]} were counted: {unread[0][1]}" if len(unread) == 1 and unread[0][0] else ""
+    if len(unread) > 1 or (unread and not unread[0][0]):
+        rep.warn("runner services here: not counted: " + "; ".join(why for _, why in unread))
+    elif out["runners"] or out["others_runners"]:
+        if out["runners"]:
+            rep.warn(f"{len(out['runners'])} other runner service(s) of yours here: " + (
+                ', '.join(out['runners'][:10]) if show_names else f"not named here ({C0}look {repo_word(repo)} --show-names{C1} names them{placed(repo)})")
+                + part)
+        if out["others_runners"]:
+            rep.warn(f"{out['others_runners']} other runner service(s) here that do not run as you (not named)" + part)
+    elif unread:
+        rep.warn(f"runner services here: none counted, but not every list was read: {unread[0][1]}, so a runner "
+                 "service here may not be counted")
     # R72: any port open to the network counts, but the computer's own upkeep (remote login, name service, address
     # and time service, local name discovery); a container counts too.
     live = [p for p in ports if p not in UPKEEP_PORTS]
@@ -2252,11 +2350,18 @@ def what_lives_here(host: Host, rep: Report, show_names: bool = False, repo: str
             if live else [])
     if out["containers"] or out["shared_containers"]:
         what.append(f"{len(out['containers']) + out['shared_containers']} container(s) running")
+    seen = bool(what)
+    late_live = [x for x in (out.get("ports_late"), out.get("containers_late")) if x]
+    if late_live:  # R266: what was not read is never "serves nothing": setup asks, as for something live
+        what.append(f"{LIVE_UNREAD}: " + "; ".join(late_live))
     serves = bool(what)
     out["serves"], out["serves_what"] = serves, "; ".join(what)
-    if serves:
+    if seen:
         rep.warn("this computer looks like it serves something live: setup will ask you to choose another "
                  "computer or to say yes in words")
+    elif serves:
+        rep.warn("whether this computer serves something live could not be read whole (said above): setup will ask "
+                 "you to choose another computer or to say yes in words")
     return out
 
 
@@ -3944,11 +4049,13 @@ def check_beside_live(survey_: dict, repo: str, yes: bool, rep: Report) -> bool:
     if not survey_["serves"]:
         return True
     what = survey_.get("serves_what") or "something live"
+    lead = ("whether this computer serves something live could not be read whole" if what.startswith(LIVE_UNREAD)
+            else "this computer serves something live")  # R266
     if yes:
-        rep.ok(f"this computer serves something live ({what}); you said yes to jobs beside it, and they get only the "
+        rep.ok(f"{lead} ({what}); you said yes to jobs beside it, and they get only the "
                "limits below")
         return True
-    rep.need(f"this computer serves something live ({what}), and a job here would share its processors, memory and "
+    rep.need(f"{lead} ({what}), and a job here would share its processors, memory and "
              f"disk. Nothing was changed. Choose another computer, or, if you want jobs here anyway, say yes in words: "
              f"{C0}setup {repo} --beside-live-too{C1}")
     return False
@@ -3957,18 +4064,29 @@ def check_beside_live(survey_: dict, repo: str, yes: bool, rep: Report) -> bool:
 def ask_admin_once(host: Host, rep: Report, interactive: bool, cmd: str = "setup") -> bool:
     """G2.2: the admin password is the person's step, asked once (sudo -v); every later step is `sudo -n`."""
     asked = ("sudo", cmd) in _ASKED["answers"]  # R208 (k): typed in an earlier round of this same command
-    if not asked and host.run(["sudo", "-n", "true"])[0] == 0:
+    first = (1, "") if asked else host.run(["sudo", "-n", "true"])
+    if first[0] == 0:
         rep.ok("admin rights ready (sudo did not need to ask now)")
         _ASKED["admin"] = "open"  # R265
         return True
+    if late(first[1]):  # R266: a sudo that gave no answer is not one that needs the password
+        rep.stop(late_words("sudo, asked whether admin rights are open (sudo -n true),", first[1],
+                            "so whether they are was not read: nothing was touched") + ". " + settle_first(f"run {cmd} again"))
+        return False
     if interactive:
         rep.need("type this computer's admin password once, where sudo asks for it below (this step is yours)",
                  blocks=False, answered_here=True)
         took = outside_hold(("sudo", cmd), host.sudo_validate) == 0
-        if took and host.run(["sudo", "-n", "true"])[0] == 0:
+        again = host.run(["sudo", "-n", "true"]) if took else (1, "")
+        if took and again[0] == 0:
             rep.ok("admin rights ready (asked once)")
             _ASKED["admin"] = "open"  # R265
             return True
+        if took and late(again[1]):  # R266: never "does not keep admin rights open" from a sudo that gave no answer
+            rep.stop(late_words("sudo took the password; asked then whether admin rights are open (sudo -n true), it",
+                                again[1], "so whether they are was not read: nothing was touched") + ". "
+                     + settle_first(f"run {cmd} again"))
+            return False
         if took:  # R155: the password was right; this computer keeps no admin ticket between steps (timestamp_timeout=0)
             rep.stop("sudo took the password, but this computer does not keep admin rights open between one step and "
                      "the next (sudo's timestamp_timeout is 0 here, or its ticket is not kept for this terminal), and "
@@ -4489,6 +4607,10 @@ def ensure_runner_user(host: Host, rep: Report) -> bool:
     else:
         rep.ok(f"the user {RUNNER_USER} is there already (made by this tool, as its record here says)")
     rc, out = host.run(["id", "-nG", RUNNER_USER])
+    if late(out):  # R266: never "in other groups" from an id that gave no answer
+        rep.stop(late_words(f"id, asked for the groups of {RUNNER_USER} (id -nG),", out, "so they were not read: nothing "
+                            "more is made") + ". " + settle_first())
+        return False
     groups = set(words_of(out)) if rc == 0 else set()
     extra = groups - {RUNNER_USER}
     if rc != 0 or extra & ADMIN_LIKE_GROUPS or extra:
@@ -4499,6 +4621,10 @@ def ensure_runner_user(host: Host, rep: Report) -> bool:
     journal(host, "chmod", f"0750 {home}")
     sudo(host, ["chmod", "0750", home])
     rc, out = sudo(host, ["stat", "-c", "%a", home])
+    if late(out):  # R266: never "not closed to others" from a stat that gave no answer
+        rep.stop(late_words(f"stat, asked who may enter {home},", out, "so it was not read back: nothing more is made")
+                 + ". " + settle_first())
+        return False
     if rc != 0 or out.strip(BLANKS) != "750":
         rep.stop(f"the runner's home {home} is not closed to others (mode {answer_or_words(out)}). Settle what it says, then run the same command again: what was done is read back, never done twice")
         return False
@@ -4616,6 +4742,10 @@ def unpack_from_roots_copy(host: Host, rel: dict, tmp: str, folder: str, rep: Re
         rc, out = sudo(host, ["install", "-o", "root", "-g", "root", "-m", "0644", tmp, tgz])
         if rc == 0:
             rc, out = sudo(host, ["sha256sum", tgz])
+        if late(out):  # R266: a copy or a checksum that gave no answer is not a wrong checksum
+            rep.stop(late_words("root's copy of the download, or its checksum (install, then sha256sum),", out,
+                                "so the copy was not checked: nothing unpacked") + ". " + settle_first())
+            return False
         if rc != 0 or not out.startswith(rel["sha256"]):
             rep.stop("root's copy of the download does not have the checked checksum: nothing unpacked. Run the same "
                      "command again later; if it stops here again, do not go on: open an issue on this tool's repository with this line")
@@ -4760,6 +4890,10 @@ def lock_credentials(host: Host, folder: str, rep: Report) -> bool:
     journal(host, "chmod", "0600 credential files")
     as_runner(host, ["chmod", "0600"] + files)  # R128: the runner's own files, as the runner user (rule 28)
     rc, out = as_runner(host, ["stat", "-c", "%a %U %n"] + files)
+    if late(out):  # R266: never "not its own only" from a stat that gave no answer
+        rep.stop(late_words("stat, asked who may read the runner's credential files,", out, "so they were not read "
+                            "back: nothing more is made") + ". " + settle_first())
+        return False
     rows = [words_of(x, 2) for x in lines_of(out) if x.strip(BLANKS)]
     if rc != 0 or len(rows) != 3 or any(r[0] != "600" or r[1] != RUNNER_USER for r in rows):
         rep.stop(f"the runner's credential files are not its own only: {tail(out, 3)}. Settle what it says, then run the same command again: what was done is read back, never done twice")
@@ -4807,6 +4941,11 @@ def change_limits(host: Host, repo: str, known: dict, lim: dict, rep: Report) ->
     sudo(host, systemctl("daemon-reload"))
     rc, out = host.run(systemctl("show", SLICE, "-p", "CPUQuotaPerSecUSec", "-p", "MemoryMax", "-p", "MemoryHigh",
                                  "-p", "MemorySwapMax"))
+    if late(out):  # R266: never "not in force" from a systemctl that gave no answer; nothing recorded on it
+        rep.stop(late_words(f"{SLICE} was written; systemctl, asked what systemd holds for it,", out, "so whether the "
+                            "new limits are in force was not read, and they are not recorded") + ". "
+                 + settle_first("run the same command again; doctor says what systemd holds"))
+        return rep.code()
     got = dict(x.split("=", 1) for x in lines_of(out) if "=" in x)
     want = {"CPUQuotaPerSecUSec": f"{lim['cores']}s", "MemoryMax": str(lim["MemoryMax"]),
             "MemoryHigh": str(lim["MemoryHigh"])}
@@ -4879,6 +5018,11 @@ def install_service(host: Host, folder: str, unit: str, survey_: dict, rep: Repo
             return None
     rc, out = host.run(systemctl("show", unit, "-p", "Slice", "-p", "Nice", "-p", "CPUWeight", "-p", "Restart",
                                   "-p", "Wants", "-p", "UnitFileState", "-p", "User", "-p", "OOMPolicy"))
+    if late(out):  # R266: the service is started; a read-back that gave no answer is never "not as written", and
+        # the started service goes on to be recorded and watched, so nothing this setup started is left unknown
+        rep.warn(late_words(f"boot service {unit} was written, enabled and started; systemctl, asked what systemd holds "
+                            "for it,", out, "so it was not read back. Doctor reads it back"))
+        return unit
     got = dict(x.split("=", 1) for x in lines_of(out) if "=" in x)
     want = {"Slice": SLICE, "Nice": "10", "CPUWeight": "50", "Restart": "on-failure", "UnitFileState": "enabled",
             "User": RUNNER_USER, "OOMPolicy": "continue"}
@@ -5529,6 +5673,10 @@ def install_hooks(host: Host, repo: str, folder: str, rep: Report) -> bool:
     sudo(host, ["install", "-d", "-o", "root", "-g", "root", "-m", "0755", HOOKS_ROOT, d])
     # G5.7, G5.14: the jobs' records, written by the runner, read by you (nothing secret in them).
     rc, grp_ = host.run(["id", "-gn"])
+    if late(grp_):  # R266: never a group guessed from an id that gave no answer
+        rep.stop(late_words("id, asked for your own group (id -gn),", grp_, "so the jobs' records folder was not made")
+                 + ". " + settle_first("run setup again"))
+        return False
     group = grp_.strip(BLANKS) if rc == 0 and grp_.strip(BLANKS) else host.user()
     sudo(host, ["install", "-d", "-o", "root", "-g", "root", "-m", "0755", RECORDS_ROOT])
     sudo(host, ["install", "-d", "-o", RUNNER_USER, "-g", group, "-m", "2750", records_dir_of(folder)])
@@ -5556,6 +5704,10 @@ def install_hooks(host: Host, repo: str, folder: str, rep: Report) -> bool:
         return False
     note_setting(host, repo, "env_sum", env_sum(text))  # R209: what this tool left there, by its sum, never its lines
     rc, out = sudo(host, ["stat", "-c", "%a %U", f"{d}/job-started.sh", f"{d}/job-completed.sh"])
+    if late(out):  # R266: never "not root's" from a stat that gave no answer
+        rep.stop(late_words("stat, asked who owns the job hooks,", out, "so they were not read back") + ". "
+                 + settle_first("run setup again"))
+        return False
     if rc != 0 or [x.strip(BLANKS) for x in lines_of(out) if x.strip(BLANKS)] != ["755 root", "755 root"]:
         rep.stop(f"the job hooks are not root's and read-only to the runner: {tail(out)}. Settle what it says, then run the same command again: what was done is read back, never done twice")
         return False
@@ -6739,15 +6891,22 @@ def computer_record(host: Host, unit: str) -> dict:
     slept, and the slice's kill count now."""
     rc, out = host.run(systemctl("show", unit, "-p", "ActiveEnterTimestamp", "-p", "InactiveEnterTimestamp",
                                  "--timestamp=unix"))
+    tardy = []  # R266: the reads that gave no answer in time; a job is never judged from a record missing them
+    if late(out):
+        tardy.append(late_words(f"systemctl, asked when {unit} last started and stopped,", out, "so that was not read"))
     got = dict(x.split("=", 1) for x in lines_of(out) if "=" in x) if rc == 0 else {}
     m = re.search(r"^btime (\d+)$", host.read("/proc/stat") or "", re.M)
     rc, out = host.run(journalctl("-u", "systemd-suspend.service", "-o", "short-unix", "--since", "-3d"))
+    if late(out):
+        tardy.append(late_words("journalctl, asked when this computer slept,", out, "so that was not read"))
     sleeps = [int(float(words_of(x)[0])) for x in (lines_of(out) if rc == 0 else [])
               if re.search(SLEEP_ENTERED, x) and re.match(r"^\d+(\.\d+)?\s", x)]
     oom = re.search(r"^oom_kill (\d+)$", host.read(MEMORY_EVENTS) or "", re.M)
     # systemd keeps only the LAST start and stop times (seen: a reboot replaced the record of an earlier stop), so
     # every stop of the runner's unit is also read from its journal.
     rc, out = host.run(journalctl("-u", unit, "-o", "short-unix", "--since", "-3d"))
+    if late(out):
+        tardy.append(late_words(f"journalctl, asked when {unit} stopped,", out, "so that was not read"))
     stops = [int(float(words_of(entry)[0])) for entry in (lines_of(out) if rc == 0 else [])
              if re.match(r"^\d+(\.\d+)?\s", entry)
              and re.search(r"Stopping |Stopped |Failed with result|Deactivated", entry)]
@@ -6756,7 +6915,7 @@ def computer_record(host: Host, unit: str) -> dict:
             stops.append(unix_of(got[k]))
     return {"started": unix_of(got.get("ActiveEnterTimestamp", "")), "stopped": unix_of(got.get("InactiveEnterTimestamp", "")),
             "stops": sorted(set(stops)), "boot": int(m.group(1)) if m else None, "sleeps": sleeps,
-            "oom": int(oom.group(1)) if oom else None}
+            "oom": int(oom.group(1)) if oom else None, "late": tardy}
 
 
 def github_job(gh: GitHub, repo: str, rec: dict, runner_name: str) -> dict | None:
@@ -6812,6 +6971,7 @@ def name_cut_jobs(gh: GitHub, host: Host, repo: str, mine: dict, data: dict, rer
     here = computer_record(host, mine["unit"])
     now = int(host.now().timestamp())
     named = {}
+    waiting = False
     keys = {f"{j['start']['run']}/{j['start']['attempt']}/{j['start']['t']}" for j in recs}
     settled = {k: v for k, v in ((mine.get("settled_jobs") or {}).items()) if k in keys}
     fresh_settled = len(settled) != len(mine.get("settled_jobs") or {})
@@ -6837,6 +6997,9 @@ def name_cut_jobs(gh: GitHub, host: Host, repo: str, mine: dict, data: dict, rer
                     done_["workflow"] = g["workflow"]
                     fresh_settled = True
         else:
+            if here.get("late"):  # R266: a job is judged only from this computer's whole record; kept unjudged,
+                waiting = True     # and read again at the next run, so a late read never settles it with no verdict
+                continue
             g = github_job(gh, repo, j["start"], mine["name"])
             if g is None or g.get("status") not in (None, "completed") or g.get("conclusion") is None:
                 continue  # not on GitHub yet, or not finished there: read again next time
@@ -6889,6 +7052,11 @@ def name_cut_jobs(gh: GitHub, host: Host, repo: str, mine: dict, data: dict, rer
             fresh["runners"][repo]["settled_jobs"] = settled
             save_state(host, fresh)
         mine["settled_jobs"] = settled
+    if here.get("late"):  # R266: said whether or not a job waits on it, so a late read is never silence
+        lines.append(("warn", f"{'; '.join(here['late'])}: " + (
+            "a job that ended since the last read is not judged now (whether a stop, a restart or a sleep cut it), "
+            "and is read again at the next status or watch pass" if waiting else
+            "no job waited on it; this computer's record is read again at the next status or watch pass")))
     if rerun is not None:
         lines.append(rerun_once(gh, host, repo, rerun, named, data))
     return lines
@@ -6999,7 +7167,8 @@ def blind_words(repo: str, b: dict, every_s: int) -> str:
            "the reason is GitHub's answer named here; the next pass reads again by itself"
            if "GitHub answered HTTP" in b["why"] else
            "make gh reachable, then run setup again from a terminal where gh works (it finds gh's folder again)"
-           if "could not be found" in b["why"] or "could not be run" in b["why"] else
+           if "could not be found" in b["why"] or "could not be started" in b["why"]  # R261
+           or "could not be run" in b["why"] else
            "check this computer's network; the next pass reads again by itself")
     return (f"the watch could not read whether {repo} is still private, {b['passes']} pass(es) in a row since "
             f"{b['since']}: {b['why']}. "
@@ -7121,6 +7290,8 @@ def offline_while_running(host: Host, mine: dict, r: dict, data: dict) -> None:
     """G11.4 (R74): since when GitHub has shown our runner offline while its service runs here with no job process.
     The watch only writes it down (it has no admin rights and restarts nothing); `status` names it first."""
     rc, active = host.run(systemctl("is-active", mine.get("unit") or "none"))
+    if late(active):  # R266: the service's state was not read: since when is kept, and nothing is begun or ended
+        return
     stuck = (r.get("status") != "online" and active.strip(BLANKS) == "active"
              and not pids_or_unread(host, mine.get("folder") or "", "Runner.Worker"))
     if stuck and not mine.get("offline_since"):
@@ -7553,7 +7724,11 @@ def install_watch(host: Host, rep: Report, every_s: int = WATCH_EVERY_S, src: st
     journal(host, " ".join(argv))
     sudo(host, argv)
     rc, active = host.run(systemctl("is-active", f"{WATCH_UNIT}.timer"))
-    if active.strip(BLANKS) != "active":
+    if late(active):  # R266: the timer was turned on; one that gave no answer is never "not active", and the watch
+        # goes on to be recorded, so what setup turned on is never left unknown
+        rep.warn(late_words("the watch's timer was turned on; systemctl, asked whether it is active,", active,
+                            "so that was not read back. Doctor reads it back"))
+    elif active.strip(BLANKS) != "active":
         rep.stop(f"the watch's timer is not active ({answer_or_words(active)}). Settle what it says, then run the same command again: what was done is read back, never done twice")
         return False
     data = load_state(host)
@@ -8933,7 +9108,12 @@ def doctor(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
                "no runner of ours on this computer: nothing to check")
         return rep.code()
     interactive = host.isatty() if interactive is None else interactive
-    if interactive or half or cut or host.run(["sudo", "-n", "true"])[0] == 0:
+    open_ = (0, "") if interactive or half or cut else host.run(["sudo", "-n", "true"])
+    if late(open_[1]):  # R266: a sudo that gave no answer is not admin rights closed: nothing is read on it
+        rep.stop(late_words("sudo, asked whether admin rights are open (sudo -n true),", open_[1], "so whether they are "
+                            "was not read, and no promise was read on it") + ". " + settle_first("run doctor again"))
+        return rep.code()
+    if open_[0] == 0:
         # INV8: finishing a half-done step is an admin step; with no terminal to ask, the need line says how.
         admin = ask_admin_once(host, rep, interactive, "doctor" if repo is None else f"{C0}doctor {repo}{C1}")
         if not admin:
@@ -8956,7 +9136,10 @@ def doctor(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
     for rp in [r for r in repos if r not in cut]:
         broken += doctor_one(gh, host, rp, data["runners"][rp], rep, not_read)
     rc, active = host.run(systemctl("is-active", f"{WATCH_UNIT}.timer"))
-    if active.strip(BLANKS) == "active":
+    if late(active):  # R266: never "setup again puts it back" from a systemctl that gave no answer
+        rep.warn(late_words("systemctl, asked whether the watch's timer is active,", active, "so that was not read"))
+        not_read.append("the watch's timer")
+    elif active.strip(BLANKS) == "active":
         rep.ok("the watch's timer is active")
     else:
         rep.warn(f"the watch's timer is {answer_or_words(active)}: setup again puts it back")
@@ -8985,6 +9168,15 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
     def bad(what: str, words: str) -> None:
         rep.warn(f"{repo}: {words}")
         broken.append(f"{repo} {what}")
+
+    def tardy(what: str, asked: str, out) -> bool:
+        """R266: a read whose program gave no answer: said so, counted not read, never a promise not kept."""
+        if not late(out):
+            return False
+        rep.warn(f"{repo}: " + late_words(asked, out, f"so {what} was not read"))
+        if not_read is not None:
+            not_read.append(f"{repo} {what}")
+        return True
 
     # G2.2: the runner's user has no admin rights and its home is closed.
     # R178 (AN ERROR IS NEVER AN ABSENCE): whether the user is there is getent's exit code (runner_user_state), never id's exit: an id that
@@ -9031,6 +9223,8 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
     rows = [words_of(x, 2) for x in lines_of(out) if x.strip(BLANKS)]
     if ukind == "absent":
         rep.warn(f"{repo}: the credential files: not read: {gone_why}")
+    elif tardy("the credential files", "stat, asked who may read the credential files,", out):
+        pass
     elif stat_said(rc, out) == "refused":  # R168: sudo's refusal is on its standard error (R262: either wording)
         rep.warn(f"{repo}: the credential files: not read")
     elif stat_said(rc, out) == "unknown":  # R262: never "not 600", never counted as a promise not kept
@@ -9049,7 +9243,9 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
     off = [f"{k}={as_read(got.get(k))}" for k, v in want.items() if got.get(k) != v]
     if "network-online.target" not in got.get("Wants", ""):
         off.append("Wants has no network-online.target")
-    if off:
+    if tardy("the boot service", "systemctl, asked what systemd holds for the boot service,", out):
+        pass
+    elif off:
         bad("boot service", f"the boot service {unit or '(none recorded)'} is not as written: {', '.join(off)}: "
                             f"{again}")
     else:
@@ -9057,6 +9253,7 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
     lim = mine.get("limits") or {}
     rc, out = host.run(systemctl("show", SLICE, "-p", "CPUQuotaPerSecUSec", "-p", "MemoryMax", "-p", "MemoryHigh",
                                  "-p", "MemorySwapMax"))
+    sl_late = out
     sl = dict(x.split("=", 1) for x in lines_of(out) if "=" in x)
     want_l = {"CPUQuotaPerSecUSec": f"{lim.get('cores')}s", "MemoryHigh": str(lim.get("MemoryHigh")),
               "MemoryMax": str(lim.get("MemoryMax"))}
@@ -9072,6 +9269,8 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
         rep.warn(f"{repo}: {swap_cap_read(host)[1]}")
     if not lim:
         rep.warn(f"{repo}: the limits set up here: not recorded, so not compared")
+    elif tardy("the limits", f"systemctl, asked what systemd holds for {SLICE},", sl_late):
+        pass
     elif off:
         bad("limits", f"{SLICE}'s limits read {', '.join(off)}, not those set up ({want_l['CPUQuotaPerSecUSec']}, "
                       f"{want_l['MemoryHigh']}, {want_l['MemoryMax']}): {C0}uninstall {repo}{C1}, then {C0}setup {repo} "
@@ -9082,7 +9281,9 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
     # G4.3, G4.4: the two job hooks, root's and read-only to the runner.
     d = hook_dir(repo)
     rc, out = sudo(host, ["stat", "-c", "%a %U", f"{d}/job-started.sh", f"{d}/job-completed.sh"])
-    if stat_said(rc, out) == "refused":  # R168: sudo's refusal is on its standard error (R262: either wording)
+    if tardy("the job hooks", "stat, asked who owns the job hooks,", out):
+        pass
+    elif stat_said(rc, out) == "refused":  # R168: sudo's refusal is on its standard error (R262: either wording)
         rep.warn(f"{repo}: the job hooks: not read")
     elif stat_said(rc, out) == "unknown":  # R262: never "not root's", never counted as a promise not kept
         rep.warn(f"{repo}: the job hooks: could not be read: {sudo_first(out, rc)[:160]}")
@@ -9119,6 +9320,7 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
     # G2.6, G2.7, G2.10: GitHub's side and the service, with only our labels (or our hold's).
     s, r = read_runner(gh, repo, name)
     rc, active = host.run(systemctl("is-active", unit))
+    state_late = active
     active = answer_or_words(active)
     if s != 200:
         rep.warn(f"{repo}: GitHub's list of runners: not read (HTTP {s}: {answer_named(s, gh)})")  # R231
@@ -9132,7 +9334,9 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
             bad("labels", f"GitHub lists {name} with labels {', '.join(labels)}, not "
                           f"{', '.join(ok_labels)}" + (" (held)" if held else "") + f": {C0}drain {repo}{C1}, then "
                           f"{C0}resume {repo}{C1} puts ours back")
-        if r.get("status") == "online" and active == "active":
+        if tardy("the service's state", f"systemctl, asked whether {unit} is active,", state_late):
+            pass
+        elif r.get("status") == "online" and active == "active":
             rep.ok(f"{repo}: both sides: GitHub lists {name} online, "
                    f"{'busy' if r.get('busy') else 'idle'}" + (f", held for {mine['held_for']}" if held else "")
                    + "; the service is active")
@@ -9442,12 +9646,14 @@ def remove_runner_user(host: Host, rep: Report) -> bool:
             return True
         if not end_runner_users_processes(host, rep):
             return False
-        left = []
+        left, tardy = [], []  # R266: a read with no answer is never said as a thing that could not be removed
         if host.which("crontab"):
             journal(host, "crontab off", RUNNER_USER)
             sudo(host, ["crontab", "-r", "-u", RUNNER_USER])
             rc, out = sudo(host, ["crontab", "-l", "-u", RUNNER_USER])
-            if rc == 0 or "no crontab" not in said(out).lower():  # R168: crontab says so on its standard error
+            if late(out):
+                tardy.append(late_words("crontab, asked whether its crontab is off,", out, "so that was not read"))
+            elif rc == 0 or "no crontab" not in said(out).lower():  # R168: crontab says so on its standard error
                 left.append(f"its crontab ({tail(out) or 'still listed'})")
         if host.which("atq"):
             rc, out = sudo(host, ["atq"])
@@ -9495,9 +9701,11 @@ def remove_runner_user(host: Host, rep: Report) -> bool:
                                                                     else ""))
             else:
                 rep.stayed["public"] = held
-        if left:
-            rep.stop(f"the user {RUNNER_USER} is not deleted: {'; '.join(left)} could not be removed. Settle what it "
-                     "says, then run the same command again: it finishes from here")
+        if left or tardy:
+            why = ([f"{'; '.join(left)} could not be removed"] if left else []) + tardy
+            rep.stop(f"the user {RUNNER_USER} is not deleted: {'; '.join(why)}. "
+                     + (settle_first("run the same command again: it finishes from here") if tardy else
+                        "Settle what it says, then run the same command again: it finishes from here"))
             return False
         rep.ok(f"nothing of {RUNNER_USER} is left running or scheduled: no process, no crontab, no at job, no linger, "
                + (f"no file of it in {', '.join(PUBLIC_TMP)}" if not rep.stayed.get("public") else
@@ -9796,6 +10004,8 @@ def answer_or_words(out: str) -> str:
 
 
 def first_words(rc: int, out: str) -> str:
+    if late(out):  # R266: a systemctl that gave no answer is said so, never as a code it answered
+        return late_words("systemctl", out, "so it gave no answer to read")
     return f"systemctl answered code {rc}: " + (last_line(out)[:160] or "nothing")
 
 
@@ -9903,7 +10113,11 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
         return bool(t)
     rc, out = host.run(systemctl("list-units", "--all", "--plain", "--no-legend", "actions.runner.*", "minions*"))
     units = sorted({words_of(x)[0] for x in lines_of(out) if x.strip(BLANKS) and not x.startswith("0 ")}) if rc == 0 else []
-    if rc != 0:  # R167: a list systemd did not give is not "none"
+    list_late = late_words("systemctl, asked for systemd's loaded units of ours,", out, "so they were not read") \
+        if late(out) else ""  # R266: never "runner services: none" from a list that gave no answer
+    if list_late:
+        rep.warn(f"census: {list_late}")
+    elif rc != 0:  # R167: a list systemd did not give is not "none"
         rep.warn(f"census: systemd's units of ours: not read (systemctl answered code {rc}: {tail(out) or 'nothing'})")
     files_u, why_u = own_unit_files(host)  # R210: a unit not loaded is still named by its file
     if files_u is None:
@@ -9925,7 +10139,10 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
             yours += 1
         else:
             others += 1
-    if named or not (others or yours):
+    if list_late and not named:
+        rep.warn(f"census: runner services: not counted whole: {list_late}"
+                 + ("" if files_u is None else "; of their unit files, none is of this tool's naming form"))
+    elif named or not (others or yours):
         line("runner services", named)
     if yours:
         rep.ok(f"census: {plural(yours, 'runner service')} of yours here that this tool did not make (kept; not "
