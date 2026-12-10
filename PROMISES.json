@@ -3257,7 +3257,7 @@
    "test": "test_G7_21_every_stop_that_names_githubs_answer_reads_the_limit_first",
    "owner": "maintainer",
    "proven": "",
-   "filed": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Built and tested: the stops that carry an answer of GitHub's are counted from the code and each is asked with each answer; no such stop has been seen on a person's machine.",
    "issue": 432,
    "moved_why": "",
    "moved_by_person": ""
@@ -3301,7 +3301,7 @@
    "ship_in": "0.1.3",
    "test": "test_G1_24_a_stopped_look_keeps_the_last_good_survey",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-10, on stock Ubuntu 24.04.5 and Ubuntu 26.04.1 virtual machines (their own Python 3.12.3 and 3.14.4), our walks of 0.1.3 at f9bf268 on a private proof repository, steered: a stand-in made gh late, so a look stopped before its survey. On each, status before it gave the survey with its own time, and after it kept that survey and its time and said that the last look, with its time, stopped before its survey.",
    "filed": "",
    "issue": 436,
    "moved_why": "",
@@ -3331,7 +3331,7 @@
    "ship_in": "0.1.3",
    "test": "test_G6_47_a_later_uninstall_says_only_what_that_run_did",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-10, on stock Ubuntu 24.04.5 and Ubuntu 26.04.1 virtual machines, our walks of 0.1.3 at f9bf268: a second uninstall --all after one that had finished said of each part that it was gone before this run began (the watch's timer and service, minions.slice, the jobs' records, the runner user and its home, the tool's copy and job hooks) and removed nothing. It asked the admin password once, to read as root what a gone runner user could have left in cron's and at's spool folders, which only root can read.",
    "filed": "",
    "issue": 438,
    "moved_why": "",
@@ -3347,7 +3347,7 @@
    "test": "test_G1_26_every_page_and_the_runs_under_way_are_read",
    "owner": "maintainer",
    "proven": "",
-   "filed": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Built and tested with two pages in each place and a run under way; a list of GitHub's longer than one page has not been seen on a machine of ours.",
    "issue": 439,
    "moved_why": "",
    "moved_by_person": ""
@@ -3390,7 +3390,7 @@
    "ship_in": "0.1.3",
    "test": "test_G8_33_the_windows_command_is_python",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-10, on the Windows 11 laptop's test account, with that account's own Python (no Python installed, no setting or Store screen touched): python leads first to C:\\Python314\\python.exe; the skill's command, python -I with the script's path, reached it (Python 3.14.2) and the tool gave its own stop, that it does not run on Windows yet and nothing was changed. python3 there is only the Store's alias (Python was not found, exit 9009). A stock Windows 11 with python.org's install manager is not seen.",
    "filed": "",
    "issue": 448,
    "moved_why": "",
@@ -3491,6 +3491,7 @@
    "test": "test_G9_24_the_plugin_list_shows_the_version",
    "owner": "maintainer",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Built and tested: the one-version test reads the four places; the release line's plugin.json is seen at the tag, not yet in a person's Claude Code.",
    "issue": 458,
    "moved_why": "",
    "moved_by_person": ""
@@ -3504,7 +3505,7 @@
    "ship_in": "0.1.3",
    "test": "test_G9_25_ci_has_a_python_3_14_leg_and_an_ubuntu_26_04_leg",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 26.04.1 virtual machine with its own python3 (3.14.4), our walk of 0.1.3 at f9bf268 on a private proof repository: git was not there; the README's git line typed as printed gave git 2.53.0, then the clone; look's gh line typed as printed gave apt's gh 2.46.0; the login reached it by standard input; look, setup, status and uninstall --all went to their ends. The start test said GitHub creates jobs here (1 job, queued) and that it ran on no machine; the road where GitHub makes no run (an account whose Actions are locked) was not seen. At the end the guest's gh login file was removed and read gone, with no gh logout. The two CI legs are row R258's.",
    "issue": 459,
    "moved_why": "",
    "moved_by_person": ""
@@ -3533,6 +3534,7 @@
    "test": "test_G8_34_the_readme_opens_by_saying_it_is_not_for_a_chat_gateway_agent",
    "owner": "maintainer",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. The sentence stands in the README's first 20 lines and its test reads it; no chat-gateway agent has been tried.",
    "issue": 463,
    "moved_why": "",
    "moved_by_person": ""
@@ -3547,6 +3549,7 @@
    "test": "test_G8_35_no_hook_of_ours_speaks_in_a_session_with_no_person_in_it",
    "owner": "maintainer",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Built and tested: no hook is released and the test finds none; nothing about a hook has been seen because there is none.",
    "issue": 464,
    "moved_why": "",
    "moved_by_person": ""
@@ -3602,7 +3605,7 @@
    "ship_in": "0.1.3",
    "test": "test_G1_31_a_late_start_test_run_is_found_at_the_next_look",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04.5 virtual machine, our walk of 0.1.3 at f9bf268 on a private proof repository: look named a run of an earlier start test (made 2026-12-06, completed, cancelled) with its need-you line and its command; on the maintainer's yes the command as printed, look --delete-start-test-runs, said deleted, read back gone; GitHub then answered 404 for that run and listed no start-test run, and the next look named none. Seen: the answer gone; still there and could not be read were not seen. On a stock Ubuntu 26.04.1 virtual machine after it, look named no late run.",
    "issue": 474,
    "moved_why": "",
    "moved_by_person": ""
@@ -3630,7 +3633,7 @@
    "ship_in": "0.1.3",
    "test": "test_G1_32_the_start_workflow_names_no_time_for_the_delete",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-10, on stock Ubuntu 24.04.5 and Ubuntu 26.04.1 virtual machines, our walks of 0.1.3 at f9bf268: each start test's commit as GitHub shows it carries the workflow file whose comment names no time for the delete (the branch is deleted when the test ends, and its run too if GitHub has made it by then).",
    "issue": 488,
    "moved_why": "",
    "moved_by_person": ""
@@ -3672,7 +3675,7 @@
    "ship_in": "0.1.3",
    "test": "test_G2_31_a_sudo_refusal_in_any_words_is_never_a_broken_promise",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 26.04.1 virtual machine, whose sudo is sudo-rs, our walk of 0.1.3 at f9bf268: doctor from an agent's shell, with no terminal and no admin ticket, said on its first line that admin rights are not open and no terminal can ask; each place only an admin can read (the runner home's mode, its runner folders, the credential files, the job hooks) was said as not read, none as not 600 or not root's, and doctor ended 0 with every promise read back as kept, of those that could be read. Its line on the runner's version named a password that was not typed: row R265.",
    "issue": 492,
    "moved_why": "",
    "moved_by_person": ""
@@ -3686,7 +3689,7 @@
    "ship_in": "0.1.3",
    "test":"test_G1_28_a_login_question_that_runs_out_of_time_is_said_as_that",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "seen on a stock Ubuntu 24.04.5 guest at f9bf268, 2026-12-10, steered: a stand-in made gh late; the words reached the person whole. A real gh that does not answer in time was not seen.",
    "filed": "",
    "issue": null,
    "moved_why": "",
