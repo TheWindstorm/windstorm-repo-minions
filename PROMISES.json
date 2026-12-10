@@ -3656,7 +3656,7 @@
   {
    "id": "R261",
    "seen": "2026-12-08 on a stock Ubuntu 24.04 virtual machine, the released tag v0.1.2: a look held still for 60 seconds (as a computer that sleeps mid-command holds it) made its read of the GitHub CLI's login (gh auth token) take longer than the tool's 20-second limit. The tool stopped with: the GitHub CLI (gh) could not be found or run with this PATH, so it could not be asked for its login; the real cause stood only in Python's own quoted words (timed out after 20 seconds). gh was there and had a login. The stop made nothing and the answer was rightly could not be read; only the cause it names is wrong: one answer is kept for not found, could not start and did not answer in time, and all three are worded as the first.",
-   "promise": "Every call of the GitHub CLI (gh), the login reads and every GitHub call through Gh.api alike, keeps three answers apart: gh did not answer within the tool's limit, gh could not be found with this PATH, and gh was found with this PATH but could not be started. The tool's Host keeps the same three apart for every program it runs. A late gh is said as that: the call, the limit in seconds, that nothing was changed (for a GitHub call that changes something: that whether GitHub did it was not read), and the one next step: run it again; if the computer slept or the network was slow, once it is awake. A late GitHub call is counted with the run's late calls, so no stop of that run says that running it again changes nothing. It is still could not be read, never not here and never none. A program other than gh read late as an answer is row R266. A test, red before the cure: four answers of gh's (late, run for real; not found, an interpreter that is not there, and not a program, as Python raises them) given to look, the tool's own command, each stop line read whole; and a GitHub call through Gh.api that runs out of its limit.",
+   "promise": "Every call of the GitHub CLI (gh), the login reads and every GitHub call through Gh.api alike, keeps three answers apart: gh did not answer within the tool's limit, gh could not be found with this PATH, and gh was found with this PATH but could not be started. The tool's Host keeps the same three apart for every program it runs. On a computer where no gh is found with this PATH, look's first check (G1.10) stops with its own line to install the GitHub CLI before any gh call, and that is what a person sees; the answer could not be found with this PATH guards the calls after that check, and the test makes it. A late gh is said as that: the call, the limit in seconds, that nothing was changed (for a GitHub call that changes something: that whether GitHub did it was not read), and the one next step: run it again; if the computer slept or the network was slow, once it is awake. A late GitHub call is counted with the run's late calls, so no stop of that run says that running it again changes nothing. It is still could not be read, never not here and never none. A program other than gh read late as an answer is row R266. A test, red before the cure: four answers of gh's (late, run for real; not found, an interpreter that is not there, and not a program, as Python raises them) given to look, the tool's own command, each stop line read whole; and a GitHub call through Gh.api that runs out of its limit.",
    "codon": "G7.24",
    "first_ship_in": "0.1.4",
    "ship_in": "0.1.4",
@@ -3833,6 +3833,21 @@
    "owner": "maintainer",
    "proven": "",
    "issue": 507,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R273",
+   "seen": "2026-12-10, read on a host with the tool's own Host at main ddafada, while a proof step for row R261 was written: on a PATH with a gh first whose first line names an interpreter that is not there and the real gh further down, which(\"gh\") names the first, so look's first check takes gh as installed, and the tool, which runs gh by its bare name, ran the other one (exit 0, its version line). The program checked and the program run can be two different files. Nothing is lost: a broken gh first on PATH is a planted world. Not seen on a machine. Its kind is FALSE (the maintainer's ruling, 2026-12-10).",
+   "promise": "The tool runs the gh its check found: every gh call runs the path which() names with this PATH, never the bare name, so the program checked and the program run are one; a gh found and not started is said as that (row R261), never passed over for another one further down PATH. A test, red before the cure, puts a gh that cannot be started first on PATH and a working one after it, and reads that look stops with found but could not be started and that no call ran the second.",
+   "codon": "G7.28",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A broken gh first on PATH is a planted world and nothing is lost; the cure is written in the promise: run the path which() found.",
+   "issue": 510,
    "moved_why": "",
    "moved_by_person": ""
   }
