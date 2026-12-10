@@ -1529,7 +1529,7 @@ class G2(unittest.TestCase):
                 host = linux_host(runs={("sudo", "-n", "true"): (1, M.Out("", text))})
                 rc, out = M.sudo(host, ["true"])
                 self.assertEqual(rc, 1)
-                self.assertEqual(hint in M.said(out), kind == "refused", M.said(out))
+                self.assertEqual(out.sudo_said, kind, M.said(out))
                 self.assertIn(text.strip(), M.said(out))
                 if kind == "unknown":
                     self.assertIn("in words this tool does not know", M.said(out))
@@ -1596,6 +1596,59 @@ class G2(unittest.TestCase):
                           "job hooks are root's", "open to others"):
                 self.assertFalse([x for x in lines if false in x], (false, lines))
             self.assertEqual(code, M.EXIT_OK, lines)
+
+    def test_G2_32_a_sudo_refusal_names_no_password_the_person_did_not_type(self):
+        # R265 (seen 2026-12-10 on a stock Ubuntu 26.04.1 guest at f9bf268, doctor from an agent's shell with no tty):
+        # the runner's version line sent the person back to "the terminal where you typed the password", when no
+        # password was typed and no terminal could ask. The note on a refused `sudo -n` names only what this command
+        # met. Each world and each wording is its own subtest, so a red run names every case.
+        typed = "where you typed the password"
+        words = ("sudo: a password is required\n", "sudo: interactive authentication is required\n")
+        # 1. doctor from an agent's shell: no terminal, no admin ticket (the 12-10 sighting).
+        for text in words:
+            host, sha = doctor_world()
+            host.tty = False
+            answer = host._answer
+
+            def no_sudo(argv, input=None, text=text):
+                if argv[:1] in (["sudo"], ("sudo",)):
+                    return 1, M.Out("", text)
+                return answer(argv, input)
+            host._answer = no_sudo
+            code, lines = run_doctor(host, sha)
+            with self.subTest(world="doctor, no terminal, no ticket", words=text.strip()):
+                self.assertFalse([x for x in lines if typed in x], lines)
+                version = [x for x in lines if x.startswith("warn could not read the runner's version")]
+                self.assertEqual(len(version), 1, lines)
+                self.assertIn("no terminal here can ask for it", version[0])
+                self.assertIn("run the same command again in your own terminal", version[0])
+                self.assertEqual(code, M.EXIT_OK, lines)
+        # 2. sudo() in a command that asked for no password, with a terminal: the person's own step is sudo -v.
+        for text in words:
+            with self.subTest(world="a terminal, no password asked by this command", words=text.strip()):
+                host = linux_host(runs={("sudo", "-n", "true"): (1, M.Out("", text))})
+                host.tty = True
+                rc, out = M.sudo(host, ["true"])
+                self.assertEqual((rc, out.sudo_said), (1, "refused"))
+                self.assertNotIn(typed, M.said(out))
+                self.assertIn("type sudo -v in this terminal", M.said(out))
+            with self.subTest(world="no terminal, no password asked by this command", words=text.strip()):
+                host = linux_host(runs={("sudo", "-n", "true"): (1, M.Out("", text))})
+                host.tty = False
+                rc, out = M.sudo(host, ["true"])
+                self.assertNotIn(typed, M.said(out))
+                self.assertIn("no terminal here can ask for it", M.said(out))
+        # 3. where this command did open admin rights (asked once, or found them open), G2.12's words stand.
+        for text in words:
+            with self.subTest(world="admin rights opened by this command, then refused", words=text.strip()):
+                host = linux_host(runs={("sudo", "-n", "true"): (1, M.Out("", text))})
+                was = M._ASKED.get("admin")
+                M._ASKED["admin"] = "open"
+                try:
+                    rc, out = M.sudo(host, ["true"])
+                finally:
+                    M._ASKED["admin"] = was
+                self.assertIn("run the same command again from the terminal " + typed, M.said(out))
 
     def test_G6_12_the_runner_says_the_skill_was_removed_and_the_way_off(self):
         # The family's rule 8 (2026-11-23): a runner is what the person set up, so it goes on after
@@ -8290,7 +8343,7 @@ class G6(unittest.TestCase):
             self.assertEqual(M.runner_user_state(host), ("there", "998"))
             self.assertEqual(M.pids_list_or_none(host), [])  # pgrep's exit 1: none
             rc, out = M.sudo(host, ["true"])
-            self.assertIn("sudo's permission ran out", M.said(out))  # sudo's refusal read as one
+            self.assertEqual(out.sudo_said, "refused", M.said(out))  # sudo's refusal read as one (R265: by its kind)
             host.run_in(["gh", "api", "x"], "{}")
             M.GitHub(host).api("GET", "repos/o/r")
             # THE LIMIT (rule 30 (ii)): the C language is on the call, never on the tool's own process

@@ -3719,6 +3719,20 @@
    "issue": 496,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R265",
+   "seen": "2026-12-10, on a stock Ubuntu 26.04.1 guest at f9bf268, doctor from an agent's shell with no tty: with no terminal and no admin ticket, doctor said so on its first line, and its line on the runner's version then said \"sudo's permission ran out or belongs to another terminal: run the same command again from the terminal where you typed the password\", when no password was typed in that run and no terminal could ask. A person who runs it again in the same shell gets the same line again. Read in the code at f9bf268: one place words every refused admin step (sudo), so every refused step of a command that asked for no password said it. Its kind is FALSE (the maintainer's ruling, 2026-12-10).",
+   "promise": "A next step names only what this run met, never an act the person did not do. After a refused sudo -n step, where the command opened admin rights (the password asked once, or found open), the words stand: the permission ran out or belongs to another terminal, run the same command again from the terminal where the password was typed. Where the command asked for no password: with no terminal, it says no terminal here can ask for it and to run the same command again in the person's own terminal; with a terminal, to type sudo -v there (the person's own step), then the same command again. No line of such a run says where you typed the password. A test, red before the cure: doctor with no terminal and no ticket in both of sudo's refusal wordings, sudo's own step with and without a terminal, and G2.12's words kept where admin rights were opened.",
+   "codon": "G2.32",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "test_G2_32_a_sudo_refusal_names_no_password_the_person_did_not_type",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

@@ -3342,7 +3342,7 @@ class UnlockedSave(RuntimeError):
 
 
 ASK_ROUNDS = 5  # a command whose lines change under the person this many times in a row stops, having changed nothing
-_ASKED = {"answers": {}, "last": None, "quiet": None}
+_ASKED = {"answers": {}, "last": None, "quiet": None, "admin": None}  # R265: "open", "no terminal" or None
 
 
 class Quiet:
@@ -3434,7 +3434,7 @@ def record_guard(fn=None, *, read: bool = True):
         host = kw["host"] = kw.get("host") or Host()
         real = kw.get("out") or sys.stdout
         _GUARD["depth"] += 1
-        _ASKED.update(answers={}, last=None, quiet=None)
+        _ASKED.update(answers={}, last=None, quiet=None, admin=None)
         since = journal_size(host) if fn.__name__ != "watch" else None  # R208 (o, 3): what this hold made skipped
         if fn.__name__ == "watch" and read and not os.path.lexists(state_path(host)):
             _GUARD["depth"] -= 1
@@ -3472,7 +3472,7 @@ def record_guard(fn=None, *, read: bool = True):
             if _ASKED["quiet"] is not None:
                 _ASKED["quiet"].settle(keep=True, head="warn after your answer this command read this tool's record "
                                        "afresh and did not come back to the same question: what it did is below")
-            _ASKED.update(answers={}, last=None, quiet=None)
+            _ASKED.update(answers={}, last=None, quiet=None, admin=None)
             _GUARD["depth"] -= 1
             lock_free()
             if since is not None:
@@ -3851,6 +3851,22 @@ def sudo_answer(rc: int, out: str) -> str:
     return "unknown" if lines and all(x.startswith(("sudo:", "sudo-rs:")) for x in lines) else ""
 
 
+def refused_next(host: Host) -> str:
+    """R265: the next step after a refused `sudo -n` names only what this command met. Where it opened admin rights
+    (the password asked once, or found open), G2.12's words: the permission ran out or belongs to another terminal.
+    Where it asked for none, never a password the person did not type: with no terminal, the person's own terminal;
+    with one, sudo -v there, the person's own step."""
+    again = "(what was done is read back, never done twice)"
+    if _ASKED.get("admin") == "open":
+        return ("sudo's permission ran out or belongs to another terminal: run the same command again from the terminal "
+                f"where you typed the password {again}")
+    if _ASKED.get("admin") == "no terminal" or not host.isatty():
+        return ("sudo needs the admin password for this step, and no terminal here can ask for it: run the same command "
+                f"again in your own terminal, where sudo can ask for it {again}")
+    return ("sudo needs the admin password for this step, and this command asked for none: type sudo -v in this "
+            f"terminal (sudo asks for the password; that step is yours), then run the same command again {again}")
+
+
 def sudo(host: Host, argv: list[str], input: str | None = None, timeout: int = 600) -> tuple[int, str]:
     """An admin step: always `sudo -n` (the password was asked once, before the first step). The answer carries
     `sudo_said`, sudo_answer's word for it (R262), read where a refusal must not read as a verdict."""
@@ -3858,9 +3874,7 @@ def sudo(host: Host, argv: list[str], input: str | None = None, timeout: int = 6
     rc, out = host.run_in(full, input, timeout) if input is not None else host.run(full, timeout)
     kind = sudo_answer(rc, out)
     if kind == "refused":  # G2.12: sudo's refusal, on its standard error (R168), in either wording (R262)
-        out = Out(str(out), getattr(out, "err", "").rstrip("\n") + (
-            "\nsudo's permission ran out or belongs to another terminal: run the same command again from the terminal "
-            "where you typed the password (what was done is read back, never done twice)"))
+        out = Out(str(out), getattr(out, "err", "").rstrip("\n") + "\n" + refused_next(host))
     elif kind == "unknown":  # R262: words of sudo's not known here: they stand as sudo gave them, and no cause is said
         out = Out(str(out), getattr(out, "err", "").rstrip("\n") + (
             "\nsudo answered in words this tool does not know (above): whether it ran this step, and what the step "
@@ -3945,6 +3959,7 @@ def ask_admin_once(host: Host, rep: Report, interactive: bool, cmd: str = "setup
     asked = ("sudo", cmd) in _ASKED["answers"]  # R208 (k): typed in an earlier round of this same command
     if not asked and host.run(["sudo", "-n", "true"])[0] == 0:
         rep.ok("admin rights ready (sudo did not need to ask now)")
+        _ASKED["admin"] = "open"  # R265
         return True
     if interactive:
         rep.need("type this computer's admin password once, where sudo asks for it below (this step is yours)",
@@ -3952,6 +3967,7 @@ def ask_admin_once(host: Host, rep: Report, interactive: bool, cmd: str = "setup
         took = outside_hold(("sudo", cmd), host.sudo_validate) == 0
         if took and host.run(["sudo", "-n", "true"])[0] == 0:
             rep.ok("admin rights ready (asked once)")
+            _ASKED["admin"] = "open"  # R265
             return True
         if took:  # R155: the password was right; this computer keeps no admin ticket between steps (timestamp_timeout=0)
             rep.stop("sudo took the password, but this computer does not keep admin rights open between one step and "
@@ -8924,6 +8940,7 @@ def doctor(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
             return rep.code()
     else:
         admin = False
+        _ASKED["admin"] = "no terminal"  # R265: a refused step's next step names no password typed
         rep.warn("admin rights are not open here and no terminal can ask: what only an admin can read is said as "
                  "not read below; run doctor in your own terminal to read it all")
     broken: list[str] = []
