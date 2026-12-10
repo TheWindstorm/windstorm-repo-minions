@@ -8268,6 +8268,179 @@ class G6(unittest.TestCase):
                 self.assertIn("Your way out: make gh reachable",
                               M.blind_words("o/r", {"passes": 1, "since": "now", "why": g.why}, 300))
 
+    def test_G7_26_a_late_program_is_never_read_as_its_answer(self):
+        # R266 (read in the code at c1c779f, 2026-12-10; the maintainer's split under "an error is never an absence"): a
+        # program that does not answer in time comes back from Host as exit 127 with Python's own timed-out words,
+        # marked (Out.timed_out). Each place below read that as the program's answer and acted on it, said something
+        # gone, or sent the person the wrong way. Here each place's program alone is late (as the tool's own ran_out
+        # marks it), in the command that reaches it: the place is reached, the run says a program did not answer in
+        # time, and no line states the fact that place would have read. Two places keep state: a cut job is kept
+        # unjudged, and named at a later run that reads the computer's record; the watch keeps the offline time.
+        self.addCleanup(M.RAN_OUT.clear)
+        late_words = "did not answer in time"
+        unit = UNIT
+        hit = []
+
+        def late_at(host, prefix):
+            orig = host._answer
+
+            def answer(argv, input=None):
+                if tuple(argv[:len(prefix)]) == prefix:
+                    hit.append(tuple(argv))
+                    return 127, M.ran_out(subprocess.TimeoutExpired(list(argv), 20), 20)
+                return orig(argv, input)
+            host._answer = answer
+
+        commands = {name: (make, run) for name, make, run in every_command()}
+        look_ = lambda h, g, out: M.look(REPO, False, host=h, gh=g, out=out)
+        recent = lambda: StandIn(load("look-recent-runs.jsonl"))
+        commands["look, sudo with no password"] = (lambda: (linux_host(), recent()), look_)  # in no admin group
+        commands["look on macOS"] = (lambda: (linux_host(
+            system="Darwin", groups=("staff", "admin"), which=("gh", *M.DARWIN_ONLY),
+            runs={("netstat",): (0, "tcp4 0 0 *.22 *.* LISTEN\n"), ("launchctl", "list"): (0, "PID\tStatus\tLabel\n")}),
+            recent()), look_)
+        commands["drain --stop"] = (commands["drain"][0], lambda h, g, out: M.drain(REPO, stop=True, host=h, gh=g,
+                                                                                  out=out, wait_s=0, poll_s=0))
+        keyring = (0, "github.com\n  ✓ Logged in to github.com account example-person (keyring)\n"
+                      "  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n")
+        commands["look, a login in the keyring"] = (
+            lambda: (linux_host(runs={("gh", "auth", "token"): (1, "no oauth token found for github.com\n"),
+                                      ("own", "gh", "auth", "status"): keyring}), recent()), look_)
+        commands["look, docker here"] = (
+            lambda: (linux_host(which=("gh", "sudo", "systemctl", "docker"),
+                                runs={("docker", "ps"): (0, "shop-db\nshop-web\n")}), recent()), look_)
+        def limits_world():  # as G7.11: systemd answers the slice as it was written
+            host, sha = doctor_world()
+
+            def show(argv, _):
+                text = [i for a, i in host.fed if a[:3] == ("sudo", "-n", "tee") and a[3].endswith(M.SLICE)][-1]
+                sl = dict(x.split("=", 1) for x in text.splitlines() if "=" in x)
+                return 0, (f"CPUQuotaPerSecUSec={int(sl['CPUQuota'].rstrip('%')) // 100}s\nMemoryHigh="
+                           f"{sl['MemoryHigh']}\nMemoryMax={sl['MemoryMax']}\n"
+                           f"MemorySwapMax={sl.get('MemorySwapMax', 'infinity')}\n")
+            host.runs[("systemctl", "show", M.SLICE)] = show
+            return host, setup_gh(sha)
+        commands["setup --limits"] = (limits_world,
+                                      lambda h, g, out: M.setup(REPO, host=h, gh=g, out=out, limits=(2, 50)))
+        show_unit = ("systemctl", "show", unit, "-p", "Slice")
+        show_slice = ("systemctl", "show", M.SLICE, "-p", "CPUQuotaPerSecUSec")
+        creds = ("sudo", "-n", "-u", M.RUNNER_USER, "--", "stat", "-c", "%a %U %n")
+        hooks = ("sudo", "-n", "stat", "-c", "%a %U")
+        timer = ("systemctl", "is-active", f"{M.WATCH_UNIT}.timer")
+        places = [  # (where, its program, the commands that reach it, what a late read must never make it say)
+            ("check_admin", ("sudo", "-n", "true"), ["look, sudo with no password"], ["cannot become admin"]),
+            ("ask_admin_once", ("sudo", "-n", "true"), ["setup", "drain --stop", "uninstall"],
+             ["timestamp_timeout", "cannot become admin", "does not keep admin rights open"]),
+            ("ensure_runner_user, its groups", ("id", "-nG", M.RUNNER_USER), ["setup"], ["is in other groups"]),
+            ("ensure_runner_user, its home", ("sudo", "-n", "stat", "-c", "%a", f"/home/{M.RUNNER_USER}"), ["setup"],
+             ["not closed to others"]),
+            ("unpack_from_roots_copy, install", ("sudo", "-n", "install", "-o", "root", "-g", "root", "-m", "0644"),
+             ["setup"], ["checked checksum", "open an issue"]),
+            ("unpack_from_roots_copy, sha256sum", ("sudo", "-n", "sha256sum"), ["setup"],
+             ["checked checksum", "open an issue"]),
+            ("lock_credentials", creds, ["setup"], ["not its own only"]),
+            ("change_limits", show_slice, ["setup --limits"], ["not in force"]),
+            ("install_service", show_unit, ["setup"], ["is not as written"]),
+            ("install_hooks, the group", ("id", "-gn"), ["setup"], []),
+            ("install_hooks, the hooks", hooks, ["setup"], ["not root's"]),
+            ("install_watch", timer, ["setup"], ["timer is not active"]),
+            ("computer_record, the service's times", ("systemctl", "show", unit, "-p", "ActiveEnterTimestamp"),
+             ["status"], []),
+            ("computer_record, the sleeps", ("journalctl", "-u", "systemd-suspend.service"), ["status"], []),
+            ("computer_record, the service's journal", ("journalctl", "-u", unit), ["status"], []),
+            ("remove_runner_user", ("sudo", "-n", "crontab", "-l"), ["uninstall --all"], ["could not be removed"]),
+            ("what_lives_here, netstat", ("netstat",), ["look on macOS"], ["no port open"]),
+            ("what_lives_here, launchctl", ("launchctl", "list"), ["look on macOS"], []),
+            ("census", ("systemctl", "list-units", "--all", "--plain", "--no-legend", "actions.runner.*"),
+             ["uninstall", "uninstall --all"], ["runner services: none"]),
+            ("login_step", ("gh", "auth", "login", "--hostname", "github.com", "--help"),
+             ["look, a login in the keyring"], []),
+            ("doctor, admin rights", ("sudo", "-n", "true"), ["doctor"],
+             ["run doctor in your own terminal", "of those that could be read"]),
+            ("doctor, the watch's timer", timer, ["doctor"], ["setup again puts it back", "not kept"]),
+            ("doctor, the credential files", creds, ["doctor"], ["not 600"]),
+            ("doctor, the service", show_unit, ["doctor"], ["not as written"]),
+            ("doctor, the limits", show_slice, ["doctor"], ["not those set up"]),
+            ("doctor, the hooks", hooks, ["doctor"], ["not root's"]),
+            ("doctor, the service's state", ("systemctl", "is-active", unit), ["doctor"],
+             ["as a drain leaves it", "not kept"]),
+            ("what_lives_here, containers", ("docker", "ps"), ["look, docker here"], ["from this account"]),
+        ]
+        true_when_answered = {"runner services: none"}  # the census's worlds have none left, and say so
+        for where, prefix, names, never in places:
+            for name in names:
+                with self.subTest(place=where, command=name):
+                    make, run = commands[name]
+                    M.RAN_OUT.clear()
+                    host, gh = make()
+                    out = Out()
+                    run(host, gh, out)
+                    said_ok = out.getvalue()
+                    for w in never:  # the test's own check: the words are not this world's when all answers come
+                        if w not in true_when_answered:
+                            self.assertNotIn(w, said_ok, f"{w!r} is said with no program late: not this place's words")
+                        else:  # here they are the true answer when the program answers: said only then
+                            self.assertIn(w, said_ok)
+                    M.RAN_OUT.clear()
+                    host, gh = make()
+                    del hit[:]
+                    late_at(host, prefix)
+                    out = Out()
+                    run(host, gh, out)
+                    said = out.getvalue()
+                    self.assertTrue(hit, f"{where} was not reached in {name}")
+                    self.assertIn(late_words, said)
+                    for w in never:
+                        self.assertNotIn(w, said)
+                    if name == "setup":  # a runner service setup started is recorded and watched
+                        started = [a for a in host.ran if a[:3] == ("sudo", "-n", "systemctl")
+                                   and set(a) & {"start", "enable"} and unit in a]
+                        if started:
+                            mine = (M.load_state(host).get("runners") or {}).get(REPO)
+                            self.assertTrue(mine, f"{where}: the service was started and is not recorded")
+                            self.assertTrue(M.load_state(host).get("watch"), f"{where}: not watched")
+        # A job cut by a stop of the runner's service or a sleep, read while the computer's record that shows it is
+        # late: kept unjudged, and named at a later run that reads it.
+        t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
+        start = f"start {t0} 555 1 0 check\n"
+        cut = {"conclusion": "failure", "steps": G5.CUT_STEPS}
+        show = ("systemctl", "show", unit, "-p", "ActiveEnterTimestamp")
+        sleeps = ("journalctl", "-u", "systemd-suspend.service")
+        journal = ("journalctl", "-u", unit)
+        for prefix, records, runs, cause in (
+                (show, start, {show: (0, "ActiveEnterTimestamp=@%d\nInactiveEnterTimestamp=@%d\n" % (t0 + 30, t0 + 20))},
+                 "a stop of this computer's runner service"),
+                (journal, start, {show: (0, "ActiveEnterTimestamp=@%d\nInactiveEnterTimestamp=@%d\n" % (t0 + 9000, t0 + 8990)),
+                                  journal: (0, "%d.1 box-1 systemd[1]: Stopping actions.runner...\n" % (t0 + 20))},
+                 "a stop of this computer's runner service"),
+                (sleeps, start + f"end {t0 + 900} 555 1 0 check\n",
+                 {sleeps: (0, "%d.5 box-1 systemd-sleep[9]: Entering sleep state 'suspend'...\n" % (t0 + 40))},
+                 "this computer going to sleep")):
+            with self.subTest(place="a cut job, judged later", late=prefix[:3]):
+                M.RAN_OUT.clear()
+                host, gh, _ = G5._named(None, records, cut, runs, notes=[M.CANCELED])
+                answer = host._answer
+                late_at(host, prefix)
+                lines = run_cmd(M.status, REPO, host=host, gh=gh)[1]
+                self.assertTrue(hit, lines)
+                self.assertFalse([x for x in lines if x.startswith("warn job 'check'")], lines)
+                self.assertFalse([k for k, v in (M.load_state(host)["runners"][REPO].get("settled_jobs") or {}).items()
+                                  if not v.get("verdict")], "judged with no verdict while the computer's record was late")
+                host._answer = answer
+                M.RAN_OUT.clear()
+                lines = run_cmd(M.status, REPO, host=host, gh=gh)[1]
+                self.assertTrue(any(f"was cut by {cause}" in x for x in lines), lines)
+        # The watch keeps since when GitHub has shown the runner offline when the service's state is late.
+        with self.subTest(place="offline_while_running keeps the offline time"):
+            M.RAN_OUT.clear()
+            host, clock = g5_host()
+            run_cmd(M.watch, host=host, gh=StatusGH(status="offline"))
+            self.assertEqual(M.load_state(host)["runners"][REPO]["offline_since"], "2026-11-22T23:00:00Z")
+            late_at(host, ("systemctl", "is-active", unit))
+            clock.sleep(240)
+            run_cmd(M.watch, host=host, gh=StatusGH(status="offline"))
+            self.assertEqual(M.load_state(host)["runners"][REPO].get("offline_since"), "2026-11-22T23:00:00Z")
+
     def test_G7_19_every_stop_of_setups_first_steps_taken_as_printed_twice_does_not_come_back(self):
         # R174: the same for setup's first steps: the look, the runner user, its home, the Enter and the admin password.
         home = f"/home/{M.RUNNER_USER}"
