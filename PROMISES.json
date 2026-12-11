@@ -3860,7 +3860,7 @@
    "ship_in": "0.1.4",
    "test": "test_G1_34_a_stop_says_what_this_run_wrote",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-11 (UTC), on a stock Ubuntu 24.04.5 guest (Python 3.12.3, gh 2.45.0 from apt), the person's clone of release-0.1.4 at 9dee065, a private proof repository. A plain look first made this tool's record, its look entry for the repository not marked stopped. Then, steered by a PATH shim in front of gh that held its login read (gh auth token) past the tool's 20-second limit, the same look stopped saying gh did not answer in time, that this tool made nothing on GitHub, and nothing on this computer but this tool's own record, which is to keep that this look stopped, so setup asks for a new look; exit 2; the login read was gh's only call; no line said the record now keeps that this look stopped. After it the record had changed and its look entry was marked stopped. The other clause (the record now keeps where gh saves its login) and a real gh that does not answer in time were not seen.",
    "issue": 512,
    "moved_why": "",
    "moved_by_person": ""
