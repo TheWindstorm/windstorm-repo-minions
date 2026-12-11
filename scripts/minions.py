@@ -1306,6 +1306,13 @@ def login_read(host: Host) -> tuple[str, str | None, str]:
 
 
 NO_LOGIN = "could not read your GitHub login"
+
+
+def login_refused(why: str) -> bool:
+    """R276: the watch's one reading of whether a reason is a refused or missing login: gh's own words for none, or
+    GitHub's refusal, which this tool always says as "HTTP 401" (in parentheses, or "GitHub answered HTTP 401"); never
+    a bare 401, which a path in the reason (gh's folder, a user's name) can hold."""
+    return NO_LOGIN in why or "auth login" in why or "HTTP 401" in why
 LATE = "gh did not answer in time"  # R254: login_kept's words for a call that ran out of the tool's time limit
 
 
@@ -2552,11 +2559,13 @@ def judge_job(job: dict, system: str) -> tuple[str, str]:
     if job["container"] or job["services"]:
         needs.append("needs containers, which the runner's user cannot start by default")
     hosted_os = [HOSTED[k] for k in HOSTED for x in labels if x.startswith(k + "-") or x == k + "-latest"]
+    # R279: the GitHub-hosted labels that made the judgement are named, never another of the job's labels
+    hosted = ", ".join(x for x in ro if any(x.lower().startswith(k + "-") or x.lower() == k + "-latest" for k in HOSTED))
     if hosted_os:
         if hosted_os[0] != system:
-            return "stay", f"asks for GitHub's {ro[0]}; this computer is {system}, so it stays on GitHub"
+            return "stay", f"asks for GitHub's {hosted}; this computer is {system}, so it stays on GitHub"
         kind = "warn" if job["sudo"] or job["container"] or job["services"] else "ok"
-        return kind, f"on GitHub's {ro[0]} now; can move here" + ("; " + "; ".join(needs) if needs else "")
+        return kind, f"on GitHub's {hosted} now; can move here" + ("; " + "; ".join(needs) if needs else "")
     return "warn", f"{NOT_OURS} ({', '.join(ro)})"
 
 
@@ -7169,7 +7178,7 @@ def watch(host: Host | None = None, gh: GitHub | None = None, out=None) -> int:
     if blind:  # G5.15: counted, kept with its reason, and said: a blind pass ends `failed`, never in silence
         w["blind"] = {rp: {"why": why, "passes": (old.get(rp) or {}).get("passes", 0) + 1,
                            "since": (old.get(rp) or {}).get("since") or stamp(host.now())} for rp, why in blind.items()}
-        if any(NO_LOGIN in why or "auth login" in why or "401" in why for why in blind.values()):
+        if any(login_refused(why) for why in blind.values()):  # R276
             step = login_step(host)  # R160: as this gh can take it
             for b in w["blind"].values():
                 b["step"] = step
@@ -7204,7 +7213,7 @@ def blind_words(repo: str, b: dict, every_s: int) -> str:
             "reads again by itself")
     way = ("nothing to do now: it comes back by itself at the time named; if it is spent again, something else logged "
            "in as this account uses it up" if "API limit" in b["why"] else
-           step if NO_LOGIN in b["why"] or "auth login" in b["why"] or "401" in b["why"] else  # R160
+           step if login_refused(b["why"]) else  # R160, R276
            "check the repository's name and this login's access to it on GitHub; the next pass reads again by itself"
            if "HTTP 404" in b["why"] else
            "the reason is GitHub's answer named here; the next pass reads again by itself"
@@ -7932,10 +7941,12 @@ def plan_job(path: str, triggers: dict, job: dict, system: str, machine: str, ou
             return "left", words, None
         return "left", words.replace("; can move here", ""), None
     labels = [x.lower() for x in ro]
-    if any("gpu" in x for x in labels):
-        return "left", f"asks for a GPU ({ro[0]})", None
-    if any(re.search(r"-arm(64)?\b", x) for x in labels) and ARCH.get(machine, machine) != "arm64":
-        return "left", f"asks for an ARM machine ({ro[0]}); this computer is {machine}", None
+    gpu = [x for x in ro if "gpu" in x.lower()]  # R278: the labels that ask for it are named; which ones do is R277's
+    if gpu:
+        return "left", f"asks for a GPU ({', '.join(gpu)})", None
+    arm = [x for x in ro if re.search(r"-arm(64)?\b", x.lower())]  # R279: the ARM labels are named
+    if arm and ARCH.get(machine, machine) != "arm64":
+        return "left", f"asks for an ARM machine ({', '.join(arm)}); this computer is {machine}", None
     publish = []
     if triggers.get("tag_push"):
         publish.append("its workflow starts on a pushed tag")
@@ -7955,7 +7966,8 @@ def plan_job(path: str, triggers: dict, job: dict, system: str, machine: str, ou
         need = size_label({"cores": cores, "mem": 10 ** 15})
         have = next((x for x in our_labels if x != "minions"), "minions-small")
         if size_rank(have) < size_rank(need):
-            return "left", f"asks for {cores} cores ({ro[0]}); this computer's runner is {have}", None
+            cl = next(x for x in ro if re.search(r"(\d+)[-_]?cores?\b", x.lower()))  # R279: the label cores_asked read
+            return "left", f"asks for {cores} cores ({cl}); this computer's runner is {have}", None
         if need != "minions-small":
             new.append(need)
     assert "self-hosted" not in new
