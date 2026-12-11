@@ -2,7 +2,7 @@
 
 ## 0.1.4 (2026-12-11)
 
-Each line says what the tool read and what this run wrote, and no more. Seven rows due in this version; how each was
+Each line says what the tool read and what this run wrote, and no more. Ten rows due in this version; how each was
 seen is in its row in `PROMISES.json`.
 
 - look's count of runner services here counts the unit files too, so a runner service that is not loaded is counted
@@ -17,6 +17,13 @@ seen is in its row in `PROMISES.json`.
 - A stop that says nothing was made, changed or touched here names what this run did write on this computer: this
   tool's own record, which now keeps where gh saves its login, or which is to keep that this look stopped, so setup
   asks for a new look (row R274).
+- The watch told you to log in again whenever the letters 401 appeared anywhere in its reason, even when they were
+  only part of the folder where gh is kept. Now it says so only when GitHub refused the login (HTTP 401) (row R276).
+- A job left because it asks for a GPU named the job's first label: a job on `[ubuntu-latest, gpu]` said it asks for
+  a GPU (ubuntu-latest). Now it names the labels that ask for one: (gpu) (row R278).
+- The lines for an ARM machine, a number of cores, a job that stays on GitHub and a job now on GitHub's own runner
+  also named the job's first label. Now every line that leaves, keeps or judges a job names the labels that made
+  that judgement: a job on `[ubuntu-latest, linux-arm64]` says it asks for an ARM machine (linux-arm64) (row R279).
 - The test gate runs on Apple's own Python 3.9.6 with nothing written under the person's home (row R263). One job of
   this repository's CI runs on GitHub's macOS 15 image with Apple's own python3 (row R268), and the gate's tests of
   its release step pass on a Mac's own bash (row R269).
