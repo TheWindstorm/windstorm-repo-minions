@@ -2595,13 +2595,13 @@
    "promise": "A row may carry proof_owed: what is still to be seen on a real machine (absent, empty or only spaces: nothing owed). One function decides that a row is proven: its proven line is not empty and its proof_owed holds nothing; words in the proven line never decide it. The gate after a release and the gate before a tag for a row that leans on the stand-in both call it, and their message names what is owed. Its test reads the file's own rows (every row that owes is refused, read as a version after all of them), then rows it makes: owed with a proven line (refused, the message carries what is owed), owed with none (refused), no field but \"not proven yet\" in the line (passes), an empty field, a field of spaces, a row that ships in the version itself (not looked at). Seen red first on a real row that owes.",
    "codon": "G9.2",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.5",
    "test": "",
    "owner": "maintainer",
    "proven": "",
-   "filed": "By the maintainer's word, 2026-11-27: waits for a real report. A stricter form, not built: one field for proof still owed, read by one function.",
+   "filed": "",
    "issue": 370,
-   "moved_why": "",
+   "moved_why": "unfiled by the maintainer's ruling of 2026-12-11: row R101 owes part, and no gate read the field",
    "moved_by_person": ""
   },
   {
