@@ -3864,6 +3864,21 @@
    "issue": 512,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R275",
+   "seen": "2026-12-10, read in the code at 3fe7875, not seen on a machine: when look's last write of this tool's record fails (a full disk, a folder made read-only), look prints one line after its stop or its last line, \"could not write this look down in FOLDER: ERROR; setup will ask for a new look\", which no test reads, and two of its words are untrue in some worlds. Where the record already holds a look of this repository under an hour old with no stop, that entry stays and setup takes it: setup does not ask for a new look. The record is written before its copy: where only the copy's write fails, the record did keep this look, while the line says it was not written down. Every road into it needs the record's write to fail. Its kind, if seen, is FALSE (the maintainer's ruling, 2026-12-10).",
+   "promise": "Where look's write of this tool's record fails, its line says this look was not written down, and what setup will do now, read from the record as it stands: it asks for a new look, or it would take the older look of this repository from N minutes ago, with no stop. Where the record was written and only its copy's write failed, the line names the copy and says the record keeps this look. A test, red before the cure, fails the write at the record and at the copy only, each in a world with an older look under an hour old and one without, and reads the stop and the line whole.",
+   "codon": "G1.35",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Every road into it needs this tool's record write to fail (a full disk, a folder made read-only); the cure is written in the promise.",
+   "issue": 514,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
