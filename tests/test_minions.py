@@ -3269,6 +3269,63 @@ class G3(unittest.TestCase):
         self.assertIn("nothing was changed", lines[-1])
         self.assertEqual(gh2.writes, [])
 
+    def test_G3_15_a_job_left_for_a_gpu_names_the_labels_that_ask_for_it(self):
+        # R278 (read in the code and run through plan_job as look runs it, 2026-12-11, not seen on a machine; the
+        # maintainer's ruling: FALSE, due 0.1.4): a job left for a GPU was named by its first label, so
+        # [ubuntu-latest, gpu] said "asks for a GPU (ubuntu-latest)". Which labels ask for a GPU is row R277's question
+        # (filed): every label here is gpu or has gpu as a word of its own, so this test holds under either answer. The
+        # jobs are read from a workflow's text by the tool's own reader, and judged by look's own line and by move's
+        # own plan, which say the same words (G1.15).
+        text = ("name: ci\non: push\njobs:\n"
+                "  a:\n    runs-on: [ubuntu-latest, gpu]\n    steps:\n      - run: make\n"
+                "  b:\n    runs-on: [ubuntu-24.04, linux-gpu]\n    steps:\n      - run: make\n"
+                "  c:\n    runs-on: [ubuntu-latest, gpu, nvidia-gpu]\n    steps:\n      - run: make\n"
+                "  d:\n    runs-on: [gpu, ubuntu-latest]\n    steps:\n      - run: make\n"
+                "  e:\n    runs-on: [self-hosted, gpu]\n    steps:\n      - run: make\n")
+        jobs = {j["id"]: j for j in M.read_workflow(text)}
+        triggers = M.read_triggers(text)
+        survey_ = {"system": "Linux", "machine": "x86_64"}
+        path = ".github/workflows/ci.yml"
+        for job, words in (("a", "asks for a GPU (gpu)"), ("b", "asks for a GPU (linux-gpu)"),
+                           ("c", "asks for a GPU (gpu, nvidia-gpu)"), ("d", "asks for a GPU (gpu)"),
+                           ("e", "asks for a runner that is not ours (self-hosted, gpu)")):
+            with self.subTest(job=job, runs_on=jobs[job]["runs_on"]):
+                self.assertEqual(M.look_job_line(path, triggers, jobs[job], survey_, REPO), ("warn", words))
+                self.assertEqual(M.plan_job(path, triggers, jobs[job], "Linux", "x86_64", M.runner_labels(survey_),
+                                            set())[:2], ("left", words))
+
+    def test_G3_16_every_line_that_leaves_a_job_names_the_labels_that_made_it(self):
+        # R279 (read in the code and run as look runs it, 2026-12-11, not seen on a machine; the maintainer's ruling:
+        # FALSE, due 0.1.4, riding with R278, the same wrong-label line): the ARM, cores and GitHub-hosted lines named
+        # the job's first label, not the one that made the line, so [ubuntu-latest, linux-arm64] said "asks for an ARM
+        # machine (ubuntu-latest)". Each job is read from a workflow's text by the tool's own reader and judged by look's
+        # line and move's plan (G1.15); forms whose matching label comes first pass before and after.
+        survey_ = {"system": "Linux", "machine": "x86_64", "cores": 4, "mem": 16 * 1024 ** 3}
+        have = M.runner_labels(survey_)[1]
+        sudo = "on GitHub's ubuntu-latest now; uses sudo, and the runner's user has no admin rights"
+        for ro, run, words in (
+                ("ubuntu-latest, linux-arm64", "make", "asks for an ARM machine (linux-arm64); this computer is x86_64"),
+                ("ubuntu-latest, linux-arm, linux-arm64", "make",
+                 "asks for an ARM machine (linux-arm, linux-arm64); this computer is x86_64"),
+                ("ubuntu-24.04-arm", "make", "asks for an ARM machine (ubuntu-24.04-arm); this computer is x86_64"),
+                ("ubuntu-latest, 32-cores", "make", f"asks for 32 cores (32-cores); this computer's runner is {have}"),
+                ("ubuntu-latest-32-cores", "make",
+                 f"asks for 32 cores (ubuntu-latest-32-cores); this computer's runner is {have}"),
+                ("large, macos-latest", "make",
+                 "asks for GitHub's macos-latest; this computer is Linux, so it stays on GitHub"),
+                ("macos-latest, large", "make",
+                 "asks for GitHub's macos-latest; this computer is Linux, so it stays on GitHub"),
+                ("large, ubuntu-latest", "sudo make install", sudo),
+                ("ubuntu-latest, large", "sudo make install", sudo)):
+            text = f"name: ci\non: push\njobs:\n  j:\n    runs-on: [{ro}]\n    steps:\n      - run: {run}\n"
+            (job,) = M.read_workflow(text)
+            triggers = M.read_triggers(text)
+            with self.subTest(runs_on=ro, run=run):
+                self.assertEqual(M.look_job_line(".github/workflows/ci.yml", triggers, job, survey_, REPO),
+                                 ("warn", words))
+                self.assertEqual(M.plan_job(".github/workflows/ci.yml", triggers, job, "Linux", "x86_64",
+                                            M.runner_labels(survey_), set())[:2], ("left", words))
+
     def test_G3_3_publishing_jobs_are_never_moved_silently(self):
         host, gh = move_host(), MoveGH(self.FILES)
         run_move(gh, host)
@@ -8621,6 +8678,65 @@ class G6(unittest.TestCase):
             clock.sleep(240)
             run_cmd(M.watch, host=host, gh=StatusGH(status="offline"))
             self.assertEqual(M.load_state(host)["runners"][REPO].get("offline_since"), "2026-11-22T23:00:00Z")
+
+    def test_G7_29_a_401_in_the_path_of_gh_is_never_read_as_a_refused_login(self):
+        # R276 (seen 2026-12-11 in this repository's CI, not on a person's computer: main's run 48736526619, job
+        # test (3.13)): G7.24's stand-in gh sat in a temporary folder whose random name held "401", and the watch's
+        # line told the person to log in to GitHub again where gh could not be started. The watch read "401" anywhere
+        # in its reason as GitHub refusing the login. Here the folders' names are fixed and hold 401; the reasons are
+        # the tool's own, from GitHub.api given Python's own exceptions (as G7.24 gives them), and from login_read and
+        # the watch's words for an answer of HTTP 401, which still get the login step.
+        home = tempfile.mkdtemp(dir=TMP)
+        missing = os.path.join(tempfile.mkdtemp(dir=TMP), "dev401")
+        broken = os.path.join(tempfile.mkdtemp(dir=TMP), "build401")
+        os.mkdir(missing)
+        os.mkdir(broken)
+        with open(os.path.join(broken, "gh"), "wb") as f:
+            f.write(b"\x00\x01\x02\x03 not a program\n")
+        os.chmod(os.path.join(broken, "gh"), 0o755)
+
+        class Here(M.Host):
+            def __init__(self, path, answer=""):
+                self.path, self.answer, self.gh_place = path, answer, os.path.join(home, "gh")
+
+            def environ(self):
+                return {"PATH": self.path, "HOME": home, "LANG": "C"}
+
+            def home(self):
+                return home
+
+            def run(self, argv, timeout=20):
+                return 0, self.answer
+
+        for kind, path, e, words in (
+                ("not found", missing, FileNotFoundError(2, "No such file or directory", "gh"),
+                 f"the GitHub CLI (gh) could not be found with this PATH: {missing}"),
+                ("not started", broken, OSError(8, "Exec format error", "gh"),
+                 f"the GitHub CLI (gh) was found with this PATH ({os.path.join(broken, 'gh')}) but could not be "
+                 "started")):
+            with self.subTest(kind=f"gh {kind}, from a folder whose name holds 401"):
+                g = M.GitHub(Here(path))
+                g._gate = ""
+                with mock.patch.object(M.subprocess, "run", side_effect=e):
+                    status, data = g.api("GET", "repos/o/r")
+                self.assertEqual(status, 0)
+                self.assertTrue(g.why.startswith(words), (g.why, words))
+                self.assertIn("401", g.why)
+                line = M.blind_words("o/r", {"passes": 1, "since": "now", "why": g.why}, 300)
+                self.assertIn("Your way out: make gh reachable", line)
+                self.assertNotIn("auth login", line)
+            with self.subTest(kind=f"gh {kind}, the watch's one reading of a refused login"):
+                self.assertFalse(M.login_refused(g.why))
+        g = M.GitHub(Here(broken))
+        refused = Here(broken, "HTTP/2.0 401 Unauthorized\nA: b\n\n{\"message\": \"Bad credentials\"}")
+        for kind, why in (("login_read", M.login_read(refused)[2]),
+                          ("the watch, HTTP 401", f"GitHub answered HTTP 401 for the repository: "
+                                                  f"{M.answer_named(401, g)}")):
+            with self.subTest(kind=f"a refused login, {kind}"):
+                self.assertIn("HTTP 401", why)
+                line = M.blind_words("o/r", {"passes": 1, "since": "now", "why": why, "step": "STEP"}, 300)
+                self.assertIn("Your way out: in your own terminal, STEP", line)
+                self.assertTrue(M.login_refused(why))
 
     def test_G7_19_every_stop_of_setups_first_steps_taken_as_printed_twice_does_not_come_back(self):
         # R174: the same for setup's first steps: the look, the runner user, its home, the Enter and the admin password.
