@@ -1219,6 +1219,185 @@ class G1(unittest.TestCase):
             self.assertIn("runner services here: not counted", said[0])
             self.assertIsNone(re.search(r"\b\d+ (other )?runner service", said[0]), said)
 
+    def test_G1_34_a_stop_says_what_this_run_wrote(self):
+        # R274 (seen 2026-12-10 in our proof walk of main ddafada): each stop of look below said this tool made nothing
+        # on this computer, or touched nothing. But look writes this tool's record as it ends, stopped too, wherever that
+        # record is there (R165, R234), and its gh step keeps where gh saves its login in that record before the admin
+        # check (R160). So a stop says what this run wrote: nothing, as before, where the record ends as it began;
+        # where the record changed, only that record, named, with no line saying nothing here was changed or touched.
+        no_token = (1, "no oauth token found for github.com\n")
+        keyring = (0, "github.com\n  ✓ Logged in to github.com account example-person (keyring)\n"
+                      "  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n")
+
+        def late(*argv):
+            return 127, M.ran_out(subprocess.TimeoutExpired(list(argv), 20), 20)
+        stops = {  # each stop, the line it is known by, and its old words that claim nothing here
+            "keyring": ({("gh", "auth", "token"): no_token, ("own", "gh", "auth", "status"): keyring},
+                        f"stop {M.NO_LOGIN} the way", "This tool made nothing, on this computer or on GitHub."),
+            "login late": ({("gh", "auth", "token"): late("gh", "auth", "token", "--hostname", "github.com")},
+                           "stop gh did not answer in time", "This tool made nothing, on this computer or on GitHub."),
+            "GitHub not asked": ({("gh", "api", "-i", "user"): (1, UNREACHABLE)},
+                                 "stop GitHub could not be asked whether gh's saved login", "Nothing was changed."),
+            "sudo late": ({("sudo", "-n", "true"): late("sudo", "-n", "true")},
+                          "stop sudo, asked whether this account can become admin", "nothing was touched"),
+            "not admin": ({("sudo", "-n", "true"): (1, "sudo: a password is required\n")},
+                          "stop not touched anything", "not touched anything"),
+        }
+        false = re.compile(r"made nothing, on this computer|made nothing, and this computer|"
+                           r"[Nn]othing was (changed|touched)(?! but this tool's own record)|"
+                           r"not touched anything(?! but this tool's own record)")
+
+        def record(host):
+            path = M.state_path(host)
+            return _read(path) if os.path.exists(path) else None
+        for world in ("no record", "a record"):
+            for name, (runs, known_by, old) in stops.items():
+                with self.subTest(world=world, stop=name):
+                    if world == "no record":
+                        host = linux_host(runs=runs)
+                    else:
+                        host, _ = doctor_world()
+                        host.runs.update(runs)
+                    before = record(host)
+                    M.RAN_OUT.clear()
+                    code, lines = look(StandIn(self.recent), host)
+                    M.RAN_OUT.clear()
+                    after = record(host)
+                    said = "\n".join(lines)
+                    stop = next((x for x in lines if x.startswith("stop ")), "")
+                    self.assertTrue(stop.startswith(known_by), lines)
+                    if after == before:  # nothing here changed: the old words are true and stay
+                        self.assertIn(old, stop)
+                        self.assertNotIn("this tool's own record", said)
+                    else:
+                        self.assertIsNone(false.search(said), said)
+                        self.assertIn(f"but this tool's own record in {host.state_dir()}", stop)  # the one thing written
+                        self.assertIn("this look stopped", stop)
+                        # look's mark is written after this line, as look ends: it is said as to come, never as done
+                        self.assertIn("is to keep that this look stopped, so setup asks for a new look", stop)
+                        self.assertNotIn("now keeps that this look stopped", said)
+                        self.assertIs(M.load_state(host)["looks"][REPO]["stopped"], True)
+                        if name == "keyring":
+                            choice = next(x for x in lines if "If you would rather not, stop here" in x)
+                            self.assertIn("this tool's own record", choice)
+                    if world == "a record":  # a record that was there is always marked: never the old words
+                        self.assertNotEqual(after, before)
+        # The clause's own words, read whole in a world with a record: gh's place, written before the stop, "now keeps";
+        # look's mark, written after it as look ends, "is to keep" (the maintainer's word, 2026-12-10: no claim of a write
+        # not yet made)
+        with self.subTest(world="a record", stop="the clause's words"):
+            host, _ = doctor_world()
+            data = M.load_state(host)
+            data["gh"]["config_dir"] = "/elsewhere/gh"  # gh's place moved since: look keeps the new one, then stops
+            M.save_state(host, data)
+            host.runs.update(stops["not admin"][0])
+            code, lines = look(StandIn(self.recent), host)
+            stop = next((x for x in lines if x.startswith("stop ")), "")
+            self.assertIn(f"not touched anything but this tool's own record in {host.state_dir()}, which now keeps "
+                          "where gh saves its login and is to keep that this look stopped, so setup asks for a new "
+                          "look: ", stop)
+            self.assertNotIn("now keeps that this look stopped", "\n".join(lines))
+        # The stop when gh's place could not be kept: the record's own write failed, so look's write after it fails too
+        # (a warn names it); "nothing was changed" is true in both worlds, the record's bytes as they were.
+        for world in ("no record", "a record"):
+            with self.subTest(world=world, stop="place not kept"):
+                if world == "no record":
+                    host = linux_host()
+                else:
+                    host, _ = doctor_world()
+                    data = M.load_state(host)
+                    data["gh"]["config_dir"] = "/elsewhere/gh"  # gh's place moved since: look keeps the new one
+                    M.save_state(host, data)
+                before = record(host)
+                with mock.patch.object(M, "save_state", side_effect=OSError(28, "No space left on device")):
+                    code, lines = look(StandIn(self.recent), host)
+                self.assertEqual(record(host), before)
+                stop = next((x for x in lines if x.startswith("stop ")), "")
+                self.assertTrue(stop.startswith("stop could not keep where gh saves its login"), lines)
+                self.assertIn("nothing was changed", stop)
+                self.assertNotIn("this tool's own record", "\n".join(lines))
+        self.setup_side_of_G1_34()
+
+    def setup_side_of_G1_34(self):
+        # R274, setup's side: setup's gh step keeps where gh saves its login in this tool's record when it is not the
+        # place the look kept (R160), before the stops below, each before setup's first write. A stop says what this
+        # run wrote: nothing where the place was kept already; this tool's record, named, where setup kept it now.
+        def late(*argv):
+            return 127, M.ran_out(subprocess.TimeoutExpired(list(argv), 20), 20)
+        refused = (1, "sudo: a password is required\n")
+
+        def plant(change):
+            def tweak(host):
+                data = M.load_state(host)
+                change(data)
+                M.save_state(host, data)
+            return tweak
+
+        def taken_then_late(host):
+            host.sudo_validate = lambda: 0
+            asked = []
+            host.runs[("sudo", "-n", "true")] = lambda argv, input=None: (
+                refused if not asked.append(1) and len(asked) == 1 else late(*argv))
+        stops = {  # each stop: the world's change, the line it is known by, its old words that claim nothing here
+            "not Linux with systemd": ({"which": ("gh", "sudo")}, None,
+                                       "stop this version sets up Linux with systemd only", "Nothing was changed, and"),
+            "systemd not running": ({}, lambda h: h.dirs.pop(M.SYSTEMD_RUN_DIR), "stop systemd does not run this computer",
+                                    "Nothing was changed, on this computer or on GitHub."),
+            "another repository": ({}, plant(lambda d: d.__setitem__("runners", {"example-org/other-repo": {"name": "b"}})),
+                                   "stop this computer already serves example-org/other-repo", "nothing was changed."),
+            "something live": ({}, plant(lambda d: d["looks"][REPO]["survey"].update(serves=True, serves_what="a site")),
+                               "need you: this computer serves something live", "Nothing was changed."),
+            "account not named": ({}, lambda h: setattr(h, "_account", None), "stop the name of this account",
+                                  "Nothing was changed, on this computer or on GitHub."),
+            "names not in the record": ({"runs": {("getent", "passwd", "minions-runner"): (
+                0, "minions-runner:x:1001:1001::/home/minions-runner:/bin/bash\n")}}, None,
+                "stop this computer holds what carries this tool's own names", "this command changed nothing here and"),
+            "names not read": ({"runs": {("getent", "passwd", "minions-runner"): (3, "getent: enumeration not supported\n")}},
+                               None, "stop could not read whether this computer holds", "this command changed nothing here and"),
+            "no Enter": ({}, lambda h: setattr(h, "enter", False), "stop no Enter was read", "nothing was changed."),
+            "admin late": ({}, lambda h: h.runs.__setitem__(("sudo", "-n", "true"), late("sudo", "-n", "true")),
+                           "stop sudo, asked whether admin rights are open", "nothing was touched"),
+            "password not taken": ({}, lambda h: (h.runs.__setitem__(("sudo", "-n", "true"), refused),
+                                                  setattr(h, "sudo_validate", lambda: 1)),
+                                   "stop sudo did not take the password", "nothing was touched"),
+            "no ticket kept": ({}, lambda h: (h.runs.__setitem__(("sudo", "-n", "true"), refused),
+                                              setattr(h, "sudo_validate", lambda: 0)),
+                               "stop sudo took the password, but this computer does not keep", "nothing was touched"),
+            "taken, then late": ({}, taken_then_late, "stop sudo took the password; asked then whether",
+                                 "nothing was touched"),
+        }
+        false = re.compile(r"made nothing, on this computer|[Nn]othing (was|is|has been) (changed|touched)"
+                           r"(?!(, on this computer or on GitHub,| yet)? but this tool's own record)|"
+                           r"changed nothing here(?! but this tool's own record)")
+        for world in ("place kept before", "place kept now"):
+            for name, (kw, tweak, known_by, old) in stops.items():
+                with self.subTest(world=world, stop=name):
+                    host, sha = setup_host(**kw)
+                    fresh_look(host)
+                    if world == "place kept before":  # as a look keeps it (R160): setup finds it the same
+                        plant(lambda d: d.__setitem__("gh", {"config_dir": M.gh_config_dir(host.environ(),
+                                                                                          host.home())}))(host)
+                    if tweak:
+                        tweak(host)
+                    before = _read(M.state_path(host))
+                    M.RAN_OUT.clear()
+                    code, lines = run_setup(setup_gh(sha), host)
+                    M.RAN_OUT.clear()
+                    after = _read(M.state_path(host))
+                    said = "\n".join(lines)
+                    hit = next((x for x in lines if x.startswith(known_by)), "")
+                    self.assertTrue(hit, lines)
+                    self.assertEqual(admin_steps(host), [], lines)
+                    if world == "place kept before":
+                        self.assertEqual(after, before)
+                        self.assertIn(old, hit)
+                        self.assertNotIn("this tool's own record", said)
+                    else:
+                        self.assertNotEqual(after, before)
+                        self.assertIsNone(false.search(said), said)
+                        self.assertIn(f"but this tool's own record in {host.state_dir()}, which now keeps where gh "
+                                      "saves its login", hit)
+
     def test_G1_8_look_lists_each_jobs_needs_against_the_computer(self):
         wf = """name: ci
 on: [push]
@@ -2702,7 +2881,8 @@ class G2(unittest.TestCase):
         listing = ("GET", f"repos/{REPO}/actions/runners?per_page=100")
         none = (200, {"total_count": 0, "runners": []})
         next_step = G8Words.NEXT
-        # 1. systemd does not run this computer: setup stops before its first write, here and on GitHub.
+        # 1. systemd does not run this computer: setup stops before its first act, here and on GitHub; the one thing
+        # it wrote, this tool's own record keeping where gh saves its login, its stop says (R274).
         host, sha = setup_host()
         host.dirs.pop(M.SYSTEMD_RUN_DIR)
         fresh_look(host)
@@ -2711,7 +2891,8 @@ class G2(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP, lines)
         self.assertTrue(lines[-1].startswith("stop systemd does not run this computer: systemctl is here, but "
                                              f"{M.SYSTEMD_RUN_DIR} is not"), lines)
-        self.assertIn("Nothing was changed, on this computer or on GitHub. Your next step:", lines[-1])
+        self.assertIn("Nothing was changed, on this computer or on GitHub, but this tool's own record in "
+                      f"{host.state_dir()}, which now keeps where gh saves its login. Your next step:", lines[-1])
         self.assertEqual(admin_steps(host), [])
         self.assertFalse([c for c in gh.calls if c[0] != "GET"], gh.calls)
         self.assertNotIn("setting_up", M.load_state(host))
@@ -13102,9 +13283,10 @@ for name, make, run in runs:
         # R136 (item 4, 2026-11-25): names_unread reads the record to tell "could not be read" from "not there", and
         # known_folders names it as the source of a name it did not take; neither writes it
         # R205: the guard reads it first, and restore puts the copy in its place through save_state
+        # R274: look notes where its own finally (record_look) marks the look, only so a stop can say it; no write
         self.assertEqual(where.get("state_path"), {"load_state", "save_state", "record_look", "names_unread",
                                                    "known_folders", "record_guard", "guarded", "restore",
-                                                   "last_whole_pass", "watch_no_record", "lost_words"})
+                                                   "last_whole_pass", "watch_no_record", "lost_words", "look"})
         # R208: the watch's words, read only; (s): watch_no_record names the record that is not there and writes nothing
         docs = {id(d.body[0].value) for d in ast.walk(tree)
                 if isinstance(d, (ast.Module, ast.ClassDef, ast.FunctionDef)) and d.body

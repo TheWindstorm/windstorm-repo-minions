@@ -3648,7 +3648,7 @@
    "ship_in": "0.1.4",
    "test": "test_G1_33_look_counts_runner_services_that_are_not_loaded",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-10, our walk of main at ddafada on a private proof repository. On a stock Ubuntu 24.04.5 guest (systemd 255, Python 3.12.3, gh 2.45.0 from apt), set, not steered: a runner-shaped unit file never loaded (static, inactive, 0 loaded units): look counted it (\"1 other runner service(s) of yours here\") and look --show-names named it. Steered, by a PATH shim in front of systemctl that answered only the unit-file list, with exit 3 and no legend line, on that guest and on a stock Ubuntu 26.04.1 guest (2026-12-11 UTC, Python 3.14.4, gh 2.46.0): look said none was counted but not every list was read, naming systemd's unit files as not read (\"so a runner service here may not be counted\"), with no number as if whole. Another person's runner service, counted and never named, was not seen.",
    "issue": 489,
    "moved_why": "",
    "moved_by_person": ""
@@ -3662,7 +3662,7 @@
    "ship_in": "0.1.4",
    "test": "test_G7_24_a_program_that_did_not_answer_in_time_is_said_so",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04.5 guest (Python 3.12.3, gh 2.45.0 from apt), our walk of main at ddafada on a private proof repository. Steered, by a PATH shim in front of gh that held its login read (gh auth token) past the limit: look stopped saying gh did not answer in time (20 seconds), exit 2. A world, not steered: no gh on PATH: look gave its line to install the GitHub CLI, exit 3. Steered, by a gh first on PATH whose interpreter is not there: look stopped saying gh was found but could not be started, its error naming the bare gh, exit 2. Each of the three stops said this tool made nothing on this computer, while its record's look entry was rewritten: row R274. A real gh that does not answer in time, and a late GitHub call through Gh.api, were not seen.",
    "issue": 490,
    "moved_why": "",
    "moved_by_person": ""
@@ -3747,7 +3747,7 @@
    "ship_in": "0.1.4",
    "test": "test_G7_26_a_late_program_is_never_read_as_its_answer",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-11 (UTC), our walk of main at ddafada on a private proof repository, steered by PATH shims, each holding one call past the tool's 20-second limit. On a stock Ubuntu 24.04.5 guest (Python 3.12.3): in front of sudo, sudo -n true late, admin by a sudoers line only: look stopped saying sudo did not answer in time and whether it can was not read, and no line said it cannot become admin; the same look with no shim went on. In front of systemctl: setup's read-back of the service late: setup said the service was written, enabled and started and systemctl did not answer in time, exit 0, and doctor after it, with no shim, read every promise kept; doctor's is-active late: doctor said the service's state was not read, exit 0; uninstall's census list late: uninstall said runner services were not counted whole, exit 0, and the same line again with no shim left nothing. On a stock Ubuntu 26.04.1 guest, whose sudo is sudo-rs (Python 3.14.4): the same sudo shim: look stopped with the same words, exit 2, no line said it cannot become admin, and the same look with no shim went on. A real program that does not answer in time was not seen.",
    "issue": 498,
    "moved_why": "",
    "moved_by_person": ""
@@ -3838,7 +3838,7 @@
   },
   {
    "id": "R273",
-   "seen": "2026-12-10, read on a host with the tool's own Host at main ddafada, while a proof step for row R261 was written: on a PATH with a gh first whose first line names an interpreter that is not there and the real gh further down, which(\"gh\") names the first, so look's first check takes gh as installed, and the tool, which runs gh by its bare name, ran the other one (exit 0, its version line). The program checked and the program run can be two different files. Nothing is lost: a broken gh first on PATH is a planted world. Not seen on a machine. Its kind is FALSE (the maintainer's ruling, 2026-12-10).",
+   "seen": "2026-12-10, read on a host with the tool's own Host at main ddafada, while a proof step for row R261 was written: on a PATH with a gh first whose first line names an interpreter that is not there and the real gh further down, which(\"gh\") names the first, so look's first check takes gh as installed, and the tool, which runs gh by its bare name, ran the other one (exit 0, its version line). The program checked and the program run can be two different files. Nothing is lost: a broken gh first on PATH is a planted world. Seen once on a stock guest, 2026-12-10: on a stock Ubuntu 24.04 guest at main ddafada, with a gh that cannot be started alone on PATH, look stopped with found but could not be started and its error named the bare name: '[Errno 2] No such file or directory: 'gh''. Its kind is FALSE (the maintainer's ruling, 2026-12-10).",
    "promise": "The tool runs the gh its check found: every gh call runs the path which() names with this PATH, never the bare name, so the program checked and the program run are one; a gh found and not started is said as that (row R261), never passed over for another one further down PATH. A test, red before the cure, puts a gh that cannot be started first on PATH and a working one after it, and reads that look stops with found but could not be started and that no call ran the second.",
    "codon": "G7.28",
    "first_ship_in": "0.1.5",
@@ -3848,6 +3848,35 @@
    "proven": "",
    "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A broken gh first on PATH is a planted world and nothing is lost; the cure is written in the promise: run the path which() found.",
    "issue": 510,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R274",
+   "seen": "2026-12-10, on a stock Ubuntu 24.04.5 virtual machine, in our proof walk of main ddafada on a private proof repository: after an earlier look had written this tool's record there, a look whose read of gh's login did not answer in time, and one whose gh could not be started, each stopped with a line ending \"This tool made nothing, on this computer or on GitHub\", and the record read after each had changed: that repository's look entry, marked as stopped (row R165's write, kept so setup asks for a new look). Read in the code: stops on look's road and on setup's road before its first write say nothing was made, changed or touched here while the same run writes this tool's record: look marks it as it ends wherever it is there, and the gh step keeps where gh saves its login in it before the checks after it, on a computer that never held the record too. Untrue on any second look that stops early, and on a first look by an account that cannot become admin. Its kind is FALSE (the maintainer's ruling, 2026-12-10).",
+   "promise": "A stop says what this run wrote on this computer. Where it wrote nothing here, the words stay as they are: it made nothing, on this computer or on GitHub, or nothing was changed, or touched. Where it wrote, the stop names the one thing it wrote: this tool's own record, in its folder, which now keeps where gh saves its login (kept by the gh step before the checks after it), or that it is to keep that this look stopped, so setup asks for a new look (written by look as it ends, after the stop, wherever the record is there, so said as to come, never as done), or both. This holds for each stop of look, and of setup before its first write, that says nothing was made, changed or touched here: look's two login stops, the keyring step and its last line, the stop when GitHub could not be asked about the login, and the two admin stops; setup's stops for a computer it cannot serve, a second repository, something live, the watch's values, what carries this tool's names unrecorded or unread, the Enter, and the admin password. The stop when where gh saves its login could not be kept keeps its words: that write failed, and look's write after it fails too. A test, red before the cure, runs each such stop in both worlds and reads the line and the record.",
+   "codon": "G1.34",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "test": "test_G1_34_a_stop_says_what_this_run_wrote",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 512,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R275",
+   "seen": "2026-12-10, read in the code at 3fe7875, not seen on a machine: when look's last write of this tool's record fails (a full disk, a folder made read-only), look prints one line after its stop or its last line, \"could not write this look down in FOLDER: ERROR; setup will ask for a new look\", which no test reads, and two of its words are untrue in some worlds. Where the record already holds a look of this repository under an hour old with no stop, that entry stays and setup takes it: setup does not ask for a new look. The record is written before its copy: where only the copy's write fails, the record did keep this look, while the line says it was not written down. Every road into it needs the record's write to fail. Its kind, if seen, is FALSE (the maintainer's ruling, 2026-12-10).",
+   "promise": "Where look's write of this tool's record fails, its line says this look was not written down, and what setup will do now, read from the record as it stands: it asks for a new look, or it would take the older look of this repository from N minutes ago, with no stop. Where the record was written and only its copy's write failed, the line names the copy and says the record keeps this look. A test, red before the cure, fails the write at the record and at the copy only, each in a world with an older look under an hour old and one without, and reads the stop and the line whole.",
+   "codon": "G1.35",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Every road into it needs this tool's record write to fail (a full disk, a folder made read-only); the cure is written in the promise.",
+   "issue": 514,
    "moved_why": "",
    "moved_by_person": ""
   }

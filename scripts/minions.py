@@ -1444,7 +1444,8 @@ def none_saved(host: Host, hosts: str, where: str) -> str:
 def keyring_step_words(host: Host, repo: str | None, rep: Report, why: str = "") -> None:
     """R160 (owner's ruling 11-24, option A): the stop, the one step, and the six things the person hears before
     choosing it (the git question's line added by the owner's ruling of 11-24, as seen on a desktop login). This tool
-    made nothing when this is said. R204: where login_kept read that gh's file is not there, the stop says that."""
+    made nothing on GitHub when this is said, and on this computer at most look's mark in its record (R274). R204: where
+    login_kept read that gh's file is not there, the stop says that."""
     where, scopes = login_where(host)
     hosts = os.path.join(host.gh_env().get("GH_CONFIG_DIR") or gh_config_dir(host.environ(), host.home()), "hosts.yml")
     none = none_saved(host, hosts, where)
@@ -1455,7 +1456,7 @@ def keyring_step_words(host: Host, repo: str | None, rep: Report, why: str = "")
             where = f"{hosts}{NO_FILE}"  # the same path hosts_file_login read
         head = f"{NO_LOGIN} the way this computer's check every 5 minutes will read it, when nobody is logged in: {where}"
     again = f"{C0}look {repo}{C1}" if repo else "the same command"
-    rep.stop(f"{head}. This tool made nothing, on this computer or on GitHub. Your next step, in your own terminal, if "
+    rep.stop(f"{head}. {made_nothing()} Your next step, in your own terminal, if "
              f"you choose it after the lines below: {login_step(host)}, then {again} again")
     rep.tell(f"What that step does: gh then keeps your GitHub login in {hosts}, as plain text, which your account and "
              "this computer's admins can read.")
@@ -1468,7 +1469,9 @@ def keyring_step_words(host: Host, repo: str | None, rep: Report, why: str = "")
     rep.tell('If gh asks "Authenticate Git with your GitHub credentials?": this tool does not need it. Answered Yes '
              "(gh's first choice), gh also makes itself git's helper for github.com and gist.github.com, two settings "
              "in ~/.gitconfig, and git on this computer then uses this login too; answered No, gh leaves git as it is.")
-    rep.tell("If you would rather not, stop here: this tool made nothing, and this computer will not run jobs.")
+    but = record_only()  # R274
+    rep.tell("If you would rather not, stop here: this tool made nothing" + (f" on GitHub, and nothing here{but}" if but
+             else "") + ", and this computer will not run jobs.")
 
 
 def check_gh_road(host: Host, rep: Report, repo: str | None = None) -> bool:
@@ -1488,7 +1491,7 @@ def check_gh_road(host: Host, rep: Report, repo: str | None = None) -> bool:
         keyring_step_words(host, repo, rep, why)
         return False
     if kept == "unread":
-        rep.stop(f"{why}. This tool made nothing, on this computer or on GitHub. "
+        rep.stop(f"{why}. {made_nothing()} "
                  + (f"Your next step: {late_step()}" if why.startswith(LATE) else settle_first()))  # R254
         return False
     answer, name, why = login_read(host)
@@ -1496,13 +1499,14 @@ def check_gh_road(host: Host, rep: Report, repo: str | None = None) -> bool:
         rep.need(f"log in to GitHub: run {C0}gh auth login{C1} and follow its steps ({why}). {GH_ONLY}{unused}")
         return False
     if answer == "unread":
-        rep.stop(f"GitHub could not be asked whether gh's saved login for github.com works: {why}. Nothing was "
-                 "changed. " + came_back("GitHub", "trouble on GitHub's side or on the road to it often clears within "
+        rep.stop(f"GitHub could not be asked whether gh's saved login for github.com works: {why}. "
+                 f"{nothing_changed()}. " + came_back("GitHub", "trouble on GitHub's side or on the road to it often clears within "
                                          "minutes", "the road named in these words must let gh reach GitHub (a proxy or "
                                          "a network setting of this computer), or GitHub's side must be up again "
                                          "(https://www.githubstatus.com says when)") + f".{unused}")
         return False
-    # R160: kept only once every login read has passed, so a stop above has made nothing on this computer
+    # R160: kept only once every login read has passed, so a stop above has made nothing on this computer but look's
+    # mark (R274); a stop after it says it kept this
     data = load_state(host)
     if (data.get("gh") or {}).get("config_dir") != place:
         data["gh"] = dict(data.get("gh") or {}, config_dir=place)
@@ -1513,6 +1517,7 @@ def check_gh_road(host: Host, rep: Report, repo: str | None = None) -> bool:
                      "without your shell and would read another place; nothing was changed. Settle what it says, then "
                      "run the same command again")
             return False
+        _WROTE["place"] = host.state_dir()  # R274
     who = f"as {name}, the login gh saved for github.com" if name else \
         "as the login gh saved for github.com (its name could not be read from gh's answer)"
     where = (f", read from {place} (your shell's {' and '.join(moved)}; the watch reads it there too)"
@@ -1527,7 +1532,8 @@ ADMIN_GROUPS = {"Linux": ("sudo", "admin", "wheel"), "Darwin": ("admin",)}
 
 
 def check_admin(host: Host, rep: Report) -> bool:
-    """G1.11: the person can become admin on this computer, or `look` stops before anything is touched."""
+    """G1.11: the person can become admin on this computer, or `look` stops before anything is touched (but for what
+    the stop names, R274)."""
     if host.uid() == 0:
         rep.ok("running as the computer's admin (root)")
         return True
@@ -1545,12 +1551,13 @@ def check_admin(host: Host, rep: Report) -> bool:
             return True
         if late(said_):  # R266: never "cannot become admin" from a sudo that gave no answer
             rep.stop(late_words("sudo, asked whether this account can become admin (sudo -n true),", said_,
-                                "so whether it can was not read: nothing was touched") + ". " + settle_first())
+                                "so whether it can was not read: nothing was touched" + record_only()) + ". "
+                     + settle_first())
             return False
     rep.need("this needs an admin of this computer: making the runner's own user and its boot service needs admin "
              "rights once: run it as an account that can become admin (a member of sudo), or ask this computer's admin")
-    rep.stop("not touched anything: this account cannot become admin on this computer. Run it as an account "
-             "that can, or ask this computer's admin")
+    rep.stop(f"not touched anything{record_only()}: this account cannot become admin on this computer. Run it as an "
+             "account that can, or ask this computer's admin")
     return False
 
 
@@ -3448,6 +3455,34 @@ class UnlockedSave(RuntimeError):
 
 ASK_ROUNDS = 5  # a command whose lines change under the person this many times in a row stops, having changed nothing
 _ASKED = {"answers": {}, "last": None, "quiet": None, "admin": None}  # R265: "open", "no terminal" or None
+# R274: what this command writes on this computer before a stop that says nothing was made or touched: the folder where
+# check_gh_road kept gh's place in this tool's record, and the record look marks as it ends (stopped too, R165)
+_WROTE = {"place": "", "look": ""}
+
+
+def record_only() -> str:
+    """R274: "" where this command leaves this computer as it found it; otherwise " but this tool's own record in
+    FOLDER, which ...", the one thing it wrote here, said where a stop would say nothing was made or touched. gh's place
+    is written before the stop ("now keeps"); look's mark is written after it, as look ends, so it is said as to come
+    ("is to keep"), never as done."""
+    keeps = ["now keeps where gh saves its login"] if _WROTE["place"] else []
+    if _WROTE["look"] and os.path.exists(_WROTE["look"]):  # look writes it as it ends wherever it is there (R165)
+        keeps.append("is to keep that this look stopped, so setup asks for a new look")
+    folder = _WROTE["place"] or os.path.dirname(_WROTE["look"])
+    return f" but this tool's own record in {folder}, which {' and '.join(keeps)}" if keeps else ""
+
+
+def made_nothing() -> str:
+    """R274: the stop's sentence on what this tool made, true with this tool's record and without it."""
+    but = record_only()
+    return (f"This tool made nothing on GitHub, and nothing on this computer{but}." if but else
+            "This tool made nothing, on this computer or on GitHub.")
+
+
+def nothing_changed(where: str = "") -> str:
+    """R274: "Nothing was changed" (with `where`), and what this command wrote here where it wrote something."""
+    but = record_only()
+    return f"Nothing was changed{where}{',' if but and where else ''}{but}"
 
 
 class Quiet:
@@ -3540,6 +3575,7 @@ def record_guard(fn=None, *, read: bool = True):
         real = kw.get("out") or sys.stdout
         _GUARD["depth"] += 1
         _ASKED.update(answers={}, last=None, quiet=None, admin=None)
+        _WROTE.update(place="", look="")  # R274: each command's own
         since = journal_size(host) if fn.__name__ != "watch" else None  # R208 (o, 3): what this hold made skipped
         if fn.__name__ == "watch" and read and not os.path.lexists(state_path(host)):
             _GUARD["depth"] -= 1
@@ -4056,7 +4092,7 @@ def check_beside_live(survey_: dict, repo: str, yes: bool, rep: Report) -> bool:
                "limits below")
         return True
     rep.need(f"{lead} ({what}), and a job here would share its processors, memory and "
-             f"disk. Nothing was changed. Choose another computer, or, if you want jobs here anyway, say yes in words: "
+             f"disk. {nothing_changed()}. Choose another computer, or, if you want jobs here anyway, say yes in words: "
              f"{C0}setup {repo} --beside-live-too{C1}")
     return False
 
@@ -4071,7 +4107,8 @@ def ask_admin_once(host: Host, rep: Report, interactive: bool, cmd: str = "setup
         return True
     if late(first[1]):  # R266: a sudo that gave no answer is not one that needs the password
         rep.stop(late_words("sudo, asked whether admin rights are open (sudo -n true),", first[1],
-                            "so whether they are was not read: nothing was touched") + ". " + settle_first(f"run {cmd} again"))
+                            "so whether they are was not read: nothing was touched" + record_only()) + ". "
+                 + settle_first(f"run {cmd} again"))
         return False
     if interactive:
         rep.need("type this computer's admin password once, where sudo asks for it below (this step is yours)",
@@ -4084,17 +4121,19 @@ def ask_admin_once(host: Host, rep: Report, interactive: bool, cmd: str = "setup
             return True
         if took and late(again[1]):  # R266: never "does not keep admin rights open" from a sudo that gave no answer
             rep.stop(late_words("sudo took the password; asked then whether admin rights are open (sudo -n true), it",
-                                again[1], "so whether they are was not read: nothing was touched") + ". "
+                                again[1], "so whether they are was not read: nothing was touched" + record_only()) + ". "
                      + settle_first(f"run {cmd} again"))
             return False
         if took:  # R155: the password was right; this computer keeps no admin ticket between steps (timestamp_timeout=0)
             rep.stop("sudo took the password, but this computer does not keep admin rights open between one step and "
                      "the next (sudo's timestamp_timeout is 0 here, or its ticket is not kept for this terminal), and "
-                     "this tool's admin steps each need them: nothing was touched. Your next step: an admin of this "
+                     f"this tool's admin steps each need them: nothing was touched{record_only()}. Your next step: an "
+                     "admin of this "
                      "computer lets sudo keep them a few minutes (timestamp_timeout above 0, with visudo), then "
                      "run the same command again")
             return False
-        rep.stop("sudo did not take the password (or it was not typed): nothing was touched. Run the same command "
+        rep.stop(f"sudo did not take the password (or it was not typed): nothing was touched{record_only()}. Run the "
+                 "same command "
                  "again and type the password where sudo asks")
         return False
     rep.need(f"this needs this computer's admin password once: run {C0}sudo -v{C1} in your terminal, then run {cmd} again "
@@ -4415,7 +4454,8 @@ def lost_words(host: Host, found: dict) -> str:
     if not things:  # every read that answered found nothing unnamed; what was not read is said, never taken for none
         return (f"could not read whether this computer holds what carries this tool's own names that this tool's record "
                 f"here, {path}, does not name. Not read: {'; '.join(found['unread'])}. So nothing is said to be "
-                "here or not, this command changed nothing here and asked GitHub nothing. " + settle_first())
+                f"here or not, this command changed nothing here{record_only()} and asked GitHub nothing. "
+                + settle_first())
     rec = (f"this tool's record here, {path}, is not there" if not os.path.lexists(path) else
            f"this tool's record here, {path}, does not name {'it' if len(things) == 1 else 'them'}")
     words = (f"this computer holds what carries this tool's own names, and {rec}: {'; '.join(things)}"
@@ -4423,8 +4463,8 @@ def lost_words(host: Host, found: dict) -> str:
              + (f". Not read: {'; '.join(found['unread'])}" if found["unread"] else "")
              + ". It may be left by an earlier setup of this tool whose record was lost, or be someone else's of the "
              "same names: this version has no road of its own to take it on again or to take it off, and it never takes "
-             "over, or removes, what its record does not show it made, so this command changed nothing here and asked "
-             "GitHub nothing.")
+             f"over, or removes, what its record does not show it made, so this command changed nothing here{record_only()} "
+             "and asked GitHub nothing.")
     pids = found["pids"]
     if found["user"] and not found["units"]:
         if pids == []:
@@ -4537,7 +4577,8 @@ def runner_user_is_ours_or_absent(host: Host, rep: Report) -> bool:
     read that gave no answer, stops setup before any admin step."""
     kind, said = runner_user_state(host)
     if kind == "unread":
-        rep.stop(f"could not read whether the user {RUNNER_USER} is on this computer ({said}): nothing is touched. "
+        rep.stop(f"could not read whether the user {RUNNER_USER} is on this computer ({said}): nothing is touched"
+                 f"{record_only()}. "
                  + settle_first())
         return False
     if kind == "there" and not load_state(host).get("runner_user_made"):
@@ -4551,7 +4592,8 @@ def runner_user_is_ours_or_absent(host: Host, rep: Report) -> bool:
         t = host.there(home)
         if t is not False:
             rep.stop(f"the folder {home} is here" + ("" if t else " (or could not be read, so it is not taken for "
-                                                      "gone)") + f": {kept_home_why(host)}. Nothing is touched. A new "
+                                                      "gone)") + f": {kept_home_why(host)}. Nothing is touched"
+                     f"{record_only()}. A new "
                      f"user of that name would take over what is in it. "
                      + kept_home_next(host, "run the same command again"))
             return False
@@ -5085,7 +5127,8 @@ def one_repository_here(host: Host, repo: str, rep: Report) -> bool:
     others = sorted(r for r in {**(data.get("setting_up") or {}), **(data.get("runners") or {})} if r != repo)
     if others:
         rep.stop(f"this computer already serves {others[0]}, and this version serves one repository per computer, so "
-                 f"nothing was changed. To serve {repo} here instead, run {C0}uninstall {others[0]}{C1} first, then "
+                 f"nothing was changed{record_only()}. To serve {repo} here instead, run {C0}uninstall {others[0]}{C1} "
+                 "first, then "
                  f"{C0}setup {repo}{C1} again")
         return False
     rep.ok(f"this version serves one repository per computer: here, {repo}")
@@ -5124,11 +5167,11 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
     if not check_gh_road(host, rep, repo):  # R144: setup's own line names the account it acts as
         return rep.code()
     if host.system() != "Linux" or not host.which("systemctl"):
-        rep.stop("this version sets up Linux with systemd only; macOS comes in the next version. Nothing was changed, "
+        rep.stop(f"this version sets up Linux with systemd only; macOS comes in the next version. {nothing_changed()}, "
                  "and there is no step to take on this computer now")
         return rep.code()
     if systemd_runs_here(host) is False:  # R155: before the first write, on this computer and on GitHub
-        rep.stop(no_systemd_words("Nothing was changed, on this computer or on GitHub."))
+        rep.stop(no_systemd_words(nothing_changed(", on this computer or on GitHub") + "."))
         return rep.code()
     if not one_repository_here(host, repo, rep):
         return rep.code()
@@ -7479,9 +7522,10 @@ def systemd_quoted(value: str) -> str | None:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
 
 
-def watch_values_refused(host: Host, path: str, nothing: str = "Nothing was changed, on this computer or on GitHub") -> str:
+def watch_values_refused(host: Host, path: str, nothing: str = "") -> str:
     """R190: why the watch's unit cannot carry the person's values whole ("" when it can), said before any write,
     as the whole stop line: what was read, that nothing was written, and the one next step."""
+    nothing = nothing or nothing_changed(", on this computer or on GitHub")  # R274: read now, at the stop
     user, account = host.user(), host.account()
     if account is None:
         return (f"the name of this account (number {host.uid()}) could not be read from the user database, so the "
@@ -10483,9 +10527,11 @@ def look(repo: str, start: bool, host: Host | None = None, gh: GitHub | None = N
         rep.stop(f"not a repository name: {repo!r} (write owner/name)")
         return rep.code()
     found: dict = {}
+    _WROTE["look"] = state_path(host)  # R274: a stop below says the mark record_look writes as this look ends
     try:
         return _look(repo, start, host, gh, rep, found, show_names, delete_start_runs)
     finally:
+        _WROTE["look"] = ""
         try:
             record_look(host, repo, rep, found.get("survey"))
         except OSError as e:
@@ -10657,11 +10703,13 @@ def persons_own_eyes(host: Host, rep: Report, lines: list[str], interactive: boo
     rep.here = True
     for text in lines:
         rep.tell(text)
-    rep.need("read the lines above, then press Enter here to go on; Ctrl-C stops it, and nothing has been changed yet",
+    rep.need("read the lines above, then press Enter here to go on; Ctrl-C stops it, and nothing has been changed yet"
+             + record_only(),
              blocks=False, answered_here=True)
     rep.here = False
     if not outside_hold(("enter", command, tuple(lines)), host.read_enter, none_read=lambda got: not got):
-        rep.stop("no Enter was read: nothing was changed. Run the same command again in your own terminal")
+        rep.stop(f"no Enter was read: nothing was changed{record_only()}. Run the same command again in your own "
+                 "terminal")
         return False
     rep.ok("you read the lines and pressed Enter")
     return True
