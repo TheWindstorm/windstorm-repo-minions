@@ -18,7 +18,8 @@ seen is in its row in `PROMISES.json`.
   tool's own record, which now keeps where gh saves its login, or which is to keep that this look stopped, so setup
   asks for a new look (row R274).
 - The watch told you to log in again whenever the letters 401 appeared anywhere in its reason, even when they were
-  only part of the folder where gh is kept. Now it says so only when GitHub refused the login (HTTP 401) (row R276).
+  only part of the folder where gh is kept. Now it says so only when gh says it has no login or GitHub refused the
+  login (HTTP 401) (row R276).
 - A job left because it asks for a GPU named the job's first label: a job on `[ubuntu-latest, gpu]` said it asks for
   a GPU (ubuntu-latest). Now it names the labels that ask for one: (gpu) (row R278).
 - The lines for an ARM machine, a number of cores, a job that stays on GitHub and a job now on GitHub's own runner
