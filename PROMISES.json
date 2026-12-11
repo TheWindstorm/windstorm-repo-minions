@@ -3880,6 +3880,67 @@
    "moved_why": "",
    "moved_by_person": ""
   }
+,
+  {
+   "id": "R276",
+   "seen": "2026-12-11, in this repository's CI, not on a person's computer: main's run 48736526619, job test (3.13). Row R261's test placed a gh that cannot be started in a temporary folder whose random name held \"401\", and the watch's line for a pass that could not read the repository told the person to log in to GitHub again, where it should say to make gh reachable. The watch took the login step when its reason held \"401\" anywhere, before its test for a gh not found or not started, and those reasons name gh's path. Every real refusal of the login is said with \"HTTP 401\" (\"(HTTP 401)\", or the watch's \"GitHub answered HTTP 401\"). Only the words were wrong: the count of passes and the job hook's hold are the same. Its kind is FALSE (the maintainer's ruling, 2026-12-11).",
+   "promise": "The watch reads a reason as a refused or missing login in one place, only where GitHub refused it (HTTP 401) or gh said it has no login; a \"401\" anywhere else in the reason, such as in gh's path, is never read as one. A test, red before the cure, gives the watch's words a gh not found and a gh not started from folders whose fixed names hold 401, and reads the step to make gh reachable; a refused login, as login_read and the watch say it, still gets the login step.",
+   "codon": "G7.29",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.4",
+   "test": "test_G7_29_a_401_in_the_path_of_gh_is_never_read_as_a_refused_login",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 516,
+   "moved_why": "rides with R278, which holds 0.1.4; built and tested",
+   "moved_by_person": ""
+  }
+,
+  {
+   "id": "R277",
+   "seen": "2026-12-11, read in the code (scripts/minions.py, the runs-on label test in plan_job), not seen on a machine: a job is left as asking for a GPU when any of its runs-on labels holds the letters \"gpu\" anywhere, so a label such as nogpu is read as asking for one. A job the person meant to move is left where it is; nothing is lost and nothing is run. Its kind is MISS (the maintainer's ruling, 2026-12-11).",
+   "promise": "A job is left for a GPU only where a runs-on label asks for one: the label is gpu, or gpu is one of the words of the label, never where the letters sit inside another word (such as nogpu). A test, red before the cure, plans a job whose labels hold nogpu and reads that it moves, and one whose labels hold gpu or linux-gpu and reads that it is still left as asking for a GPU.",
+   "codon": "G3.14",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "filed": "By the maintainer's word, 2026-12-11: waits for a real report. Reached only by a runs-on label that holds the letters gpu without asking for one (such as nogpu); no one has met it.",
+   "issue": 517,
+   "moved_why": "",
+   "moved_by_person": ""
+  }
+,
+  {
+   "id": "R278",
+   "seen": "2026-12-11, read in the code and run through plan_job as look runs it (on Linux, x86_64), not seen on a machine: a job whose runs-on labels are [ubuntu-latest, gpu] is left with the words \"asks for a GPU (ubuntu-latest)\": the line names the job's first label, not the one that asks for the GPU; [ubuntu-24.04, linux-gpu] gave \"(ubuntu-24.04)\" and [ubuntu-latest, gpu, nvidia-gpu] gave \"(ubuntu-latest)\". The line is the same in look's line for the job and in the pull request that move opens. A job with [self-hosted, gpu] never reaches it: it is left as asking for a runner that is not ours, with all its labels named. Nothing is lost and nothing is run. Its kind is FALSE (the maintainer's ruling, 2026-12-11).",
+   "promise": "A job left for a GPU is named by the labels that ask for one: [ubuntu-latest, gpu] is left as asking for a GPU (gpu), and a job with two such labels names both, never another of its labels. Which labels ask for a GPU is row R277's question, which this row does not change. A test, red before the cure, reads the jobs from a workflow's text with the tool's own reader and plans [ubuntu-latest, gpu], [ubuntu-24.04, linux-gpu] and [ubuntu-latest, gpu, nvidia-gpu] by look's line and by move's plan, each naming only its GPU labels; [gpu, ubuntu-latest] still names gpu, and [self-hosted, gpu] keeps its own line.",
+   "codon": "G3.15",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "test": "test_G3_15_a_job_left_for_a_gpu_names_the_labels_that_ask_for_it",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 518,
+   "moved_why": "",
+   "moved_by_person": ""
+  }
+,
+  {
+   "id": "R279",
+   "seen": "2026-12-11, read in the code and run through plan_job and look's line as look runs them (on Linux, x86_64), not seen on a machine, while row R278 was cured: four more lines that leave or judge a job named the job's first label, not the label that made the judgement. [ubuntu-latest, linux-arm64] and [ubuntu-latest, linux-arm, linux-arm64] gave \"asks for an ARM machine (ubuntu-latest)\"; [ubuntu-latest, 32-cores] gave \"asks for 32 cores (ubuntu-latest)\"; [large, macos-latest] on Linux gave \"asks for GitHub's large; this computer is Linux, so it stays on GitHub\"; [large, ubuntu-latest] with sudo gave \"on GitHub's large now; uses sudo, ...\". Each is the same in look's line and in the pull request that move opens; where the matching label comes first or is the only one, as in GitHub's own ubuntu-24.04-arm and ubuntu-latest-32-cores, the line is right. Nothing is lost and nothing is run. Its kind is FALSE (the maintainer's ruling, 2026-12-11).",
+   "promise": "Every line that leaves, keeps or judges a job names the labels that made that judgement: the ARM labels, the label that carries the core count, the GitHub-hosted label, never another of the job's labels. A test, red before the cure, reads each form above from a workflow's text with the tool's own reader and judges it by look's line and by move's plan, each naming only the labels that made it; [ubuntu-24.04-arm], [ubuntu-latest-32-cores], [macos-latest, large] and [ubuntu-latest, large] with sudo pass before and after.",
+   "codon": "G3.16",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.4",
+   "test": "test_G3_16_every_line_that_leaves_a_job_names_the_labels_that_made_it",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 519,
+   "moved_why": "rides with R278: the same wrong-label line; built and tested",
+   "moved_by_person": ""
+  }
  ],
  "declined": []
 }
