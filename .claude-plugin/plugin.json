@@ -1,0 +1,10 @@
+{
+  "name": "windstorm-repo-minions",
+  "version": "0.1.4",
+  "description": "Windstorm Repo Minions: your own computers do your repo's chores. A GitHub Actions runner on a computer you own, for one private repository, kept ready, watched and capped.",
+  "author": {"name": "The Windstorm"},
+  "homepage": "https://github.com/TheWindstorm/windstorm-repo-minions",
+  "repository": "https://github.com/TheWindstorm/windstorm-repo-minions",
+  "license": "Apache-2.0",
+  "keywords": ["github actions", "self-hosted runner", "private repository", "ci", "linux"]
+}

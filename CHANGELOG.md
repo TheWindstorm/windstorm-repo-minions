@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.4 (2026-12-11)
+
+Each line says what the tool read and what this run wrote, and no more. Seven rows due in this version; how each was
+seen is in its row in `PROMISES.json`.
+
+- look's count of runner services here counts the unit files too, so a runner service that is not loaded is counted
+  (yours named on `--show-names`, another person's counted, never named). Where the unit files cannot be read, the
+  line says so and prints no number as if whole (row R260).
+- Every call of the GitHub CLI keeps three answers apart: gh did not answer in time, gh could not be found with this
+  PATH, and gh was found but could not be started. The tool's Host keeps the same three apart for every program it
+  runs (row R261).
+- A program that did not answer in time is never read as its answer: where its answer would lead to an act, to
+  something reported gone or to a next step, the tool says the program was late, with its time limit, and does
+  nothing on that answer (row R266).
+- A stop that says nothing was made, changed or touched here names what this run did write on this computer: this
+  tool's own record, which now keeps where gh saves its login, or which is to keep that this look stopped, so setup
+  asks for a new look (row R274).
+- The test gate runs on Apple's own Python 3.9.6 with nothing written under the person's home (row R263). One job of
+  this repository's CI runs on GitHub's macOS 15 image with Apple's own python3 (row R268), and the gate's tests of
+  its release step pass on a Mac's own bash (row R269).
+
 ## 0.1.3 (2026-12-10)
 
 On Windows the tool says what it does not do yet, and its words keep to what it read. Twenty rows due in this version;

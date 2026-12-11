@@ -19,7 +19,7 @@ not installed on this computer: install it from python.org or the Microsoft Stor
 file is not there, this skill was
 installed without its plugin: read step 0 under
 "Before setup", then get it with
-`cd ~ && git clone --branch v0.1.3 https://github.com/TheWindstorm/windstorm-repo-minions`, in the person's home folder. If `git`
+`cd ~ && git clone --branch v0.1.4 https://github.com/TheWindstorm/windstorm-repo-minions`, in the person's home folder. If `git`
 is not installed (a stock Debian has none), installing it is the person's step, like any `need you`: ask them to
 run `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. Nothing
 that `setup` installs runs from the clone, but `status` and `uninstall` are run from it later, and a clone under
