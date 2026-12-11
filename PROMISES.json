@@ -3921,7 +3921,7 @@
    "ship_in": "0.1.4",
    "test": "test_G3_15_a_job_left_for_a_gpu_names_the_labels_that_ask_for_it",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-11 (UTC), on a stock Ubuntu 24.04.5 guest (Python 3.12.3, gh 2.45.0 from apt), the person's clone of release-0.1.4 at 887ed61 (the commit tagged v0.1.4), a private proof repository whose main held a workflow put there for this sighting (steered): one plain look said \"warn .github/workflows/s15-labels.yml job gpu: asks for a GPU (gpu)\" for a job on [ubuntu-latest, gpu], naming its GPU label and not ubuntu-latest. Not seen: a person's own repository, a job with two GPU labels, [ubuntu-24.04, linux-gpu], and move's plan (held by the row's test).",
    "issue": 518,
    "moved_why": "",
    "moved_by_person": ""
@@ -3936,7 +3936,7 @@
    "ship_in": "0.1.4",
    "test": "test_G3_16_every_line_that_leaves_a_job_names_the_labels_that_made_it",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-11 (UTC), on a stock Ubuntu 24.04.5 guest (Python 3.12.3, gh 2.45.0 from apt), the person's clone of release-0.1.4 at 887ed61 (the commit tagged v0.1.4), a private proof repository whose main held a workflow put there for this sighting (steered): one plain look said \"warn .github/workflows/s15-labels.yml job mixed: asks for an ARM machine (linux-arm64); this computer is x86_64\" for a job on [ubuntu-latest, linux-arm64], naming its ARM label and not ubuntu-latest. Not seen: a person's own repository, the core-count, stays-on-GitHub and now-on-GitHub's-runner lines, and move's plan (all held by the row's test).",
    "issue": 519,
    "moved_why": "rides with R278: the same wrong-label line; built and tested",
    "moved_by_person": ""
