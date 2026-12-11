@@ -1273,12 +1273,30 @@ class G1(unittest.TestCase):
                         self.assertIsNone(false.search(said), said)
                         self.assertIn(f"but this tool's own record in {host.state_dir()}", stop)  # the one thing written
                         self.assertIn("this look stopped", stop)
+                        # look's mark is written after this line, as look ends: it is said as to come, never as done
+                        self.assertIn("is to keep that this look stopped, so setup asks for a new look", stop)
+                        self.assertNotIn("now keeps that this look stopped", said)
                         self.assertIs(M.load_state(host)["looks"][REPO]["stopped"], True)
                         if name == "keyring":
                             choice = next(x for x in lines if "If you would rather not, stop here" in x)
                             self.assertIn("this tool's own record", choice)
                     if world == "a record":  # a record that was there is always marked: never the old words
                         self.assertNotEqual(after, before)
+        # The clause's own words, read whole in a world with a record: gh's place, written before the stop, "now keeps";
+        # look's mark, written after it as look ends, "is to keep" (the maintainer's word, 2026-12-10: no claim of a write
+        # not yet made)
+        with self.subTest(world="a record", stop="the clause's words"):
+            host, _ = doctor_world()
+            data = M.load_state(host)
+            data["gh"]["config_dir"] = "/elsewhere/gh"  # gh's place moved since: look keeps the new one, then stops
+            M.save_state(host, data)
+            host.runs.update(stops["not admin"][0])
+            code, lines = look(StandIn(self.recent), host)
+            stop = next((x for x in lines if x.startswith("stop ")), "")
+            self.assertIn(f"not touched anything but this tool's own record in {host.state_dir()}, which now keeps "
+                          "where gh saves its login and is to keep that this look stopped, so setup asks for a new "
+                          "look: ", stop)
+            self.assertNotIn("now keeps that this look stopped", "\n".join(lines))
         # The stop when gh's place could not be kept: the record's own write failed, so look's write after it fails too
         # (a warn names it); "nothing was changed" is true in both worlds, the record's bytes as they were.
         for world in ("no record", "a record"):

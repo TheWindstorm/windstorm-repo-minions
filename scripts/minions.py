@@ -3462,12 +3462,14 @@ _WROTE = {"place": "", "look": ""}
 
 def record_only() -> str:
     """R274: "" where this command leaves this computer as it found it; otherwise " but this tool's own record in
-    FOLDER, which now keeps ...", the one thing it wrote here, said where a stop would say nothing was made or touched."""
-    keeps = ["where gh saves its login"] if _WROTE["place"] else []
+    FOLDER, which ...", the one thing it wrote here, said where a stop would say nothing was made or touched. gh's place
+    is written before the stop ("now keeps"); look's mark is written after it, as look ends, so it is said as to come
+    ("is to keep"), never as done."""
+    keeps = ["now keeps where gh saves its login"] if _WROTE["place"] else []
     if _WROTE["look"] and os.path.exists(_WROTE["look"]):  # look writes it as it ends wherever it is there (R165)
-        keeps.append("that this look stopped, so setup asks for a new look")
+        keeps.append("is to keep that this look stopped, so setup asks for a new look")
     folder = _WROTE["place"] or os.path.dirname(_WROTE["look"])
-    return f" but this tool's own record in {folder}, which now keeps {' and '.join(keeps)}" if keeps else ""
+    return f" but this tool's own record in {folder}, which {' and '.join(keeps)}" if keeps else ""
 
 
 def made_nothing() -> str:
