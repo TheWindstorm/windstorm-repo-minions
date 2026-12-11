@@ -456,10 +456,28 @@ def built_not_passed(rows, ran, plan) -> list:
     return out
 
 
+def owed(r) -> str:
+    """G9.2, family rule 32: what a row still owes a real machine, from its own field proof_owed; absent, empty or only
+    spaces is nothing. Words in the proven line decide nothing."""
+    o = r.get("proof_owed")
+    return "" if o is None else str(o).strip()
+
+
+def proven(r) -> bool:
+    """G9.2: the ONE question every gate asks of a row: proven only with a proven line AND nothing owed."""
+    return bool(str(r.get("proven") or "").strip()) and not owed(r)
+
+
 def not_proven_after(rows, version) -> list:
-    """Rows of an earlier version with no proven line. A filed row is not asked for one while it is filed."""
-    return [f"{r['id']} shipped in {r['ship_in']} and no real machine has proven it yet"
-            for r in rows if not filed(r) and v(r["ship_in"]) < version and not r.get("proven")]
+    """Rows of an earlier version that are not proven (see proven()); the message names what is owed. A filed row is
+    not asked while it is filed."""
+    out = []
+    for r in rows:
+        if filed(r) or v(r["ship_in"]) >= version or proven(r):
+            continue
+        out.append(f"{r['id']} shipped in {r['ship_in']} and still owes a real machine: {owed(r)}" if owed(r) else
+                   f"{r['id']} shipped in {r['ship_in']} and no real machine has proven it yet")
+    return out
 
 
 def filed_text_faults(rows) -> list:
@@ -519,6 +537,34 @@ class Promises(unittest.TestCase):
     def test_PROMISES_the_version_after_needs_proof_on_a_real_machine(self):
         self.assertEqual(being_read_faults(BEING_READ), [])
         self.assertEqual(not_proven_faults(self.rows, self.version), [])
+
+    def test_G9_2_a_row_that_still_owes_proof_is_not_proven(self):
+        """Row R184. The file's own rows first: every row that owes is refused, read as a version after all of them, and
+        the message carries what it owes. Then made rows, at 0.2.0."""
+        after = max(v(r["ship_in"]) for r in self.rows)
+        after = (after[0], after[1], after[2] + 1)
+        owing = sorted(r["id"] for r in self.rows if owed(r) and not filed(r))
+        refused = {x.split()[0]: x for x in not_proven_after(self.rows, after)}
+        self.assertEqual([i for i in owing if i not in refused], [], "rows that owe and were counted proven")
+        for r in self.rows:
+            if r["id"] in owing:
+                self.assertIn(owed(r), refused[r["id"]], r["id"])
+        base = dict(promise="p", test="t", ship_in="0.1.0", first_ship_in="0.1.0", filed="")
+        made = (("owed with a proven line", dict(base, id="O1", proven="seen on a machine", proof_owed="the Mac half"),
+                 ["O1 shipped in 0.1.0 and still owes a real machine: the Mac half"]),
+                ("owed with no proven line", dict(base, id="O2", proven="", proof_owed="all of it"),
+                 ["O2 shipped in 0.1.0 and still owes a real machine: all of it"]),
+                ("no field, words in the line", dict(base, id="O3", proven="seen; not proven yet: the Mac half"), []),
+                ("an empty field", dict(base, id="O4", proven="seen", proof_owed=""), []),
+                ("a field of spaces", dict(base, id="O5", proven="seen", proof_owed="  \t "), []),
+                ("ships in the version itself", dict(base, id="O6", ship_in="0.2.0", proven="", proof_owed="x"), []),
+                ("no proven line, no field", dict(base, id="O7", proven=""),
+                 ["O7 shipped in 0.1.0 and no real machine has proven it yet"]))
+        for name, row, want in made:
+            with self.subTest(name):
+                self.assertEqual(not_proven_after([row], v("0.2.0")), want)
+                self.assertEqual(proven(row), name in ("no field, words in the line", "an empty field",
+                                                       "a field of spaces"))
 
     def test_G9_22_the_gates_read_their_version_or_fail(self):
         """Row R227. The gates judge by the tool's own version line, and a version that is not there, cannot be read or
