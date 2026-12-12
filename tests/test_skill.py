@@ -413,7 +413,9 @@ class Skill(unittest.TestCase):
 
     def test_G8_32_the_readme_says_how_to_report_a_problem(self):
         # Row R244 (the family's rule 54): a person or an agent that meets a fault finds the road in the README it
-        # already reads: the issues page, what to put in an issue, and that an issue is public.
+        # already reads: the issues page, what to put in an issue, and that an issue is public. Row R280: the Windows
+        # lines for the Python's version and the tool's are py -3 with PYTHON_MANAGER_AUTOMATIC_INSTALL set to 0
+        # before them (see G8_39).
         readme = fread(os.path.join(ROOT, "README.md"))
         m = re.search(r"^## Report a problem\n(.*?)^## ", readme, re.S | re.M)
         self.assertIsNotNone(m, "no Report a problem section before another section")
@@ -421,7 +423,10 @@ class Skill(unittest.TestCase):
         section = flat(m.group(1))
         self.assertIn("https://github.com/TheWindstorm/windstorm-repo-minions/issues", section)
         for words in ("what was run, as typed, and what it printed, whole, with its exit code",
-                      "the system and its version", "(`python3 --version`; `python --version` on Windows)", "`claude --version`",
+                      "the system and its version",
+                      "(`python3 --version`; on Windows, in PowerShell, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 "
+                      "--version`, so that Python's install manager installs nothing just to answer)",
+                      "`claude --version`",
                       "An issue is public: leave out keys, paths to keys, and private names"):
             self.assertIn(words, section)
         # the version line it names is the one the tool's -h prints
@@ -429,7 +434,8 @@ class Skill(unittest.TestCase):
         h = next(s for s in spans if s.endswith(" -h"))
         self.assertEqual(h, "python3 -I windstorm-repo-minions/scripts/minions.py -h")
         self.assertIn("the line `Windstorm Repo Minions` that", section)
-        self.assertIn("prints (`python` in place of `python3` on Windows)", section)
+        self.assertIn("prints (on Windows, in PowerShell, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I "
+                      "windstorm-repo-minions\\scripts\\minions.py -h`)", section)
         out = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "minions.py"), "-h"],
                              capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
@@ -492,13 +498,117 @@ class Skill(unittest.TestCase):
         # and says so, and the version Windows is planned for, read from the tool itself (R239's WINDOWS_PLANNED).
         planned = re.search(r'^WINDOWS_PLANNED = "([0-9.]+)"', fread(os.path.join(ROOT, "scripts", "minions.py")),
                             re.M).group(1)
+        # Row R280 (0.1.5): the Windows line itself is py -3 -I with the variable set before it (G8_39's words);
+        # python -I only for a Python on the path. What stays here: the stop comes first, then the stand-in.
         said = ("On Windows, this version stops and says so, before it does anything: Windows is planned for "
-                + planned + ". To see that message or the version, run {} with `python -I` in place of `python3 -I`: "
-                "there `python3` may be the Microsoft Store's stand-in, which prints \"Python was not found\" and runs "
-                "nothing. If `python` prints that same message, Python is not installed on this computer: install it "
-                "from python.org or the Microsoft Store, then run the line again.")
-        self.assertIn("Run it with `python3 -I`. " + said.format("it"), flat(fread(SKILL)))
-        self.assertIn("as `SKILL.md` describes. " + said.format("the tool"), flat(fread(os.path.join(ROOT, "README.md"))))
+                + planned + ". To see ")
+        store = "the Microsoft Store's stand-in, which prints \"Python was not found\" and runs nothing"
+        skill, readme = flat(fread(SKILL)), flat(fread(os.path.join(ROOT, "README.md")))
+        self.assertIn("Run it with `python3 -I`. " + said, skill)
+        self.assertIn("as `SKILL.md` describes. " + said, readme)
+        for text in (skill, readme):
+            self.assertLess(text.index(said), text.index(store))
+
+    def test_G8_39_the_windows_python_lines_say_what_was_seen_and_never_make_the_manager_install(self):
+        # Row R280: python.org's download for Windows is now the Python install manager, after which the line stops
+        # until "py install default"; python.org's installer with its defaults puts py on the path and leaves python
+        # off it, where python reaches the Store's stand-in. So the Windows line is py -3 -I, the variable set before
+        # it; each message a person may meet is quoted where it was seen, and the next step names py install default.
+        readme, skill = flat(fread(os.path.join(ROOT, "README.md"))), flat(fread(SKILL))
+        for must in ("To see the version, run it in PowerShell as `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I "
+                     "windstorm-repo-minions\\scripts\\minions.py -h`, and that message with `look OWNER/NAME` in place "
+                     "of `-h` (in the Command Prompt, the line `set PYTHON_MANAGER_AUTOMATIC_INSTALL=0` first, then the "
+                     "same line from `py`): the first part keeps Python's install manager from installing a Python just "
+                     "to run the line.",
+                     "`py` comes first because python.org's installer, with its defaults (\"Install Now\"), puts `py` on "
+                     "the path and leaves `python` off it, and there `python` and `python3` reach the Microsoft Store's "
+                     "stand-in, which prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop). Use "
+                     "`python -I` in place of `py -3 -I` only for a Python that is on the path.",
+                     "Where Python is not installed, the line never reaches the tool. With the Python install manager, "
+                     "python.org's download for Windows today, and no Python installed through it, it stops with \"No "
+                     "runtimes are installed. Try running \"py install default\" first.\" (seen on Windows 11 over ssh).",
+                     "Where there is no `py` at all, PowerShell says \"The term 'py' is not recognized as the name of a "
+                     "cmdlet, function, script file, or operable program.\" and the Command Prompt says \"'py' is not "
+                     "recognized as an internal or external command, operable program or batch file.\" (seen on Windows "
+                     "11 over ssh).",
+                     "If `py -3 -I` prints any of these, install the Python install manager from python.org, run "
+                     "`py install default` in your own terminal, then run the line again.",
+                     "On Windows, Git is needed for this clone and for Claude Code's own catalog add (`claude plugin "
+                     "marketplace add`), which without it stops with \"Failed to clone marketplace repository: Command "
+                     "'git' not found or is in an unsafe location\" (seen on Windows 11): installing Git for Windows from "
+                     "git-scm.com is the person's own step."):
+            self.assertIn(must, readme, must)
+        for must in ("To see that message or the version, run it there, in PowerShell, with "
+                     "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I` in place of `python3 -I` (in the Command "
+                     "Prompt, a line `set PYTHON_MANAGER_AUTOMATIC_INSTALL=0` before it), so that Python's install "
+                     "manager installs no Python just to run it.",
+                     "`py` leads because python.org's installer, with its defaults, puts `py` on the path and leaves "
+                     "`python` off it, and there `python` and `python3` reach the Microsoft Store's stand-in, which "
+                     "prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop); `python -I` is only "
+                     "for a Python on the path.",
+                     "Where Python is not installed, the line never reaches the tool: with the Python install manager "
+                     "(python.org's download for Windows today) and no Python installed through it, it stops with \"No "
+                     "runtimes are installed\" (seen on Windows 11 over ssh), and where there is no `py` at all, "
+                     "PowerShell and the Command Prompt say \"'py' is not recognized\" (seen on Windows 11 over ssh).",
+                     "If `py -3 -I` prints any of these, installing Python is the person's step: the install manager from "
+                     "python.org, then `py install default` in their own terminal; then run the line again."):
+            self.assertIn(must, skill, must)
+        for gone in ("or the Microsoft Store, then run the line again", "run the tool with `python -I` in place of",
+                     "run it with `python -I` in place of"):
+            self.assertNotIn(gone, readme + skill)
+
+        # Row R280, on the maintainer's condition (2026-12-12) for every Windows launch line: by the Python install
+        # manager's source at 26.5, a launch with no runtime installs the default by itself. The one exception is
+        # `python` (or pythonw) running a script whose first line is "#!/usr/bin/env python3", as minions.py's is:
+        # it stops with NoInstallsError and installs nothing. `py` is never excepted: a tag such as -3 turns its
+        # shebang reading off, and the launcher then installs for that tag. So every Windows launch line (python,
+        # pythonw, py, pyw; python3 here is the Linux form) is a `python` line that runs minions.py, a manager command
+        # (py install, list, uninstall, help), a command named in a sentence (`python`, `python -I`, `py`,
+        # `py -3 -I`), or sets PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 before it. If the shebang changes, the
+        # exception no longer holds. That is the manager's behaviour at 26.5, not a promise.
+        with open(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8") as f:
+            self.assertEqual("#!/usr/bin/env python3", f.readline().rstrip("\n"),
+                             "a python line of the tool goes without the variable only because of this first line")
+        manager = ("install", "list", "uninstall", "help")
+
+        def unguarded(text):
+            bad = []
+            for line in code_lines(text):
+                if line.strip() in ("python", "python -I", "py", "py -3 -I"):
+                    continue
+                guarded = False
+                for seg in re.split(r"\s*(?:;|&&|\|\|)\s*", line.strip()):
+                    if re.search(r"PYTHON_MANAGER_AUTOMATIC_INSTALL\s*=\s*['\"]?0['\"]?", seg):
+                        guarded = True
+                        continue
+                    words = seg.split()
+                    if not words:
+                        continue
+                    word = re.sub(r"(?i)\.exe$", "", re.split(r"[\\/]", words[0])[-1]).lower()
+                    if word not in ("python", "pythonw", "py", "pyw"):
+                        continue
+                    if word in ("py", "pyw") and len(words) > 1 and words[1] in manager:
+                        continue
+                    script = next((w for w in words[1:] if not w.startswith("-")), "")
+                    if (word in ("python", "pythonw") and "-c" not in words and "-m" not in words
+                            and script.endswith("minions.py")):
+                        continue
+                    if not guarded:
+                        bad.append(line)
+            return bad
+        # its control: a bare probe, a py version probe, a -c line, py exec and py -3 on the tool itself are found;
+        # the guarded probe, the guarded py -3 tool line, python on the tool, a manager command and the commands named
+        # in a sentence are not
+        planted = ("`python --version` `py -3 --version` `python -I -c pass` `py exec -V:3.14` "
+                   "`py -3 -I windstorm-repo-minions\\scripts\\minions.py -h` "
+                   "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python --version` "
+                   "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-repo-minions\\scripts\\minions.py -h` "
+                   "`python -I windstorm-repo-minions/scripts/minions.py look OWNER/NAME` `py install default` "
+                   "`python -I` `py -3 -I`")
+        self.assertEqual(["python --version", "py -3 --version", "python -I -c pass", "py exec -V:3.14",
+                          "py -3 -I windstorm-repo-minions\\scripts\\minions.py -h"], unguarded(planted))
+        for name, path in (("README.md", os.path.join(ROOT, "README.md")), ("SKILL.md", SKILL)):
+            self.assertEqual([], unguarded(fread(path)), name)
 
 def code_lines(t: str) -> list:
     """Every code line of a markdown text: each inline span (outside fenced blocks), then each fenced block's lines."""
