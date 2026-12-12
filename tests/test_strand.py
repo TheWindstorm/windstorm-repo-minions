@@ -166,9 +166,10 @@ def names_that_ran(tests_dir: str = TESTS) -> set:
         # from report text a test can write into (the eighth case).
         # R249: it starts at the head of a group of its own and writes to a file, never a pipe; at the gate's limit
         # every process of that group is stopped, the file is named, and nothing of it counts.
+        # R283: while it runs, what ends the gate (a signal it can catch, or its own error) ends that group first.
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "outcome.json")
-            with open(os.path.join(d, "output.txt"), "wb") as said:
+            with open(os.path.join(d, "output.txt"), "wb") as said, GateStopped() as stopped:
                 try:
                     group = OwnGroup([sys.executable, "-c", OUTCOME_RUNNER, tests_dir, name, out], said)
                 except GroupNotMade as e:
@@ -176,6 +177,7 @@ def names_that_ran(tests_dir: str = TESTS) -> set:
                                        f"({e}), so none of its tests counts as passed (R249)")
                     continue
                 try:
+                    stopped.ends(group)
                     code = group.wait(name, FILE_LIMIT)
                 finally:
                     group.close()
@@ -249,8 +251,7 @@ class OwnGroup:
         if self.job:
             self.k.TerminateJobObject(self.job, 1)
         else:
-            import signal
-            os.killpg(self.proc.pid, signal.SIGKILL)
+            end_group(self.proc.pid)
         try:
             self.proc.wait(timeout=60)
         except subprocess.TimeoutExpired:
@@ -259,10 +260,89 @@ class OwnGroup:
         raise AssertionError(f"{name} ran over the gate's limit of {limit} seconds and was stopped, with every process "
                              "it started (R249): nothing of it counts")
 
+    def end(self):
+        """R283: on Linux and macOS, end every process of the group if its head has not ended. Once the head has been
+        waited on, its id may be another process's, so nothing is sent."""
+        if os.name != "nt" and self.proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):  # it ended in this moment
+                end_group(self.proc.pid)
+
     def close(self):
         if self.job:
             self.k.CloseHandle(self.job)
             self.job = None
+        elif self.proc.returncode is None:
+            self.end()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                self.proc.wait(timeout=10)
+
+
+def end_group(pgid: int) -> None:
+    """R283: end every process of one group the gate made (Linux and macOS). 0 is the caller's own group, 1 stands for
+    every process there is, and the gate's own group holds whoever started it: none of them is ever sent a signal."""
+    import signal
+    if type(pgid) is not int or pgid <= 1 or pgid == os.getpgrp():
+        raise ValueError(f"the gate ends only a group it made itself, and {pgid!r} is not one (R283)")
+    os.killpg(pgid, signal.SIGKILL)
+
+
+# R283: the signals that end a Python process by default and that it can catch, without those of its own faults
+# (a crash) and the timers and real-time ones nobody stops a run with. SIGKILL cannot be caught by any program.
+STOPS = ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGUSR1", "SIGUSR2", "SIGALRM", "SIGXCPU")
+
+
+class GateStopped:
+    """R283: each test file is at the head of a session of its own (R249), so what stops the gate, a Ctrl-C in its
+    terminal among it, does not reach that file. On Linux and macOS, while a test file runs, each of STOPS first ends
+    that file's group and then does to the gate what it did before. One that comes while the file is being started
+    waits until its group is known. A signal the gate was told to ignore stays ignored. On Windows the Job Object ends
+    the group when the gate ends, so nothing is done here."""
+
+    def __init__(self):
+        self.group, self.came, self.before = None, None, {}
+
+    def __enter__(self):
+        import signal
+        import threading
+        if os.name != "nt" and threading.current_thread() is threading.main_thread():  # only there can it be done
+            for num in (getattr(signal, x) for x in STOPS if hasattr(signal, x)):
+                was = signal.getsignal(num)
+                if was is not None and was != signal.SIG_IGN:
+                    self.before[num] = was
+                    signal.signal(num, self.take)
+        return self
+
+    def ends(self, group):
+        """From here on `group` is ended first; a signal that came while it was being started is done now."""
+        self.group = group
+        if self.came is not None:
+            self.take(self.came, None)
+
+    def take(self, num, frame):
+        if self.group is None:
+            self.came = num
+            return
+        try:
+            self.group.end()
+        finally:
+            self.came = None
+            self.do(num, frame)
+
+    def do(self, num, frame):
+        import signal
+        was = self.before[num]
+        if callable(was):  # for SIGINT Python's own, which raises KeyboardInterrupt
+            was(num, frame)
+        else:
+            signal.signal(num, was)
+            os.kill(os.getpid(), num)
+
+    def __exit__(self, *_):
+        import signal
+        for num, was in self.before.items():
+            signal.signal(num, was)
+        if self.came is not None:  # it came while a start was being refused: no group was made
+            self.do(self.came, None)
 
 
 def _windows_job_calls():
@@ -334,6 +414,30 @@ def still_running(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def wait_for_file(path: str, seconds: int) -> None:
+    """R283: until a planted process has written this file; past the limit the test fails."""
+    limit = time.monotonic() + seconds
+    while not os.path.exists(path):
+        if time.monotonic() > limit:
+            raise AssertionError(f"{path} was not written within {seconds} seconds, so this test read nothing")
+        time.sleep(0.05)
+
+
+def group_left(pgid: int) -> tuple:
+    """R283: what is left of a process group on Linux and macOS, with the pids: "none left", "some left", or "could not
+    be read" (no ps, its failure, a line that is no process, or a list without this very process), which is never none.
+    A process that ended and waits to be reaped is not left."""
+    try:
+        r = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,stat="], capture_output=True, text=True, timeout=30)
+        rows = [(int(pid), int(group), stat) for pid, group, stat in (x.split() for x in r.stdout.splitlines())]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "could not be read", []
+    if r.returncode != 0 or (os.getpid(), os.getpgrp()) not in [x[:2] for x in rows]:
+        return "could not be read", []
+    left = [pid for pid, group, stat in rows if group == pgid and not stat.startswith("Z")]
+    return ("some left" if left else "none left"), left
 
 
 def end_planted(pid: int) -> None:
@@ -1038,6 +1142,99 @@ class Strand(unittest.TestCase):
                 with self.assertRaises(type(other)):
                     OwnGroup([sys.executable, "-c", "pass"], subprocess.DEVNULL)
 
+    @unittest.skipIf(os.name == "nt", "Windows ends a test file's Job Object when the gate ends (G9.26)")
+    def test_G9_32_a_gate_stopped_by_hand_or_by_its_own_error_leaves_nothing_of_its_test_file(self):
+        # R283 (2026-12-12): since R249 each test file is at the head of a session of its own, so a Ctrl-C in the gate's
+        # terminal ended the gate and left the test file, and what it had started, running. Here a gate runs one
+        # planted test file that has started a process; each way the gate can be stopped is really done to it, and
+        # 2 seconds after its end the file's group is read: none left, some left, or could not be read, which is
+        # never taken as none.
+        import signal
+        gate = ("import os, signal, sys, unittest\n"
+                "sys.path.insert(0, sys.argv[1])\n"
+                "import test_strand\n"
+                "planted, how = sys.argv[2:4]\n"
+                "class Early(test_strand.OwnGroup):\n"
+                "    def __init__(self, *a):\n"
+                "        super().__init__(*a)\n"
+                "        test_strand.wait_for_file(os.path.join(planted, 'child.pid'), 60)\n"
+                "        os.kill(os.getpid(), signal.SIGTERM)\n"
+                "class Breaks(test_strand.OwnGroup):\n"
+                "    def wait(self, name, limit):\n"
+                "        test_strand.wait_for_file(os.path.join(planted, 'child.pid'), 60)\n"
+                "        raise RuntimeError('a planted error of the gate')\n"
+                "test_strand.OwnGroup = {'early': Early, 'error': Breaks}.get(how, test_strand.OwnGroup)\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_gate(self):\n"
+                "        test_strand.names_that_ran(planted)\n"
+                "unittest.main(argv=['gate'])\n")
+        ways = [("a Ctrl-C: SIGINT to the gate's whole group", "wait", signal.SIGINT, True, {-signal.SIGINT, 130}),
+                ("SIGTERM to the gate alone", "wait", signal.SIGTERM, False, {-signal.SIGTERM}),
+                ("SIGHUP to the gate alone", "wait", signal.SIGHUP, False, {-signal.SIGHUP}),
+                ("SIGTERM while the file is being started", "early", None, False, {-signal.SIGTERM}),
+                ("the gate's own error", "error", None, False, {1})]
+        for said, how, num, to_group, ends in ways:
+            with self.subTest(said), tempfile.TemporaryDirectory() as d:
+                child_pid, head_pid = os.path.join(d, "child.pid"), os.path.join(d, "head.pid")
+                with open(os.path.join(d, "test_probe.py"), "w", encoding="utf-8") as f:
+                    f.write("import os, subprocess, sys, time, unittest\n\n"
+                            "class T(unittest.TestCase):\n"
+                            "    def test_probe_goes_on(self):\n"
+                            f"        with open({head_pid!r}, 'w') as f:\n"
+                            "            f.write(str(os.getpid()))\n"
+                            "        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\n"
+                            f"        with open({child_pid!r} + '.new', 'w') as f:\n"
+                            "            f.write(str(child.pid))\n"
+                            f"        os.replace({child_pid!r} + '.new', {child_pid!r})\n"
+                            "        time.sleep(300)\n")
+                with open(os.path.join(d, "said.txt"), "wb") as out:
+                    proc = subprocess.Popen([sys.executable, "-c", gate, TESTS, d, how], stdin=subprocess.DEVNULL,
+                                            stdout=out, stderr=out, start_new_session=True)
+                head = None
+                try:
+                    wait_for_file(child_pid, 60)
+                    head = int(fread(head_pid))
+                    if num is not None:
+                        self.assertEqual(group_left(head)[0], "some left", "the planted file was not seen running")
+                        (os.killpg if to_group else os.kill)(proc.pid, num)
+                    code = proc.wait(timeout=60)
+                    time.sleep(2)
+                    self.assertEqual(group_left(head), ("none left", []), said)
+                    self.assertIn(code, ends, fread(os.path.join(d, "said.txt")))
+                finally:
+                    for pid in [proc.pid] * (proc.poll() is None) + [p for p in (group_left(head)[1] if head else [])]:
+                        end_planted(pid)
+                    proc.wait(timeout=60)
+        # could not be read is never none left
+        for bad in (mock.Mock(side_effect=FileNotFoundError("ps")), mock.Mock(side_effect=subprocess.TimeoutExpired("ps", 30)),
+                    mock.Mock(return_value=subprocess.CompletedProcess([], 1, "", "a planted failure")),
+                    mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", "")),
+                    mock.Mock(return_value=subprocess.CompletedProcess([], 0, "1 1 S\nnot a process line\n", ""))):
+            with mock.patch.object(subprocess, "run", bad):
+                self.assertEqual(group_left(999999), ("could not be read", []))
+        # only a group the gate made itself is ever sent a signal, and one whose head was waited on is sent none
+        with mock.patch.object(os, "killpg") as sent:
+            for never in (0, 1, -1, -5, os.getpgrp(), None, "77", True):
+                with self.subTest(never=never), self.assertRaises(ValueError):
+                    end_group(never)
+            group = OwnGroup([sys.executable, "-c", "pass"], subprocess.DEVNULL)
+            self.assertEqual(group.wait("test_probe.py", 60), 0)
+            group.end()
+            group.close()
+            self.assertEqual(sent.mock_calls, [])
+        # every signal named is taken while a test file runs and given back after; one told to be ignored stays so
+        nums = [getattr(signal, x) for x in STOPS]
+        before = {n: signal.getsignal(n) for n in nums}
+        try:
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+            with GateStopped() as stopped:
+                self.assertEqual({n for n in nums if signal.getsignal(n) == stopped.take},
+                                 {n for n in nums if before[n] != signal.SIG_IGN} - {signal.SIGHUP})
+                self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+            self.assertEqual({n: signal.getsignal(n) for n in nums}, {**before, signal.SIGHUP: signal.SIG_IGN})
+        finally:
+            signal.signal(signal.SIGHUP, before[signal.SIGHUP])
+
     def test_G9_14_a_run_that_ends_early_or_prints_a_pass_is_never_green(self):
         """R169 (the gate recipe's eighth and ninth cases, 2026-11-24). Ninth: a test (or the tool under test,
         a parent leaving after a fork) calls os._exit(0): exit 0, no summary, and a gate in the same process never
@@ -1326,6 +1523,8 @@ class Hygiene(unittest.TestCase):
                                 "home \\(.*\\) \\.\\.\\. ok$' \"$log\" || {"),
             ("row R282's test", "grep -qE '^test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_"
                                 "never_counts \\(.*\\) \\.\\.\\. ok$' \"$log\" || {"),
+            ("row R283's test", "grep -qE '^test_G9_32_a_gate_stopped_by_hand_or_by_its_own_error_leaves_nothing_of_"
+                                "its_test_file \\(.*\\) \\.\\.\\. ok$' \"$log\" || {"),
             ("the folder read after", 'list > "$RUNNER_TEMP/home-after.txt"'),
             ("nothing new or changed", 'diff "$RUNNER_TEMP/home-before.txt" "$RUNNER_TEMP/home-after.txt" || {'),
         )
@@ -1384,6 +1583,7 @@ class Hygiene(unittest.TestCase):
                 ("no R263 test", "test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home \\(",
                  "test_G9_26 \\(", "row R263's test is there 0"),
                 ("no R282 test", "grep -qE '^test_G9_31_", "true || grep -qE '^test_G9_31_", "row R282's test is there 0"),
+                ("no R283 test", "grep -qE '^test_G9_32_", "true || grep -qE '^test_G9_32_", "row R283's test is there 0"),
                 ("no diff", 'diff "$RUNNER_TEMP/home-before.txt"', 'true || diff "$RUNNER_TEMP/home-before.txt"',
                  "nothing new or changed is there 0"),
                 ("no read after", 'list > "$RUNNER_TEMP/home-after.txt"\n', "",
