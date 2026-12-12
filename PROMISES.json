@@ -3968,6 +3968,20 @@
    "issue": 530,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R282",
+   "seen": "2026-12-12, steered, the whole gate run: a systemd user unit whose filter refuses the setsid call, on one Ubuntu computer (Python 3.12.3), with the gate's own class that starts a test file (OwnGroup, tests/test_strand.py at 32d471d) run alone. Refused, it ended in a bare \"PermissionError: [Errno 1] Operation not permitted\"; without the filter it made its group and ended with 0. The whole gate at that commit, run once under the same filter, ended \"gate: FAILED\" with that error's tracebacks and not one line saying that a file could not be started in a group of its own: red, never green, but row R249's promise that the gate \"says so in its own words\" does not hold there. With the cure's draft the gate ended the same way, red, and named test_minions.py and test_skill.py with the reason; its list then also holds lines for test_probe.py, the throwaway file some of the gate's own tests make: those starts were refused too, and nothing in them was counted. Read in the code: only the class's Windows branch raises the error the gate turns into its sentence. R249's test plants the refusal above this class, so it passes without seeing it. Not seen: a computer that refuses the call by itself, and macOS. Its kind is FALSE (the maintainer's ruling, 2026-12-12): it holds 0.1.5.",
+   "promise": "On Linux and macOS, when the start of a test file at the head of a new session is refused (an OSError of the start itself, and nothing else), the gate says in row R249's sentence which file and why, counts none of that file's tests as passed, goes on to the next file, and does not pass. A test, red before the cure, refuses the start itself, so the class's own code runs: a refusal by permission and one of another kind, the next file still counted, and two faults that are no refusal, which still stop the gate.",
+   "codon": "G9.31",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_never_counts",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 532,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

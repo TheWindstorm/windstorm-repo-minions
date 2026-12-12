@@ -213,6 +213,7 @@ jobs:
           "$py" tests/test_strand.py -v 2>&1 | tee "$log" || echo "the gate on $py $ver ended red; read below what is checked here"
           tail -n 1 "$log" | grep -qE '^gate: (passed|FAILED): [0-9]+ test\(s\) of the gate' || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
           grep -qE '^test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home \(.*\) \.\.\. ok$' "$log" || { echo "::error::row R263's test did not end in ok on $py $ver"; exit 1; }
+          grep -qE '^test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_never_counts \(.*\) \.\.\. ok$' "$log" || { echo "::error::row R282's test did not end in ok on $py $ver"; exit 1; }
           for t in test_G9_10_main_carries_install_lines_only_pinned_to_a_released_tag test_G9_16_a_gate_reads_a_version_only_where_it_stands_whole test_G9_21_a_release_line_differs_from_main_only_in_what_names_its_version; do grep -qE "^$t \(.*\) \.\.\. ok$" "$log" || { echo "::error::$t did not end in ok on this image's bash, $(bash --version | head -n 1)"; exit 1; }; done
           list > "$RUNNER_TEMP/home-after.txt"
           diff "$RUNNER_TEMP/home-before.txt" "$RUNNER_TEMP/home-after.txt" || { echo "::error::something was written in $cache"; exit 1; }

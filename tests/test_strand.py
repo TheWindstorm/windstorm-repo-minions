@@ -206,8 +206,11 @@ class OwnGroup:
     def __init__(self, argv, out):
         self.job = None
         if os.name != "nt":
-            self.proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                                         start_new_session=True)
+            try:
+                self.proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                             start_new_session=True)
+            except OSError as e:  # R282: the start itself refused, such as a system that allows no new session
+                raise GroupNotMade(f"{type(e).__name__}: {e}") from e
             return
         import ctypes
         k, nt, limits = _windows_job_calls()
@@ -322,7 +325,7 @@ def still_running(pid: int) -> bool:
         try:
             with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
                 return f.read().rsplit(")", 1)[1].split()[0] != "Z"
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):  # gone before the open, or between it and the read
             return False
     try:
         os.kill(pid, 0)
@@ -960,6 +963,25 @@ class Strand(unittest.TestCase):
         self.assertLess(took, limit + margin, f"the gate took {took:.0f} seconds to return from a {limit}-second limit")
         self.assertIn(f"test_probe.py ran over the gate's limit of {limit} seconds and was stopped, with every process "
                       "it started (R249): nothing of it counts", said)
+        # seen 2026-12-12: a process that ends between the open of its /proc file and the read of it is not running
+        # (the read raises ProcessLookupError); here that moment is made on purpose
+        if os.path.isdir("/proc/self"):
+            child, real_open, opened = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]), open, []
+
+            def ends_after_the_open(path, *a, **k):
+                f = real_open(path, *a, **k)
+                child.kill()
+                child.wait()
+                opened.append(path)
+                return f
+            try:
+                self.assertTrue(still_running(child.pid))
+                with mock.patch.object(me, "open", ends_after_the_open, create=True):
+                    self.assertFalse(still_running(child.pid))
+                self.assertEqual(opened, [f"/proc/{child.pid}/stat"])
+            finally:
+                child.kill()
+                child.wait()
         # where no group can be made, that file's tests are not counted, and the gate says why
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "test_probe.py"), "w", encoding="utf-8") as f:
@@ -978,6 +1000,43 @@ class Strand(unittest.TestCase):
             self.assertIn(line, why_not_passed({"test_probe_passes"}))
         finally:
             del NOT_COUNTED[before:]
+
+    @unittest.skipIf(os.name == "nt", "Windows starts a test file in a Job Object, not a new session (G9.26)")
+    def test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_never_counts(self):
+        # R282 (2026-12-12): G9.26's refusal is planted above OwnGroup, so it could not see that on Linux and macOS a
+        # refused new session left OwnGroup as a bare PermissionError. Here the start itself is refused, so OwnGroup's
+        # own code runs: the gate says why in its own words, none of the file's tests counts, and the next file runs.
+        start = subprocess.Popen
+        for refusal in (PermissionError(1, "Operation not permitted"), BlockingIOError(11, "a planted refusal")):
+            asked = []
+
+            def refused(argv, *a, **k):
+                if k.get("start_new_session") and "test_probe_a.py" in argv:
+                    asked.append(argv)
+                    raise refusal
+                return start(argv, *a, **k)
+            before = len(NOT_COUNTED)
+            try:
+                with self.subTest(refusal=refusal), tempfile.TemporaryDirectory() as d:
+                    for x in "ab":
+                        with open(os.path.join(d, f"test_probe_{x}.py"), "w", encoding="utf-8") as f:
+                            f.write("import unittest\n\nclass T(unittest.TestCase):\n"
+                                    f"    def test_probe_{x}_passes(self):\n        pass\n")
+                    with mock.patch.object(subprocess, "Popen", refused):
+                        ran = names_that_ran(d)
+                    self.assertEqual(len(asked), 1, "the planted refusal was not asked once, so this test read nothing")
+                    self.assertEqual(ran, {"test_probe_b_passes"})
+                    line = ("test_probe_a.py: the gate could not start it at the head of a group of its own here "
+                            f"({type(refusal).__name__}: {refusal}), so none of its tests counts as passed (R249)")
+                    self.assertEqual(NOT_COUNTED[before:], [line])
+                    self.assertIn(line, why_not_passed({"test_probe_a_passes"}))
+            finally:
+                del NOT_COUNTED[before:]
+        # only what the start itself raises as an OSError is read as a refusal: anything else still stops the gate
+        for other in (ValueError("a planted fault"), KeyboardInterrupt()):
+            with self.subTest(other=other), mock.patch.object(subprocess, "Popen", side_effect=other):
+                with self.assertRaises(type(other)):
+                    OwnGroup([sys.executable, "-c", "pass"], subprocess.DEVNULL)
 
     def test_G9_14_a_run_that_ends_early_or_prints_a_pass_is_never_green(self):
         """R169 (the gate recipe's eighth and ninth cases, 2026-11-24). Ninth: a test (or the tool under test,
@@ -1265,6 +1324,8 @@ class Hygiene(unittest.TestCase):
                                      "gate' || {"),
             ("row R263's test", "grep -qE '^test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_"
                                 "home \\(.*\\) \\.\\.\\. ok$' \"$log\" || {"),
+            ("row R282's test", "grep -qE '^test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_"
+                                "never_counts \\(.*\\) \\.\\.\\. ok$' \"$log\" || {"),
             ("the folder read after", 'list > "$RUNNER_TEMP/home-after.txt"'),
             ("nothing new or changed", 'diff "$RUNNER_TEMP/home-before.txt" "$RUNNER_TEMP/home-after.txt" || {'),
         )
@@ -1322,6 +1383,7 @@ class Hygiene(unittest.TestCase):
                  "| grep -qE '^gate: (passed)", "the gate's last line is there 0"),
                 ("no R263 test", "test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home \\(",
                  "test_G9_26 \\(", "row R263's test is there 0"),
+                ("no R282 test", "grep -qE '^test_G9_31_", "true || grep -qE '^test_G9_31_", "row R282's test is there 0"),
                 ("no diff", 'diff "$RUNNER_TEMP/home-before.txt"', 'true || diff "$RUNNER_TEMP/home-before.txt"',
                  "nothing new or changed is there 0"),
                 ("no read after", 'list > "$RUNNER_TEMP/home-after.txt"\n', "",
