@@ -424,7 +424,7 @@ class Skill(unittest.TestCase):
         self.assertIn("https://github.com/TheWindstorm/windstorm-repo-minions/issues", section)
         for words in ("what was run, as typed, and what it printed, whole, with its exit code",
                       "the system and its version",
-                      "(`python3 --version`; on Windows, in PowerShell, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 "
+                      "(on Linux, `python3 --version`; on Windows, in PowerShell, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 "
                       "--version`, so that Python's install manager installs nothing just to answer)",
                       "`claude --version`",
                       "An issue is public: leave out keys, paths to keys, and private names"):
@@ -504,7 +504,7 @@ class Skill(unittest.TestCase):
                 + planned + ". To see ")
         store = "the Microsoft Store's stand-in, which prints \"Python was not found\" and runs nothing"
         skill, readme = flat(fread(SKILL)), flat(fread(os.path.join(ROOT, "README.md")))
-        self.assertIn("Run it with `python3 -I`. " + said, skill)
+        self.assertIn("On Linux, run it with `python3 -I`. " + said, skill)
         self.assertIn("as `SKILL.md` describes. " + said, readme)
         for text in (skill, readme):
             self.assertLess(text.index(said), text.index(store))
@@ -522,8 +522,9 @@ class Skill(unittest.TestCase):
                      "to run the line.",
                      "`py` comes first because python.org's installer, with its defaults (\"Install Now\"), puts `py` on "
                      "the path and leaves `python` off it, and there `python` and `python3` reach the Microsoft Store's "
-                     "stand-in, which prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop). Use "
-                     "`python -I` in place of `py -3 -I` only for a Python that is on the path.",
+                     "stand-in, which prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop). Only "
+                     "for a Python that is on the path, use `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` "
+                     "instead.",
                      "Where Python is not installed, the line never reaches the tool. With the Python install manager, "
                      "python.org's download for Windows today, and no Python installed through it, it stops with \"No "
                      "runtimes are installed. Try running \"py install default\" first.\" (seen on Windows 11 over ssh).",
@@ -540,12 +541,13 @@ class Skill(unittest.TestCase):
             self.assertIn(must, readme, must)
         for must in ("To see that message or the version, run it there, in PowerShell, with "
                      "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I` in place of `python3 -I` (in the Command "
-                     "Prompt, a line `set PYTHON_MANAGER_AUTOMATIC_INSTALL=0` before it), so that Python's install "
-                     "manager installs no Python just to run it.",
+                     "Prompt, a line `set PYTHON_MANAGER_AUTOMATIC_INSTALL=0` before it; in Git Bash, which Claude "
+                     "Code's Bash tool runs there, `export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I`), so that "
+                     "Python's install manager installs no Python just to run it.",
                      "`py` leads because python.org's installer, with its defaults, puts `py` on the path and leaves "
                      "`python` off it, and there `python` and `python3` reach the Microsoft Store's stand-in, which "
-                     "prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop); `python -I` is only "
-                     "for a Python on the path.",
+                     "prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop); "
+                     "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path.",
                      "Where Python is not installed, the line never reaches the tool: with the Python install manager "
                      "(python.org's download for Windows today) and no Python installed through it, it stops with \"No "
                      "runtimes are installed\" (seen on Windows 11 over ssh), and where there is no `py` at all, "
@@ -558,57 +560,88 @@ class Skill(unittest.TestCase):
             self.assertNotIn(gone, readme + skill)
 
         # Row R280, on the maintainer's condition (2026-12-12) for every Windows launch line: by the Python install
-        # manager's source at 26.5, a launch with no runtime installs the default by itself. The one exception is
-        # `python` (or pythonw) running a script whose first line is "#!/usr/bin/env python3", as minions.py's is:
-        # it stops with NoInstallsError and installs nothing. `py` is never excepted: a tag such as -3 turns its
-        # shebang reading off, and the launcher then installs for that tag. So every Windows launch line (python,
-        # pythonw, py, pyw; python3 here is the Linux form) is a `python` line that runs minions.py, a manager command
-        # (py install, list, uninstall, help), a command named in a sentence (`python`, `python -I`, `py`,
-        # `py -3 -I`), or sets PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 before it. If the shebang changes, the
-        # exception no longer holds. That is the manager's behaviour at 26.5, not a promise.
+        # manager's source at 26.5, a launch with no runtime installs the default by itself. `python` on a script whose
+        # first line is "#!/usr/bin/env python3", as minions.py's is, stops with NoInstallsError and installs nothing;
+        # `py` is never excepted: a tag such as -3 turns its shebang reading off. That is the manager's behaviour at
+        # 26.5, not a promise, and it holds only where the file is found, so row R281 narrows R280: a python line on
+        # minions.py needs the variable too. This test and G8_40 read the lines with one reader, so neither passes a
+        # line the other refuses.
         with open(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8") as f:
             self.assertEqual("#!/usr/bin/env python3", f.readline().rstrip("\n"),
-                             "a python line of the tool goes without the variable only because of this first line")
-        manager = ("install", "list", "uninstall", "help")
-
-        def unguarded(text):
-            bad = []
-            for line in code_lines(text):
-                if line.strip() in ("python", "python -I", "py", "py -3 -I"):
-                    continue
-                guarded = False
-                for seg in re.split(r"\s*(?:;|&&|\|\|)\s*", line.strip()):
-                    if re.search(r"PYTHON_MANAGER_AUTOMATIC_INSTALL\s*=\s*['\"]?0['\"]?", seg):
-                        guarded = True
-                        continue
-                    words = seg.split()
-                    if not words:
-                        continue
-                    word = re.sub(r"(?i)\.exe$", "", re.split(r"[\\/]", words[0])[-1]).lower()
-                    if word not in ("python", "pythonw", "py", "pyw"):
-                        continue
-                    if word in ("py", "pyw") and len(words) > 1 and words[1] in manager:
-                        continue
-                    script = next((w for w in words[1:] if not w.startswith("-")), "")
-                    if (word in ("python", "pythonw") and "-c" not in words and "-m" not in words
-                            and script.endswith("minions.py")):
-                        continue
-                    if not guarded:
-                        bad.append(line)
-            return bad
-        # its control: a bare probe, a py version probe, a -c line, py exec and py -3 on the tool itself are found;
-        # the guarded probe, the guarded py -3 tool line, python on the tool, a manager command and the commands named
-        # in a sentence are not
+                             "the first line that stops a python launch of the tool where no Python is installed")
+        # its control: a bare probe, a py version probe, a -c line, py exec, py -3 and python on the tool itself and
+        # python -I are found; the guarded lines, a manager command and the names `python`, `py` and `py -3 -I` are not
         planted = ("`python --version` `py -3 --version` `python -I -c pass` `py exec -V:3.14` "
                    "`py -3 -I windstorm-repo-minions\\scripts\\minions.py -h` "
                    "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python --version` "
                    "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-repo-minions\\scripts\\minions.py -h` "
                    "`python -I windstorm-repo-minions/scripts/minions.py look OWNER/NAME` `py install default` "
-                   "`python -I` `py -3 -I`")
+                   "`python -I` `py -3 -I` `python` `py`")
         self.assertEqual(["python --version", "py -3 --version", "python -I -c pass", "py exec -V:3.14",
-                          "py -3 -I windstorm-repo-minions\\scripts\\minions.py -h"], unguarded(planted))
+                          "py -3 -I windstorm-repo-minions\\scripts\\minions.py -h",
+                          "python -I windstorm-repo-minions/scripts/minions.py look OWNER/NAME", "python -I"],
+                         lines_with_neither_form(planted))
         for name, path in (("README.md", os.path.join(ROOT, "README.md")), ("SKILL.md", SKILL)):
-            self.assertEqual([], unguarded(fread(path)), name)
+            self.assertEqual([], lines_with_neither_form(fread(path)), name)
+
+    def test_G8_40_a_python3_line_says_it_is_for_linux_and_a_missing_file_can_install_a_python(self):
+        # Row R281: with python.org's install manager and no Python, python3 -I on a script path that does not exist
+        # installed a Python by itself on Windows (seen once): the shebang stop of row R280 holds only where the file
+        # is found, and a line with no script (--version) has no such stop. So a python3 line says in its own sentence
+        # that it is for Linux, a python line never goes without PYTHON_MANAGER_AUTOMATIC_INSTALL=0 before it, and
+        # both texts say what such a line can do.
+        readme, skill = fread(os.path.join(ROOT, "README.md")), fread(SKILL)
+        for name, text in (("README.md", readme), ("SKILL.md", skill)):
+            self.assertIn("A `python3` line typed on Windows, with its file missing or with no file at all, can make "
+                          "Python's install manager install a Python by itself (seen on Windows 11)", flat(text), name)
+            self.assertEqual([], lines_with_neither_form(text), name)
+            self.assertTrue(any(re.match(r"python3\s", c) for c in code_lines(text)), name)
+        self.assertIn("in Git Bash, which Claude Code's Bash tool runs there, `export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; "
+                      "py -3 -I`", flat(skill))
+        # its control: no system named, a neighbour item's or the next sentence's Linux, and a python line with no
+        # variable, and a fenced python3 line are found; a sentence that names Linux, the words "in place of", a bare
+        # name and a guarded line are not
+        planted = ("Run `python3 -I a.py`. On Linux it ends.\n\n- for Linux;\n- what `python3 --version` prints;\n\n"
+                   "| on Linux | x |\n| it goes | `python3 -I b.py` |\n\nUse `python -I c.py` there, or `python -I`.\n\n"
+                   "On Linux, run `python3 -I d.py`. Use `py -3 -I` in place of `python3 -I`. There `python3` is a "
+                   "stand-in. Run `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I e.py`.\n\n"
+                   "On Linux:\n\n```\npython3 -I f.py\n```\n")
+        self.assertEqual(["python3 -I a.py", "python3 --version", "python3 -I b.py", "python -I c.py", "python -I",
+                          "python3 -I f.py"], lines_with_neither_form(planted))
+
+
+def lines_with_neither_form(t: str) -> list:
+    """Rows R280 and R281, the one reader of both tests: each python3 line whose own sentence does not name Linux, and
+    each python, pythonw, py and pyw launch with no PYTHON_MANAGER_AUTOMATIC_INSTALL=0 before it, inline or fenced. A
+    list item and a table row are read alone, so none borrows a word; a fenced line has no sentence to say it. Left
+    out: a manager command (py install, list, uninstall, help) and the bare names `python`, `py` and `py -3 -I`."""
+    fence = re.compile(r"^```[^\n]*\n(.*?)^```[ \t]*$", re.M | re.S)
+    found = []
+    for block in re.split(r"\n\s*\n|\n(?=\s*(?:[-*|]|\d+\.)\s)", fence.sub("", t)):
+        for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z`])", flat(block)):
+            for m in re.finditer(r"`([^`]+)`", sentence):
+                named = "Linux" in sentence or sentence[:m.start()].endswith("in place of ")
+                found.append((m.group(1).strip(), named))
+    found += [(line.strip(), False) for block in fence.findall(t) for line in block.splitlines()]
+    return [line for line, named in found if launches_unguarded(line, named)]
+
+
+def launches_unguarded(line: str, named: bool) -> bool:
+    if line in ("python", "py", "py -3 -I"):
+        return False
+    for seg in re.split(r"\s*(?:;|&&|\|\|)\s*", line):
+        if re.search(r"PYTHON_MANAGER_AUTOMATIC_INSTALL\s*=\s*['\"]?0['\"]?", seg):
+            return False  # everything after it on the line runs with the variable set
+        words = seg.split()
+        word = re.sub(r"(?i)\.exe$", "", re.split(r"[\\/]", words[0])[-1]).lower() if words else ""
+        if word == "python3" and len(words) > 1 and not named:
+            return True
+        if word in ("python", "pythonw"):
+            return True
+        if word in ("py", "pyw") and not (len(words) > 1 and words[1] in ("install", "list", "uninstall", "help")):
+            return True
+    return False
+
 
 def code_lines(t: str) -> list:
     """Every code line of a markdown text: each inline span (outside fenced blocks), then each fenced block's lines."""
