@@ -325,7 +325,7 @@ def still_running(pid: int) -> bool:
         try:
             with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
                 return f.read().rsplit(")", 1)[1].split()[0] != "Z"
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):  # gone before the open, or between it and the read
             return False
     try:
         os.kill(pid, 0)
@@ -963,6 +963,25 @@ class Strand(unittest.TestCase):
         self.assertLess(took, limit + margin, f"the gate took {took:.0f} seconds to return from a {limit}-second limit")
         self.assertIn(f"test_probe.py ran over the gate's limit of {limit} seconds and was stopped, with every process "
                       "it started (R249): nothing of it counts", said)
+        # seen 2026-12-12: a process that ends between the open of its /proc file and the read of it is not running
+        # (the read raises ProcessLookupError); here that moment is made on purpose
+        if os.path.isdir("/proc/self"):
+            child, real_open, opened = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]), open, []
+
+            def ends_after_the_open(path, *a, **k):
+                f = real_open(path, *a, **k)
+                child.kill()
+                child.wait()
+                opened.append(path)
+                return f
+            try:
+                self.assertTrue(still_running(child.pid))
+                with mock.patch.object(me, "open", ends_after_the_open, create=True):
+                    self.assertFalse(still_running(child.pid))
+                self.assertEqual(opened, [f"/proc/{child.pid}/stat"])
+            finally:
+                child.kill()
+                child.wait()
         # where no group can be made, that file's tests are not counted, and the gate says why
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "test_probe.py"), "w", encoding="utf-8") as f:
