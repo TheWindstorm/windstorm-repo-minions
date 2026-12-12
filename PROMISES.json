@@ -3964,7 +3964,7 @@
    "ship_in": "0.1.5",
    "test": "test_G8_40_a_python3_line_says_it_is_for_linux_and_a_missing_file_can_install_a_python",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-12, seen once, on a Windows 11 Pro account read clean first and again after, over ssh, at 32d471d (its README and skill lines are the ones merged as c8bf254; minions.py there is v0.1.4's). python.org's Python install manager 26.5 was the only Python tool added for it; no Python. With PYTHON_MANAGER_AUTOMATIC_INSTALL set to 0 as the lines say: the PowerShell lines (py -3 -I with -h and with look, py -3 --version, python -I for a Python on the path), the Command Prompt's set line and the skill's Git Bash line each said \"No runtimes are installed\", and the list of Pythons, read before and after each, stayed empty. Steered: the variable left unset, with two python3 lines written for Linux: the uninstall --all line, whose file is not there on Windows, made the manager install Python 3.14.11 by itself and then said it could not open the file; after that Python was removed, python3 --version installed it again. With that Python there, the six lines gave the tool's help with its version 0.1.4, its stop message for Windows, or the Python's version. Not seen: a desktop logon, Windows 10, a Home edition, and the python3 look and -h lines typed on Windows. If a line walked here changes before 0.1.5 is tagged, it is walked again.",
    "issue": 530,
    "moved_why": "",
    "moved_by_person": ""
