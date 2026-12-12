@@ -3940,6 +3940,20 @@
    "issue": 519,
    "moved_why": "rides with R278: the same wrong-label line; built and tested",
    "moved_by_person": ""
+  },
+  {
+   "id": "R280",
+   "seen": "2026-12-11 and 2026-12-12 (UTC), seen in our walks of 0.1.4 on stock Windows seats over ssh (a network logon), and read in the Python install manager's source. python.org's main download for Windows is now the Python install manager (python-manager-26.5.msix). After it, with no Python installed through it, the README's line python -I windstorm-repo-minions/scripts/minions.py -h stopped with \"[ERROR] INTERNAL ERROR: NoInstallsError: No runtimes are installed. Try running \"py install default\" first.\" and exit 1, on Windows 11 Pro and on a Home edition; py install default then installed Python 3.14.11 and the line ran. In a new Windows 10 Pro account with no Python and no Store stand-in, PowerShell said \"The term 'python' is not recognized as the name of a cmdlet, function, script file, or operable program.\" and the Command Prompt \"'python' is not recognized as an internal or external command, operable program or batch file.\" The README quoted only the Store's \"Python was not found\" (seen at a Windows 11 laptop's desktop) and said to install from python.org or the Microsoft Store, naming neither py install default nor these messages. On a stock Windows 11, with no Git, Claude Code's claude plugin marketplace add stopped with \"Failed to clone marketplace repository: Command 'git' not found or is in an unsafe location\" and the install line after it failed too (seen in another walk of ours); the README said nothing of Git on Windows. Read in the manager's source (python/pymanager, tag 26.5, commit 138fa18): with no runtime, any launch installs the default by itself (seen in another walk of ours: python3 -I -c pass installed 3.14.11 and asked nothing), except a launch of a script whose first line is #!/usr/bin/env python3, as minions.py's is, which stops with NoInstallsError and installs nothing. That is the manager's behaviour at 26.5, not a promise of ours. So the README's issue line, python --version on Windows, runs no script and there would install a Python just to answer. Its kind is FALSE (the maintainer's ruling, 2026-12-11).",
+   "promise": "On Windows, the README's Python lines name \"py install default\" after the Python install manager, and quote each message a person may meet, each only as seen and where: the Store's \"Python was not found\" at a Windows 11 laptop's desktop, the manager's \"No runtimes are installed\" on Windows 11 over ssh, and PowerShell's and the Command Prompt's \"not recognized\" in a new Windows 10 account over ssh; the skill says the same in short. The README says that on Windows Git is needed for the clone and for Claude Code's catalog add, quoting its stop, with one next step: Git for Windows from git-scm.com, the person's own install. Every Windows launch line in the README and the skill runs minions.py, is a manager command, or sets PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 before it, so that no line of ours makes the manager install a Python unasked; the README's line for the Python version sets it. Words only. A test, red before the cure, reads both places' lines against those words and every launch line, with planted controls (a bare python --version, py -3 --version, a -c line and py exec are found; the set variable, the tool's own line and py install default are not), and minions.py's first line, the reason the tool's lines need no variable.",
+   "codon": "G8.39",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "test_G8_39_the_windows_python_lines_say_what_was_seen_and_never_make_the_manager_install",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

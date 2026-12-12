@@ -27,7 +27,10 @@ Not seen by us: any coding agent other than Claude Code following these steps.
    "Windstorm Repo Minions is built for Claude Code and has not been tried in an agent that its person reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed."
 1. Clone this repository into the person's home folder: `cd ~ && git clone --branch v0.1.4 https://github.com/TheWindstorm/windstorm-repo-minions`.
    If `git` is not installed (a stock Debian has none), installing it is the person's step: ask them to run
-   `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal.
+   `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. On Windows, Git is needed for
+   this clone and for Claude Code's own catalog add (`claude plugin marketplace add`), which without it stops with
+   "Failed to clone marketplace repository: Command 'git' not found or is in an unsafe location" (seen on Windows
+   11): installing Git for Windows from git-scm.com is the person's own step.
 2. Read `skills/repo-minions/SKILL.md` and follow it, in its order.
 3. Stop and ask the person at each step the skill marks as theirs.
 4. Do not invent steps. If the skill does not say what to do, ask the person. A step that is the person's is never
@@ -89,8 +92,14 @@ Or do it by hand: clone the repository into your home folder as in step 1 above 
 `python3 -I windstorm-repo-minions/scripts/minions.py look OWNER/NAME`, then `setup`, then `move`, as `SKILL.md` describes.
 On Windows, this version stops and says so, before it does anything: Windows is planned for 0.2.0. To see that message
 or the version, run the tool with `python -I` in place of `python3 -I`: there `python3` may be the Microsoft Store's
-stand-in, which prints "Python was not found" and runs nothing. If `python` prints that same message, Python is not
-installed on this computer: install it from python.org or the Microsoft Store, then run the line again.
+stand-in, which prints "Python was not found" and runs nothing (seen at a Windows 11 laptop's desktop). Where Python is
+not installed, the line never reaches the tool. With the Python install manager, python.org's download for Windows
+today, and no Python installed through it, it stops with "No runtimes are installed. Try running "py install default"
+first." (seen on Windows 11 over ssh). With no Python and no stand-in, PowerShell says "The term 'python' is not
+recognized as the name of a cmdlet, function, script file, or operable program." and the Command Prompt says "'python'
+is not recognized as an internal or external command, operable program or batch file." (seen in a new Windows 10
+account over ssh). If `python` prints any of these, install the Python install manager from python.org, run
+`py install default` in your own terminal, then run the line again.
 
 **Why private only.** On a public repository, a stranger's pull request could run code on your computer, as GitHub's
 own documentation warns. The tool refuses a public repository. If one is made public later, the check takes the
@@ -270,8 +279,9 @@ On GitHub, a repository's runners are listed in its Settings, under Actions, the
 Open an issue on this repository: https://github.com/TheWindstorm/windstorm-repo-minions/issues. Put in it:
 
 - what was run, as typed, and what it printed, whole, with its exit code;
-- the system and its version (for example Ubuntu 24.04.5) and the Python (`python3 --version`; `python --version`
-  on Windows);
+- the system and its version (for example Ubuntu 24.04.5) and the Python (`python3 --version`; on Windows, in
+  PowerShell, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python --version`, so that Python's install manager
+  installs nothing just to answer);
 - the Claude Code version (`claude --version`) and this tool's version: the line `Windstorm Repo Minions` that
   `python3 -I windstorm-repo-minions/scripts/minions.py -h` prints (`python` in place of `python3` on Windows).
 

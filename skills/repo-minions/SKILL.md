@@ -14,8 +14,12 @@ The whole tool is one script: `scripts/minions.py`, two levels above this skill'
 (`../../scripts/minions.py` from there). It uses only the Python standard library and the GitHub CLI (`gh`). Run it
 with `python3 -I`. On Windows, this version stops and says so, before it does anything: Windows is planned for 0.2.0. To
 see that message or the version, run it with `python -I` in place of `python3 -I`: there `python3` may be the Microsoft
-Store's stand-in, which prints "Python was not found" and runs nothing. If `python` prints that same message, Python is
-not installed on this computer: install it from python.org or the Microsoft Store, then run the line again. If the
+Store's stand-in, which prints "Python was not found" and runs nothing (seen at a Windows 11 laptop's desktop). Where
+Python is not installed, the line never reaches the tool: with the Python install manager (python.org's download for
+Windows today) and no Python installed through it, it stops with "No runtimes are installed" (seen on Windows 11 over
+ssh), and with no Python and no stand-in, PowerShell and the Command Prompt say "'python' is not recognized" (seen in a
+new Windows 10 account over ssh). If `python` prints any of these, installing Python is the person's step: the install
+manager from python.org, then `py install default` in their own terminal; then run the line again. If the
 file is not there, this skill was
 installed without its plugin: read step 0 under
 "Before setup", then get it with
