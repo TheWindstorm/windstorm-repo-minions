@@ -420,6 +420,7 @@ def others_ran() -> set:
 # name the runner gives addSuccess; a skip (by mark or by skipTest() at run time), an expected failure, an error or a
 # failure is not a success, so it is not a pass, the same outcome every other file's run is read for.
 OWN_PASSED: set = set()
+OWN_GIVEN: set = set()  # R184: every test of this file the run was given, set by GateRunner
 FIRST_DONE = False  # set by GateSuite once every test of this file but the READERS has ended
 READERS = frozenset({  # the checks that read which tests passed: they run after every other test of this file
     "test_PROMISES_no_version_ships_while_a_promise_due_in_it_is_not_built",
@@ -447,6 +448,17 @@ class GateResult(unittest.TextTestResult):
 
 class GateRunner(unittest.TextTestRunner):
     resultclass = GateResult
+
+    def run(self, test):
+        # R184: the names this run was given, read before it runs (a suite lets go of each test once it has run)
+        todo = [test]
+        while todo:
+            x = todo.pop()
+            if isinstance(x, unittest.TestSuite):
+                todo.extend(x)
+            else:
+                OWN_GIVEN.add(getattr(x, "_testMethodName", ""))
+        return super().run(test)
 
 
 class GateSuite(unittest.TestSuite):
@@ -1003,6 +1015,23 @@ class Strand(unittest.TestCase):
         me = fread(__file__)
         self.assertIn("    ok = result.wasSuccessful() and not unasked\n", me)
         self.assertIn('print(f"gate: {\'passed\' if ok else \'FAILED\'}', me)
+        # R184: a run narrowed by name asks only the READERS it was given and says it was narrowed; one given still
+        # must pass (named alone it cannot: it counts only after the whole file, so the run is red and names it)
+        reader = "test_PROMISES_every_built_row_names_a_test_that_ran_at_any_version"
+        for spec, rc, tail, named in (
+                ("Strand.test_no_test_file_defines_one_name_twice", 0,
+                 "gate: passed: 1 test(s) of the gate, narrowed to the tests named, 0 of the 3 row checks among them",
+                 False),
+                (f"Promises.{reader}", 1,
+                 "gate: FAILED: 1 test(s) of the gate, narrowed to the tests named, 1 of the 3 row checks among them",
+                 True)):
+            with self.subTest(narrowed=spec):
+                r = subprocess.run([sys.executable, __file__, spec], cwd=ROOT, capture_output=True, text=True,
+                                   timeout=120)
+                said = (r.stdout + r.stderr)[-3000:]
+                self.assertEqual(r.returncode, rc, said)
+                self.assertEqual(r.stdout.splitlines()[-1:], [tail], said)
+                self.assertEqual(f"gate: {reader} did not pass, so no row was asked" in r.stdout, named, said)
 
     def test_no_test_file_defines_one_name_twice(self):
         for name in sorted(os.listdir(TESTS)):
@@ -1648,12 +1677,18 @@ def tearDownModule():
 if __name__ == "__main__":
     # R169 (the gate recipe's ninth case): the gate's own last line, written only after its whole run has ended; the
     # CI job is green only with it (and with each file's own "Ran"/"OK" summary), so a run that ends early is red
-    result = unittest.main(exit=False, testRunner=GateRunner).result
-    # R184: the READERS decide what counts, so each must itself pass; one skipped would leave the gate unasked
-    unasked = sorted(READERS - OWN_PASSED)
+    prog = unittest.main(exit=False, testRunner=GateRunner)
+    result = prog.result
+    # R184: the READERS decide what counts, so each must itself pass; one skipped would leave the gate unasked. A run
+    # narrowed to tests by name (one CI leg runs a single test of this file) asks only the READERS it was given, and
+    # its last line says it was narrowed: no other test file was run for it unless one of those READERS ran them.
+    narrowed = bool(prog.testNames) or bool(getattr(prog, "testNamePatterns", None))
+    asked = READERS & OWN_GIVEN if narrowed else READERS
+    unasked = sorted(asked - OWN_PASSED)
     for name in unasked:
         print(f"gate: {name} did not pass, so no row was asked whether its test passed (R184)", flush=True)
     ok = result.wasSuccessful() and not unasked
-    print(f"gate: {'passed' if ok else 'FAILED'}: {result.testsRun} test(s) of the gate, every "
-          "other test file run in its own process to its end", flush=True)
+    where = (f"narrowed to the tests named, {len(asked)} of the {len(READERS)} row checks among them" if narrowed
+             else "every other test file run in its own process to its end")
+    print(f"gate: {'passed' if ok else 'FAILED'}: {result.testsRun} test(s) of the gate, {where}", flush=True)
     sys.exit(0 if ok else 1)
