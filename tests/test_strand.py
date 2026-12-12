@@ -530,7 +530,7 @@ def built_not_passed(rows, ran, plan) -> list:
 
 
 def owed(r) -> str:
-    """G9.2, family rule 32: what a row still owes a real machine, from its own field proof_owed; absent, empty or only
+    """G9.2: what a row still owes a real machine, from its own field proof_owed; absent, empty or only
     spaces is nothing. Words in the proven line decide nothing."""
     o = r.get("proof_owed")
     return "" if o is None else str(o).strip()
