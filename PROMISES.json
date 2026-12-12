@@ -2592,11 +2592,11 @@
   {
    "id": "R184",
    "seen": "2026-11-24, in the code, on family rule 32: the gate after a release (test_PROMISES_the_version_after_needs_proof_on_a_real_machine) takes any proven line that is not empty as proof, so a line that says of itself that part was not seen would open the next version.",
-   "promise": "A row may carry proof_owed: what is still to be seen on a real machine (absent, empty or only spaces: nothing owed). One function decides that a row is proven: its proven line is not empty and its proof_owed holds nothing; words in the proven line never decide it. The gate after a release and the gate before a tag for a row that leans on the stand-in both call it, and their message names what is owed. Its test reads the file's own rows (every row that owes is refused, read as a version after all of them), then rows it makes: owed with a proven line (refused, the message carries what is owed), owed with none (refused), no field but \"not proven yet\" in the line (passes), an empty field, a field of spaces, a row that ships in the version itself (not looked at). Seen red first on a real row that owes.",
+   "promise": "A row may carry proof_owed: what is still to be seen on a real machine (absent, empty or only spaces: nothing owed). One function decides that a row is proven: its proven line is not empty and its proof_owed holds nothing; words in the proven line never decide it. The gate after a release and the gate before a tag for a row that leans on the stand-in both call it, and their message names what is owed. Its test reads the file's own rows (every row that owes is refused, read as a version after all of them), then rows it makes: owed with a proven line (refused, the message carries what is owed), owed with none (refused), no field but \"not proven yet\" in the line (passes), an empty field, a field of spaces, a row that ships in the version itself (not looked at). Seen red first on a real row that owes. The gate counts its own tests only from its own run's result, the names given to addSuccess: a skip by mark or by skipTest() at run time, an expected failure, an error or a failure is not a pass, as for every other test file; the three checks that read which tests passed run after every other test of the gate and must each pass themselves; a run narrowed to tests by name asks only those of the three it was given, and its last line says it was narrowed. A second definition of a row's test under the same name is refused in the same gate run by test_no_test_file_defines_one_name_twice.",
    "codon": "G9.2",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.5",
-   "test": "",
+   "test": "test_G9_2_a_row_that_still_owes_proof_is_not_proven",
    "owner": "maintainer",
    "proven": "",
    "filed": "",

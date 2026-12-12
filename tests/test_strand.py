@@ -150,16 +150,15 @@ def collect(path: str) -> list:
 def names_that_ran(tests_dir: str = TESTS) -> set:
     """G9.6: names of the tests the runner collects AND runs to a pass. A name found only as text is not a test.
 
-    This file's own tests are counted when collected: they are running now, and a failure among them fails the run.
-    Every other test file is run here, in this process, with its output kept quiet.
+    This file's own tests are not read here: they count only from this run's own result (OWN_PASSED, R184).
+    Every other test file is run in its own process, with its output kept quiet.
     """
     ran = set()
     for name in sorted(os.listdir(tests_dir)):
         if not (name.startswith("test_") and name.endswith(".py")):
             continue
         if os.path.abspath(os.path.join(tests_dir, name)) == os.path.abspath(__file__):
-            ran |= {t._testMethodName for t in collect(os.path.join(tests_dir, name))}
-            continue
+            continue  # R184: a test of this file collected is not a test passed; GateResult counts these
         # R169 (the gate recipe's ninth case): each other file runs in its OWN process, and what it ran is read from
         # the outcome that process writes only once its whole run has ended. A process that ended early (a test, or
         # the tool under test, calling os._exit(0); a parent leaving after a fork) wrote none: nothing of it counts,
@@ -409,11 +408,85 @@ def defined_twice(path: str) -> list:
 _RAN = None
 
 
-def ran_here() -> set:
+def others_ran() -> set:
+    """The tests of every OTHER test file that ran to a pass, each file in its own process, run once per gate run."""
     global _RAN
     if _RAN is None:
         _RAN = names_that_ran()
     return _RAN
+
+
+# R184: this file's own tests count from this run's own result, never from being collected. GateResult records each
+# name the runner gives addSuccess; a skip (by mark or by skipTest() at run time), an expected failure, an error or a
+# failure is not a success, so it is not a pass, the same outcome every other file's run is read for.
+OWN_PASSED: set = set()
+OWN_GIVEN: set = set()  # R184: every test of this file the run was given, set by GateRunner
+FIRST_DONE = False  # set by GateSuite once every test of this file but the READERS has ended
+READERS = frozenset({  # the checks that read which tests passed: they run after every other test of this file
+    "test_PROMISES_no_version_ships_while_a_promise_due_in_it_is_not_built",
+    "test_PROMISES_every_built_row_names_a_test_that_ran_at_any_version",
+    "test_every_proof_named_in_the_plan_is_a_real_test_and_every_test_has_a_codon",
+})
+
+
+def ran_here() -> set:
+    """Every test that ran to a pass: the other files' (each in its own process) and this file's own (OWN_PASSED)."""
+    if not FIRST_DONE:
+        raise AssertionError("this file's own tests count only once each has ended, from this run's own result "
+                             "(R184): run the whole file, python tests/test_strand.py")
+    return others_ran() | OWN_PASSED
+
+
+class GateResult(unittest.TextTestResult):
+    """R184: the gate's own result. Only a name given to addSuccess is a pass of this file."""
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        if type(test).__module__ == __name__:
+            OWN_PASSED.add(test._testMethodName)
+
+
+class GateRunner(unittest.TextTestRunner):
+    resultclass = GateResult
+
+    def run(self, test):
+        # R184: the names this run was given, read before it runs (a suite lets go of each test once it has run)
+        todo = [test]
+        while todo:
+            x = todo.pop()
+            if isinstance(x, unittest.TestSuite):
+                todo.extend(x)
+            else:
+                OWN_GIVEN.add(getattr(x, "_testMethodName", ""))
+        return super().run(test)
+
+
+class GateSuite(unittest.TestSuite):
+    """R184: every test of this file but the READERS first, then the READERS, which see what passed before them."""
+
+    def __init__(self, tests=()):
+        flat, todo = [], list(tests)
+        while todo:
+            x = todo.pop(0)
+            if isinstance(x, unittest.TestSuite):
+                todo[:0] = list(x)
+            else:
+                flat.append(x)
+        first = [t for t in flat if getattr(t, "_testMethodName", "") not in READERS]
+        self.first_count = len(first)
+        super().__init__(first + [t for t in flat if getattr(t, "_testMethodName", "") in READERS])
+
+    def __iter__(self):
+        global FIRST_DONE
+        for i, t in enumerate(list(self._tests)):
+            if i == self.first_count:
+                FIRST_DONE = True
+            yield t
+        FIRST_DONE = True
+
+
+def load_tests(loader, tests, pattern):
+    return GateSuite(tests)
 
 
 def v(s):
@@ -456,10 +529,28 @@ def built_not_passed(rows, ran, plan) -> list:
     return out
 
 
+def owed(r) -> str:
+    """G9.2: what a row still owes a real machine, from its own field proof_owed; absent, empty or only
+    spaces is nothing. Words in the proven line decide nothing."""
+    o = r.get("proof_owed")
+    return "" if o is None else str(o).strip()
+
+
+def proven(r) -> bool:
+    """G9.2: the ONE question every gate asks of a row: proven only with a proven line AND nothing owed."""
+    return bool(str(r.get("proven") or "").strip()) and not owed(r)
+
+
 def not_proven_after(rows, version) -> list:
-    """Rows of an earlier version with no proven line. A filed row is not asked for one while it is filed."""
-    return [f"{r['id']} shipped in {r['ship_in']} and no real machine has proven it yet"
-            for r in rows if not filed(r) and v(r["ship_in"]) < version and not r.get("proven")]
+    """Rows of an earlier version that are not proven (see proven()); the message names what is owed. A filed row is
+    not asked while it is filed."""
+    out = []
+    for r in rows:
+        if filed(r) or v(r["ship_in"]) >= version or proven(r):
+            continue
+        out.append(f"{r['id']} shipped in {r['ship_in']} and still owes a real machine: {owed(r)}" if owed(r) else
+                   f"{r['id']} shipped in {r['ship_in']} and no real machine has proven it yet")
+    return out
 
 
 def filed_text_faults(rows) -> list:
@@ -491,7 +582,6 @@ class Promises(unittest.TestCase):
         self.doc = jload(os.path.join(ROOT, "PROMISES.json"))
         self.rows = self.doc["rows"]
         self.version = version()
-        self.tests = ran_here()
         self.plan = plan_text()
 
     def test_PROMISES_every_row_is_whole_and_its_codon_is_in_the_plan(self):
@@ -508,17 +598,47 @@ class Promises(unittest.TestCase):
             self.assertTrue(d.get("heard") and d.get("why"), "a declined lesson needs what was heard and why it was not taken")
 
     def test_PROMISES_no_version_ships_while_a_promise_due_in_it_is_not_built(self):
-        self.assertEqual(due_not_built(self.rows, self.version, self.tests, self.plan), [],
-                         why_not_passed({r.get("test") for r in self.rows} - self.tests))
+        ran = ran_here()
+        self.assertEqual(due_not_built(self.rows, self.version, ran, self.plan), [],
+                         why_not_passed({r.get("test") for r in self.rows} - ran))
 
     def test_PROMISES_every_built_row_names_a_test_that_ran_at_any_version(self):
         """A row marked built points at a test that ran and passed today, not only once its version is due."""
-        self.assertEqual(built_not_passed(self.rows, self.tests, self.plan), [],
-                         why_not_passed({r.get("test") for r in self.rows} - self.tests))
+        ran = ran_here()
+        self.assertEqual(built_not_passed(self.rows, ran, self.plan), [],
+                         why_not_passed({r.get("test") for r in self.rows} - ran))
 
     def test_PROMISES_the_version_after_needs_proof_on_a_real_machine(self):
         self.assertEqual(being_read_faults(BEING_READ), [])
         self.assertEqual(not_proven_faults(self.rows, self.version), [])
+
+    def test_G9_2_a_row_that_still_owes_proof_is_not_proven(self):
+        """Row R184. The file's own rows first: every row that owes is refused, read as a version after all of them, and
+        the message carries what it owes. Then made rows, at 0.2.0."""
+        after = max(v(r["ship_in"]) for r in self.rows)
+        after = (after[0], after[1], after[2] + 1)
+        owing = sorted(r["id"] for r in self.rows if owed(r) and not filed(r))
+        refused = {x.split()[0]: x for x in not_proven_after(self.rows, after)}
+        self.assertEqual([i for i in owing if i not in refused], [], "rows that owe and were counted proven")
+        for r in self.rows:
+            if r["id"] in owing:
+                self.assertIn(owed(r), refused[r["id"]], r["id"])
+        base = dict(promise="p", test="t", ship_in="0.1.0", first_ship_in="0.1.0", filed="")
+        made = (("owed with a proven line", dict(base, id="O1", proven="seen on a machine", proof_owed="the Mac half"),
+                 ["O1 shipped in 0.1.0 and still owes a real machine: the Mac half"]),
+                ("owed with no proven line", dict(base, id="O2", proven="", proof_owed="all of it"),
+                 ["O2 shipped in 0.1.0 and still owes a real machine: all of it"]),
+                ("no field, words in the line", dict(base, id="O3", proven="seen; not proven yet: the Mac half"), []),
+                ("an empty field", dict(base, id="O4", proven="seen", proof_owed=""), []),
+                ("a field of spaces", dict(base, id="O5", proven="seen", proof_owed="  \t "), []),
+                ("ships in the version itself", dict(base, id="O6", ship_in="0.2.0", proven="", proof_owed="x"), []),
+                ("no proven line, no field", dict(base, id="O7", proven=""),
+                 ["O7 shipped in 0.1.0 and no real machine has proven it yet"]))
+        for name, row, want in made:
+            with self.subTest(name):
+                self.assertEqual(not_proven_after([row], v("0.2.0")), want)
+                self.assertEqual(proven(row), name in ("no field, words in the line", "an empty field",
+                                                       "a field of spaces"))
 
     def test_G9_22_the_gates_read_their_version_or_fail(self):
         """Row R227. The gates judge by the tool's own version line, and a version that is not there, cannot be read or
@@ -664,7 +784,33 @@ class Strand(unittest.TestCase):
         """The gate's self-test: it plants every way a test can look present and not run, and must refuse each.
         Not counted: a test after a helper's return, one renamed out of collection, one under `if False:`, one
         marked skipped (listed as not run here), one that fails, one whose text sits in a string. A test shadowed by
-        a later twin of the same name is counted by name, so the twice-defined check refuses it instead."""
+        a later twin of the same name is counted by name, so the twice-defined check refuses it instead.
+        R184: this file's own tests count only from GateResult: a skip by mark, a skipTest() at run time and an
+        expected failure are not passes; the plain pass is."""
+        class OwnProbe(unittest.TestCase):
+            def test_own_probe_passes(self):
+                pass
+
+            @unittest.skip("a planted skip by mark")
+            def test_own_probe_marked(self):
+                pass
+
+            def test_own_probe_skips_itself(self):
+                self.skipTest("a planted skipTest at run time")
+
+            @unittest.expectedFailure
+            def test_own_probe_expected(self):
+                self.fail("a planted expected failure")
+        names = {"test_own_probe_passes", "test_own_probe_marked", "test_own_probe_skips_itself",
+                 "test_own_probe_expected"}
+        import io
+        try:
+            res = GateResult(unittest.runner._WritelnDecorator(io.StringIO()), False, 0)
+            unittest.defaultTestLoader.loadTestsFromTestCase(OwnProbe).run(res)
+            self.assertEqual((res.testsRun, len(res.skipped), len(res.expectedFailures)), (4, 2, 1))
+            self.assertEqual(OWN_PASSED & names, {"test_own_probe_passes"})
+        finally:
+            OWN_PASSED.difference_update(names)
         probe = (
             "import unittest\n\n"
             "class T(unittest.TestCase):\n"
@@ -747,7 +893,7 @@ class Strand(unittest.TestCase):
         """R177: a full run printed 24 ResourceWarning lines (files the tests opened and left to the collector). Each
         other test file's own run records them (warnings always shown, a collection at its end), and the gate fails
         on any. A planted probe that leaves a file open is named; the same probe closing it is not."""
-        ran_here()
+        others_ran()
         self.assertEqual(LEFT_OPEN, [], "files a test left open (R177)")
         leaky = ("import os, unittest\n\n"
                  "class T(unittest.TestCase):\n"
@@ -865,7 +1011,27 @@ class Strand(unittest.TestCase):
                      "grep -qE '^Ran [0-9]+ tests? in ' \"$log\" && grep -qE '^OK( \\(.*\\))?$' \"$log\" || {",
                      "tail -n 1 \"$RUNNER_TEMP/test_strand.py.log\" | grep -qE '^gate: passed: ' || {"):
             self.assertIn(line, step)
-        self.assertIn('print(f"gate: {\'passed\' if result.wasSuccessful() else \'FAILED\'}', fread(__file__))
+        # R184: the last line says passed only when the run succeeded AND each of the READERS itself passed
+        me = fread(__file__)
+        self.assertIn("    ok = result.wasSuccessful() and not unasked\n", me)
+        self.assertIn('print(f"gate: {\'passed\' if ok else \'FAILED\'}', me)
+        # R184: a run narrowed by name asks only the READERS it was given and says it was narrowed; one given still
+        # must pass (named alone it cannot: it counts only after the whole file, so the run is red and names it)
+        reader = "test_PROMISES_every_built_row_names_a_test_that_ran_at_any_version"
+        for spec, rc, tail, named in (
+                ("Strand.test_no_test_file_defines_one_name_twice", 0,
+                 "gate: passed: 1 test(s) of the gate, narrowed to the tests named, 0 of the 3 row checks among them",
+                 False),
+                (f"Promises.{reader}", 1,
+                 "gate: FAILED: 1 test(s) of the gate, narrowed to the tests named, 1 of the 3 row checks among them",
+                 True)):
+            with self.subTest(narrowed=spec):
+                r = subprocess.run([sys.executable, __file__, spec], cwd=ROOT, capture_output=True, text=True,
+                                   timeout=120)
+                said = (r.stdout + r.stderr)[-3000:]
+                self.assertEqual(r.returncode, rc, said)
+                self.assertEqual(r.stdout.splitlines()[-1:], [tail], said)
+                self.assertEqual(f"gate: {reader} did not pass, so no row was asked" in r.stdout, named, said)
 
     def test_no_test_file_defines_one_name_twice(self):
         for name in sorted(os.listdir(TESTS)):
@@ -1511,7 +1677,18 @@ def tearDownModule():
 if __name__ == "__main__":
     # R169 (the gate recipe's ninth case): the gate's own last line, written only after its whole run has ended; the
     # CI job is green only with it (and with each file's own "Ran"/"OK" summary), so a run that ends early is red
-    result = unittest.main(exit=False).result
-    print(f"gate: {'passed' if result.wasSuccessful() else 'FAILED'}: {result.testsRun} test(s) of the gate, every "
-          "other test file run in its own process to its end", flush=True)
-    sys.exit(0 if result.wasSuccessful() else 1)
+    prog = unittest.main(exit=False, testRunner=GateRunner)
+    result = prog.result
+    # R184: the READERS decide what counts, so each must itself pass; one skipped would leave the gate unasked. A run
+    # narrowed to tests by name (one CI leg runs a single test of this file) asks only the READERS it was given, and
+    # its last line says it was narrowed: no other test file was run for it unless one of those READERS ran them.
+    narrowed = bool(prog.testNames) or bool(getattr(prog, "testNamePatterns", None))
+    asked = READERS & OWN_GIVEN if narrowed else READERS
+    unasked = sorted(asked - OWN_PASSED)
+    for name in unasked:
+        print(f"gate: {name} did not pass, so no row was asked whether its test passed (R184)", flush=True)
+    ok = result.wasSuccessful() and not unasked
+    where = (f"narrowed to the tests named, {len(asked)} of the {len(READERS)} row checks among them" if narrowed
+             else "every other test file run in its own process to its end")
+    print(f"gate: {'passed' if ok else 'FAILED'}: {result.testsRun} test(s) of the gate, {where}", flush=True)
+    sys.exit(0 if ok else 1)
