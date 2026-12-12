@@ -90,15 +90,20 @@ The tool the skill runs is `scripts/minions.py`. It uses only Python's standard 
 
 Or do it by hand: clone the repository into your home folder as in step 1 above and run
 `python3 -I windstorm-repo-minions/scripts/minions.py look OWNER/NAME`, then `setup`, then `move`, as `SKILL.md` describes.
-On Windows, this version stops and says so, before it does anything: Windows is planned for 0.2.0. To see that message
-or the version, run the tool with `python -I` in place of `python3 -I`: there `python3` may be the Microsoft Store's
-stand-in, which prints "Python was not found" and runs nothing (seen at a Windows 11 laptop's desktop). Where Python is
-not installed, the line never reaches the tool. With the Python install manager, python.org's download for Windows
-today, and no Python installed through it, it stops with "No runtimes are installed. Try running "py install default"
-first." (seen on Windows 11 over ssh). With no Python and no stand-in, PowerShell says "The term 'python' is not
-recognized as the name of a cmdlet, function, script file, or operable program." and the Command Prompt says "'python'
-is not recognized as an internal or external command, operable program or batch file." (seen in a new Windows 10
-account over ssh). If `python` prints any of these, install the Python install manager from python.org, run
+On Windows, this version stops and says so, before it does anything: Windows is planned for 0.2.0. To see the version,
+run it in PowerShell as
+`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-repo-minions\scripts\minions.py -h`, and that message
+with `look OWNER/NAME` in place of `-h` (in the Command Prompt, the line `set PYTHON_MANAGER_AUTOMATIC_INSTALL=0` first,
+then the same line from `py`): the first part keeps Python's install manager from installing a Python just to run the
+line. `py` comes first because python.org's installer, with its defaults ("Install Now"), puts `py` on the path and
+leaves `python` off it, and there `python` and `python3` reach the Microsoft Store's stand-in, which prints "Python was
+not found" and runs nothing (seen at a Windows 11 desktop). Use `python -I` in place of `py -3 -I` only for a Python
+that is on the path. Where Python is not installed, the line never reaches the tool. With the Python install manager,
+python.org's download for Windows today, and no Python installed through it, it stops with "No runtimes are installed.
+Try running "py install default" first." (seen on Windows 11 over ssh). Where there is no `py` at all, PowerShell says
+"The term 'py' is not recognized as the name of a cmdlet, function, script file, or operable program." and the Command
+Prompt says "'py' is not recognized as an internal or external command, operable program or batch file." (seen on
+Windows 11 over ssh). If `py -3 -I` prints any of these, install the Python install manager from python.org, run
 `py install default` in your own terminal, then run the line again.
 
 **Why private only.** On a public repository, a stranger's pull request could run code on your computer, as GitHub's
@@ -280,10 +285,11 @@ Open an issue on this repository: https://github.com/TheWindstorm/windstorm-repo
 
 - what was run, as typed, and what it printed, whole, with its exit code;
 - the system and its version (for example Ubuntu 24.04.5) and the Python (`python3 --version`; on Windows, in
-  PowerShell, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python --version`, so that Python's install manager
+  PowerShell, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version`, so that Python's install manager
   installs nothing just to answer);
 - the Claude Code version (`claude --version`) and this tool's version: the line `Windstorm Repo Minions` that
-  `python3 -I windstorm-repo-minions/scripts/minions.py -h` prints (`python` in place of `python3` on Windows).
+  `python3 -I windstorm-repo-minions/scripts/minions.py -h` prints (on Windows, in PowerShell,
+  `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-repo-minions\scripts\minions.py -h`).
 
 An issue is public: leave out keys, paths to keys, and private names of people, computers or repositories (write
 OWNER/NAME for a repository you would rather not name).
