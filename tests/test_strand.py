@@ -999,7 +999,10 @@ class Strand(unittest.TestCase):
                      "grep -qE '^Ran [0-9]+ tests? in ' \"$log\" && grep -qE '^OK( \\(.*\\))?$' \"$log\" || {",
                      "tail -n 1 \"$RUNNER_TEMP/test_strand.py.log\" | grep -qE '^gate: passed: ' || {"):
             self.assertIn(line, step)
-        self.assertIn('print(f"gate: {\'passed\' if result.wasSuccessful() else \'FAILED\'}', fread(__file__))
+        # R184: the last line says passed only when the run succeeded AND each of the READERS itself passed
+        me = fread(__file__)
+        self.assertIn("    ok = result.wasSuccessful() and not unasked\n", me)
+        self.assertIn('print(f"gate: {\'passed\' if ok else \'FAILED\'}', me)
 
     def test_no_test_file_defines_one_name_twice(self):
         for name in sorted(os.listdir(TESTS)):
