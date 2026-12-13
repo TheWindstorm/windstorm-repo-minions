@@ -225,13 +225,11 @@ The one command that takes them off, on Linux, in your own terminal:
   [`PROMISES.json`](PROMISES.json) it waits for, and counts as not run, never as passed.
 
 **Known limits.**
-- Status's line 'the watch ran N minutes ago, at T (every 5 minutes)' is read from the watch's last heartbeat, not
-  from its timer at that moment. If the timer is stopped or switched off by hand, status keeps saying it for up to
-  15 minutes of waking time, then says the watch is not running and gives the way back (`sudo systemctl start
-  minions-watch.timer`, or `setup` again). In the same way, 'the hold lifts by itself once this computer has
-  restarted', said by `drain --restart` and by status, is not read from the timer: if the timer was switched off
-  (not enabled), nothing lifts the hold after the restart until the watch runs again or you `resume` the
-  repository.
+- Status reads the watch's timer at the moment you run it, and gives the time of the watch's last heartbeat beside it.
+  A timer that is stopped or switched off is said then, with the way back (`sudo systemctl start minions-watch.timer`,
+  or `setup` again). Nothing tells you of it before you run `status` or see a job refused on GitHub. 'The hold lifts by
+  itself once this computer has restarted', said by `drain --restart` and by status, is said only where that timer is
+  read as starting with the computer; where it is not, the line says what lifts the hold instead.
 - A login without GitHub's workflow permission: look says your login may not change workflow files, so a workflow
   cannot be moved to your runner until it has it, and names gh's manual page for adding a permission
   (https://cli.github.com/manual/gh_auth_refresh); it does not stop setup. A token whose scopes cannot be read (a

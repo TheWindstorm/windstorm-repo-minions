@@ -634,10 +634,30 @@ class Skill(unittest.TestCase):
                    "The name `claude` alone.\n\n```\nclaude plugin install x\n```\n")
         self.assertEqual(claude_lines_alone(planted, said, there), ["claude --version", "claude plugin install x"])
 
+    def test_G8_43_the_readme_says_that_status_reads_the_watch_s_timer(self):
+        # Row R296: the README of v0.1.4 still said that status reads the watch from its heartbeat and not from its timer,
+        # so that a stopped timer goes unsaid for 15 minutes. The code has read the timer since v0.1.1 (rows R152, R153).
+        readme = fread(os.path.join(ROOT, "README.md"))
+        limits = readme.split("**Known limits.**", 1)[1].split("\n## ", 1)[0]
+        said = ("Status reads the watch's timer at the moment you run it, and gives the time of the watch's last heartbeat "
+                "beside it. A timer that is stopped or switched off is said then, with the way back")
+        left = "Nothing tells you of it before you run `status` or see a job refused on GitHub."
+        self.assertEqual(len([b for b in blocks(limits) if said in flat(b) and left in flat(b)]), 1)
+        self.assertEqual(timer_unread_words(readme), [])
+        # its control: the words of v0.1.4, each found
+        old = ("- Status's line is read from the watch's last heartbeat, not\n  from its timer at that moment. If the timer is "
+               "stopped, status keeps saying it for up to\n  15 minutes of waking time. The hold's line is not read from the timer.")
+        self.assertEqual(len(timer_unread_words(old)), 3)
+
 
 def blocks(t: str) -> list:
     """A markdown text's paragraphs, list items and table rows, each read alone, its fenced blocks taken out."""
     return re.split(r"\n\s*\n|\n(?=\s*(?:[-*|]|\d+\.)\s)", re.sub(r"(?ms)^```[^\n]*\n.*?^```[ \t]*$", "", t))
+
+
+def timer_unread_words(t: str) -> list:
+    """Row R296: each place that says the watch's timer is not read, or that its stop goes unsaid for a while."""
+    return re.findall(r"not from its timer|not read from the timer|keeps saying it for up to", flat(t))
 
 
 def claude_lines_alone(t: str, said: str, there: str) -> list:

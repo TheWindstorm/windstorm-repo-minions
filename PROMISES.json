@@ -4174,7 +4174,7 @@
    "codon": "G8.43",
    "first_ship_in": "0.1.5",
    "ship_in": "0.1.5",
-   "test": "",
+   "test": "test_G8_43_the_readme_says_that_status_reads_the_watch_s_timer",
    "owner": "maintainer",
    "proven": "",
    "issue": 549,
