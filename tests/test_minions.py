@@ -9229,7 +9229,7 @@ class G6(unittest.TestCase):
                                   "never comes through, restart this computer: that ends the step, and the same command "
                                   "then goes on", said[0])
                     self.assertEqual(host.read(M.state_path(host)), before)
-            # A step the system has stopped (one that asks at a terminal it may not read): waiting is no way out of it.
+            # A step that was stopped after the run that started it was gone: waiting is no way out of it.
             for state in "Tt":
                 with self.subTest("a step of an earlier run was stopped by the system", command=name, state=state):
                     host, gh = planted(name, state=state)
@@ -9336,7 +9336,9 @@ M.uninstall = uninstall
 M.not_set_up_stop = lambda *a, **kw: None
 print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush=True)
 """)
-        with self.subTest("a step that asks at the terminal is stopped by the system, and said so"):
+        # Seen on a stock Ubuntu 24.04.5 machine, 2026-12-13: the system holds a step that asks at the terminal only while
+        # this tool runs. The tool's end ends it, so "it will not end by itself" and a restart would be false words here.
+        with self.subTest("a step that asks at the terminal ends with this run, and no restart is asked for"):
             home = tempfile.mkdtemp(dir=TMP)
             M.save_state(host, {"looks": {}})
             asks = os.path.join(home, "asks.py")
@@ -9354,11 +9356,13 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                 held = M.load_state(host)["begun"]["step"]
                 shown = shown.decode("utf-8", "replace").replace("\r\n", "\n")
                 self.assertRegex(shown, r"stop the admin step sudo [^\n]* did not answer in time \(no answer within 2 seconds\)\. This tool did not end "
-                                        r"it, and closing this terminal does not either: the system has stopped it, and it "
-                                        r"will not end by itself, so no other admin step was started after it\. Your next "
-                                        r"step: restart this computer, which ends that step; then run the same command again")
-                self.assertNotIn("wait until", shown)
-                self.assertEqual(M.step_state(host, held), "stopped")
+                                        r"it, and closing this terminal does not either: it may still be at work, so no "
+                                        r"other admin step was started after it\. Your next step: wait until it is through \(")
+                self.assertNotIn("will not end by itself", shown)
+                end_by = time.monotonic() + 10
+                while M.step_state(host, held):
+                    self.assertLess(time.monotonic(), end_by, "the step outlived the run it asked in")
+                    time.sleep(0.05)
                 self.assertFalse(os.path.exists(os.path.join(home, "beside")))
             finally:
                 os.close(fd)

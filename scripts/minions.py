@@ -839,16 +839,17 @@ def step_in_record(data: dict) -> dict:
 
 
 def step_state(host: "Host", step: dict) -> str:
-    """R300: what the step the record names does now, the same process of the same boot: "at work", "stopped" (by the
-    system, as one is that asks at a terminal it may not read: it goes on by nothing this tool or its wait does), or ""
-    where it is through."""
+    """R300: what the step the record names does now, the same process of the same boot: "at work", "stopped" (it goes on
+    by nothing this tool or a wait does), or "" where it is through. A step that asks at the terminal is stopped too, but
+    only while the run that started it lasts: the system ends it with that run (seen on a stock Ubuntu 24.04.5), so only a
+    later run says "stopped"."""
     start, stopped = started_at(host, step.get("pid") or 0)
     if not start or start != step.get("start") or step.get("boot") != boot_id(host):
         return ""
     return "stopped" if stopped else "at work"
 
 
-def step_next(step: dict, stopped: bool, after: str = "") -> str:
+def step_next(step: dict, after: str = "", stopped: bool = False) -> str:
     """R300: what the person does, with the way out where waiting is none: a restart ends the step, and the next run reads
     in the record that this is another boot."""
     if stopped:
@@ -862,13 +863,11 @@ def step_next(step: dict, stopped: bool, after: str = "") -> str:
 def step_stop(step: dict) -> str:
     """R300: the last words of a run with an admin step that outlived its limit, or that was at work at the person's
     Ctrl-C (no limit)."""
-    n, stopped = step["limit"], bool(step.get("stopped"))
-    was = (f"did not answer in time (no answer within {n} second{'' if n == 1 else 's'})" if n else
-           "was not through" if stopped else "was at work then")
-    return (f"the admin step {step['what']} {was}. This tool did not end it, and closing this terminal does not either: "
-            + ("the system has stopped it, and it will not end by itself" if stopped else "it may still be at work")
-            + ", so no other admin step was started after it. "
-            + step_next(step, stopped, ": what was done is read back, never done twice" if n else
+    n = step["limit"]
+    was = f"did not answer in time (no answer within {n} second{'' if n == 1 else 's'})" if n else "was at work then"
+    return (f"the admin step {step['what']} {was}. This tool did not end it, and closing this terminal does not either: it "
+            "may still be at work, so no other admin step was started after it. "
+            + step_next(step, ": what was done is read back, never done twice" if n else
                         "; doctor finishes or undoes a half-done step"))
 
 
@@ -882,7 +881,7 @@ def step_cut(host: "Host", argv, p, e: KeyboardInterrupt) -> None:
     if not _STEP["now"]:
         step_begun(host, argv, p.pid)
     _STEP["left"].append(p)
-    e.admin_step = {"what": step_words(argv), "pid": p.pid, "limit": None, "stopped": started_at(host, p.pid)[1]}
+    e.admin_step = {"what": step_words(argv), "pid": p.pid, "limit": None}
     if _GUARD["depth"]:
         _STEP["late"] = {**e.admin_step, "cut": e}
 
@@ -913,7 +912,7 @@ def earlier_step(host: "Host", name: str, rep: "Report") -> bool:
         if name != "watch":
             rep.warn(words + ": this command starts no admin step beside it, so what it would read that way is not read")
         return False
-    rep.stop(words + ". Nothing was started beside it, and nothing was changed. " + step_next(step, state == "stopped"))
+    rep.stop(words + ". Nothing was started beside it, and nothing was changed. " + step_next(step, stopped=state == "stopped"))
     return True
 
 
@@ -4368,7 +4367,7 @@ def sudo(host: Host, argv: list[str], input: str | None = None, timeout: int = 6
     if late(out) and _GUARD["depth"]:
         pid = (_STEP["now"] or {}).get("pid")
         _STEP["late"] = {"what": step_words(full), "pid": pid, "limit": late(out),
-                          "stopped": bool(pid) and started_at(host, pid)[1], "call": RAN_OUT[-1] if RAN_OUT else None}
+                          "call": RAN_OUT[-1] if RAN_OUT else None}
     return rc, out
 
 
