@@ -1665,8 +1665,9 @@ class Hygiene(unittest.TestCase):
     def test_G9_28_ci_runs_the_gate_on_apples_python_on_a_named_macos_image(self):
         # Row R268 (seen 2026-12-10: row R263 promises Apple's python3 3.9.6, and no job of tests.yml ran on a Mac).
         # One job on a macOS image named by its number, with Apple's own /usr/bin/python3 and no setup-python; it
-        # prints that Python first, runs the tool as the README runs it to its floor stop, runs the gate to its own
-        # last line, needs row R263's test to end in ok, and reads Apple's byte-code folder before and after.
+        # prints that Python first, runs the tool as the README runs it to its one line on a Mac (row R299; up to 0.1.4
+        # its floor line), runs the gate to its own last line (the tests not run here are listed after it), needs row
+        # R263's test to end in ok, and reads Apple's byte-code folder before and after.
         def jobs(text):  # each job of a workflow, by name: the lines from "  name:" to the next job
             body = text.split("\njobs:\n", 1)[1]
             parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.M)
@@ -1681,11 +1682,13 @@ class Hygiene(unittest.TestCase):
             ("the tool as the README runs it", '"$py" -I scripts/minions.py look example-org/example-repo > "$floor" 2>&1'
                                                ' || rc=$?'),
             ("its exit 2", '[ "$rc" = 2 ] || {'),
-            ("its floor line", "grep -qF \"needs Python 3.10 or newer, and this computer's python3 is $ver; nothing was "
-                               "changed\" \"$floor\" || {"),
+            ("its one line", "grep -qxF \"stop this version sets up Linux with systemd only; macOS comes in a later version. "
+                             "It set up nothing on this computer. Nothing was changed. What you need: a computer you own, "
+                             "running Linux with systemd\" \"$floor\" || {"),
+            ("nothing beside it", "[ \"$(grep -c '' \"$floor\")\" = 1 ] || {"),
             ("the gate", '"$py" tests/test_strand.py -v 2>&1 | tee "$log"'),
-            ("the gate's last line", "tail -n 1 \"$log\" | grep -qE '^gate: (passed|FAILED): [0-9]+ test\\(s\\) of the "
-                                     "gate' || {"),
+            ("the tests not run here set aside", "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)"),
+            ("the gate's last line", "grep -qE '^gate: (passed|FAILED): [0-9]+ test\\(s\\) of the gate' <<<\"$last\" || {"),
             ("row R263's test", "grep -qE '^test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_"
                                 "home \\(.*\\) \\.\\.\\. ok$' \"$log\" || {"),
             ("row R282's test", "grep -qE '^test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_"
@@ -1742,11 +1745,13 @@ class Hygiene(unittest.TestCase):
                 ("the tool without -I", '"$py" -I scripts/minions.py', '"$py" scripts/minions.py',
                  "the tool as the README runs it is there 0"),
                 ("any exit", '[ "$rc" = 2 ] || {', '[ "$rc" = "$rc" ] || {', "its exit 2 is there 0"),
-                ("no floor line", "grep -qF \"needs Python 3.10 or newer", "true || grep -qF \"needs Python 3.10 or",
-                 "its floor line is there 0"),
+                ("no line", "grep -qxF \"stop this version", "true || grep -qxF \"stop this version", "its one line is there 0"),
+                ("more than the line", "[ \"$(grep -c '' \"$floor\")\" = 1 ]", "[ 1 = 1 ]", "nothing beside it is there 0"),
                 ("the gate with -I", gate, gate.replace('"$py" ', '"$py" -I '), "the gate is there 0"),
-                ("no last line", "tail -n 1 \"$log\" | grep -qE '^gate: (passed|FAILED)", "true || tail -n 1 \"$log\" "
-                 "| grep -qE '^gate: (passed)", "the gate's last line is there 0"),
+                ("no last line", "          grep -qE '^gate: (passed|FAILED)", "          true || grep -qE '^gate: (passed|FAILED)",
+                 "the gate's last line is there 0"),
+                ("a skip taken for the last line", "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)\n          grep -qE",
+                 "last=$(tail -n 1 \"$log\")\n          grep -qE", "the tests not run here set aside is there 0"),
                 ("no R263 test", "test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home \\(",
                  "test_G9_26 \\(", "row R263's test is there 0"),
                 ("no R282 test", "grep -qE '^test_G9_31_", "true || grep -qE '^test_G9_31_", "row R282's test is there 0"),

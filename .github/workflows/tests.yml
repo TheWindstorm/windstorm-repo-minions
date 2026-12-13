@@ -186,8 +186,9 @@ jobs:
   # Row R268: the gate on GitHub's macOS 15 image, named by its image and never by latest, with Apple's own python3
   # (/usr/bin/python3, the developer tools' Python; no setup-python): the Python a person on a Mac has (row R263).
   # That Python is below the tool's floor, so the tool's own tests stop at the floor there and their totals are only
-  # printed. The job is green when five things hold: the tool, run as the README runs it, says its floor line, exits 2
-  # and writes nothing; the gate runs to its own last line; row R263's test ends in ok; the gate's three tests of the
+  # printed. The job is green when five things hold: the tool, run as the README runs it, says row R299's one line (this
+  # version sets up Linux only; it comes before the floor line on a Mac), exits 2 and writes nothing; the gate runs to
+  # its own last line (the tests not run here are listed after it); row R263's test ends in ok; the gate's three tests of the
   # release-place step end in ok on this image's bash, a Mac's own /bin/bash 3.2 (row R269); and nothing is new or
   # changed in Apple's byte-code folder under the home, read before the first run and after the last.
   macos-15:
@@ -207,11 +208,13 @@ jobs:
           floor="$RUNNER_TEMP/floor.log"; rc=0
           "$py" -I scripts/minions.py look example-org/example-repo > "$floor" 2>&1 || rc=$?
           cat "$floor"
-          [ "$rc" = 2 ] || { echo "::error::the tool on $py $ver exited $rc, not 2, its stop at the floor"; exit 1; }
-          grep -qF "needs Python 3.10 or newer, and this computer's python3 is $ver; nothing was changed" "$floor" || { echo "::error::the tool on $py $ver did not say its floor line"; exit 1; }
+          [ "$rc" = 2 ] || { echo "::error::the tool on $py $ver exited $rc, not 2, its stop on a Mac"; exit 1; }
+          grep -qxF "stop this version sets up Linux with systemd only; macOS comes in a later version. It set up nothing on this computer. Nothing was changed. What you need: a computer you own, running Linux with systemd" "$floor" || { echo "::error::the tool on $py $ver did not say row R299's one line"; exit 1; }
+          [ "$(grep -c '' "$floor")" = 1 ] || { echo "::error::the tool on $py $ver said more than its one line"; exit 1; }
           log="$RUNNER_TEMP/test_strand.py.log"
           "$py" tests/test_strand.py -v 2>&1 | tee "$log" || echo "the gate on $py $ver ended red; read below what is checked here"
-          tail -n 1 "$log" | grep -qE '^gate: (passed|FAILED): [0-9]+ test\(s\) of the gate' || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
+          last=$(grep -v '^not run here: ' "$log" | tail -n 1)
+          grep -qE '^gate: (passed|FAILED): [0-9]+ test\(s\) of the gate' <<<"$last" || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
           grep -qE '^test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home \(.*\) \.\.\. ok$' "$log" || { echo "::error::row R263's test did not end in ok on $py $ver"; exit 1; }
           grep -qE '^test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_never_counts \(.*\) \.\.\. ok$' "$log" || { echo "::error::row R282's test did not end in ok on $py $ver"; exit 1; }
           grep -qE '^test_G9_32_a_gate_stopped_by_hand_or_by_its_own_error_leaves_nothing_of_its_test_file \(.*\) \.\.\. ok$' "$log" || { echo "::error::row R283's test did not end in ok on $py $ver"; exit 1; }
