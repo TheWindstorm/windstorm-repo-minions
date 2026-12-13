@@ -33,17 +33,17 @@ Folders, and who can write them:
 | `check_admin` | `true` | no | no | nothing |
 | `ask_admin_once` | `true` | no | no | nothing |
 | `doctor` | `true` | no | no | nothing |
-| `ensure_runner_user` | `useradd` | no | no: the name is read absent first (R129) | the user and its group; its home, set by the next row |
+| `ensure_runner_user` | `useradd` | no | no: the name is read absent first (R129) | the user, with this setup's own mark in its comment field (R301), and its group; its home, set by the next row |
 | `ensure_runner_user` | `chmod` | no | no: `/home/minions-runner` itself, an entry in root's `/home` that no job can re-point | `/home/minions-runner` 0750, the runner user's |
 | `ensure_runner_user` | `stat` | no | no: the same folder | nothing |
 | `unpack_from_roots_copy` | `mktemp` | no | no | `/tmp/minions-download.XXXXXXXX` 0700 root:root (mktemp's own mode) |
 | `unpack_from_roots_copy` | `install` | no | no: your checked download, copied into root's own folder | `runner.tgz` 0644 root:root |
 | `unpack_from_roots_copy` | `sha256sum` | no | no: root's copy is the one checked (R127) | nothing |
 | `unpack_from_roots_copy` | `chmod` | no | no: root's own folder | that folder 0711 root:root |
-| `unpack_from_roots_copy` | `rm` | no | no: root's own folder | nothing |
+| `begun_download_away` | `rm` | no | no: root's own folder, by the path this tool's record holds, only of the exact form `/tmp/minions-download.XXXXXXXX`; `rm` follows no link and stays on one file system (R300) | nothing |
 | `run_dependencies` | `install` | no | no: a folder inside root's own | `root` 0700 root:root |
 | `run_dependencies` | `tar` | no | no: from root's checked copy, never the runner's folder | `bin/installdependencies.sh` inside the 0700 root folder, deleted with it |
-| `run_dependencies` | `bash` | no: the script comes from root's checked copy (R127; it used to run from the runner's folder) | no | what the runner's dependency script installs (system packages) |
+| `run_dependencies` | `env` | no: `bash` with the script from root's checked copy (R127; it used to run from the runner's folder), and apt told to ask nothing (`DEBIAN_FRONTEND=noninteractive`, R302) | no | what the runner's dependency script installs (system packages) |
 | `root_file` | `(argv)` | no | no: only the paths the rows below give it, all in root's folders | `tee`, then `chown root:root`, then `chmod`: 0644 root:root unless the caller names a mode |
 | `install_service` | `install` | no | no | the drop-in folder 0755 root:root |
 | `install_service` | `(argv)` | no: `systemctl daemon-reload`, `enable`, `start`. systemd starts `runsvc.sh` as the runner user (`User=`), never as root | no | nothing. The unit, drop-in and slice are written by `root_file` (0644 root:root), the unit in this tool's own words (R127; GitHub's `svc.sh` used to run as root from the runner's folder) |

@@ -148,9 +148,12 @@ nothing on this computer refuses a job, and a job already running finishes.
   computer to the newer version in Ubuntu's archive (seen: `zlib1g`, on fresh installs of the same Ubuntu 24.04
   image). `setup` names the packages added while it ran, and each one already there whose version changed, with its
   version before and after; they stay when the tool leaves, at those versions, because another program may come to
-  use them. `uninstall --all` names them again. That dependency script is GitHub's own, run with the administrator's
-  rights you give `setup`.
-- **That user.** It has no admin rights, and it cannot open your home folder.
+  use them. `uninstall --all` names them again. Where a `setup` was cut while that script ran, what it added is not
+  known, and both say so. That dependency script is GitHub's own, run with the administrator's
+  rights you give `setup`; its package installer is told to ask nothing, so a package that would ask you something gets
+  its own default answer.
+- **That user.** It has no admin rights, and it cannot open your home folder. Its comment field says which `setup` made
+  it, so a `setup` that was cut still knows it as its own.
 - **A boot service** that runs the runner as that user. It is capped by default at half your processors and 60 % of
   your memory; on a computer with one processor that is all of it, and `look` says so plainly. `setup` tells you the real numbers before it installs, and `setup OWNER/NAME --limits PROCESSORS,MEMORY%` changes
   them, also on a runner already set up. A job that needs more memory than its cap fails when it reaches the cap,
@@ -257,6 +260,11 @@ The one command that takes them off, on Linux, in your own terminal:
   cannot be moved to your runner until it has it, and names gh's manual page for adding a permission
   (https://cli.github.com/manual/gh_auth_refresh); it does not stop setup. A token whose scopes cannot be read (a
   fine-grained one) gets a warn saying so.
+- A step that needs admin rights and takes longer than the tool's time limit (10 minutes for nearly all of them, 15 for
+  the runner's dependency script) is never ended by the tool. The command stops, names the step and how to see when it
+  is through, and a later command starts nothing beside it. The same if you press Ctrl-C or close the terminal while the
+  tool waits for such a step: the tool stops, and the step goes on to its own end. Should it never end, a restart of the
+  computer ends it, and the same command then goes on.
 
 ## What GitHub charges
 
