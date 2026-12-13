@@ -1024,6 +1024,69 @@ class Strand(unittest.TestCase):
             if want:
                 self.assertIn("test_probe.py: unclosed file", got[0])
 
+    @waits_for_windows("R284")
+    def test_G9_30_a_test_that_fails_part_way_leaves_nothing_open(self):
+        # R270 (2026-12-10, a Mac): four lock tests stopped on an assert before they ended their child, and a socket's
+        # bind raised before its close, so G9_15 named what they left. Here a real test of each such kind is stopped
+        # part-way on purpose, in the gate's own run of a file, with its child or its socket open, and nothing is left.
+        planted = """
+import os, subprocess, sys, types, unittest, weakref
+from unittest import mock
+sys.path.insert(0, {tests!r})
+import test_minions as T
+
+BEGUN = weakref.WeakSet()
+class Child(subprocess.Popen):
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        BEGUN.add(self)
+
+def stop(*args, **kw):
+    n = sum(1 for p in BEGUN if p.stdout is not None and not p.stdout.closed)
+    raise AssertionError(f"stopped part-way on purpose, {{n}} children open")
+
+class Socket(T.socket.socket):
+    def bind(self, path):
+        raise OSError("AF_UNIX path too long (stopped part-way on purpose, 1 socket open)")
+
+def like(module, **other):
+    return types.SimpleNamespace(**dict(vars(module), **other))
+
+def load_tests(loader, tests, pattern):
+    for what, name, other in {patches}:  # this process runs this one test and ends
+        mock.patch.object(what, name, other).start()
+    return unittest.TestSuite([{case}])
+"""
+        kinds = (
+            ("G6Lock", "test_G6_36_two_real_processes_lose_nothing_and_leave_the_record_and_its_copy_whole",
+             '[(T.subprocess, "Popen", Child), (T, "lock_result", stop)]', "2 children open"),
+            ("P1a", "test_G5_15_the_job_hook_refuses_a_job_without_a_fresh_private_read",
+             '[(T.subprocess, "Popen", Child), (T, "time", like(T.time, sleep=stop))]', "1 children open"),
+            ("G6Lock", "test_G6_36_what_stands_at_the_lend_s_path_is_a_stop_or_a_clean_take_over_never_followed",
+             '[(T, "socket", like(T.socket, socket=Socket))]', "1 socket open"))
+        for case, name, patches, held in kinds:
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                with open(os.path.join(d, "test_probe.py"), "w", encoding="utf-8") as f:
+                    f.write(planted.format(tests=TESTS, case=f"T.{case}({name!r})", patches=patches))
+                before, kept = len(LEFT_OPEN), FAILED_THERE.pop(name, None)
+                ran = names_that_ran(d)
+                left, failed = LEFT_OPEN[before:], FAILED_THERE.pop(name, [])
+                del LEFT_OPEN[before:]
+                if kept is not None:
+                    FAILED_THERE[name] = kept
+                self.assertEqual(ran, set())
+                self.assertTrue(any(f"stopped part-way on purpose, {held}" in x for x in failed), failed)
+                self.assertEqual(left, [], "left open by a test that failed part-way")
+        # every child of that file starts by the one road that ends it, and every socket is opened in a with
+        tree = ast.parse(fread(os.path.join(TESTS, "test_minions.py")))
+        inside = {id(x) for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "started"
+                  for x in ast.walk(n)}
+        inside |= {id(i.context_expr) for n in ast.walk(tree) if isinstance(n, ast.With) for i in n.items}
+        opened = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                  and ast.unparse(n.func) in ("subprocess.Popen", "socket.socket")]
+        self.assertGreater(len(opened), 0)
+        self.assertEqual([n.lineno for n in opened if id(n) not in inside], [], "opened with no cleanup")
+
     def test_G9_26_the_gates_limit_stops_every_process_a_test_file_started(self):
         # R249 (2026-12-05): at its limit the gate stopped a test file's own process only, so a process that file had
         # started ran on; and on Windows the gate then waited, with no limit, on output pipes such a process holds
@@ -1602,8 +1665,9 @@ class Hygiene(unittest.TestCase):
     def test_G9_28_ci_runs_the_gate_on_apples_python_on_a_named_macos_image(self):
         # Row R268 (seen 2026-12-10: row R263 promises Apple's python3 3.9.6, and no job of tests.yml ran on a Mac).
         # One job on a macOS image named by its number, with Apple's own /usr/bin/python3 and no setup-python; it
-        # prints that Python first, runs the tool as the README runs it to its floor stop, runs the gate to its own
-        # last line, needs row R263's test to end in ok, and reads Apple's byte-code folder before and after.
+        # prints that Python first, runs the tool as the README runs it to its one line on a Mac (row R299; up to 0.1.4
+        # its floor line), runs the gate to its own last line (the tests not run here are listed after it), needs row
+        # R263's test to end in ok, and reads Apple's byte-code folder before and after.
         def jobs(text):  # each job of a workflow, by name: the lines from "  name:" to the next job
             body = text.split("\njobs:\n", 1)[1]
             parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.M)
@@ -1618,11 +1682,13 @@ class Hygiene(unittest.TestCase):
             ("the tool as the README runs it", '"$py" -I scripts/minions.py look example-org/example-repo > "$floor" 2>&1'
                                                ' || rc=$?'),
             ("its exit 2", '[ "$rc" = 2 ] || {'),
-            ("its floor line", "grep -qF \"needs Python 3.10 or newer, and this computer's python3 is $ver; nothing was "
-                               "changed\" \"$floor\" || {"),
+            ("its one line", "grep -qxF \"stop this version sets up Linux with systemd only; macOS comes in a later version. "
+                             "It set up nothing on this computer. Nothing was changed. What you need: a computer you own, "
+                             "running Linux with systemd\" \"$floor\" || {"),
+            ("nothing beside it", "[ \"$(grep -c '' \"$floor\")\" = 1 ] || {"),
             ("the gate", '"$py" tests/test_strand.py -v 2>&1 | tee "$log"'),
-            ("the gate's last line", "tail -n 1 \"$log\" | grep -qE '^gate: (passed|FAILED): [0-9]+ test\\(s\\) of the "
-                                     "gate' || {"),
+            ("the tests not run here set aside", "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)"),
+            ("the gate's last line", "grep -qE '^gate: (passed|FAILED): [0-9]+ test\\(s\\) of the gate' <<<\"$last\" || {"),
             ("row R263's test", "grep -qE '^test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_"
                                 "home \\(.*\\) \\.\\.\\. ok$' \"$log\" || {"),
             ("row R282's test", "grep -qE '^test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_"
@@ -1659,7 +1725,41 @@ class Hygiene(unittest.TestCase):
                 at = max([at] + hits)
             return out
 
+        def floor_faults(text):  # from 0.1.5: the floor line is read on Linux, on a real Python below the floor
+            b = jobs(text).get("python-floor", "")
+            return [what for what, line in (
+                ("its image", "    runs-on: ubuntu-24.04\n"),
+                ("its Python", '          python-version: "3.9"\n'),
+                ("a Python that is not 3.9", '\n          [[ "$ver" == 3.9.* ]] || {'),
+                ("no systemctl", "\n          command -v systemctl || {"),
+                ("the tool as the README runs it", '\n          "$old" -I scripts/minions.py look example-org/example-repo '
+                                                   '> "$said" 2>&1 || code=$?\n'),
+                ("its exit 2", '\n          [ "$code" -eq 2 ] || {'),
+                ("its floor line", '\n          want="' + floor_line + '"\n'),
+                ("that line alone", '\n          [ "$(cat "$said")" = "$want" ] || {'),
+                ("no state folder", '\n          [ ! -e "$HOME/.minions" ] || { echo "::error::the tool made '),
+            ) if b.count(line) != 1]
+
+        # the tool's own words, read from its file: a change there without the job is red here
+        src = fread(os.path.join(ROOT, "scripts", "minions.py"))
+        body = src[src.index("def python_floor_line("):].split("\n\n\n", 1)[0]
+        floor_line = "".join(re.findall(r'f?"([^"]*)"', body)).replace("{PYTHON_FLOOR[0]}.{PYTHON_FLOOR[1]}", "3.10").replace(
+            "{v[0]}.{v[1]}.{v[2]}", "$ver")
+        self.assertNotIn("{", floor_line)
         real = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
+        self.assertEqual(floor_faults(real), [])
+        for name, old, new, want in (
+                ("no job", "\n  python-floor:\n", "\n  another:\n", "its image"),
+                ("a new Python", 'python-version: "3.9"', 'python-version: "3.12"', "its Python"),
+                ("any Python taken", '[[ "$ver" == 3.9.* ]] ||', "true ||", "a Python that is not 3.9"),
+                ("any exit", '[ "$code" -eq 2 ] ||', "true ||", "its exit 2"),
+                ("other words", "This version runs where the system's own", "It runs where the system's own", "its floor line"),
+                ("the words not read", '[ "$(cat "$said")" = "$want" ] ||', "true ||", "that line alone"),
+                ("a folder made", '|| { echo "::error::the tool made its', '|| true || { echo "::error::the tool made its',
+                 "no state folder")):
+            with self.subTest(python_floor=name):
+                self.assertEqual(real.count(old), 1, name)
+                self.assertIn(want, floor_faults(real.replace(old, new)), name)
         self.assertEqual(faults(real), [])
         # Each fault planted on a copy, never the real file.
         gate = '"$py" tests/test_strand.py -v 2>&1 | tee "$log"'
@@ -1679,11 +1779,13 @@ class Hygiene(unittest.TestCase):
                 ("the tool without -I", '"$py" -I scripts/minions.py', '"$py" scripts/minions.py',
                  "the tool as the README runs it is there 0"),
                 ("any exit", '[ "$rc" = 2 ] || {', '[ "$rc" = "$rc" ] || {', "its exit 2 is there 0"),
-                ("no floor line", "grep -qF \"needs Python 3.10 or newer", "true || grep -qF \"needs Python 3.10 or",
-                 "its floor line is there 0"),
+                ("no line", "grep -qxF \"stop this version", "true || grep -qxF \"stop this version", "its one line is there 0"),
+                ("more than the line", "[ \"$(grep -c '' \"$floor\")\" = 1 ]", "[ 1 = 1 ]", "nothing beside it is there 0"),
                 ("the gate with -I", gate, gate.replace('"$py" ', '"$py" -I '), "the gate is there 0"),
-                ("no last line", "tail -n 1 \"$log\" | grep -qE '^gate: (passed|FAILED)", "true || tail -n 1 \"$log\" "
-                 "| grep -qE '^gate: (passed)", "the gate's last line is there 0"),
+                ("no last line", "          grep -qE '^gate: (passed|FAILED)", "          true || grep -qE '^gate: (passed|FAILED)",
+                 "the gate's last line is there 0"),
+                ("a skip taken for the last line", "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)\n          grep -qE",
+                 "last=$(tail -n 1 \"$log\")\n          grep -qE", "the tests not run here set aside is there 0"),
                 ("no R263 test", "test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home \\(",
                  "test_G9_26 \\(", "row R263's test is there 0"),
                 ("no R282 test", "grep -qE '^test_G9_31_", "true || grep -qE '^test_G9_31_", "row R282's test is there 0"),

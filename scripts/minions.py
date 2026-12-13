@@ -410,7 +410,7 @@ class Report:
 
     def _put(self, kind: str, text: str) -> None:
         self._flush_tells()
-        first, *commands = render(text)
+        first, *commands = render(with_late_words(kind, text))
         self._print(f"{kind} {first}")
         for c in commands:  # rule 31 (B): each alone on its own line
             self._print(c)
@@ -642,11 +642,71 @@ RAN_OUT: list[int] = []  # R264: the limits, in seconds, of this run's calls tha
 
 def ran_out(e: subprocess.TimeoutExpired, timeout: int) -> "Out":
     """R254: a call that ran out of the tool's time limit keeps exit 127 for every caller, as before, and is marked as
-    that (`timed_out`), so the words never call it a program that could not be found."""
-    o = Out("", str(e))
+    that (`timed_out`), so the words never call it a program that could not be found. R267: its words are the tool's
+    own, with the program and the limit, never Python's, and say so where it was asked to do something."""
+    call = LateCall(timeout)
+    call.words = ran_out_words(e.cmd, timeout)
+    o = Out("", call.words)
     o.timed_out = timeout
-    RAN_OUT.append(timeout)  # R264: settle_first reads it
+    RAN_OUT.append(call)  # R264: settle_first reads it
     return o
+
+
+class LateCall(int):
+    """R267: one call that ran out of time: its limit in seconds, its words, and whether a line has carried them."""
+    words = ""
+    told = False
+
+
+def with_late_words(kind: str, text: str) -> str:
+    """R267: a late program is never silent. The words of each late call that no line has carried yet go with the next
+    line that is not ok, or that says something was not read; a line that says them itself is left as it is."""
+    waiting = [c for c in RAN_OUT if getattr(c, "words", "") and not c.told]
+    if not waiting or kind == "ok" and "not read" not in text and "could not be read" not in text:
+        return text
+    for c in waiting:
+        c.told = True
+    todo = [x for x in dict.fromkeys(c.words for c in waiting)
+            if not ("did not answer in time" in text and re.search(rf"\b{re.escape(x.split(' ', 1)[0])}\b", text))]
+    return text + (f" (before this line, {'; '.join(todo)})" if todo else "")
+
+
+# R267: the programs, and for a program of many words its word after the name, that the tool asks only to read. Any other
+# was asked to do something, and one that gave no answer in time may still have done it.
+ONLY_READS = frozenset({"atq", "cat", "diskutil", "dpkg-query", "getent", "id", "netstat", "pgrep", "pmset", "rpm", "sha256sum",
+                        "stat", "sw_vers", "sysctl", "systemd-detect-virt", "test", "true", "uname", "Runner.Listener",
+                        "journalctl", "busctl call", "busctl get-property", "docker ps", "podman ps", "gh api", "gh auth",
+                        "launchctl list", "systemctl is-active", "systemctl is-enabled", "systemctl list-unit-files",
+                        "systemctl list-units", "systemctl show", "systemctl --version"})
+TWO_WORDS = ("busctl", "docker", "gh", "launchctl", "podman", "systemctl")
+
+
+def asked_of(argv) -> tuple[str, bool]:
+    """R267: the program a call asked, as a person knows it (sudo and env, which only start it, left out), and whether it
+    was asked only to read."""
+    a = [str(x) for x in (argv if isinstance(argv, (list, tuple)) else [argv])]
+    if a[:1] == ["sudo"] and len(a) > 2:
+        a = a[4:] if a[2] == "-u" else a[2:]
+        a = a[1:] if a[:1] == ["--"] else a
+    if a == ["true"]:  # sudo alone was asked: whether it needs the password
+        return "sudo", True
+    if a[:2] == ["env", "-i"]:
+        a = a[2:]
+        while a and re.match(r"\w+=", a[0]):
+            a = a[1:]
+    if a[:2] == ["sh", "-c"]:  # the two scripts this tool hands sh only read whether a path is there
+        return ("test" if a[2:3] == [TEST_SH] else "sh"), True
+    name = os.path.basename(a[0]) if a else ""
+    if name in TWO_WORDS:
+        name = " ".join([name] + [x for x in a[1:] if not x.startswith("--") or x == "--version"][:1])
+    return name, name in ONLY_READS or (name == "find" and not {"-delete", "-exec", "-execdir"} & set(a))
+
+
+def ran_out_words(argv, timeout: int) -> str:
+    """R267: the words for a call that ran out of the tool's time limit."""
+    name, reads = asked_of(argv)
+    return (f"{name} did not answer in time (no answer within {timeout} second{'' if timeout == 1 else 's'})"
+            + ("" if reads else ", and what it was asked to do may still have been done"))
 
 
 def late(out) -> int:
@@ -1394,10 +1454,16 @@ def hosts_file_login(host: Host) -> tuple[str, str]:
     return "no", f"{NO_LOGIN}: {path} holds no login for github.com"
 
 
+# login_where's words where gh named a place, or was not read (R267): never "none is saved" beside them
+LOGIN_READ = ("gh keeps", "gh reads", "where gh keeps one was not read")
+
+
 def login_where(host: Host) -> tuple[str, str]:
     """R160: where gh keeps the person's login, from gh's own word in `gh auth status` run in the person's own
     environment (run_own), and the scopes it names. Words only; nothing of it is acted on."""
     rc, out = host.run_own(["gh", "auth", "status", "--hostname", "github.com"])
+    if late(out):  # R267: gh named nothing; it is not said to name no place
+        return f"where gh keeps one was not read: {said(out)}", ""
     out = said(out)  # R168, on purpose: gh 2.4.0 and 2.23.0 print `auth status` on standard error, newer gh on output
     m = re.search(r"Token scopes:\s*(.+)", out)
     scopes = ", ".join(re.findall(r"'([^']+)'", m.group(1)) or [x.strip(BLANKS) for x in m.group(1).split(",") if x.strip(BLANKS)]) \
@@ -1432,7 +1498,7 @@ def none_saved(host: Host, hosts: str, where: str) -> str:
     shell, and gh's file is not there or names no github.com (a login kept in a keyring is named in that file too).
     Returns what was read, for the stop's words, or "" where a login may be there: then the stop says it could not be
     read, as before. A file that cannot be read is never none. No phrase of gh's is matched for it."""
-    if where.startswith(("gh keeps", "gh reads")):
+    if where.startswith(LOGIN_READ):
         return ""
     env = host.environ()
     if any(env.get(n) for n in GH_NOT_HANDED if n != "GH_HOST"):
@@ -1459,7 +1525,7 @@ def keyring_step_words(host: Host, repo: str | None, rep: Report, why: str = "")
     if none:  # R255: no login is there, so none is said, never that one could not be read
         head = f"no GitHub login is saved on this computer for github.com: {none}, and no token for gh is in your shell"
     else:
-        if why == f"{NO_LOGIN}: {hosts}{NO_FILE}" and not where.startswith(("gh keeps", "gh reads")):
+        if why == f"{NO_LOGIN}: {hosts}{NO_FILE}" and not where.startswith(LOGIN_READ):
             where = f"{hosts}{NO_FILE}"  # the same path hosts_file_login read
         head = f"{NO_LOGIN} the way this computer's check every 5 minutes will read it, when nobody is logged in: {where}"
     again = f"{C0}look {repo}{C1}" if repo else "the same command"
@@ -2093,8 +2159,9 @@ VIRTUAL_DISK = "disk kind not known (virtual)"
 VIRTUAL_VENDORS = re.compile(r"qemu|virtio|vmware|vbox|virtual|xen|red hat", re.I)
 
 
-def virtual_disk(host: Host, block: str) -> bool:
-    """G1.13: Linux reports a virtio disk as rotating, so a virtual disk's kind cannot be read from it (seen, C7)."""
+def virtual_disk(host: Host, block: str) -> bool | None:
+    """G1.13: Linux reports a virtio disk as rotating, so a virtual disk's kind cannot be read from it (seen, C7).
+    None: whether it is one was not read, as the program did not answer in time (R267)."""
     if re.match(r"(?:vd|xvd)[a-z]+$", os.path.basename(block)):
         return True
     for f in ("device/vendor", "device/model"):
@@ -2102,7 +2169,7 @@ def virtual_disk(host: Host, block: str) -> bool:
         if v and VIRTUAL_VENDORS.search(v):
             return True
     rc, out = host.run(["systemd-detect-virt", "--vm"])
-    return rc == 0 and out.strip(BLANKS) not in ("", "none")
+    return None if late(out) else rc == 0 and out.strip(BLANKS) not in ("", "none")
 
 
 def disk_kind(host: Host, path: str) -> str:
@@ -2122,7 +2189,10 @@ def disk_kind(host: Host, path: str) -> str:
         seen.add(d)
         rot = host.read(f"{d}/queue/rotational")
         if rot is not None and rot.strip(BLANKS) in ("0", "1"):
-            if virtual_disk(host, d):
+            virtual = virtual_disk(host, d)
+            if virtual is None:
+                return "disk kind not read"
+            if virtual:
                 return VIRTUAL_DISK
             return "spinning disk" if rot.strip(BLANKS) == "1" else "SSD"
         slaves = host.listdir(f"{d}/slaves")
@@ -2217,7 +2287,10 @@ def sleep_setting(host: Host) -> str | None:
         return "off (never sleeps by itself)" if m.group(1) == "0" else f"after {m.group(1)} min idle"
     if host.system() == "Linux" and host.which("systemctl"):
         # R167 (rule 30, ONE CALL, ONE UNIT): each target read by a call of its own
-        states = [(words_of(host.run(systemctl("is-enabled", t))[1]) or [""])[0] for t in ("sleep.target", "suspend.target")]
+        outs = [host.run(systemctl("is-enabled", t))[1] for t in ("sleep.target", "suspend.target")]
+        if any(late(o) for o in outs):  # R267: not read, never "may sleep" from a target that gave no answer
+            return None
+        states = [(words_of(o) or [""])[0] for o in outs]
         if all(x == "masked" for x in states):
             return "off (sleep and suspend masked)"
         if any(states):
@@ -2305,7 +2378,10 @@ def what_lives_here(host: Host, rep: Report, show_names: bool = False, repo: str
                     out["ours"].append(unit)
                     continue
                 urc, owner = host.run(systemctl("show", "-p", "User", "--value", unit))
-                if urc == 0 and owner.strip(BLANKS) == me:
+                if late(owner):  # R267: whose it is was not read, so it is not counted as another person's
+                    out["runners_unread"].append(("", late_words("systemctl, asked as whom a runner service runs,",
+                                                                 owner, "so that one is not counted")))
+                elif urc == 0 and owner.strip(BLANKS) == me:
                     out["runners"].append(unit)
                 else:
                     out["others_runners"] += 1
@@ -3672,6 +3748,40 @@ def watch_no_record(host: Host, out) -> int:
     return rep.code()
 
 
+NOT_SET_UP_HERE = ("this version sets up Linux with systemd only; macOS comes in a later version. It set up nothing on "
+                   "this computer. Nothing was changed. What you need: a computer you own, running Linux with systemd")
+
+
+def not_set_up_stop(host: Host, out) -> int | None:
+    """R271, R299: the stop of every command where this version sets nothing up, before anything is read, asked or
+    made: no program run, no lock, no line in the journal. None where the command goes on. On a Linux whose PATH holds no
+    systemctl, what this tool did set up there (its record or that record's copy says so, or cannot be read; or the copy
+    of the tool is there) keeps the command's own road: "set up nothing" would not be true."""
+    if host.system() == "Linux":
+        if host.which("systemctl") or host.there(TOOL_COPY) is not False:
+            return None
+        for path in (state_path(host), copy_path(host)):
+            data, why = read_record_file(path)
+            if why or any((data or {}).get(k) for k in ("runners", "setting_up", "watch", "runner_user_made")):
+                return None
+    rep = Report(out)
+    rep.stop(NOT_SET_UP_HERE)
+    return rep.code()
+
+
+def where_set_up(fn):
+    """R271: the command stops first on a computer this version sets nothing up on (see not_set_up_stop)."""
+    @functools.wraps(fn)
+    def first(*a, **kw):
+        if not _GUARD["depth"]:
+            kw["host"] = kw.get("host") or Host()
+            code = not_set_up_stop(kw["host"], kw.get("out") or sys.stdout)
+            if code is not None:
+                return code
+        return fn(*a, **kw)
+    return first
+
+
 @record_guard(read=False)
 def restore(host: Host | None = None, out=None) -> int:
     """R205: one name, one job. The record's second copy goes in the record's place; the
@@ -4278,21 +4388,21 @@ def left_schedules(host: Host) -> tuple[list[tuple[str, str]], list[str]]:
     cron, at = SPOOLS[kind]
     t = root_test(host, cron)
     if t is None:
-        unread.append(f"whether cron's folder {cron} is there")
+        unread.append(f"whether cron's folder {cron} is there" + in_words(test_why(cron)))
     elif t:
         f = f"{cron}/{RUNNER_USER}"
         t = root_test(host, f)
         if t is None:
-            unread.append(f"whether {f} is there")
+            unread.append(f"whether {f} is there" + in_words(test_why(f)))
         elif t:
             found.append((f"the crontab {f}", f"sudo rm {f}"))
     t = root_test(host, at)
     if t is None:
-        unread.append(f"whether at's folder {at} is there")
+        unread.append(f"whether at's folder {at} is there" + in_words(test_why(at)))
     elif t:
         rc, out = sudo(host, ["find", at, "-maxdepth", "1", "-type", "f", "-nouser", "-printf", "%f %U\\n"])
         if rc != 0:
-            unread.append(f"the at jobs in {at} (find answered code {rc})")
+            unread.append(f"the at jobs in {at} ({code_words('find', rc, out)})")
         else:
             jobs, odd = {}, 0
             for line in lines_of(out):
@@ -4348,6 +4458,9 @@ def held_words(rep: "Report", paths: list[str], who: str) -> str:
     """R210: what a folder that stays holds, said from what was read: where a part of this tool's naming form is there,
     "this tool's record here does not name" (never "did not make")."""
     foreign = rep.stayed.get("foreign") or {}
+    parts = [str(x) for p_ in paths if p_ in foreign for x in foreign[p_][1]]
+    if any("did not answer in time" in x for x in parts):  # R267: a read with no answer says nothing of who made it
+        return "could not be read to be this tool's"
     own = any(own_form_parts(p_, foreign[p_][1]) for p_ in paths if p_ in foreign)
     return "this tool's record here does not name" if own else who
 
@@ -4749,7 +4862,8 @@ def unpack_runner(host: Host, rel: dict, folder: str, rep: Report, repo: str | N
     user unpacks from that same read-only copy. Every step in the runner user's home is done as the runner user."""
     there = root_test(host, folder)  # R167: the marked read; a read with no answer stops here too
     if there is None:
-        rep.stop(f"whether {folder} exists could not be read (as {RUNNER_USER}): nothing was changed. Run the same "
+        rep.stop(f"whether {folder} exists could not be read (as {RUNNER_USER}"
+                 f"{'; ' + test_why(folder) if test_why(folder) else ''}): nothing was changed. Run the same "
                  "command again")
         return False
     if there:
@@ -5026,7 +5140,12 @@ def install_service(host: Host, folder: str, unit: str, survey_: dict, rep: Repo
         rep.stop(f"the runner's unit name {unit!r} is not one this tool writes: nothing is touched. Check the "
                  "runner's name and folder name (letters, digits, dot, dash, underscore), then run the same command again")
         return None
-    if exists_as_root(host, unit_path(unit)):
+    there = root_test(host, unit_path(unit))
+    if there is None:  # R267: a read with no answer is never a unit that is there
+        rep.stop(f"whether a unit named {unit} is already on this computer could not be read"
+                 f"{in_words(test_why(unit_path(unit)))}: nothing is touched. Run the same command again")
+        return None
+    if there:
         rep.stop(f"a unit named {unit} is already on this computer, and this setup did not write it: nothing is "
                  "touched. Settle what it is, then run the same command again")
         return None
@@ -5161,6 +5280,7 @@ def no_systemd_words(where: str) -> str:
             f"systemd is turned on by systemd=true under [boot] in /etc/wsl.conf, then {C0}wsl --shutdown{C1} in Windows")
 
 
+@where_set_up
 @record_guard
 def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=None,
           interactive: bool | None = None, limits: tuple[int, int] | None = None, beside_live: bool = False) -> int:
@@ -5175,9 +5295,9 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
         return rep.code()
     if not check_gh_road(host, rep, repo):  # R144: setup's own line names the account it acts as
         return rep.code()
-    if host.system() != "Linux" or not host.which("systemctl"):
-        rep.stop(f"this version sets up Linux with systemd only; macOS comes in the next version. {nothing_changed()}, "
-                 "and there is no step to take on this computer now")
+    if not host.which("systemctl"):  # R271: only where this tool set something up before; elsewhere it stopped first
+        rep.stop(f"systemctl could not be found with this PATH, and setup needs it. {nothing_changed()}. Your next step: "
+                 "settle that first (a terminal whose PATH holds systemctl); then run the same command again")
         return rep.code()
     if systemd_runs_here(host) is False:  # R155: before the first write, on this computer and on GitHub
         rep.stop(no_systemd_words(nothing_changed(", on this computer or on GitHub") + "."))
@@ -5321,8 +5441,9 @@ def what_setup_left(gh: GitHub, host: Host, repo: str) -> list[str]:
     for what, path in (("the runner's folder", entry.get("folder")), ("the job hooks", hook_dir(repo))):
         there = root_test(host, path) if path else False
         if there is not False:
-            items.append(f"{what} {path}" + ("" if there else " (not read: admin rights are not open in this "
-                                                                "terminal, so it is named, not taken for gone)"))
+            items.append(f"{what} {path}" + ("" if there else
+                                                    f" (not read: {test_why(path, CLOSED_HERE)}, so it is named, not "
+                                                    "taken for gone)"))
     units = host.listdir_or_none("/etc/systemd/system")
     unit = entry.get("unit") or (unit_name(entry["folder"], entry["name"]) if entry.get("folder") and entry.get("name")
                                  else "")
@@ -5468,9 +5589,9 @@ def keep_jobs_record(host: Host, records: str, rep: Report) -> str | bool:
             return "nothing"
         if rc == 0:
             rc, out = as_runner(host, ["cat", path])
-            text, why = (out, "") if rc == 0 else (None, f"cat answered code {rc}: {tail(out) or 'nothing'}")
+            text, why = (out, "") if rc == 0 else (None, code_words("cat", rc, out, tail(out)))
         else:
-            why = f"stat answered code {rc}: {tail(kind) or 'nothing'}"
+            why = code_words("stat", rc, kind, tail(kind))
     if text is None:  # rule 7: no "run it again" here, as nothing would read differently then
         rep.warn(f"the jobs' records in {records} could not be read ({why}), so they are kept where they are, not "
                  "deleted, and named in the census. They are yours to read or delete")
@@ -5791,12 +5912,12 @@ def runner_env_read(host: Host, folder: str, rep: Report, repo: str = "") -> str
     why = {"a link": "it is a link, which this tool never follows",
            "not a file": "it is not a plain file",
            "not readable": f"the user {RUNNER_USER} cannot read it",
-           None: f"whether it is there could not be read (sh answered code {rc})"}.get(kind)
+           None: f"whether it is there could not be read ({code_words('sh', rc, out)})"}.get(kind)
     if kind == "readable":
         rc, text = as_runner(host, ["cat", path])
         if rc == 0:
             return text
-        why = f"cat answered code {rc}"  # its words are not shown: they could carry a line of the file
+        why = code_words("cat", rc, text)  # its words are not shown: they could carry a line of the file
     aside = f"{path}.kept-{host.now().strftime('%Y%m%dT%H%M%SZ')}"
     step = (cmd(f"sudo chown -h {RUNNER_USER} {path} && sudo -u {RUNNER_USER} chmod u+rw {path}")
             if kind == "not readable" else cmd(f"sudo -u {RUNNER_USER} mv -n -T -- {path} {aside}"))
@@ -5875,7 +5996,7 @@ def keep_env(host: Host, repo: str, folder: str, mine: dict, rep: Report) -> lis
             continue  # nothing to read; a link or a folder is never opened, and clear_folder rules on it
         if kind != "readable":
             why = (f"{path} could not be read as {RUNNER_USER} (" + (f"the user {RUNNER_USER} cannot read it" if
-                   kind == "not readable" else f"sh answered code {rc}") + "), so it is not known to be as this tool "
+                   kind == "not readable" else code_words("sh", rc, out)) + "), so it is not known to be as this tool "
                    "left it")
             stays.append((why, (f"makes it readable to the runner user, its lines unchanged, and setup then keeps it "
                                 "for you: "
@@ -5891,7 +6012,7 @@ def keep_env(host: Host, repo: str, folder: str, mine: dict, rep: Report) -> lis
             continue
         rc, text = as_runner(host, ["cat", path])
         if rc != 0:
-            stays.append((f"{path} could not be read as {RUNNER_USER} (cat answered code {rc})",
+            stays.append((f"{path} could not be read as {RUNNER_USER} ({code_words('cat', rc, text)})",
                           env_move_step(path, folder)))
             continue
         got = env_sum(text)
@@ -5991,7 +6112,7 @@ def pgrep_read(host: Host, argv: list[str]) -> list[str]:
     if rc == 1:
         return []
     first = last_line(out)
-    raise PidsUnread(f"pgrep answered code {rc}: " + (first[:160] or "nothing"))
+    raise PidsUnread(code_words("pgrep", rc, out, first[:160]))
 
 
 def runner_pgrep(host: Host, *rest: str) -> list[str]:
@@ -6091,8 +6212,8 @@ def _stop_runner(host: Host, unit: str, folder: str, rep: Report, drained: bool,
                  "called stopped, and nothing will start it again. " + unit_next(unit, ("running", word), "run the same command again"))
         return False
     if word not in STOPPED_WORDS:
-        rep.stop(f"whether the runner's service stopped could not be read (systemctl answered code {rc}: "
-                 f"{word[:160] or 'nothing'}): it is not called stopped. " + settle_first())
+        rep.stop(f"whether the runner's service stopped could not be read ("
+                 f"{code_words('systemctl', rc, active, word[:160])}): it is not called stopped. " + settle_first())
         return False
     rep.ok(f"the runner is stopped: the service is {word}, and no process of it is left")
     return True
@@ -7152,6 +7273,7 @@ def rerun_once(gh: GitHub, host: Host, repo: str, job_id: int, named: dict, data
 
 
 
+@where_set_up
 @record_guard
 def watch(host: Host | None = None, gh: GitHub | None = None, out=None) -> int:
     """G5.3: one pass, run by the timer every WATCH_EVERY_S; one journal line per pass, and the heartbeat."""
@@ -8496,11 +8618,25 @@ PUT_BACK_PR = {"prefix": PUT_BACK_PREFIX, "title": "Run these jobs where they ra
 RUNNERS_HOME = f"/home/{RUNNER_USER}/runners/"
 
 
+LATE_TESTS: dict[str, str] = {}  # R267: path -> the words of root_test's last read of it, where it ran out of time
+
+
+def test_why(path: str, other: str = "") -> str:
+    """R267: why root_test could not read a path: its program did not answer in time, or `other`, the caller's words."""
+    return LATE_TESTS.get(path) or other
+
+
 def root_test(host: Host, path: str) -> bool | None:
     """Read as root: the runner user's home is closed to the person (G2.2), so the person's own checks cannot see in.
     None when it could not be read (no admin rights open in this terminal): a third answer, never a no (R71)."""
     # R128 (rule 28): a path in the runner user's home is read as the runner user, so a link a job planted there
     # leads nowhere root can see; root's own folders are read as root.
+    LATE_TESTS.pop(path, None)  # R267: set again below when a test of this path gives no answer in time
+
+    def heard(rc, out):
+        if late(out):
+            LATE_TESTS[path] = said(out)
+        return marked_answer(rc, out)
     how = as_runner if path.startswith(f"/home/{RUNNER_USER}/") else sudo
     # R167 (rule 6): the answer is the test's OWN mark, never sudo's exit or words. sudo can write a warning and still
     # run the command (seen: "sudo: unable to resolve host NAME: ...", on a computer whose name does not resolve, with
@@ -8510,15 +8646,15 @@ def root_test(host: Host, path: str) -> bool | None:
         # R167 (FAULT 2, rule 7): nothing is tried as a user that is gone. Its home itself is root's to read (a
         # folder in /home, which a job cannot replace): where it is not there, nothing in it is; where it is, what is
         # inside is not read by root (rule 28): could not be read, and named with the home
-        home = marked_answer(*sudo(host, marked_test(f"/home/{RUNNER_USER}")))
+        home = heard(*sudo(host, marked_test(f"/home/{RUNNER_USER}")))
         return False if home is False else None
-    got = marked_answer(*how(host, marked_test(path)))
+    got = heard(*how(host, marked_test(path)))
     if got is None and how is as_runner:
         # R167 (seen, a stock Ubuntu 24.04 with the runner user removed by hand): sudo cannot run anything as a user
         # that is gone ("sudo: unknown user"), so every read in its home was "could not be read" and counted as there,
         # and uninstall stopped at its folder on every run. The home itself is root's to read (a folder in /home, which
         # a job cannot replace): where it is not there, nothing in it is.
-        home = marked_answer(*sudo(host, marked_test(f"/home/{RUNNER_USER}")))
+        home = heard(*sudo(host, marked_test(f"/home/{RUNNER_USER}")))
         return False if home is False else None
     return got
 
@@ -8529,6 +8665,21 @@ def marked_answer(rc: int, out: str) -> bool | None:
     if rc != 0 or len(marks) != 1:
         return None
     return TEST_THERE in marks
+
+
+CLOSED_HERE = "admin rights are not open in this terminal"
+
+
+def in_words(why: str) -> str:
+    return f" ({why})" if why else ""
+
+
+def code_words(program: str, rc: int, out, words: str | None = None) -> str:
+    """R267: a program's exit code (and, where given, its words), or, where it gave none in time, the words for that:
+    never "answered code 127"."""
+    if late(out):
+        return said(out)
+    return f"{program} answered code {rc}" + ("" if words is None else f": {words or 'nothing'}")
 
 
 TEST_THERE, TEST_NOT_THERE = "minions-test: there", "minions-test: not there"
@@ -8661,8 +8812,9 @@ def clear_folder(host: Host, path: str, kind: str, names: dict, rep: Report) -> 
         records = [r.split("\t", 4) for r in nul_items(out)]
         if rc != 0 or rc2 != 0 or not dev or any(len(w) != 5 for w in records):
             # an entry whose owner could not be read is not taken for foreign or gone
-            return "unread", [f"what is in {path} could not be read as {RUNNER_USER} (find answered code "
-                              f"{rc2 if rc == 0 else rc}: {tail(out if rc == 0 else here) or 'nothing'})"]
+            return "unread", [f"what is in {path} could not be read as {RUNNER_USER} ("
+                              + (code_words("find", rc2, out, tail(out)) if rc == 0 else
+                                 code_words("find", rc, here, tail(here))) + ")"]
         left, own = [], []
         for k, d_, who, y, name in records:
             mounted = d_ != dev and y == "d"
@@ -8707,7 +8859,8 @@ def clear_folder(host: Host, path: str, kind: str, names: dict, rep: Report) -> 
         sudo(host, ["rmdir", path])
     after = root_test(host, path)
     if after is None:
-        return "unread", [f"whether {path} is deleted could not be read (read back after its delete)"]
+        return "unread", [f"whether {path} is deleted could not be read (read back after its delete"
+                          f"{'; ' + test_why(path) if test_why(path) else ''})"]
     if after:
         return "unread", [f"{path} could not be deleted (read back after its delete)"]
     return "gone", []
@@ -8873,7 +9026,7 @@ def unit_read(host: Host, unit: str) -> tuple[str, str]:
     got = dict(x.split("=", 1) for x in lines_of(out) if "=" in x)
     if rc != 0 or not got.get("ActiveState") or not got.get("LoadState"):
         first = last_line(out)
-        return "unread", f"systemctl answered code {rc}: " + (first[:160] or "nothing")
+        return "unread", code_words("systemctl", rc, out, first[:160])
     act = got["ActiveState"]
     if act in RUNNING_STATES:
         return "running", act
@@ -8979,8 +9132,9 @@ def remove_service(host: Host, mine: dict, rep: Report, again: str = "uninstall"
             if answer == "stays":
                 foreign_stayed(rep, unit_path(unit) + ".d", "tool", what)
             elif answer == "unread":
-                rep.stop(f"could not delete our drop-in: {'; '.join(what)}. Nothing would delete it differently on a "
-                         "second run. Your next step: settle what is in it first; then run the same command again")
+                rep.stop(f"could not delete our drop-in: {'; '.join(what)}. " + (settle_first() if RAN_OUT else  # R267: one that was late may answer
+                         "Nothing would delete it differently on a second run. Your next step: settle what is in it first; "
+                         "then run the same command again"))
                 return False
         sudo(host, systemctl("daemon-reload"))
         sudo(host, systemctl("reset-failed", unit))  # R132: a failed unit stays loaded until its failure is forgotten
@@ -9039,9 +9193,11 @@ def remove_folders(host: Host, repo: str, mine: dict, rep: Report, for_setup: bo
             elif answer == "link":
                 linked.append(path)
     if left:
-        rep.stop(f"could not delete {', '.join(left)} (each read back after its delete): nothing would delete it "
-                 "differently on a second run. Your next step: settle what is in it first (a file a job left that its "
-                 "user cannot delete, or a disk mounted inside); then run the same command again")
+        rep.stop(f"could not delete {', '.join(left)} (each read back after its delete)" + (
+                     f". {settle_first()}" if RAN_OUT else  # R267
+                     ": nothing would delete it differently on a second run. Your next step: settle what is in it first (a "
+                     "file a job left that its user cannot delete, or a disk mounted inside); then run the same command "
+                     "again"))
         return False
     stays = (f"; the runner's folder {folder} stays inside /home/{RUNNER_USER}, named at the end with why"
              if gone and rep.stayed.get("home") and folder else "")
@@ -9270,7 +9426,7 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
     for path in (folder, f"{folder}/_work"):
         t = root_test(host, path)
         if t is None:
-            rep.warn(f"{repo}: {path}: not read")
+            rep.warn(f"{repo}: {path}: not read" + in_words(test_why(path)))
         elif not t and path == folder:
             bad("folder", f"the runner's folder {folder} is gone: {again}")
     # G2.8: the credential files are the runner's own, 600.
@@ -9558,9 +9714,9 @@ def remove_shared(host: Host, rep: Report) -> bool:
             elif answer == "unread":
                 unread += what
     if unread:
-        rep.stop(f"could not delete {RECORDS_ROOT}: {'; '.join(unread)}. Nothing would delete it differently on a "
-                 "second run. Your next step: settle what is in it first (a disk mounted inside, or a file of another "
-                 "user's); then run the same command again")
+        rep.stop(f"could not delete {RECORDS_ROOT}: {'; '.join(unread)}. " + (settle_first() if RAN_OUT else  # R267
+                 "Nothing would delete it differently on a second run. Your next step: settle what is in it first (a disk "
+                 "mounted inside, or a file of another user's); then run the same command again"))
         ok = False
     else:
         stays = [p_ for p_ in (rep.stayed.get("foreign") or {}) if p_ == RECORDS_ROOT or p_.startswith(RECORDS_ROOT + "/")]
@@ -9715,15 +9871,15 @@ def remove_runner_user(host: Host, rep: Report) -> bool:
             rc, out = sudo(host, ["atq"])
             jobs = [words_of(x)[0] for x in lines_of(out) if words_of(x) and words_of(x)[-1] == RUNNER_USER]
             if rc != 0:  # R167: an answer that is not atq's list is not "no at job"
-                left.append(f"its at jobs (could not be read: atq answered code {rc}: {tail(out) or 'nothing'})")
+                left.append(f"its at jobs (could not be read: {code_words('atq', rc, out, tail(out))})")
             elif jobs:
                 journal(host, "at jobs off", f"{RUNNER_USER}: {', '.join(jobs)}")
                 sudo(host, ["atrm", *jobs])
                 rc, out = sudo(host, ["atq"])
                 still = [words_of(x)[0] for x in lines_of(out) if words_of(x) and words_of(x)[-1] == RUNNER_USER]
                 if rc != 0:
-                    left.append(f"its at jobs {', '.join(jobs)} (whether they are off could not be read: atq "
-                                f"answered code {rc}: {tail(out) or 'nothing'})")
+                    left.append(f"its at jobs {', '.join(jobs)} (whether they are off could not be read: "
+                                f"{code_words('atq', rc, out, tail(out))})")
                 elif still:
                     left.append(f"its at jobs {', '.join(still)}")
         linger = f"/var/lib/systemd/linger/{RUNNER_USER}"
@@ -9744,8 +9900,8 @@ def remove_runner_user(host: Host, rep: Report) -> bool:
         # R167: find exits 1 when a folder it may not enter was met (systemd's private folders in /tmp, on any stock
         # system), and still lists the rest; any other exit is not a list
         if rc not in (0, 1):
-            left.append(f"its files in {', '.join(PUBLIC_TMP)} (could not be read: find answered code {rc}: "
-                        f"{tail(out) or 'nothing'})")
+            left.append(f"its files in {', '.join(PUBLIC_TMP)} (could not be read: "
+                        f"{code_words('find', rc, out, tail(out))})")
         elif files:
             # R136 (the owner's ruling 2026-11-25, item 2): what stayed only because of a thing that is not the
             # runner user's stays, named, and is handed to root after userdel; anything else is the third answer
@@ -9839,14 +9995,14 @@ def public_held(host: Host, listed: list[str]) -> tuple[list[tuple[str, str]], l
     if parents:  # item 4: each record ends with a NUL
         rc, out = as_runner(host, ["find", *parents, "-maxdepth", "0", "-printf", "%u\t%p\\0"])
         if rc not in (0, 1):
-            return [], [], f"whose folders hold its files in {', '.join(PUBLIC_TMP)} (could not be read: find answered " \
-                           f"code {rc}: {tail(out) or 'nothing'})"
+            return [], [], f"whose folders hold its files in {', '.join(PUBLIC_TMP)} (could not be read: " \
+                           f"{code_words('find', rc, out, tail(out))})"
         owners = {w[1]: w[0] for w in (x.split("\t", 1) for x in nul_items(out)) if len(w) == 2}
     rc, out = as_runner(host, ["find", *listed, "-mindepth", "1", "-maxdepth", "1", "!", "-user", RUNNER_USER,
                                "-printf", "%h\\0"])
     if rc not in (0, 1):
-        return [], [], f"what its folders in {', '.join(PUBLIC_TMP)} hold (could not be read: find answered code " \
-                       f"{rc}: {tail(out) or 'nothing'})"
+        return [], [], f"what its folders in {', '.join(PUBLIC_TMP)} hold (could not be read: " \
+                       f"{code_words('find', rc, out, tail(out))})"
     holds = set(nul_items(out))
     why = {}
     for p_ in listed:
@@ -9910,11 +10066,11 @@ def hand_to_root(host: Host, uid: str, rep: Report) -> list[str]:
         rc2, still = sudo(host, ["find", path, "-xdev", *inner, "-uid", uid, "-print0"])
         left = nul_items(still)
         if rc2 != 0:
-            failed.append(f"whether what of its stayed in {path} is handed to root could not be read (find answered "
-                          f"code {rc2}: {tail(still) or 'nothing'})")
+            failed.append(f"whether what of its stayed in {path} is handed to root could not be read ("
+                          f"{code_words('find', rc2, still, tail(still))})")
         elif left:
-            failed.append(f"{plural(len(left), 'thing')} of its in {path} could not be handed to root (find answered "
-                          f"code {rc}: {tail(out) or 'nothing'})")
+            failed.append(f"{plural(len(left), 'thing')} of its in {path} could not be handed to root ("
+                          f"{code_words('find', rc, out, tail(out))})")
         else:
             for x in got:
                 at = next((f for f in stayed if x == f or x.startswith(f + "/")), path)
@@ -9939,13 +10095,13 @@ def hand_to_root(host: Host, uid: str, rep: Report) -> list[str]:
         if rc2 != 0 and not gone:
             # find's own words name the path it could not read (not seen: a mount in /tmp that root itself may not
             # enter, a FUSE one of another user; a sudo that hands find another language stops here too)
-            failed.append(f"whether its things in {', '.join(tops_)} are handed to root could not be read (find "
-                          f"answered code {rc2}: {tail(said(still).replace(chr(0), chr(10))) or 'nothing'})")
+            failed.append(f"whether its things in {', '.join(tops_)} are handed to root could not be read ("
+                          f"{code_words('find', rc2, still, tail(said(still).replace(chr(0), chr(10))))})")
         elif left:
             more = f" and {len(left) - LEFT_ON_SCREEN} more" if len(left) > LEFT_ON_SCREEN else ""
             failed.append(f"its things {', '.join(plain(x)[0] for x in left[:LEFT_ON_SCREEN])}{more} in "
-                          f"{', '.join(tops_)} could not be handed to root (find answered code {rc}: "
-                          f"{tail(out) or 'nothing'})")
+                          f"{', '.join(tops_)} could not be handed to root ("
+                          f"{code_words('find', rc, out, tail(out))})")
         else:
             listed = set(rep.stayed.get("public_listed") or [])
             rep.stayed["public_handed"] = gave
@@ -9969,8 +10125,9 @@ def hand_home_to_root(host: Host, rep: Report) -> None:
         rep.stayed["handed"] = {**(rep.stayed.get("handed") or {}), home: (rep.stayed.get("handed") or {}).get(home, 0) + 1}
     rc, out = sudo(host, ["find", home, "-maxdepth", "0", "-nouser", "-print0"])
     if rc != 0 or nul_items(out):
-        rep.stayed["home_not_handed"] = (f"its own folder could not be handed to root" + (
-            f" (find answered code {rc}: {tail(out) or 'nothing'})" if rc != 0 else ", read back"))
+        rep.stayed["home_not_handed"] = (("whether its own folder is handed to root was not read" if late(out) else  # R267
+                                           "its own folder could not be handed to root") + (
+            f" ({code_words('find', rc, out, tail(out))})" if rc != 0 else ", read back"))
 
 
 def pids_list_or_none(host: Host) -> list[str] | None:
@@ -10145,7 +10302,13 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
     def line(what: str, found: list[str], kept_why: str = "", start: int | None = None) -> None:
         missed = unread[start:] if start is not None else []
         if missed:  # R71: not read is a third answer, never "none"
-            rep.warn(f"census: {what}: " + (", ".join(found) + "; " if found else "") + "not read, because admin "
+            slow = [f"{x} ({test_why(x)})" for x in missed if test_why(x)]  # R267: late, not a closed sudo
+            missed = [x for x in missed if not test_why(x)]
+            parts = ([", ".join(found)] if found else []) + ([f"not read: {', '.join(slow)}"] if slow else [])
+            if not missed:
+                rep.warn(f"census: {what}: {'; '.join(parts)}")
+                return
+            rep.warn(f"census: {what}: " + "".join(f"{x}; " for x in parts) + "not read, because admin "
                      f"rights are not open in this terminal: {', '.join(missed)} (the same command run in your own "
                      "terminal asks for the password and reads them)")
         elif not found:
@@ -10174,7 +10337,7 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
     if list_late:
         rep.warn(f"census: {list_late}")
     elif rc != 0:  # R167: a list systemd did not give is not "none"
-        rep.warn(f"census: systemd's units of ours: not read (systemctl answered code {rc}: {tail(out) or 'nothing'})")
+        rep.warn(f"census: systemd's units of ours: not read ({code_words('systemctl', rc, out, tail(out))})")
     files_u, why_u = own_unit_files(host)  # R210: a unit not loaded is still named by its file
     if files_u is None:
         rep.warn(f"census: systemd's unit files of this tool's naming form: not read ({why_u})")
@@ -10186,20 +10349,27 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
     # R78 (G1.12): a runner service that runs as neither our runner user nor the person is counted, never named,
     # as look does; and the slice is said to be kept for other runners only when runners of ours are left.
     # G1.16, rule 18: only this tool's own (run as its runner user) are named; the person's own are counted.
-    named, yours, others = [], 0, 0
+    named, yours, others, whose = [], 0, 0, ""
     for u in (u for u in units if u.startswith("actions.runner.")):
         urc, who = host.run(systemctl("show", "-p", "User", "--value", u))
         if urc == 0 and who.strip(BLANKS) == RUNNER_USER or re.fullmatch(OWN_UNIT, u):
             named.append(u)  # R210: one of this tool's naming form is named, never counted as another person's
+        elif late(who):  # R267: as whom it runs was not read: never counted as another person's
+            whose = late_words("systemctl, asked as whom a runner service runs,", who, "so that one is not counted")
         elif urc == 0 and who.strip(BLANKS) == host.user():
             yours += 1
         else:
             others += 1
+    files_none = "" if files_u is None else "; of their unit files, none is of this tool's naming form"
     if list_late and not named:
-        rep.warn(f"census: runner services: not counted whole: {list_late}"
-                 + ("" if files_u is None else "; of their unit files, none is of this tool's naming form"))
-    elif named or not (others or yours):
+        rep.warn(f"census: runner services: not counted whole: {list_late}{files_none}")
+    elif rc != 0 and not named:  # R272: a list systemd did not give is never "none" in this line either
+        rep.warn(f"census: runner services: could not be read ("
+                 f"{code_words('systemctl', rc, out, tail(out))}){files_none}")
+    elif named or not (others or yours or whose):
         line("runner services", named)
+    if whose:
+        rep.warn(f"census: runner services: not counted whole: {whose}")
     if yours:
         rep.ok(f"census: {plural(yours, 'runner service')} of yours here that this tool did not make (kept; not "
                "named: their names may be your projects')")
@@ -10420,6 +10590,7 @@ def user_left_to_finish(data: dict) -> bool:
     return not (data.get("runners") or {}) and bool(data.get("runner_user_made"))
 
 
+@where_set_up
 @record_guard
 def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WAIT_S, poll_s: float = 10,
            host: Host | None = None, gh: GitHub | None = None, out=None, interactive: bool | None = None,
@@ -10876,6 +11047,9 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
         say_lines(WINDOWS_NOT_YET, out)
         return EXIT_STOP
     host.own_step = ""  # R233: no step of this command yet
+    code = not_set_up_stop(host, out)  # R299: every command, as on Windows: look would ready the person for a setup
+    if code is not None:  # that can only stop, and status would name it as the next step. R271: before the Python
+        return code  # check, which would send a person on a Mac to install a newer Python for nothing
     if sys.version_info < PYTHON_FLOOR:  # R95: before any step, so nothing is made that this Python cannot finish
         say_lines(python_floor_line(sys.version_info), out)
         return EXIT_STOP
