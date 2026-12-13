@@ -30,11 +30,17 @@ Not seen by us: any coding agent other than Claude Code following these steps.
    `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. On Windows, Git is needed for
    this clone and for Claude Code's own catalog add (`claude plugin marketplace add`), which without it stops with
    "Failed to clone marketplace repository: Command 'git' not found or is in an unsafe location" (seen on Windows
-   11): installing Git for Windows from git-scm.com is the person's own step. On Windows, Claude Code's native
-   installer can leave `claude` off the path: it says that its folder, `.local\bin` in the person's own folder, is not
-   in the PATH and does not add it (seen on Windows 11 with Claude Code 2.1.346). Where a line that starts with
-   `claude` is not found there, adding that folder to their PATH, by the steps the installer prints, and opening a new
-   terminal is the person's own step.
+   11): installing Git for Windows from git-scm.com is the person's own step, and then a new terminal. Git can be
+   installed and still not found by name: the same words came again in a new PowerShell (seen on Windows 11 over
+   ssh, with Git in `C:\Program Files\Git` and its `cmd` folder not on the PATH). Then run, in PowerShell,
+   `$env:Path += ';C:\Program Files\Git\cmd'`, and the line again in the same window (seen on Windows 11 over ssh:
+   the catalog add and the plugin install then worked). It lasts only for that window: in a later PowerShell the
+   catalog's update stopped on Git again. To keep it, the person adds that folder to Path under "Edit environment
+   variables for your account", which the Start menu finds. On Windows, Claude Code's native installer can leave
+   `claude` off the path: it says that its folder, `.local\bin` in the person's own folder, is not in the PATH and
+   does not add it (seen on Windows 11 with Claude Code 2.1.346). Where a line that starts with `claude` is not
+   found there, adding that folder to their PATH, by the steps the installer prints, and opening a new terminal is
+   the person's own step.
 2. Read `skills/repo-minions/SKILL.md` and follow it, in its order.
 3. Stop and ask the person at each step the skill marks as theirs.
 4. Do not invent steps. If the skill does not say what to do, ask the person. A step that is the person's is never
