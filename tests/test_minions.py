@@ -9397,6 +9397,55 @@ class G6(unittest.TestCase):
                          in x], rep.lines)
 
     @waits_for_windows("R284")
+    def test_G6_48_a_census_line_never_says_none_from_a_list_not_read(self):
+        # Row R272: systemd's list of units is not read once the removal is done (asked as the census begins; asked
+        # before, uninstall --all stops before any change, R210). The runner services' line says so, with why; every
+        # other line and every act is as in the run where the list was read.
+        bad = "Failed to connect to bus: x"
+        not_read = f"systemctl answered code 1: {bad}"
+
+        def run(everything, files_read=True, fails=True):
+            gh, world, host = remove_setup()
+            begun, real, real_census = [], world.answer, M.census
+
+            def answer(a, i=None):
+                if begun and fails and list(a)[:2] == ["systemctl", "list-units"]:
+                    return 1, bad + "\n"
+                if begun and not files_read and list(a)[:2] == ["systemctl", "list-unit-files"]:
+                    return 1, bad + "\n"
+                return real(a, i)
+
+            def census(*args, **kw):
+                begun.append(True)
+                return real_census(*args, **kw)
+            host._answer = answer
+            with mock.patch.object(M, "census", census):
+                code, lines = run_uninstall(gh, host, repo=None if everything else REPO, everything=everything)
+            self.assertTrue(begun)
+            return code, lines, list(world.order)
+
+        for everything in (False, True):
+            with self.subTest(everything=everything):
+                _, read, acts = run(everything, fails=False)
+                code, lines, acts_now = run(everything)
+                self.assertIn("ok census: runner services: none", read)
+                said = [x for x in lines if "census: runner services:" in x]
+                self.assertEqual(said, [f"warn census: runner services: could not be read ({not_read}); of their unit "
+                                        "files, none is of this tool's naming form"])
+                self.assertEqual(acts_now, acts)
+                rest = [x for x in lines if x not in said and "systemd's units of ours: not read" not in x]
+                if everything:  # its last read of the same list: the tool is not said to be off this computer
+                    left = [x for x in rest if x not in read]
+                    self.assertEqual((code, len(left)), (M.EXIT_FAILED, 1), left)
+                    self.assertTrue(left[0].startswith("warn this tool is not off this computer"), left)
+                    rest.remove(left[0])
+                else:
+                    self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertEqual(rest, [x for x in read if x != "ok census: runner services: none"])
+                _, neither, _ = run(everything, files_read=False)  # nor the unit files: no word on them in the line
+                self.assertIn(f"warn census: runner services: could not be read ({not_read})", neither)
+
+    @waits_for_windows("R284")
     def test_G6_2_uninstall_all_leaves_nothing_and_offers_the_workflows_back(self):
         gh, world, host = remove_setup()
         state = host.state_dir()

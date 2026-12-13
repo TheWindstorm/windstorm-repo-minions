@@ -10195,9 +10195,12 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
             yours += 1
         else:
             others += 1
+    files_none = "" if files_u is None else "; of their unit files, none is of this tool's naming form"
     if list_late and not named:
-        rep.warn(f"census: runner services: not counted whole: {list_late}"
-                 + ("" if files_u is None else "; of their unit files, none is of this tool's naming form"))
+        rep.warn(f"census: runner services: not counted whole: {list_late}{files_none}")
+    elif rc != 0 and not named:  # R272: a list systemd did not give is never "none" in this line either
+        rep.warn(f"census: runner services: could not be read (systemctl answered code {rc}: "
+                 f"{tail(out) or 'nothing'}){files_none}")
     elif named or not (others or yours):
         line("runner services", named)
     if yours:

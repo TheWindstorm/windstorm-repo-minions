@@ -3829,7 +3829,7 @@
    "codon": "G6.48",
    "first_ship_in": "0.1.5",
    "ship_in": "0.1.5",
-   "test": "",
+   "test": "test_G6_48_a_census_line_never_says_none_from_a_list_not_read",
    "owner": "maintainer",
    "proven": "",
    "issue": 507,
