@@ -1695,6 +1695,9 @@ class Hygiene(unittest.TestCase):
                                 "never_counts \\(.*\\) \\.\\.\\. ok$' \"$log\" || {"),
             ("row R283's test", "grep -qE '^test_G9_32_a_gate_stopped_by_hand_or_by_its_own_error_leaves_nothing_of_"
                                 "its_test_file \\(.*\\) \\.\\.\\. ok$' \"$log\" || {"),
+            ("the red names of a Mac", "red=$(grep 'did not pass' \"$log\" | grep -oE 'test_minions\\.py: test_[A-Za-z0-9_]+'"),
+            ("their count and sum", 'now="$(grep -c . <<<"$red" || true) $(shasum -a 256 <<<"$red" | cut -d \' \' -f 1)"'),
+            ("one more fails", '[ "$now" = "$known" ] || {'),
             ("the folder read after", 'list > "$RUNNER_TEMP/home-after.txt"'),
             ("nothing new or changed", 'diff "$RUNNER_TEMP/home-before.txt" "$RUNNER_TEMP/home-after.txt" || {'),
         )

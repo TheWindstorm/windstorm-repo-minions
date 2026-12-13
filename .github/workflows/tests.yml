@@ -243,6 +243,12 @@ jobs:
           grep -qE '^test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_never_counts \(.*\) \.\.\. ok$' "$log" || { echo "::error::row R282's test did not end in ok on $py $ver"; exit 1; }
           grep -qE '^test_G9_32_a_gate_stopped_by_hand_or_by_its_own_error_leaves_nothing_of_its_test_file \(.*\) \.\.\. ok$' "$log" || { echo "::error::row R283's test did not end in ok on $py $ver"; exit 1; }
           for t in test_G9_10_main_carries_install_lines_only_pinned_to_a_released_tag test_G9_16_a_gate_reads_a_version_only_where_it_stands_whole test_G9_21_a_release_line_differs_from_main_only_in_what_names_its_version; do grep -qE "^$t \(.*\) \.\.\. ok$" "$log" || { echo "::error::$t did not end in ok on this image's bash, $(bash --version | head -n 1)"; exit 1; }; done
+          # The tests of test_minions.py that are red on a Mac until macOS is set up there, by their count and the sum of
+          # their names, one per line in byte order (issue 559): one more, one fewer or another one is said and fails.
+          known="93 9d922cb5e2f6f9d4aae70dfd1a8d4f3bd97a0eb6709d7ab8433d4614c679b67e"
+          red=$(grep 'did not pass' "$log" | grep -oE 'test_minions\.py: test_[A-Za-z0-9_]+' | sed 's/^test_minions\.py: //' | LC_ALL=C sort -u || true)
+          now="$(grep -c . <<<"$red" || true) $(shasum -a 256 <<<"$red" | cut -d ' ' -f 1)"
+          [ "$now" = "$known" ] || { printf 'red on this Mac now:\n%s\n' "$red"; echo "::error::the tests of test_minions.py red on a Mac are not the ones known: now $now, known $known"; exit 1; }
           list > "$RUNNER_TEMP/home-after.txt"
           diff "$RUNNER_TEMP/home-before.txt" "$RUNNER_TEMP/home-after.txt" || { echo "::error::something was written in $cache"; exit 1; }
           echo "totals on $py $ver, below the tool's floor:"; grep -E '^(Ran [0-9]+ tests? in |OK|FAILED)' "$log" || true
