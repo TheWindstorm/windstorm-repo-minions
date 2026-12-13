@@ -4166,6 +4166,20 @@
    "issue": 548,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R296",
+   "seen": "2026-12-12, read in the README of v0.1.4 against the code since v0.1.1 (row R152); not seen by a person. Under 'Known limits' the README says that status reads the watch from its last heartbeat and not from its timer, so that a stopped timer can go unsaid for up to 15 minutes, and that the line on a hold that lifts by itself is not read from the timer. Since v0.1.1 status reads the timer each time it runs, and that line is said only where the timer is read enabled (row R153). The README tells a person less than the tool does.",
+   "promise": "The README's 'Known limits' says what status reads of the watch: its timer at the moment status runs, with the last heartbeat's time beside it; that a stopped or switched off timer is said then, with the way back; and the limit that remains, that nothing tells the person before they run status or see a job refused on GitHub. Words only. A test, red before the cure, reads that line and finds the old words where they come back.",
+   "codon": "G8.43",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 549,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
