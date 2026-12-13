@@ -4938,9 +4938,15 @@ class G5(unittest.TestCase):
         host, clock = g5_host()
         self.assertEqual(run_cmd(M.watch, host=host, gh=StatusGH())[0], M.EXIT_OK)
         self.assertEqual(M.load_state(host)["watch"]["time"], "2026-11-22T23:00:00Z")
-        with open(os.path.join(host.state_dir(), "journal.log")) as f:
-            last = f.read().splitlines()[-1]
-        self.assertEqual(last, f"2026-11-22T23:00:00Z watch {REPO}: online, not busy")
+        def last():
+            with open(os.path.join(host.state_dir(), "journal.log")) as f:
+                return f.read().splitlines()[-1]
+        # R294: nothing here answers for systemd, so this first pass says once what it could not read; the next, where
+        # the same is so, is the plain line again
+        self.assertTrue(last().startswith(f"2026-11-22T23:00:00Z watch {REPO}: online, not busy; could not read the boot "
+                                          f"service for {REPO} ("), last())
+        self.assertEqual(run_cmd(M.watch, host=host, gh=StatusGH())[0], M.EXIT_OK)
+        self.assertEqual(last(), f"2026-11-22T23:00:00Z watch {REPO}: online, not busy")
         # Within three intervals: ok. Older: "the watch is not running", as a warn.
         T = "the watch's timer, read at {}: systemd reads it active and enabled; heartbeat: "  # R152: the timer read now first
         clock.sleep(14 * 60)
@@ -4996,6 +5002,43 @@ class G5(unittest.TestCase):
             self.assertIn(beat, line)  # the heartbeat's time beside it, fresh in every case
             self.assertIn(tuple(M.systemctl("is-active", "minions-watch.timer")), host.ran)
             self.assertIn(tuple(M.systemctl("is-enabled", "minions-watch.timer")), host.ran)
+
+    @waits_for_windows("R284")
+    def test_G5_34_just_started_is_not_called_stopped(self):
+        # Row R298, seen 2026-12-13 nine seconds after a start: the heartbeat was old because the computer had been off,
+        # and status said first that the watch is not running. Its first pass comes 2 minutes after a start.
+        ACT, EN = ("systemctl", "is-active", "minions-watch.timer"), ("systemctl", "is-enabled", "minions-watch.timer")
+        ON = {ACT: (0, "active\n"), EN: (0, "enabled\n")}
+
+        def read(up, runs=ON, off=3600):
+            host, clock = g5_host(runs=runs)
+            if up is not None:
+                host.files["/proc/uptime"] = f"{up}.00 1.0\n"
+            clock.sleep(off)
+            code, lines = run_cmd(M.status, REPO, host=host, gh=StatusGH())
+            return code, lines, M.session_watch(host, M.load_state(host), host.now())
+        for up in (9, 120, M.FIRST_PASS_BY_S):
+            with self.subTest(up=up):
+                code, lines, said = read(up)
+                self.assertFalse([x for x in lines if "the watch is not running" in x], lines)
+                self.assertFalse([x for x in lines if x.startswith("stop ")], lines)
+                line = next(x for x in lines if "the watch's timer, read at" in x)
+                self.assertTrue(line.startswith("ok "), line)
+                self.assertIn(f"this computer started {M.minutes(up)} ago, and the watch's first pass comes about 2 min "
+                              "after a start; its last one was at 22:58:00Z. A job that lands before it waits for it, up "
+                              "to 6 min", line)
+                self.assertEqual((code, said), (M.EXIT_OK, []))
+        # a watch that is stopped is still called stopped: its first pass overdue, its timer off or not read, no pass
+        # ever written, or a start whose time was not read
+        stopped = (("first pass overdue", M.FIRST_PASS_BY_S + 1, ON), ("long since the start", 90000, ON),
+                   ("the start not read", None, ON),
+                   ("timer off", 9, {**ON, ACT: (3, "inactive\n")}), ("timer not read", 9, {**ON, ACT: (1, "no bus\n")}))
+        for what, up, runs in stopped:
+            with self.subTest(stopped=what):
+                code, lines, said = read(up, runs)
+                self.assertTrue(lines[0].startswith("stop the watch is not running"), lines)
+                self.assertNotEqual(code, M.EXIT_OK)
+                self.assertEqual(len(said), 1, "the line at the start of a session says it too")
 
     @waits_for_windows("R284")
     def test_G5_23_lifts_by_itself_is_said_only_with_the_timer_enabled(self):
@@ -6115,6 +6158,9 @@ class World:
                     "ActiveState": self.active.get(u, "inactive") if u in self.loaded else "inactive",
                     "FragmentPath": frag, "DropInPaths": "",
                     "Slice": "-.slice" if u.endswith(".slice") else self.slice_of.get(u, "system.slice")}
+            if u in self.loaded and u.startswith("actions.runner."):  # R294: a loaded service holds what setup wrote in it
+                have.update(x.split("=", 1) for x in SHOW.splitlines() if not x.startswith(("Slice=", "UnitFileState=")))
+                have["UnitFileState"] = "enabled" if u in self.enabled else "disabled"
             if u == M.SLICE and not self.old_systemd:
                 have["SliceOf"] = " ".join(in_slice)
             asked = [a[i + 1] for i in range(3, len(a) - 1) if a[i] == "-p"]
@@ -8875,6 +8921,8 @@ class G6(unittest.TestCase):
                                       ("own", "gh", "auth", "status"): keyring}), recent()), look_)
         commands["drain --stop"] = (commands["drain"][0], lambda h, g, out: M.drain(
             REPO, stop=True, host=h, gh=g, out=out, wait_s=0, poll_s=0))
+        commands["session"] = (  # R291: the plugin's hook, its one line as JSON
+            lambda: (g5_host()[0], None), lambda h, g, out: M.session_start(h, out, io.StringIO("{}")))
         facts = {  # the lines that stated a fact from a late read nobody acts on: (command, the program, the fact)
             "where gh keeps the login": ("look, a login in the keyring", ("gh", "auth", "status"), "gh names no place"),
             "the disk": ("look, a runner of the person's, docker", ("systemd-detect-virt",), "folders: SSD"),
@@ -9913,7 +9961,7 @@ class G8(unittest.TestCase):
     @waits_for_windows("R288")
     def test_G8_3_commands_and_line_kinds_are_exactly_these(self):
         # The commands built so far are the plan's own, in its order (a subsequence of it); more come with genes.
-        plan = ("look", "setup", "move", "lint", "status", "watch", "hold", "resume", "drain", "doctor", "restore",
+        plan = ("look", "setup", "move", "lint", "status", "watch", "session", "hold", "resume", "drain", "doctor", "restore",
                 "uninstall", "self-update")
         sub = next(a for a in M.parser()._actions if isinstance(a, M.argparse._SubParsersAction))
         self.assertEqual(tuple(sub.choices), M.COMMANDS)
@@ -10275,7 +10323,8 @@ class G8(unittest.TestCase):
                     "setup": (["setup", REPO],), "watch": (["watch"],), "resume": (["resume", REPO],),
                     "move": (["move", REPO],), "restore": (["restore"],)}
         sub = next(x for x in M.parser()._actions if isinstance(x, argparse._SubParsersAction))
-        self.assertEqual(set(lines_of), set(sub.choices))  # a command added later is asked here too
+        # session is the plugin's hook (row R291): it stops nothing, and where nothing is set up it has no line to say.
+        self.assertEqual(set(lines_of) | {"session"}, set(sub.choices))  # a command added later is asked here too
 
         class Asked:  # a GitHub that fails the test when it is asked
             why = ""
@@ -10309,6 +10358,15 @@ class G8(unittest.TestCase):
                     with mock.patch.object(sys, "version_info", python or sys.version_info):
                         self.assertEqual(run(argv, host), (M.EXIT_STOP, said))
                     self.assertEqual((host.ran[ran:], files(host)), ([], before))
+            with self.subTest(which=which, after_look=after_look, python=python, argv="session"):
+                host = linux_host(**worlds[which])
+                if after_look:
+                    fresh_look(host)
+                before, ran = files(host), len(host.ran)
+                with mock.patch.object(sys, "version_info", python or sys.version_info), \
+                        mock.patch.object(sys, "stdin", io.StringIO("{}")):
+                    self.assertEqual(run(["session"], host), (M.EXIT_OK, []))
+                self.assertEqual((host.ran[ran:], files(host)), ([], before))
         # What the tool is, and its version, are still told there.
         for argv in (["-h"], ["--help"]):
             with mock.patch.object(sys, "stdout", out := Out()), self.assertRaises(SystemExit) as end:
@@ -10360,7 +10418,8 @@ class G8(unittest.TestCase):
         commands = [["look", REPO], ["setup", REPO], ["move", REPO], ["status"], ["watch"], ["resume", REPO],
                     ["drain", "--restart"], ["doctor"], ["restore"], ["uninstall", "--all"]]
         subs = next(a for a in M.parser()._actions if isinstance(a, argparse._SubParsersAction))
-        self.assertEqual(sorted(c[0] for c in commands), sorted(subs.choices), "every command is tried")
+        # R291: session is the one command that says nothing there: the hook runs it at each start of Claude Code
+        self.assertEqual(sorted([c[0] for c in commands] + ["session"]), sorted(subs.choices), "every command is tried")
         typed = [sys.executable, "-I", script] if os.name == "nt" else [sys.executable, "-I", "-c", as_main, script]
         for argv in commands:
             for road, cmd in (("main()", [sys.executable, "-I", "-c", code, os.path.join(ROOT, "scripts")]),
@@ -10387,6 +10446,15 @@ class G8(unittest.TestCase):
                         self.assertIn(words, said)
                     self.assertTrue(out.isascii(), out)
                     self.assertEqual(os.listdir(home), [], "nothing made")
+        for road, cmd, ends in (("main()", [sys.executable, "-I", "-c", code, os.path.join(ROOT, "scripts")],
+                                 f"main returned {M.EXIT_OK}"), ("the script as typed", typed, "")):
+            with self.subTest(argv=["session"], road=road):
+                home = tempfile.mkdtemp(dir=TMP)
+                p = subprocess.run([*cmd, "session"], capture_output=True, timeout=60, stdin=subprocess.DEVNULL,
+                                   env=dict(os.environ, HOME=home, USERPROFILE=home, TEMP=home, TMP=home, TMPDIR=home,
+                                            APPDATA=home, LOCALAPPDATA=home, CLAUDE_PLUGIN_DATA=os.path.join(home, "d")))
+                self.assertEqual((p.returncode, p.stdout.decode().strip(), p.stderr), (0, ends, b""))
+                self.assertEqual(os.listdir(home), [], "nothing made")
         # The words come from one place, right after the umask (R134 keeps umask_floor() main()'s first call).
         src = _read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")
         body = src[src.index("\ndef main("):]
@@ -13937,7 +14005,13 @@ for name, make, run in runs:
                         name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
                         if name in ("dump", "state_path"):
                             where.setdefault(name, set()).add(fn.name)
-        self.assertEqual(where.get("dump"), {"save_state"})
+        # R291: session_said writes which line a session has had, in the plugin's own data folder, never the record:
+        # it has no host and calls nothing that knows the record's path
+        self.assertEqual(where.get("dump"), {"save_state", "session_said"})
+        (said,) = [fn for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef) and fn.name == "session_said"]
+        self.assertEqual([a.arg for a in said.args.args], ["folder", "session", "line", "day"])
+        self.assertEqual({n.value for n in ast.walk(said) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                          and n.value.endswith(".json")}, {"session-lines.json"})
         # R136 (item 4, 2026-11-25): names_unread reads the record to tell "could not be read" from "not there", and
         # known_folders names it as the source of a name it did not take; neither writes it
         # R205: the guard reads it first, and restore puts the copy in its place through save_state
@@ -13946,7 +14020,7 @@ for name, make, run in runs:
         self.assertEqual(where.get("state_path"), {"load_state", "save_state", "record_look", "names_unread",
                                                    "known_folders", "record_guard", "guarded", "restore",
                                                    "last_whole_pass", "watch_no_record", "lost_words", "look",
-                                                   "not_set_up_stop"})
+                                                   "session_parts", "not_set_up_stop"})  # R291: read, and named where it was not read
         # R208: the watch's words, read only; (s): watch_no_record names the record that is not there and writes nothing
         docs = {id(d.body[0].value) for d in ast.walk(tree)
                 if isinstance(d, (ast.Module, ast.ClassDef, ast.FunctionDef)) and d.body
@@ -13974,7 +14048,9 @@ class ZRule31(unittest.TestCase):
     sentence that names it, as many as it names, and no line carries a backtick, a dollar-parenthesis or a tab where
     a shell would read it."""
 
-    STARTS = ("ok ", "warn ", "stop ", "need you: ", "waiting ", "tell the person ", "----- ")
+    # The last one is R291's line, in the form Claude Code shows a person; it comes from the hook alone.
+    STARTS = ("ok ", "warn ", "stop ", "need you: ", "waiting ", "tell the person ", "----- ",
+              '{"systemMessage": "Repo Minions: ')
     # The tests that plant a value with a backtick or a dollar-parenthesis; anywhere else a "shown changed" line
     # means the tool's own words held one (its text not yet rendered), not another's value.
     CHANGED_ON_PURPOSE = ("test_rule_31_iv_names_others_chose_are_shown_changed_and_said_so_in_look_and_move",
@@ -15896,7 +15972,17 @@ class G6Lock(unittest.TestCase):
         # Aims 1 and 2: every command of the tool runs through the guard; a save inside a command without the lock
         # is refused, never written.
         for name in M.COMMANDS:
-            self.assertTrue(hasattr(getattr(M, name), "__wrapped__"), f"{name} runs through record_guard")
+            if name != "session":
+                self.assertTrue(hasattr(getattr(M, name), "__wrapped__"), f"{name} runs through record_guard")
+        # R291: session, which the hook runs at each start of Claude Code, waits for no lock and takes none, so it may
+        # change nothing of the record: none of its functions calls what writes, removes or locks in the tool's folder
+        own = [f for n, f in vars(M).items() if n.startswith("session_") and inspect.isfunction(f)]
+        self.assertGreater(len(own), 7)
+        for f in own:
+            called = {getattr(n.func, "attr", getattr(n.func, "id", "")) for n in ast.walk(ast.parse(inspect_source(f)))
+                      if isinstance(n, ast.Call)}
+            self.assertEqual(called & {"save_state", "lock_open", "lock_take", "record_look", "keep_in_record",
+                                       "lock_leftovers", "guarded", "unlink", "rmtree"}, set(), f.__name__)
         home = made_home()
         with mock.patch.dict(M._GUARD, {"depth": 1}):
             with self.assertRaises(RuntimeError):
@@ -16382,6 +16468,447 @@ class G6Lost(unittest.TestCase):
                 self.assertTrue(run.startswith(run_w), run)
                 self.assertTrue(boot.startswith(boot_w), boot)
                 self.assertEqual(live, live_w)
+
+class G5Voice(unittest.TestCase):
+    """Rows R291 and R292: one line at the start of a Claude Code session, by the plugin's hook. Three answers for each
+    part: well (no line), not well (what, since when, one step), not read (said as that, never as well)."""
+    NOW = "2026-12-13T12:00:00Z"
+    TIMER = f"{M.WATCH_UNIT}.timer"
+
+    def computer(self, **runner):
+        """A computer setup has finished on, all of it well."""
+        host = linux_host(files={M.TOOL_COPY: f'VERSION = "{M.VERSION}"\n', "/proc/uptime": "90000.10 1.0\n"})
+        host.files[M.unit_path(f"{M.WATCH_UNIT}.service")] = f"[Service]\nUser={host.account()}\n"
+        host.environ = lambda: {}
+        for what, word in (("is-active", "active"), ("is-enabled", "enabled")):
+            for unit in (self.TIMER, UNIT):
+                host.runs[tuple(M.systemctl(what, unit))] = (0, word + "\n")
+        host.clock = Clock(host, self.NOW)
+        data = {"runners": {REPO: {"name": OURS, "folder": FOLDER, "unit": UNIT, "labels": ["minions"], **runner}},
+                "watch": {"time": "2026-12-13T11:58:00Z", "every_s": 300}}
+        M.save_state(host, data)
+        host.ran.clear()
+        return host, data
+
+    def line(self, host, session="one", folder=None):
+        """The line a person is shown, or ""; the command always ends 0 and prints one JSON object or nothing."""
+        out = Out()
+        if folder:
+            host.environ = lambda: {"CLAUDE_PLUGIN_DATA": folder}
+        given = io.StringIO(json.dumps({"session_id": session, "source": "startup"}))
+        self.assertEqual(M.session_start(host, out, given), M.EXIT_OK)
+        text = out.getvalue()
+        if not text:
+            return ""
+        said = json.loads(text)
+        self.assertEqual(list(said), ["systemMessage"])
+        self.assertNotIn("\n", said["systemMessage"])
+        self.assertTrue(said["systemMessage"].startswith("Repo Minions: "), said)
+        self.assertRegex(said["systemMessage"], r'[Yy]our next step: say "minions [a-z]+[^"]*" here')
+        return said["systemMessage"]
+
+    def unit(self, host, what, unit, word, rc=3):
+        host.runs[tuple(M.systemctl(what, unit))] = (rc, word)
+
+    @waits_for_windows("R284")
+    def test_G5_31_a_held_or_stopped_part_is_said_at_the_start_of_a_session(self):
+        host, _ = self.computer()
+        self.assertEqual(self.line(host), "")  # all read and all well
+        since = "2026-12-13T10:00:00Z"
+        ago = f"since {since}, 2 h 0 min ago"
+        for runner, words in (({"held_for": "low disk", "held_at": since}, ("held here for low disk", ago)),
+                              ({"gone_on_github": since}, ("no longer lists", ago, f'"minions setup {REPO}"')),
+                              ({"public_stop": {"time": since}}, ("was read public", ago)),
+                              ({"offline_since": since}, ("offline at each pass", ago)),
+                              ({"memory_held": {"passes": M.HELD_PASSES}}, ("memory limit",))):
+            with self.subTest(runner=runner):
+                said = self.line(self.computer(**runner)[0])
+                for w in (REPO, *words):
+                    self.assertIn(w, said)
+        self.assertEqual(self.line(self.computer(offline_since="2026-12-13T11:55:00Z")[0]), "")  # one pass: a blip
+        for word in ("inactive", "failed"):
+            host, _ = self.computer()
+            self.unit(host, "is-active", UNIT, word + "\n")
+            self.assertIn(f"the runner for {REPO} is stopped on this computer (systemd reads it {word})", self.line(host))
+        # the watch: its timer stopped, off at a restart, its passes not coming, blind on GitHub
+        host, _ = self.computer()
+        self.unit(host, "is-active", self.TIMER, "inactive\n")
+        self.assertIn("the watch is stopped (its last pass: 2026-12-13T11:58:00Z)", self.line(host))
+        # two minutes after its last pass the hook still lets a job run: the line says from when it refuses (R291)
+        self.assertIn("Once the watch's last read of a repository is 15 minutes old, the job hook here refuses its jobs "
+                      f"{M.HOOK_CAVEAT} until the watch runs again", self.line(host, session="when"))
+        host, _ = self.computer()
+        self.unit(host, "is-enabled", self.TIMER, "disabled\n")
+        self.assertIn("does not start again when this computer restarts", self.line(host))
+        host, data = self.computer()
+        data["watch"]["time"] = since
+        M.save_state(host, data)
+        self.assertIn("last heartbeat was 2 h 0 min ago", self.line(host))
+        host.files["/proc/uptime"] = "120.00 1.0\n"  # started two minutes ago: its first pass is still to come
+        self.assertEqual(self.line(host), "")
+        host, data = self.computer()
+        data["watch"]["blind"] = {REPO: {"why": "HTTP 401", "passes": M.SEEN_PASSES, "since": since}}
+        M.save_state(host, data)
+        self.assertIn(f"the watch could not read {REPO} on GitHub {ago}", self.line(host))
+        host, data = self.computer()
+        data["setting_up"] = {"example-org/other": {}}
+        M.save_state(host, data)
+        self.assertIn('say "minions setup example-org/other" here', self.line(host))
+
+    @waits_for_windows("R284")
+    def test_G5_31_a_part_that_was_not_read_is_said_and_never_taken_for_well(self):
+        for what, unit, words in (("is-active", self.TIMER, "could not read whether the watch runs"),
+                                  ("is-enabled", self.TIMER, "could not read whether the watch starts"),
+                                  ("is-active", UNIT, f"could not read whether the runner for {REPO} runs")):
+            with self.subTest(what=what, unit=unit):
+                host, _ = self.computer()
+                self.unit(host, what, unit, M.Out("", "Failed to connect to bus"), rc=1)
+                self.assertIn(words, self.line(host))
+        for raw in (b"", b"{", b"[]", b"\xff"):
+            with self.subTest(record=raw):
+                host, _ = self.computer()
+                with open(M.state_path(host), "wb") as f:
+                    f.write(raw)
+                self.assertIn(f"could not read this tool's record, {M.state_path(host)} (", self.line(host))
+        host, _ = self.computer()
+        host.run = mock.Mock(side_effect=RuntimeError("x"))  # an error this tool did not expect
+        self.assertIn("could not read how it stands on this computer (RuntimeError)", self.line(host))
+
+    @waits_for_windows("R284")
+    def test_G5_31_the_worst_comes_first_and_the_rest_are_counted(self):
+        host, _ = self.computer(held_for="drain", held_at="2026-12-13T11:00:00Z")
+        host.files[M.TOOL_COPY] = 'VERSION = "0.0.1"\n'
+        self.unit(host, "is-active", self.TIMER, "inactive\n")
+        said = self.line(host)
+        self.assertTrue(said.startswith("Repo Minions: the watch is stopped"), said)
+        self.assertTrue(said.endswith('And 2 more: "minions status" names each'), said)
+
+    @waits_for_windows("R284")
+    def test_G5_31_where_nothing_is_set_up_there_is_no_line_and_nothing_is_made(self):
+        for another in (False, True):  # another account's watch on a shared computer is not this person's
+            host = linux_host()
+            if another:
+                host.files[M.TOOL_COPY] = 'VERSION = "0.0.1"\n'
+                host.files[M.unit_path(f"{M.WATCH_UNIT}.service")] = "[Service]\nUser=someone-else\n"
+            folder = os.path.join(tempfile.mkdtemp(dir=TMP), "data")
+            self.assertEqual(self.line(host, folder=folder), "")
+            self.assertFalse(os.path.lexists(folder))
+            self.assertEqual(os.listdir(host.state_dir()), [])
+            self.assertEqual(host.ran, [])
+        # the record gone while its copy, or this person's own watch, is there: said, never taken for nothing set up
+        host, _ = self.computer()
+        os.remove(M.state_path(host))
+        self.assertIn(f"is not there, and {M.copy_path(host)} is", self.line(host))
+        os.remove(M.copy_path(host))
+        self.assertIn(f"is not there, and {M.unit_path(M.WATCH_UNIT + '.service')} is", self.line(host))
+
+    @waits_for_windows("R284")
+    def test_G5_31_the_line_comes_once_in_a_session_and_again_only_when_it_changes(self):
+        folder = os.path.join(tempfile.mkdtemp(dir=TMP), "data")
+        host, data = self.computer(held_for="drain", held_at="2026-12-13T11:00:00Z")
+        first = self.line(host, folder=folder)
+        self.assertIn("held here for drain", first)
+        self.assertEqual(self.line(host, folder=folder), "")  # the same session, resumed or compacted
+        host.clock.t += M.dt.timedelta(minutes=4)  # only the time that passed is another
+        self.assertEqual(self.line(host, folder=folder), "")
+        self.assertIn("held here for drain", self.line(host, "two", folder))  # another session has its own line
+        self.unit(host, "is-active", self.TIMER, "inactive\n")
+        self.assertIn("the watch is stopped", self.line(host, folder=folder))
+        with open(os.path.join(folder, "session-lines.json"), "w", encoding="utf-8") as f:
+            f.write("{not the format")
+        self.assertIn("the watch is stopped", self.line(host, folder=folder))  # not read: said again, never kept back
+        blocked = os.path.join(tempfile.mkdtemp(dir=TMP), "a-file")
+        with open(blocked, "w", encoding="utf-8") as f:
+            f.write("x")
+        for _ in range(2):  # a folder that cannot be made: the line comes each time
+            self.assertIn("the watch is stopped", self.line(host, folder=blocked))
+
+    @waits_for_windows("R284")
+    def test_G5_31_it_reads_this_computer_only_and_changes_nothing(self):
+        host, _ = self.computer()
+        host.fetch_to = host.run_in = host.run_own = mock.Mock(side_effect=AssertionError("not a read of this computer"))
+        before = {n: file_bytes(os.path.join(host.state_dir(), n)) for n in os.listdir(host.state_dir())}
+        with mock.patch.object(M, "lock_open", side_effect=AssertionError("the lock was asked for")):
+            self.assertEqual(self.line(host), "")
+        self.assertTrue(host.ran)
+        for argv in host.ran:
+            self.assertEqual((argv[0], argv[1] in ("is-active", "is-enabled")), ("systemctl", True), argv)
+        self.assertEqual({n: file_bytes(os.path.join(host.state_dir(), n)) for n in os.listdir(host.state_dir())}, before)
+
+    @waits_for_windows("R288")
+    def test_G5_31_a_read_that_hangs_ends_in_a_line_before_claude_code_gives_up(self):
+        # The hook's own command line, run by a shell as Claude Code runs it, with a systemctl that never answers; then
+        # with a record that never ends its read. Each ends 0 with a line, inside the hook's own limit.
+        with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
+            entry = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]
+        for hangs, words in (("systemctl", "could not read whether the watch runs ("),  # the part is named
+                             ("record", "the reads did not end within")):
+            with self.subTest(hangs=hangs):
+                home, bin_ = tempfile.mkdtemp(dir=TMP), tempfile.mkdtemp(dir=TMP)
+                state = os.path.join(home, ".minions")
+                os.mkdir(state)
+                if hangs == "record":
+                    os.mkfifo(os.path.join(state, "minions.json"))
+                else:
+                    with open(os.path.join(state, "minions.json"), "w", encoding="utf-8") as f:
+                        json.dump({"runners": {REPO: {"name": OURS, "unit": UNIT}}, "watch": {"time": self.NOW}}, f)
+                with open(os.path.join(bin_, "systemctl"), "w", encoding="utf-8") as f:
+                    f.write("#!/bin/sh\nexec sleep 30\n")
+                os.chmod(os.path.join(bin_, "systemctl"), 0o755)
+                began = time.monotonic()
+                r = subprocess.run(["sh", "-c", entry["command"]], input='{"session_id": "one"}', capture_output=True,
+                                   text=True, timeout=60, env={"HOME": home, "PATH": f"{bin_}:{os.environ['PATH']}",
+                                                               "CLAUDE_PLUGIN_ROOT": ROOT})
+                self.assertLess(time.monotonic() - began, entry["timeout"])
+                self.assertEqual((r.returncode, r.stderr), (0, ""))
+                self.assertIn(words, json.loads(r.stdout)["systemMessage"])
+
+    def test_G5_31_the_hooks_line_is_one_comment_to_powershell_and_whole_to_a_shell(self):
+        # Claude Code gives this one line to sh, to Git Bash on Windows, and to PowerShell on a Windows without Git Bash
+        # (its hooks page, read 2026-12-13). Seen that day on Windows 11 in PowerShell 5.1: a line that is sh's alone is
+        # a parse error, exit 1, at the start of every session. So the line begins with a word sh sets aside and
+        # PowerShell reads as the start of a comment that ends with the line. Each system runs its own reader here.
+        with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
+            line = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        self.assertTrue(line.startswith('set x "\\" <# "; '), line[:40])
+        self.assertTrue(line.endswith(" #>"), line[-40:])
+        self.assertEqual((line.count("<#"), line.count("#>"), line.count("\n")), (1, 1, 0))
+        home = tempfile.mkdtemp(dir=TMP)
+        os.mkdir(os.path.join(home, ".minions"))
+        with open(os.path.join(home, ".minions", "minions.json"), "w", encoding="utf-8") as f:
+            f.write("{")  # a record that cannot be read: the line has something to say
+        readers, speaks = {"nt": ([["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]], False)}.get(
+            os.name, ([[x, "-c"] for x in ("sh", "bash", "dash", "zsh", "ksh") if shutil.which(x)], True))
+        self.assertTrue(readers)
+        for reader in readers:
+            with self.subTest(reader=reader[0]):
+                env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}  # no fact of this run's own
+                r = subprocess.run([*reader, line], input='{"session_id": "one"}', capture_output=True, text=True, timeout=60,
+                                   env={**env, "HOME": home, "USERPROFILE": home, "CLAUDE_PLUGIN_ROOT": ROOT})
+                self.assertEqual((r.returncode, r.stderr), (0, ""))
+                self.assertEqual("could not read" in r.stdout, speaks, r.stdout)
+                self.assertEqual(bool(r.stdout), speaks, r.stdout)
+
+    @unittest.skipIf(os.name == "nt", "the shell's part of the line; PowerShell reads it as a comment")
+    def test_G5_31_where_nothing_is_set_up_the_hook_starts_no_python(self):
+        # The line runs at the start of every session of a person who has the plugin, set up here or not. With nothing
+        # set up the shell alone sees it: no Python is started, nothing is printed, nothing is made. With the folder of
+        # this tool's record there, or the watch's unit, the tool is asked as before, so nothing left goes unsaid.
+        with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
+            line = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        unit = M.unit_path(f"{M.WATCH_UNIT}.service")
+        self.assertIn(f"[ -e {unit} ]", line)
+        for what in ("nothing", "the folder", "the unit"):
+            with self.subTest(there=what):
+                base = tempfile.mkdtemp(dir=TMP)
+                home, bin_, calls = (os.path.join(base, x) for x in ("home", "bin", "calls"))
+                os.mkdir(home), os.mkdir(bin_)
+                with open(os.path.join(bin_, "python3"), "w", encoding="utf-8") as f:
+                    f.write(f'#!/bin/sh\necho "$@" >> "{calls}"\n')
+                os.chmod(os.path.join(bin_, "python3"), 0o755)
+                said = line
+                if what == "the folder":
+                    os.mkdir(os.path.join(home, ".minions"))
+                else:  # this computer may have a watch of its own: the line is given another place to look
+                    said = line.replace(unit, os.path.join(base, "unit"))
+                if what == "the unit":
+                    open(os.path.join(base, "unit"), "w").close()
+                before = sorted(os.listdir(home))
+                r = subprocess.run(["sh", "-c", said], input="{}", capture_output=True, text=True, timeout=60, env={
+                    "PATH": bin_ + os.pathsep + os.environ["PATH"], "HOME": home, "CLAUDE_PLUGIN_ROOT": ROOT})
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+                self.assertEqual(sorted(os.listdir(home)), before)
+                self.assertEqual(os.path.exists(calls), what != "nothing")
+                if what != "nothing":
+                    with open(calls, encoding="utf-8") as f:
+                        self.assertIn("minions.py session", f.read())
+
+    @unittest.skipIf(os.name == "nt", "the shell's part of the line; PowerShell reads it as a comment")
+    def test_G5_31_where_python_does_not_run_the_hook_says_so_and_never_that_something_was_set_up(self):
+        # The shell's own last words, with a python3 that answers nothing. After a look alone there is a record and
+        # nothing was set up, so the words claim neither; the watch's unit with the record gone is not silent.
+        with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
+            line = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        said = {"systemMessage": "Repo Minions: could not read how it stands on this computer: python3 does not run here. "
+                                 "Your next step: say \"minions status\" here"}
+        for there, speaks in (((), False), (("folder",), False), (("folder", "record"), True), (("unit",), True)):
+            with self.subTest(there=there):
+                base = tempfile.mkdtemp(dir=TMP)
+                home, bin_ = os.path.join(base, "home"), os.path.join(base, "bin")
+                os.mkdir(home), os.mkdir(bin_)
+                with open(os.path.join(bin_, "python3"), "w", encoding="utf-8") as f:
+                    f.write("#!/bin/sh\nexit 1\n")
+                os.chmod(os.path.join(bin_, "python3"), 0o755)
+                if "folder" in there:
+                    os.mkdir(os.path.join(home, ".minions"))
+                for name, path in (("record", os.path.join(home, ".minions", "minions.json")),
+                                   ("unit", os.path.join(base, "unit"))):
+                    if name in there:
+                        open(path, "w").close()
+                r = subprocess.run(["sh", "-c", line.replace(M.unit_path(f"{M.WATCH_UNIT}.service"), os.path.join(base, "unit"))],
+                                   input="{}", capture_output=True, text=True, timeout=60, env={
+                                       "PATH": bin_ + os.pathsep + os.environ["PATH"], "HOME": home, "CLAUDE_PLUGIN_ROOT": ROOT})
+                self.assertEqual((r.returncode, r.stderr), (0, ""))
+                self.assertEqual(json.loads(r.stdout or "null"), said if speaks else None)
+
+    def test_G5_31_on_windows_the_hook_says_nothing_and_does_not_fail(self):
+        with mock.patch.object(M.platform, "system", return_value="Windows"):
+            self.assertEqual(M.main(["session"], host=linux_host(), out=(out := Out())), M.EXIT_OK)
+        self.assertEqual(out.getvalue(), "")
+
+    @waits_for_windows("R284")
+    def test_G4_13_a_copy_behind_the_plugin_is_said_at_the_start_of_a_session(self):
+        host, _ = self.computer()
+        host.files[M.TOOL_COPY] = 'VERSION = "0.0.1"\n'
+        said = self.line(host)
+        self.assertIn(f"the watch here runs version 0.0.1 and this skill is {M.VERSION}", said)
+        self.assertIn('say "minions setup" here', said)
+        for text in (None, "", "VERSION = later\n"):  # not there or no version in it: not read, never taken for the same
+            with self.subTest(text=text):
+                host, _ = self.computer()
+                host.files.pop(M.TOOL_COPY)
+                if text is not None:
+                    host.files[M.TOOL_COPY] = text
+                self.assertIn(f"could not read the version of the copy the watch runs ({M.TOOL_COPY})", self.line(host))
+
+    PLUGINS = "/home/you/.claude/plugins"
+    TOOL = f"{PLUGINS}/cache/the-catalog/windstorm-repo-minions/{M.VERSION}/scripts/minions.py"
+
+    def catalog(self, host, ref, refreshed="2026-12-13T03:55:11.648Z", **known):
+        """Claude Code's own two files, in the form 2.1.346 writes them."""
+        place = f"{self.PLUGINS}/marketplaces/the-catalog"
+        host.files[f"{self.PLUGINS}/known_marketplaces.json"] = json.dumps(
+            {"the-catalog": {"source": {"source": "github", "repo": "x/y"}, "installLocation": place,
+                             "lastUpdated": refreshed, **known}})
+        host.files[f"{place}/.claude-plugin/marketplace.json"] = json.dumps({"name": "the-catalog", "plugins": [
+            {"name": "another", "source": {"source": "url", "ref": "v99.0.0"}},
+            {"name": "windstorm-repo-minions", "source": {"source": "url", "url": "https://example.com/x.git", "ref": ref,
+                                                          "sha": "0" * 40}}]})
+        return f"{place}/.claude-plugin/marketplace.json"
+
+    @waits_for_windows("R284")
+    def test_G10_3_a_newer_release_is_said_from_the_catalog_s_own_pin(self):
+        here = f"v{M.VERSION}"
+        with mock.patch.object(M, "__file__", self.TOOL):
+            host, _ = self.computer()
+            self.catalog(host, "v99.1.0")
+            self.assertIn(f"version 99.1.0 of this skill is out, and {M.VERSION} is the one here", self.line(host))
+            self.assertIn('say "minions update" here', self.line(host))
+            for ref in (here, "v0.0.1"):  # the same, or this computer is ahead of its list
+                self.catalog(host, ref)
+                self.assertEqual(self.line(host), "", ref)
+            # a list not refreshed for more than 7 days says nothing of today: said, with its age
+            self.catalog(host, here, "2026-12-06T12:00:01.000Z")
+            self.assertEqual(self.line(host), "")
+            self.catalog(host, here, "2026-12-03T11:00:00.975Z")
+            self.assertIn("the list of releases on this computer is 10 days old, so a newer release of this skill "
+                          "cannot be seen", self.line(host))
+            # three answers: each way the list is not read is said, never taken for "no newer release"
+            def gone(path):
+                host.files.pop(path)
+            known = f"{self.PLUGINS}/known_marketplaces.json"
+            for what, spoil in (("no list of catalogs", lambda p: gone(known)), ("no catalog", gone),
+                                ("not the format", lambda p: host.files.update({p: "{"})),
+                                ("another kind", lambda p: host.files.update({p: "[]"})),
+                                ("no entry of ours", lambda p: host.files.update({p: '{"plugins": []}'})),
+                                ("a branch, not a version", lambda p: self.catalog(host, "main")),
+                                ("no tag", lambda p: self.catalog(host, None)),
+                                ("no time", lambda p: self.catalog(host, here, None))):
+                with self.subTest(what=what):
+                    spoil(self.catalog(host, here))
+                    self.assertIn("could not read whether a newer release of this skill is out (", self.line(host))
+            # once in a session on each day, by this computer's own clock
+            folder = os.path.join(tempfile.mkdtemp(dir=TMP), "data")
+            self.catalog(host, "v99.1.0")
+            self.assertIn("99.1.0", self.line(host, folder=folder))
+            self.assertEqual(self.line(host, folder=folder), "")
+            data = M.load_state(host)
+            host.clock.t += M.dt.timedelta(days=1)
+            data["watch"]["time"] = M.stamp(host.clock.t)
+            M.save_state(host, data)
+            self.assertIn("99.1.0", self.line(host, folder=folder))
+            # what is stopped here comes before it
+            self.unit(host, "is-active", self.TIMER, "inactive\n")
+            self.assertTrue(self.line(host).startswith("Repo Minions: the watch is stopped"))
+        host, _ = self.computer()  # a clone has no catalog, and its line says nothing of one
+        self.assertEqual(self.line(host), "")
+
+    @waits_for_windows("R284")
+    def test_G5_32_the_watch_reads_the_units_and_limits_and_status_names_what_it_leaves(self):
+        host, sha = setup_host()
+        fresh_look(host)
+        code, lines = run_setup(setup_gh(sha), host)
+        self.assertEqual(code, M.EXIT_OK, lines)
+        lim = M.load_state(host)["runners"][REPO]["limits"]
+        whole = (f"CPUQuotaPerSecUSec={lim['cores']}s\nMemoryHigh={lim['MemoryHigh']}\nMemoryMax={lim['MemoryMax']}\n"
+                 f"MemorySwapMax={lim['MemorySwapMax']}\n")
+        host.runs[("systemctl", "show", "minions.slice")] = (0, whole)
+        host.ran.clear()
+
+        def a_pass():
+            M.watch(host=host, gh=StatusGH(), out=Out())
+            data = M.load_state(host)
+            return data["watch"]["set_up"], [x[1] for x in M.session_set_up(data, host.now())]
+
+        def says():
+            out = Out()
+            M.status(REPO, host=host, gh=StatusGH(), out=out)
+            return [x for x in out.printed() if "setup wrote" in x and "systemd holds" in x], out.printed()
+        self.assertEqual(a_pass(), ({}, []))  # as setup wrote it: nothing kept, nothing said
+        self.assertFalse([a for a in host.ran if a[:1] == ("sudo",)], "no admin rights")
+        said, every = says()
+        self.assertIn("ok the boot service and the limits for jobs are as setup wrote them, as systemd holds them now", said)
+        left = [x for x in every if x.startswith("ok not read here, as it needs admin rights: ")]
+        self.assertEqual(len(left), 1, every)
+        self.assertIn(M.DOCTORS_OWN, left[0])
+
+        real = host.run
+
+        def answering(needle, answer):
+            """systemctl (or busctl) asked for `needle` answers this; every other call as before."""
+            host.run = lambda argv, timeout=20: (answer(real(argv, timeout)) if any(needle in a for a in argv)
+                                                 else real(argv, timeout))
+        for what, needle, spoil, words in (
+                ("a limit taken off", "MemorySwapMax", lambda a: (0, re.sub(r"MemoryMax=\d+", "MemoryMax=infinity", a[1])),
+                 "MemoryMax='infinity'"),
+                ("a nice taken off", "OOMPolicy", lambda a: (0, a[1].replace("Nice=10", "Nice=0")), "Nice='0'"),
+                ("the start at boot", "OOMPolicy", lambda a: (0, a[1].replace("=enabled", "=disabled")),
+                 "UnitFileState='disabled'")):
+            with self.subTest(changed=what):
+                answering(needle, spoil)
+                found, line = a_pass()
+                self.assertEqual((len(found["differ"]), found["unread"]), (1, []), found)
+                self.assertIn(words, found["differ"][0])
+                self.assertIn("are not as setup wrote them, since " if needle == "MemorySwapMax" else
+                              "is not as setup wrote it, since ", line[0])
+                self.assertIn('say "minions doctor" here', line[0])
+                self.assertTrue([x for x in says()[0] if x.startswith("warn not as setup wrote it") and words in x])
+                since = found["since"]
+                host.now = lambda t=host.now(): t + M.dt.timedelta(minutes=5)
+                self.assertEqual(a_pass()[0]["since"], since, "since when is kept while the same is so")
+        # the third answer: a refusal, a failure and an answer of no form are each not read, never "changed" or "as it was"
+        for what, answer in (("refused", (1, "Failed to get properties: Access denied\n")), ("nothing", (0, "")),
+                             ("no systemctl", (127, "systemctl: not found")),
+                             ("a value the answer does not hold", None)):
+            for needle in ("MemorySwapMax", "OOMPolicy"):
+                with self.subTest(unread=what, asked=needle):
+                    answering(needle, lambda a: answer or (0, "\n".join(
+                        x for x in a[1].split("\n") if not x.startswith(("MemorySwapMax=", "OOMPolicy=")))))
+                    found, line = a_pass()
+                    self.assertEqual((found["differ"], len(found["unread"])), ([], 1), found)
+                    self.assertTrue(line[0].startswith("the watch could not read the "), line)
+                    said, every = says()
+                    self.assertTrue([x for x in every if x.startswith("warn could not read the ")
+                                     and "is not said to be as setup wrote it" in x], every)
+                    self.assertFalse([x for x in said if x.startswith("ok the boot service and the limits")], said)
+        with self.subTest(unread="the manager's bus"):
+            answering("ExecStart", lambda a: (1, "Access denied"))
+            found, line = a_pass()
+            self.assertEqual(found["differ"], [])
+            self.assertEqual(len(found["unread"]), 2, found)  # the watch's own unit and the runner's
+        host.run = real
+        self.assertEqual(a_pass(), ({}, []), "right again: nothing kept, nothing said")
+
 
 if __name__ == "__main__":
     unittest.main()
