@@ -84,7 +84,8 @@ def placed(repo: str | None) -> str:
 # G8.3: every way a command can end. The worst line decides among 0, 2, 3 and 4.
 EXIT_OK, EXIT_FAILED, EXIT_STOP, EXIT_NEED, EXIT_WAIT, EXIT_USAGE, EXIT_INTERRUPTED = 0, 1, 2, 3, 4, 64, 130
 LINE_KINDS = ("ok", "warn", "stop", "need you", "waiting", "tell the person")
-COMMANDS = ("look", "setup", "move", "status", "watch", "resume", "drain", "doctor", "restore", "uninstall")  # built so far, in G8.3's order
+# built so far, in G8.3's order; watch is run by its timer and session by the plugin's hook
+COMMANDS = ("look", "setup", "move", "status", "watch", "session", "resume", "drain", "doctor", "restore", "uninstall")
 RUNNER_USER = "minions-runner"
 # R143 (rule 2, part 1): the runner's own config.sh, at registration and at removal, runs with an environment this tool
 # builds, by name: nothing of the person's shell crosses, whatever sudo on this computer is set to keep. LANG is
@@ -705,6 +706,8 @@ def admin_cwd(argv: list[str]) -> dict:
 class Host:
     """The computer, read through these few calls so tests can stand in for it."""
 
+    read_by = None  # R291: (the monotonic second all reads must end by, the most seconds one may take), or no such end
+
     def which(self, name: str) -> str | None:
         return shutil.which(name)
 
@@ -726,6 +729,10 @@ class Host:
         as a lone surrogate, never a traceback; plain() shows it changed where it is printed. Every subprocess.run of
         this tool that reads an answer does the same."""
         env = self.gh_env() if argv[:1] == ["gh"] else c_language(os.environ)  # R144
+        if self.read_by:
+            if time.monotonic() >= self.read_by[0]:
+                return 127, Out("", "not asked: the time for these reads was over")
+            timeout = min(timeout, self.read_by[1])
         try:
             p = subprocess.run(argv, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env,
                                **admin_cwd(argv))
@@ -6835,6 +6842,7 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
     rest.append(copy_version_line(host, repos[0] if len(repos) == 1 else None))  # G4.10; R193: one known name
     for parsed in parsed_lines(host, data):  # R190: what systemd parsed, word for word
         (first if parsed[0] == "stop" else rest).append(parsed)
+    rest += held_lines(host, data)  # R294
     gone = skill_folder_line(host, data)  # G6.12: the skill removed, the runner goes on, said with the way off
     if gone:
         first.append(gone)
@@ -7188,6 +7196,11 @@ def watch(host: Host | None = None, gh: GitHub | None = None, out=None) -> int:
     if w["skill_folder"] != ((data.get("watch") or {}).get("skill_folder") or ""):
         if gone:
             said.append(gone[1])
+    was = (data.get("watch") or {}).get("set_up") or {}
+    w["set_up"] = watch_set_up(host, data, was, host.now()) if data.get("runners") else {}
+    if w["set_up"] and w["set_up"] != was:
+        said += [f"not as setup wrote it: {x}" for x in w["set_up"]["differ"]]
+        said += [f"could not read {x}" for x in w["set_up"]["unread"]]
     data["watch"] = w
     save_state(host, data)
     journal(host, "watch", "; ".join(said) or "no runner of ours here")
@@ -7664,17 +7677,23 @@ def own_entries_line(unit: str, own: list[str]) -> str:
             "(named here by name only): they are yours and left as they are, and what that unit runs sees them")
 
 
-def parsed_lines(host: Host, data: dict) -> list[tuple[str, str]]:
-    """R190, for status: the watch's unit and each runner's unit as systemd parsed them, against what setup wrote.
-    Three answers: read back word for word ("ok"), not as written ("stop", with the way off), not read ("warn"); and
-    the person's own entries in them, by name ("warn")."""
+def units_written(host: Host, data: dict) -> list[tuple[str, dict | None]]:
+    """Each unit setup wrote, with what it meant by it; None where the name for its User= is not known."""
     units = []
     if data.get("programs"):  # the name setup wrote into User=, or the account's by its number; never LOGNAME
         user = (data.get("watch") or {}).get("user") or host.account()
         units.append((f"{WATCH_UNIT}.service", watch_meant(user, path_for(data["programs"])) if user else None))
-    for rp, r in sorted((data.get("runners") or {}).items()):
+    for _, r in sorted((data.get("runners") or {}).items()):
         if (r or {}).get("unit") and r.get("folder"):
             units.append((r["unit"], runner_meant(r["folder"])))
+    return units
+
+
+def parsed_lines(host: Host, data: dict) -> list[tuple[str, str]]:
+    """R190, for status: the watch's unit and each runner's unit as systemd parsed them, against what setup wrote.
+    Three answers: read back word for word ("ok"), not as written ("stop", with the way off), not read ("warn"); and
+    the person's own entries in them, by name ("warn")."""
+    units = units_written(host, data)
     if not units:
         return []
     out, unread, differ = [], [], 0
@@ -9214,6 +9233,90 @@ def doctor(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
     return rep.code()
 
 
+def service_now(host: Host, unit: str) -> tuple[int, str, list[str]]:
+    """The boot service as systemd holds it against what setup wrote: systemctl's code and answer, and what differs."""
+    rc, out = host.run(systemctl("show", unit, "-p", "Slice", "-p", "Nice", "-p", "CPUWeight", "-p", "Restart",
+                                  "-p", "Wants", "-p", "UnitFileState", "-p", "User", "-p", "OOMPolicy"))
+    got = dict(x.split("=", 1) for x in lines_of(out) if "=" in x)
+    want = {"Slice": SLICE, "Nice": "10", "CPUWeight": "50", "Restart": "on-failure", "UnitFileState": "enabled",
+            "User": RUNNER_USER, "OOMPolicy": "continue"}
+    off = [f"{k}={as_read(got.get(k))}" for k, v in want.items() if got.get(k) != v]
+    if "network-online.target" not in got.get("Wants", ""):
+        off.append("Wants has no network-online.target")
+    return rc, out, off
+
+
+def limits_now(host: Host, lim: dict) -> tuple[int, str, list[str], dict]:
+    """The limits as systemd holds them against those set up (`lim`): the code, the answer, what differs, what was
+    meant."""
+    rc, out = host.run(systemctl("show", SLICE, "-p", "CPUQuotaPerSecUSec", "-p", "MemoryMax", "-p", "MemoryHigh",
+                                 "-p", "MemorySwapMax"))
+    got = dict(x.split("=", 1) for x in lines_of(out) if "=" in x)
+    want = {"CPUQuotaPerSecUSec": f"{lim.get('cores')}s", "MemoryHigh": str(lim.get("MemoryHigh")),
+            "MemoryMax": str(lim.get("MemoryMax"))}
+    if "MemorySwapMax" in lim:  # set up before 0.1.0's no-swap default: not recorded, so not compared
+        want["MemorySwapMax"] = str(lim["MemorySwapMax"])
+    return rc, out, [f"{k}={as_read(got.get(k))}" for k, v in want.items() if got.get(k) != v], want
+
+
+def held_now(host: Host, data: dict) -> tuple[list[str], list[str]]:
+    """R294 (G5.32): what systemd holds of each runner's boot service and of the limits, read with no admin rights:
+    (what is not as setup wrote it, what could not be read and why). An answer that is not systemctl's own form is
+    the second, never a difference."""
+    differ, unread = [], []
+    for repo, mine in sorted((data.get("runners") or {}).items()):
+        lim = (mine or {}).get("limits") or {}
+        reads = [(f"the boot service for {repo}", service_now(host, mine["unit"]))] if (mine or {}).get("unit") else []
+        reads += [(f"the limits for the jobs of {repo}", limits_now(host, lim)[:3])] if lim else []
+        for what, (rc, out, off) in reads:
+            if late(out) or rc != 0 or not any("=" in x for x in lines_of(out)):
+                unread.append(f"{what} ({first_words(rc, out)})")
+                continue
+            absent = [x for x in off if x.endswith(f"={as_read(None)}")]  # a value the answer does not hold
+            if absent:
+                unread.append(f"{what} (systemd's answer holds no {', '.join(x.split('=', 1)[0] for x in absent)})")
+            if len(absent) < len(off):
+                differ.append(f"{what} ({', '.join(x for x in off if x not in absent)})")
+    return differ, unread
+
+
+DOCTORS_OWN = ("the runner's user and its home, the runner's folder, its credential files and the job hooks")
+
+
+def held_lines(host: Host, data: dict) -> list[tuple[str, str]]:
+    """R294, for status: the same reads, made now, and what status leaves to doctor."""
+    if not data.get("runners"):
+        return []
+    differ, unread = held_now(host, data)
+    out = []
+    if differ:
+        out.append(("warn", f"not as setup wrote it, as systemd holds it now: {'; '.join(differ)}. {C0}doctor{C1} names "
+                            "the step for each"))
+    if unread:
+        out.append(("warn", f"could not read {'; '.join(unread)}, so this is not said to be as setup wrote it"))
+    if not differ and not unread:
+        out.append(("ok", "the boot service and the limits for jobs are as setup wrote them, as systemd holds them now"))
+    out.append(("ok", f"not read here, as it needs admin rights: {DOCTORS_OWN}. {C0}doctor{C1} reads them back"))
+    return out
+
+
+def watch_set_up(host: Host, data: dict, before: dict | None, now: dt.datetime) -> dict:
+    """R294: what a pass of the watch found of its own unit, each runner's and the limits; {} when all read as setup
+    wrote them. `since` is kept while the same is so."""
+    differ, unread = held_now(host, data)
+    for unit, meant in units_written(host, data):
+        kind, why = unit_as_meant(host, unit, meant)[:2] if meant else ("unread", "the name in its User= is not known")
+        if kind == "differ":
+            differ.append(f"{unit} ({why})")
+        elif kind == "unread":
+            unread.append(f"{unit} ({why})")
+    found = {"differ": differ, "unread": unread}
+    if not differ and not unread:
+        return {}
+    same = before and {k: before.get(k) for k in found} == found
+    return {**found, "since": before["since"] if same else stamp(now)}
+
+
 def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_read: list[str] | None = None) -> list[str]:
     """One runner's promises, each read now. Returns the names of those not kept; adds to `not_read` the names of
     those that could not be read (R171), which the last line never counts as kept."""
@@ -9291,14 +9394,7 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
     else:
         rep.ok(f"{repo}: the credential files are 600, owned by {RUNNER_USER}")
     # G2.9, G4.2: the boot service as written, in our slice, and the slice's limits.
-    rc, out = host.run(systemctl("show", unit, "-p", "Slice", "-p", "Nice", "-p", "CPUWeight", "-p", "Restart",
-                                  "-p", "Wants", "-p", "UnitFileState", "-p", "User", "-p", "OOMPolicy"))
-    got = dict(x.split("=", 1) for x in lines_of(out) if "=" in x)
-    want = {"Slice": SLICE, "Nice": "10", "CPUWeight": "50", "Restart": "on-failure", "UnitFileState": "enabled",
-            "User": RUNNER_USER, "OOMPolicy": "continue"}
-    off = [f"{k}={as_read(got.get(k))}" for k, v in want.items() if got.get(k) != v]
-    if "network-online.target" not in got.get("Wants", ""):
-        off.append("Wants has no network-online.target")
+    rc, out, off = service_now(host, unit)
     if tardy("the boot service", "systemctl, asked what systemd holds for the boot service,", out):
         pass
     elif off:
@@ -9307,15 +9403,7 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
     else:
         rep.ok(f"{repo}: the boot service is enabled, in {SLICE}, nice 10, restarts on failure, after the network")
     lim = mine.get("limits") or {}
-    rc, out = host.run(systemctl("show", SLICE, "-p", "CPUQuotaPerSecUSec", "-p", "MemoryMax", "-p", "MemoryHigh",
-                                 "-p", "MemorySwapMax"))
-    sl_late = out
-    sl = dict(x.split("=", 1) for x in lines_of(out) if "=" in x)
-    want_l = {"CPUQuotaPerSecUSec": f"{lim.get('cores')}s", "MemoryHigh": str(lim.get("MemoryHigh")),
-              "MemoryMax": str(lim.get("MemoryMax"))}
-    if "MemorySwapMax" in lim:  # set up before 0.1.0's no-swap default: not recorded, so not compared
-        want_l["MemorySwapMax"] = str(lim["MemorySwapMax"])
-    off = [f"{k}={as_read(sl.get(k))}" for k, v in want_l.items() if sl.get(k) != v]
+    rc, sl_late, off, want_l = limits_now(host, lim)
     if lim.get("swap_kept"):  # R94: kept at setup, so a change since is a promise not kept
         kind, line = swap_cap_read(host)
         if kind != "kept":
@@ -10782,6 +10870,8 @@ def parser() -> Parser:
                     help="warn first about a job waiting longer than this behind our hold")
     sa.add_argument("--rerun", type=int, metavar="JOB_ID", help="your word: run one job a cut or our limit stopped again, once")
     sub.add_parser("watch", help="one pass of the watch (its timer runs it every 5 minutes)")
+    sub.add_parser("session", help="one line when something is stopped, held, not read or behind (the plugin's hook "
+                   "runs it as a Claude Code session starts)")
     rs = sub.add_parser("resume", help="lift a hold so jobs land on this computer again")
     rs.add_argument("repo", type=repo_arg, help="owner/name")
     rs.add_argument("--private-again", action="store_true",
@@ -10864,6 +10954,269 @@ def streams_utf8() -> None:
             pass
 
 
+# ------------------------------------------------------------------- one voice at the start of a session (R291, R292)
+# hooks/hooks.json runs this when a Claude Code session starts, and gives it 10 seconds. Claude Code throws away the
+# words of a hook that runs longer, which would be a silence, so the tool's own ends come before that one.
+SESSION_READS_S, SESSION_ONE_READ_S, SESSION_ALL_S = 5, 2, 8
+SESSION_KEPT = 50  # sessions whose last line is kept, the newest ones
+SAY = "Your next step: say \"{}\" here"
+
+
+def up_s(host: Host) -> float | None:
+    """Seconds since this computer started; None when that was not read."""
+    try:
+        return float(words_of(host.read("/proc/uptime") or "")[0])
+    except (IndexError, ValueError):
+        return None
+
+
+def since_words(now: dt.datetime, text: str | None) -> str:
+    t = parse_stamp(text)
+    return f"since {stamp(t)}, {minutes((now - t).total_seconds())} ago" if t else "since a time that was not written"
+
+
+def session_watch(host: Host, data: dict, now: dt.datetime) -> list[tuple[int, str]]:
+    """The watch: its timer read now, and its heartbeat. One finding at most, the worst."""
+    runs, boot, words, boot_w = watch_timer_now(host)
+    last = (data.get("watch") or {}).get("time")
+    every = int((data.get("watch") or {}).get("every_s") or WATCH_EVERY_S)
+    # true at whatever moment it is read: the hook lets jobs run until the last read is that old
+    refuses = (f"Once the watch's last read of a repository is {SEEN_PASSES * every // 60} minutes old, "
+               f"the job hook here refuses its jobs {HOOK_CAVEAT} until the watch runs again")
+    if runs == "no":
+        return [(0, f"the watch is stopped (its last pass: {last or 'none yet'}). {refuses}. "
+                 + SAY.format("minions setup"))]
+    if runs == "unread":
+        return [(2, f"could not read whether the watch runs ({words}). " + SAY.format("minions status"))]
+    ok_, beat = watch_heartbeat(data, now, host.slept_s())
+    up = up_s(host)
+    if not ok_ and not (up is not None and up <= 3 * every):  # just started: its first pass is still to come
+        return [(0, f"{beat}, though its timer runs. {refuses}. " + SAY.format("minions status"))]
+    if boot == "no":
+        return [(1, f"the watch does not start again when this computer restarts ({boot_w}). " + SAY.format("minions setup"))]
+    if boot == "unread":
+        return [(2, f"could not read whether the watch starts when this computer restarts ({words}). "
+                 + SAY.format("minions status"))]
+    return []
+
+
+def session_runner(host: Host, data: dict, repo: str, mine: dict, now: dt.datetime) -> list[tuple[int, str]]:
+    """One runner: the first of these that is so. What GitHub showed is said from the watch's own record of it."""
+    status_ = SAY.format("minions status")
+    w = data.get("watch") or {}
+    every = int(w.get("every_s") or WATCH_EVERY_S)
+    if mine.get("public_stop"):
+        return [(0, f"{repo} was read public {since_words(now, mine['public_stop'].get('time'))}, so its runner here is "
+                 f"stopped. {status_}")]
+    if mine.get("gone_on_github"):
+        return [(0, f"GitHub no longer lists this computer's runner for {repo}, {since_words(now, mine['gone_on_github'])}. "
+                 + SAY.format(f"minions setup {repo}"))]
+    if mine.get("held_for"):
+        return [(1, f"jobs of {repo} are held here for {mine['held_for']} {since_words(now, mine.get('held_at'))}. "
+                 + SAY.format("minions status"))]
+    rc, out = host.run(systemctl("is-active", mine.get("unit") or ""))
+    word = (words_of(out) or [""])[0]
+    if word in ("inactive", "failed"):
+        return [(0, f"the runner for {repo} is stopped on this computer (systemd reads it {word}), so its jobs wait. "
+                 + SAY.format(f"minions setup {repo}"))]
+    if word not in RUNNING_STATES:
+        return [(2, f"could not read whether the runner for {repo} runs ({first_words(rc, out)}). {status_}")]
+    blind = (w.get("blind") or {}).get(repo)
+    if blind and blind.get("passes", 0) >= SEEN_PASSES:
+        return [(0, f"the watch could not read {repo} on GitHub {since_words(now, blind.get('since'))}, so the job "
+                 f"hook here refuses its jobs {HOOK_CAVEAT}. {status_}")]
+    off = parse_stamp(mine.get("offline_since"))
+    if off and (now - off).total_seconds() > 2 * every:
+        return [(0, f"GitHub showed the runner for {repo} offline at each pass of the watch "
+                 f"{since_words(now, mine['offline_since'])}, so its jobs wait. {status_}")]
+    if (mine.get("memory_held") or {}).get("passes", 0) >= HELD_PASSES:
+        return [(1, f"a job of {repo} is held at this computer's memory limit. {status_}")]
+    return []
+
+
+def session_set_up(data: dict, now: dt.datetime) -> list[tuple[int, str]]:
+    """R294: what the watch's last pass found of the units and the limits."""
+    s = (data.get("watch") or {}).get("set_up") or {}
+    step = SAY.format("minions doctor")
+    return ([(1, f"{x} {'are not as setup wrote them' if x.startswith('the limits') else 'is not as setup wrote it'}, "
+                 f"{since_words(now, s.get('since'))}. {step}") for x in s.get("differ") or []]
+            + [(2, f"the watch could not read {x}, {since_words(now, s.get('since'))}. {step}") for x in s.get("unread") or []])
+
+
+def session_copy(host: Host) -> list[tuple[int, str]]:
+    """R292 (G4.13): the copy the watch runs against this plugin's tool."""
+    text = host.read(TOOL_COPY)
+    m = re.search(r'^VERSION = "(\d+\.\d+\.\d+)"', text or "", re.M)
+    if not m:
+        return [(2, f"could not read the version of the copy the watch runs ({TOOL_COPY}). " + SAY.format("minions status"))]
+    theirs = m.group(1)
+    if tuple(int(x) for x in theirs.split(".")) < tuple(int(x) for x in VERSION.split(".")):
+        return [(3, f"the watch here runs version {theirs} and this skill is {VERSION}. " + SAY.format("minions setup"))]
+    return []
+
+
+CATALOG_OLD_S = 7 * 86400  # R293: a catalog's copy older than this does not show a newer release
+
+
+def version_of(text: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in text.split("."))
+
+
+def session_release(host: Host, now: dt.datetime) -> list[tuple[int, str]]:
+    """R293 (G10.3): the version tag that the copy of our catalog on this computer names for this plugin, against this
+    tool. Claude Code keeps that copy and the time it was last refreshed; nothing is fetched here. A tool that does not
+    run from Claude Code's plugin cache (a clone) has no catalog."""
+    src = skill_from(__file__)
+    if not src.get("plugin"):
+        return []
+    name, catalog = src["plugin"].rsplit("@", 1)
+    step = SAY.format("minions update")
+    known = os.path.join(os.path.dirname(src["list"]), "known_marketplaces.json")
+    path = known
+    try:
+        kept = json.loads(host.read(known) or "")[catalog]
+        path = os.path.join(kept["installLocation"], ".claude-plugin", "marketplace.json")
+        (entry,) = [x for x in json.loads(host.read(path) or "")["plugins"] if x.get("name") == name]
+        tag = re.fullmatch(r"v(\d+\.\d+\.\d+)", entry["source"]["ref"]).group(1)
+        refreshed = parse_stamp(re.sub(r"\.\d+Z$", "Z", kept["lastUpdated"]))
+        age = (now - refreshed).total_seconds()
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return [(4, f"could not read whether a newer release of this skill is out ({path}). {step}")]
+    if version_of(tag) > version_of(VERSION):
+        return [(4, f"version {tag} of this skill is out, and {VERSION} is the one here. {step}")]
+    if age > CATALOG_OLD_S:
+        return [(4, f"the list of releases on this computer is {int(age // 86400)} days old, so a newer release of this "
+                 f"skill cannot be seen. {step}")]
+    return []
+
+
+def session_parts(host: Host) -> list[tuple[int, str]]:
+    """What is stopped (0), held (1), not read (2), behind the plugin (3) or behind the releases (4), the worst first;
+    [] only when every read here answered and all was well, or when this tool has set nothing up here. Reads this
+    computer only: no gh, no network, no admin rights, no lock taken or waited for, nothing made."""
+    path = state_path(host)
+    data, why = read_record_file(path)
+    if why:
+        return [(0, f"could not read this tool's record, {path} ({why}), so the watch does nothing for the runners here. "
+                 + SAY.format("minions status"))]
+    if data is None:
+        # Another account's watch on a shared computer is not this person's: its unit names whose it is.
+        unit = unit_path(f"{WATCH_UNIT}.service")
+        owners = re.findall(r"^User=(.*)$", host.read(unit) or "", re.M)
+        left = copy_path(host) if os.path.lexists(copy_path(host)) else unit if host.account() in owners else ""
+        return [(0, f"this tool's record, {path}, is not there, and {left} is, so what it set up here is not known. "
+                 + SAY.format("minions status"))] if left else []
+    data = load_state(host)
+    now, found = host.now(), []
+    for repo in sorted(data.get("setting_up") or {}):
+        found.append((1, f"a setup of {repo} has not ended here. If it does not run in another terminal now, your next "
+                      f"step: say \"minions setup {repo}\" here"))
+    runners = data.get("runners") or {}
+    if runners:
+        found += session_watch(host, data, now)
+        for repo in sorted(runners):
+            found += session_runner(host, data, repo, runners[repo], now)
+        found += session_set_up(data, now)
+        found += session_copy(host)
+        found += session_release(host, now)
+    return sorted(found, key=lambda x: x[0])
+
+
+def session_words(found: list[tuple[int, str]]) -> str:
+    """One line; "" when there is nothing to say."""
+    if not found:
+        return ""
+    more = len(found) - 1
+    text = f"Repo Minions: {found[0][1]}" + (f". And {more} more: \"minions status\" names each" if more else "")
+    return plain(" ".join(words_of(text)))[0]
+
+
+def session_said(folder: str | None, session: str, line: str, day: str = "") -> bool:
+    """True when this session has this line already (R293: on this day, where a newer release is in it). Kept in the
+    folder Claude Code gives this plugin for its data. What cannot be read or written there is no reason to keep a line
+    back: it comes again."""
+    if not folder or not session:
+        return False
+    path = os.path.join(folder, "session-lines.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            kept = json.load(f)
+        kept = [x for x in kept if isinstance(x, list) and len(x) == 2]
+    except (OSError, ValueError, TypeError):
+        kept = []
+    same = re.sub(r"(\d+ h )?\d+ min", "", line)  # only more time gone by is no other line
+    mark = hashlib.sha256((day + same).encode("utf-8", "replace")).hexdigest() if line else ""
+    if [session, mark] in kept:
+        return True
+    if not line and session not in [x[0] for x in kept]:
+        return False  # nothing said and nothing to say: nothing is written
+    kept = ([x for x in kept if x[0] != session] + [[session, mark]])[-SESSION_KEPT:]
+    tmp = f"{path}.{os.getpid()}"
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(kept, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+    return False
+
+
+def no_person(env) -> bool:
+    """R251: a session with no person in it, by Claude Code's own facts (seen on 2.1.346: print mode says attended 0
+    and entrypoint sdk-cli, a terminal 1 and cli). A fact that is not there is not read as "no person"."""
+    return env.get("CLAUDE_CODE_SESSION_ATTENDED") == "0" or (env.get("CLAUDE_CODE_ENTRYPOINT") or "").startswith("sdk")
+
+
+def session_start(host: Host, out, given=None) -> int:
+    """G5.31: run by the plugin's hook. Always ends 0 and prints one JSON object or nothing: an error of this
+    command is said as "could not read", never as a failed hook and never as silence."""
+    if platform.system() == "Windows" or no_person(host.environ()):  # R239: this version sets nothing up on Windows
+        return EXIT_OK
+    lock, done = threading.Lock(), []
+
+    def say(line: str) -> None:
+        with lock:
+            if done:
+                return
+            done.append(True)
+            if line:
+                out.write(json.dumps({"systemMessage": line}) + "\n")
+                out.flush()
+
+    def too_long() -> None:
+        say("Repo Minions: could not read what it set up on this computer: the reads did not end within "
+            f"{SESSION_ALL_S} seconds. " + SAY.format("minions status"))
+        os._exit(EXIT_OK)  # the read that hangs cannot be ended from here
+
+    end = threading.Timer(SESSION_ALL_S, too_long)
+    end.daemon = True
+    end.start()
+    try:
+        host.read_by = (time.monotonic() + SESSION_READS_S, SESSION_ONE_READ_S)
+        day = ""
+        try:
+            found = session_parts(host)
+            line = session_words(found)
+            if any(kind == 4 for kind, _ in found):
+                day = host.now().astimezone().strftime("%Y-%m-%d")  # by this computer's own clock
+        except Exception as e:  # noqa: BLE001 -- never a silence, never a failed hook
+            line = plain(f"Repo Minions: could not read what it set up on this computer ({type(e).__name__}). "
+                         + SAY.format("minions status"))[0]
+        try:
+            given = given or sys.stdin
+            asked = {} if given.isatty() else json.loads(given.read() or "{}")
+            session = str(asked.get("session_id") or "") if isinstance(asked, dict) else ""
+        except (OSError, ValueError):
+            session = ""
+        if session_said(host.environ().get("CLAUDE_PLUGIN_DATA"), session, line, day):
+            line = ""
+        say(line)
+    finally:
+        end.cancel()
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: GitHub | None = None) -> int:
     """G8.3's table: the command's own code (0, 2, 3, 4); 64 typed wrong; 1 the tool failed; 130 interrupted."""
     a = parser().parse_args(argv)
@@ -10872,6 +11225,8 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
     umask_floor()  # R134: before anything else
     stdin_forgiving()  # R242: next, before anything is read from standard input
     streams_utf8()  # R258: next, before any line, so the lines below come through whole on Windows too
+    if a.cmd == "session":  # R291: the plugin's hook; it says nothing where this version sets nothing up
+        return session_start(host, out)
     if platform.system() == "Windows":  # R239: before anything of this computer is read or made
         say_lines(WINDOWS_NOT_YET, out)
         return EXIT_STOP

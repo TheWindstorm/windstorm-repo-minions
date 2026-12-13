@@ -171,6 +171,14 @@ Code's plugin places. The skill itself makes nothing until you ask it to set run
 The admin password is used to make the user, install the service, its limits, the two scripts and the check. It is
 typed into your computer's own password prompt, and the tool never sees or keeps it.
 
+**A newer version.** Say "minions update" to Claude Code. Where this skill is a plugin there, it is two commands, with
+the name of the catalog your plugin came from (`claude plugin list` shows it after the `@`): first
+`claude plugin marketplace update CATALOG`, then `claude plugin update windstorm-repo-minions@CATALOG`; on Windows,
+where `claude` is not found, step 1 above says what to do, and what to do where the first one stops on Git. The newer
+version is used from the next start of Claude Code. The watch on your computer goes on with the copy that `setup` put
+there, until you run `setup` again: the line at the start of a session says so. A clone has no such commands: clone
+the newer release into a folder of its own.
+
 **Leaving.** After `uninstall --all`, nothing of this tool is left installed or running, except the system packages
 the runner's dependency script added or moved to another version while it ran, which uninstall names; your record
 of what it did is kept in one folder you own, and uninstall tells you where (`~/repo-minions-record`: every step
@@ -233,9 +241,18 @@ The one command that takes them off, on Linux, in your own terminal:
 **Known limits.**
 - Status reads the watch's timer at the moment you run it, and gives the time of the watch's last heartbeat beside it.
   A timer that is stopped or switched off is said then, with the way back (`sudo systemctl start minions-watch.timer`,
-  or `setup` again). Nothing tells you of it before you run `status` or see a job refused on GitHub. 'The hold lifts by
-  itself once this computer has restarted', said by `drain --restart` and by status, is said only where that timer is
-  read as starting with the computer; where it is not, the line says what lifts the hold instead.
+  or `setup` again). Before you run `status`, the line at the start of a Claude Code session tells you of it (the next
+  point), and so does a job refused on GitHub. 'The hold lifts by itself once this computer has restarted', said by
+  `drain --restart` and by status, is said only where that timer is read as starting with the computer; where it is not,
+  the line says what lifts the hold instead.
+- What reaches you by itself: when you start Claude Code on the computer that runs your jobs, one line says what is
+  stopped, held, not read or behind there, since when, and what to say next. It comes once in a session, and again only
+  when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. It
+  reads that computer only: it asks GitHub nothing and uses no login. The one thing it keeps is which line each session
+  has had, in the folder Claude Code gives this plugin for its data. It needs the plugin: the skill taken from a clone
+  has no such line. It says nothing on Windows, where this version sets nothing up, and nothing in a session with no
+  person in it (Claude Code's print mode, its SDK). On a computer where nobody
+  opens Claude Code, the refused job, red on GitHub, is the one voice.
 - A login without GitHub's workflow permission: look says your login may not change workflow files, so a workflow
   cannot be moved to your runner until it has it, and names gh's manual page for adding a permission
   (https://cli.github.com/manual/gh_auth_refresh); it does not stop setup. A token whose scopes cannot be read (a

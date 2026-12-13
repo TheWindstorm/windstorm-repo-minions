@@ -346,9 +346,22 @@ class Skill(unittest.TestCase):
             t = fread(os.path.join(skill, "SKILL.md"))
             self.assertEqual(frontmatter(t).get("name"), "repo-minions")
             self.assertTrue(frontmatter(t).get("description"))
-            # nothing of it starts at a session's start: no hook, no server
-            for n in ("hooks", ".mcp.json", "commands", "agents"):
+            # one thing of it starts by itself, the line at a session's start (row R291); no server, nothing else
+            for n in (".mcp.json", "commands", "agents"):
                 self.assertFalse(os.path.exists(os.path.join(copy, n)), n)
+            self.assertEqual(os.listdir(os.path.join(copy, "hooks")), ["hooks.json"])
+            hooks = json.loads(fread(os.path.join(copy, "hooks", "hooks.json")))["hooks"]
+            self.assertEqual(list(hooks), ["SessionStart"])
+            (group,) = hooks["SessionStart"]
+            (hook,) = group["hooks"]
+            self.assertEqual((sorted(group), hook["type"], hook["timeout"]), (["hooks"], "command", 10))
+            self.assertIn('exec python3 -I "$F" session', hook["command"])
+            home = os.path.join(base, "home")
+            os.mkdir(home)
+            r = subprocess.run(["sh", "-c", hook["command"]], input='{"session_id": "one"}', capture_output=True,
+                               text=True, timeout=60, env={"HOME": home, "PATH": os.environ["PATH"],
+                                                           "CLAUDE_PLUGIN_ROOT": copy})
+            self.assertEqual((r.returncode, r.stdout, r.stderr, os.listdir(home)), (0, "", "", []))
             # the script the skill names, by the path it names it, from its own folder
             self.assertIn("`../../scripts/minions.py` from there", t)
             script = os.path.join(skill, "..", "..", "scripts", "minions.py")
@@ -445,8 +458,8 @@ class Skill(unittest.TestCase):
         self.assertIn(f"Windstorm Repo Minions {version}", out.stdout.splitlines())
     def test_G8_35_no_hook_of_ours_speaks_in_a_session_with_no_person_in_it(self):
         # Row R251: in a session with no person in it (print mode, an sdk entrypoint, no terminal) nothing of ours may
-        # speak to the model as if a person sat at a terminal. Today the plain way holds that: what is released
-        # carries no Claude Code hook at all. First the reader is shown to see each place, one planted at a time.
+        # speak to the model as if a person sat at a terminal. First the reader of every place a hook can
+        # come from is shown to see each, one planted at a time; then the one hook that is released is run.
         plants = {
             "hooks/hooks.json": '{"hooks": {}}',
             ".claude-plugin/plugin.json": '{"name": "x", "hooks": "./config/more.json"}',
@@ -474,12 +487,38 @@ class Skill(unittest.TestCase):
                 self.assertEqual(seen, [] if body is None else [rel], rel)
         finally:
             shutil.rmtree(base)
-        found = hook_places(ROOT)
-        self.assertEqual(found, [], "a Claude Code hook is in what is released: " + "; ".join(f"{p} ({w})" for p, w in found)
-                         + ". Before it ships, this test must also run it in a session with no person in it, told apart by"
-                         " Claude Code's own facts (print mode, an sdk entrypoint, no terminal) and never by a gateway's"
-                         " name, and read that it gives the model no words meant for a person at a terminal, swallows no"
-                         " prompt, and names no command only a terminal person can type (row R251).")
+        # One hook is released, row R291's line. It runs here on a home whose record cannot be read, so it has something
+        # to say: with a person it says it, to the person alone; with none, by Claude Code's own facts, nothing at all.
+        self.assertEqual([(p.replace(os.sep, "/"), w) for p, w in hook_places(ROOT)], [("hooks/hooks.json", "a hooks file")],
+                         "another Claude Code hook is in what is released: this test must run it too (row R251)")
+        hooks = json.loads(fread(os.path.join(ROOT, "hooks", "hooks.json")))["hooks"]
+        self.assertEqual(list(hooks), ["SessionStart"])  # never an event that could swallow a prompt
+        # A Windows without Git Bash gives the line to PowerShell, and there it speaks to nobody (codon G5.31).
+        reader, speaks = {"nt": (["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"], False)}.get(
+            os.name, (["sh", "-c"], True))
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}  # no fact of this run's own
+        home = tempfile.mkdtemp()
+        try:
+            os.mkdir(os.path.join(home, ".minions"))
+            with open(os.path.join(home, ".minions", "minions.json"), "w", encoding="utf-8") as f:
+                f.write("{")
+            for facts, person in (({"CLAUDE_CODE_SESSION_ATTENDED": "1", "CLAUDE_CODE_ENTRYPOINT": "cli"}, True),
+                                  ({}, True),  # no such fact: never taken for "no person"
+                                  ({"CLAUDE_CODE_SESSION_ATTENDED": "0", "CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}, False),
+                                  ({"CLAUDE_CODE_SESSION_ATTENDED": "0"}, False),
+                                  ({"CLAUDE_CODE_ENTRYPOINT": "sdk-py"}, False)):
+                with self.subTest(facts=facts):
+                    r = subprocess.run([*reader, hooks["SessionStart"][0]["hooks"][0]["command"]], capture_output=True,
+                                       input='{"session_id": "one"}', text=True, timeout=60,
+                                       env={**env, "HOME": home, "USERPROFILE": home, "CLAUDE_PLUGIN_ROOT": ROOT, **facts})
+                    self.assertEqual((r.returncode, r.stderr), (0, ""))
+                    said = json.loads(r.stdout) if r.stdout else {}
+                    self.assertEqual(list(said), ["systemMessage"] if person and speaks else [])  # never a word to the model
+                    if said:  # its step is words to say in the session, never a terminal's command
+                        self.assertIn('say "minions status" here', said["systemMessage"])
+                        self.assertNotRegex(said["systemMessage"], r"sudo |python3 -I|in your own terminal")
+        finally:
+            shutil.rmtree(home)
 
     def test_G8_34_the_readme_opens_by_saying_it_is_not_for_a_chat_gateway_agent(self):
         # Row R250: a session about to install the skill into an agent that a person reaches through a chat app (a
@@ -641,6 +680,20 @@ class Skill(unittest.TestCase):
                    "The name `claude` alone.\n\n```\nclaude plugin install x\n```\n")
         self.assertEqual(claude_lines_alone(planted, said, there), ["claude --version", "claude plugin install x"])
 
+    def test_G10_3_the_words_minions_update_lead_to_the_two_commands(self):
+        # Row R293: the line at the start of a session says "minions update"; the skill must know those words.
+        readme, skill = fread(os.path.join(ROOT, "README.md")), fread(SKILL)
+        (there,) = [b for b in blocks(readme) if b.lstrip().startswith("**A newer version.**")]
+        first, then = "claude plugin marketplace update CATALOG", "claude plugin update windstorm-repo-minions@CATALOG"
+        self.assertLess(flat(there).index(f"`{first}`"), flat(there).index(f"`{then}`"))
+        self.assertIn("goes on with the copy that `setup` put there, until you run `setup` again", flat(there))
+        # the first of the two stops on git where it is not found by name: seen in a later PowerShell on Windows 11 (R280)
+        self.assertIn("step 1 above says what to do, and what to do where the first one stops on Git", flat(there))
+        (row,) = [b for b in blocks(skill) if b.startswith('| "minions update"')]
+        self.assertIn('`../../README.md`, under "A newer version"', row)
+        self.assertIn("with the person's yes", row)
+        self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(SKILL), "..", "..", "README.md")))
+
     def test_G8_43_the_readme_says_that_status_reads_the_watch_s_timer(self):
         # Row R296: the README of v0.1.4 still said that status reads the watch from its heartbeat and not from its timer,
         # so that a stopped timer goes unsaid for 15 minutes. The code has read the timer since v0.1.1 (rows R152, R153).
@@ -648,7 +701,8 @@ class Skill(unittest.TestCase):
         limits = readme.split("**Known limits.**", 1)[1].split("\n## ", 1)[0]
         said = ("Status reads the watch's timer at the moment you run it, and gives the time of the watch's last heartbeat "
                 "beside it. A timer that is stopped or switched off is said then, with the way back")
-        left = "Nothing tells you of it before you run `status` or see a job refused on GitHub."
+        left = ("Before you run `status`, the line at the start of a Claude Code session tells you of it (the next point), "
+                "and so does a job refused on GitHub.")  # row R291 changed this half
         self.assertEqual(len([b for b in blocks(limits) if said in flat(b) and left in flat(b)]), 1)
         self.assertEqual(timer_unread_words(readme), [])
         # its control: the words of v0.1.4, each found
