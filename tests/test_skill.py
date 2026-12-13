@@ -15,6 +15,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
+from windows_waits import waits_for_windows  # noqa: E402  R289: the one mark of a test that waits for Windows support
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL = os.path.join(ROOT, "skills", "repo-minions", "SKILL.md")
@@ -329,6 +330,7 @@ class Skill(unittest.TestCase):
         self.assertNotRegex(steps, r"(?m)^(Tell|Ask|Give) .*agent")
         self.assertIn("Not seen by us: any coding agent other than Claude Code following these steps.", steps)
 
+    @waits_for_windows("R288")
     def test_G8_26_an_installed_copy_holds_the_skill_and_runs_its_script(self):
         # Row R220. Leans on a made folder in the place of Claude Code's plugin cache: this whole tree copied to
         # plugins/cache/(catalog)/(plugin)/(version), as a catalog install of it was seen to lay it. That Claude Code
@@ -608,6 +610,62 @@ class Skill(unittest.TestCase):
                    "On Linux:\n\n```\npython3 -I f.py\n```\n")
         self.assertEqual(["python3 -I a.py", "python3 --version", "python3 -I b.py", "python -I c.py", "python -I",
                           "python3 -I f.py"], lines_with_neither_form(planted))
+
+
+    def test_G8_42_the_readme_says_what_to_do_where_claude_is_not_found_on_windows(self):
+        # Row R290: on Windows 11 Claude Code's native installer (2.1.346, seen three times by others of this family)
+        # said its folder is not in the PATH and did not add it, so a line that starts with claude is not found there
+        # until the person adds it. The README says so where its first such line stands; every other one points there.
+        readme, skill = fread(os.path.join(ROOT, "README.md")), fread(SKILL)
+        said = ("On Windows, Claude Code's native installer can leave `claude` off the path: it says that its folder, "
+                "`.local\\bin` in the person's own folder, is not in the PATH and does not add it (seen on Windows 11 with "
+                "Claude Code 2.1.346). Where a line that starts with `claude` is not found there, adding that folder to "
+                "their PATH, by the steps the installer prints, and opening a new terminal is the person's own step.")
+        there = "on Windows, where `claude` is not found, step 1 above says what to do"
+        first = [b for b in blocks(readme) if said in flat(b)]
+        self.assertTrue(len(first) == 1 and first[0].lstrip().startswith("1. Clone this repository"),
+                        "step 1 of the README's Install does not say it")
+        self.assertEqual(claude_lines_alone(readme, said, there), [])
+        self.assertEqual(claude_lines_alone(skill, said, there), [])
+        self.assertGreater(len([c for c in code_lines(readme) if c.startswith("claude ")]), 1)  # the reader finds them
+        # its control: a line with neither form is found, in a neighbour item too, inline and fenced; the two forms and
+        # the bare name are not
+        planted = (f"- Run `claude plugin list`. {said}\n- Run `claude --version`.\n- `claude --help` ({there})\n\n"
+                   "The name `claude` alone.\n\n```\nclaude plugin install x\n```\n")
+        self.assertEqual(claude_lines_alone(planted, said, there), ["claude --version", "claude plugin install x"])
+
+    def test_G8_43_the_readme_says_that_status_reads_the_watch_s_timer(self):
+        # Row R296: the README of v0.1.4 still said that status reads the watch from its heartbeat and not from its timer,
+        # so that a stopped timer goes unsaid for 15 minutes. The code has read the timer since v0.1.1 (rows R152, R153).
+        readme = fread(os.path.join(ROOT, "README.md"))
+        limits = readme.split("**Known limits.**", 1)[1].split("\n## ", 1)[0]
+        said = ("Status reads the watch's timer at the moment you run it, and gives the time of the watch's last heartbeat "
+                "beside it. A timer that is stopped or switched off is said then, with the way back")
+        left = "Nothing tells you of it before you run `status` or see a job refused on GitHub."
+        self.assertEqual(len([b for b in blocks(limits) if said in flat(b) and left in flat(b)]), 1)
+        self.assertEqual(timer_unread_words(readme), [])
+        # its control: the words of v0.1.4, each found
+        old = ("- Status's line is read from the watch's last heartbeat, not\n  from its timer at that moment. If the timer is "
+               "stopped, status keeps saying it for up to\n  15 minutes of waking time. The hold's line is not read from the timer.")
+        self.assertEqual(len(timer_unread_words(old)), 3)
+
+
+def blocks(t: str) -> list:
+    """A markdown text's paragraphs, list items and table rows, each read alone, its fenced blocks taken out."""
+    return re.split(r"\n\s*\n|\n(?=\s*(?:[-*|]|\d+\.)\s)", re.sub(r"(?ms)^```[^\n]*\n.*?^```[ \t]*$", "", t))
+
+
+def timer_unread_words(t: str) -> list:
+    """Row R296: each place that says the watch's timer is not read, or that its stop goes unsaid for a while."""
+    return re.findall(r"not from its timer|not read from the timer|keeps saying it for up to", flat(t))
+
+
+def claude_lines_alone(t: str, said: str, there: str) -> list:
+    """Row R290: each code line that runs claude by name in a block that holds neither `said` nor `there`."""
+    out = [c for b in blocks(t) if said not in flat(b) and there not in flat(b)
+           for c in re.findall(r"`([^`]+)`", flat(b)) if c.startswith("claude ")]
+    fenced = [line.strip() for m in re.findall(r"(?ms)^```[^\n]*\n(.*?)^```[ \t]*$", t) for line in m.splitlines()]
+    return out + [line for line in fenced if line.startswith("claude ")]
 
 
 def lines_with_neither_form(t: str) -> list:

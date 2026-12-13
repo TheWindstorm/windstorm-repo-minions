@@ -252,11 +252,11 @@ jobs:
             grep -qE "^$name \(.*\) \.\.\. ok$" "$log" || { echo "::error::$name has no line of its own ending in ok"; exit 1; }
             grep -qE '^Ran 1 test in ' "$log" && grep -qE '^OK$' "$log" || { echo "::error::$name: its file did not end in Ran 1 test and OK"; exit 1; }
           done
-  # Row R239: the whole suite on the same Windows, kept as an inventory of what breaks there. Most tests are Linux-only
-  # (os.O_NOFOLLOW, termios, preexec_fn, the tool's own Windows stop) and stay red until 0.2.0 marks them, so this leg
-  # never makes the run red; its totals are read by job at every push. Every file runs to its end, even after one is red.
+  # Row R239: the whole suite on the same Windows, kept as an inventory of what breaks there. A test that waits for
+  # Windows support is skipped by its name, with its row in the reason (row R289), so this leg is green when every other
+  # test passes, and a new failure shows. It never makes the run red. Every file runs to its end, even after one is red.
   windows-inventory:
-    name: "windows: inventory, Linux-only tests red until 0.2.0"
+    name: "windows: inventory, what waits for 0.2.0 skipped by name"
     runs-on: windows-2025
     timeout-minutes: 30
     continue-on-error: true
@@ -273,9 +273,20 @@ jobs:
           python -c "import os, platform, sys, tempfile; print(sys.executable, sys.version.split()[0], platform.platform(), os.name, tempfile.gettempdir())"
           red=0
           for t in tests/test_*.py; do
-            log="$RUNNER_TEMP/$(basename "$t").log"
-            python "$t" -v 2>&1 | tee "$log" || { echo "::error::$t exited non-zero"; red=1; }
+            log="$RUNNER_TEMP/$(basename "$t").log"; code=0
+            python "$t" -v 2>&1 | tr -d '\r' | tee "$log" || code=$?
+            # The gate's own exit is read below: it is not 0 while its three readers wait for row R288.
+            [ "$code" = 0 ] || [ "$t" = tests/test_strand.py ] || { echo "::error::$t exited non-zero"; red=1; }
             grep -qE '^Ran [0-9]+ tests? in ' "$log" && grep -qE '^OK( \(.*\))?$' "$log" || { echo "::error::$t ended without its runner's summary and OK: a run that ends early is not a pass"; red=1; }
           done
-          tail -n 1 "$RUNNER_TEMP/test_strand.py.log" | grep -qE '^gate: passed: ' || { echo "::error::the gate's own last line is not there: it did not run to its end"; red=1; }
+          # While the three readers are skipped the gate says FAILED, and that no row was asked: never passed. That last
+          # line, those three lines and the file's own OK above are the one end this leg takes beside "passed". The gate
+          # lists what was skipped after its last line, so those lines are set aside first.
+          log="$RUNNER_TEMP/test_strand.py.log"; last=$(grep -v '^not run here: ' "$log" | tail -n 1)
+          unasked=$(grep -cE '^gate: test_[A-Za-z0-9_]+ did not pass, so no row was asked whether its test passed' "$log" || true)
+          case "$last" in
+            "gate: passed: "*) ;;
+            "gate: FAILED: "*) [ "$unasked" = 3 ] || { echo "::error::the gate failed for more than its three readers"; red=1; } ;;
+            *) echo "::error::the gate's own last line is not there: it did not run to its end"; red=1 ;;
+          esac
           exit $red

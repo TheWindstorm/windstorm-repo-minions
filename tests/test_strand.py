@@ -43,6 +43,8 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
+import windows_waits  # noqa: E402  R289: the one mark of a test that waits for Windows support
+from windows_waits import waits_for_windows  # noqa: E402  R289: the one mark of a test that waits for Windows support
 
 if R263_PREFIX:
     atexit.register(shutil.rmtree, R263_PREFIX, True)  # R263: the gate's own byte-code folder goes at its end
@@ -704,11 +706,13 @@ class Promises(unittest.TestCase):
         for d in self.doc.get("declined", []):
             self.assertTrue(d.get("heard") and d.get("why"), "a declined lesson needs what was heard and why it was not taken")
 
+    @waits_for_windows("R288")
     def test_PROMISES_no_version_ships_while_a_promise_due_in_it_is_not_built(self):
         ran = ran_here()
         self.assertEqual(due_not_built(self.rows, self.version, ran, self.plan), [],
                          why_not_passed({r.get("test") for r in self.rows} - ran))
 
+    @waits_for_windows("R288")
     def test_PROMISES_every_built_row_names_a_test_that_ran_at_any_version(self):
         """A row marked built points at a test that ran and passed today, not only once its version is due."""
         ran = ran_here()
@@ -878,6 +882,7 @@ class Promises(unittest.TestCase):
 
 
 class Strand(unittest.TestCase):
+    @waits_for_windows("R288")
     def test_every_proof_named_in_the_plan_is_a_real_test_and_every_test_has_a_codon(self):
         plan = plan_text()
         named = set(re.findall(r"`(test_[A-Za-z0-9_]+)`", plan))
@@ -1294,6 +1299,7 @@ class Strand(unittest.TestCase):
             if name.startswith("test_") and name.endswith(".py"):
                 self.assertEqual(defined_twice(os.path.join(TESTS, name)), [], f"{name} defines a test name twice")
 
+    @waits_for_windows("R288")
     def test_G9_19_the_suite_runs_with_the_tag_at_its_head_before_the_push(self):
         # Row R219 (the family's rule of 2026-11-26). The script runs on a scratch repository with a local tag, as it
         # is and with a failing test planted; the release steps name it before the tag is pushed.
@@ -1404,9 +1410,107 @@ class Strand(unittest.TestCase):
                     self.assertEqual(f.read(), b"planted, not byte-code")
                 self.assertEqual(os.stat(planted).st_mtime_ns, stamp)
 
+    def test_G9_36_a_test_skipped_on_windows_names_the_open_row_it_waits_for(self):
+        # Row R289: 272 of 369 tests failed on GitHub's Windows image and no row held one. Each now carries the mark
+        # waits_for_windows(row). Here every mark of every test file is read against PROMISES.json and against the
+        # version the tool itself names for Windows, and no test may hide a check behind an if on the system instead.
+        files = {n: fread(os.path.join(TESTS, n)) for n in sorted(os.listdir(TESTS))
+                 if n.startswith("test_") and n.endswith(".py")}
+        rows = {r["id"]: r for r in jload(os.path.join(ROOT, "PROMISES.json"))["rows"]}
+        tool = fread(os.path.join(ROOT, "scripts", "minions.py"))
+        planned = re.search(r'^WINDOWS_PLANNED = "([0-9.]+)"', tool, re.M).group(1)
+        self.assertEqual(windows_waits.UNTIL, planned)
+        marks = [m for text in files.values() for m in windows_marks(text)[0]]
+        self.assertEqual(windows_wait_faults(files, rows, planned), [])
+        self.assertGreater(len(marks), 0)
+        # what the mark does: on Windows a skip whose reason names the row and the version, elsewhere nothing at all
+        def probe():
+            pass
+        with mock.patch.object(windows_waits.os, "name", "posix"):
+            self.assertIs(windows_waits.waits_for_windows("R1")(probe), probe)
+            self.assertFalse(getattr(probe, "__unittest_skip__", False))
+        with mock.patch.object(windows_waits.os, "name", "nt"):
+            marked = windows_waits.waits_for_windows("R1")(probe)
+        self.assertTrue(marked.__unittest_skip__)
+        self.assertEqual(marked.__unittest_skip_why__, f"not on Windows until {planned}: row R1")
+        # each fault planted, never in a real file; the good one first, so a reader that finds nothing is seen too
+        good = {"R1": {"id": "R1", "ship_in": planned, "test": ""}}
+        one = "class T:\n    @waits_for_windows({})\n    def test_x(self):\n        pass\n"
+        self.assertEqual(windows_wait_faults({"t.py": one.format('"R1"')}, good, planned), [])
+        hidden = "def test_x(self):\n    if {}:\n        {}\n    self.fail()\n"
+        for name, text, rows_there, want in (
+                ("no such row", one.format('"R2"'), good, "row R2 is not in PROMISES.json"),
+                ("a built row", one.format('"R1"'), {"R1": {**good["R1"], "test": "test_y"}}, "row R1 is built"),
+                ("another version", one.format('"R1"'), {"R1": {**good["R1"], "ship_in": "0.9.9"}}, "due in 0.9.9"),
+                ("a row not written out", one.format("ROW"), good, "does not write its row out"),
+                ("no row", one.format(""), good, "does not write its row out"),
+                ("on a class", '@waits_for_windows("R1")\nclass T:\n    pass\n', good, "not on a test"),
+                ("by another call", 'x = waits_for_windows("R1")\n', good, "not on a test"),
+                ("an if that returns", hidden.format('os.name == "nt"', "return"), good, "an if on the system"),
+                ("an if that skips", hidden.format('sys.platform == "win32"', 'self.skipTest("no")'), good,
+                 "an if on the system"),
+                ("an if that raises a skip", hidden.format('platform.system() == "Windows"',
+                                                           'raise unittest.SkipTest("no")'), good, "an if on the system")):
+            with self.subTest(plant=name):
+                got = windows_wait_faults({"t.py": text}, rows_there, planned)
+                self.assertTrue(any(want in g for g in got), (name, got))
+        # the README's one sentence on it, whose image is the one CI runs
+        readme = re.sub(r"\s+", " ", fread(os.path.join(ROOT, "README.md")))
+        self.assertIn("Of this project's own tests, those that hold what this version does on Windows (its help and "
+                      "version, the stop of every command, its output in UTF-8) run on GitHub's `windows-2025` image, and "
+                      "each test that waits for Windows support is skipped there by its name, with the row of "
+                      "[`PROMISES.json`](PROMISES.json) it waits for, and counts as not run, never as passed.", readme)
+        self.assertIn("    runs-on: windows-2025\n", fread(os.path.join(ROOT, ".github", "workflows", "tests.yml")))
+
     def test_no_codon_is_used_twice_in_the_plan(self):
         seen = collections.Counter(re.findall(r"^\| ((?:G|INV)[0-9.]+) \|", plan_text(), re.M))
         self.assertEqual([c for c, n in seen.items() if n > 1], [], "a codon is used for two claims")
+
+
+def windows_marks(text: str) -> tuple:
+    """R289: (each mark that stands on a test, as (test, the row it writes out or None); the line of every other use of
+    the mark's name: on a class, in a plain call, anywhere a test is not skipped by its own name)."""
+    tree, on_tests, taken = ast.parse(text), [], set()
+    for fn in ast.walk(tree):
+        if not (isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and fn.name.startswith("test")):
+            continue
+        for d in fn.decorator_list:
+            if isinstance(d, ast.Call) and getattr(d.func, "id", "") == "waits_for_windows":
+                a = d.args[0] if len(d.args) == 1 and not d.keywords else None
+                row = a.value if isinstance(a, ast.Constant) and isinstance(a.value, str) else None
+                on_tests.append((fn.name, row))
+                taken.add(id(d.func))
+    return on_tests, [n.lineno for n in ast.walk(tree)
+                      if isinstance(n, ast.Name) and n.id == "waits_for_windows" and id(n) not in taken]
+
+
+def windows_wait_faults(files: dict, rows: dict, planned: str) -> list:
+    """R289: what is wrong with the tests that wait for Windows support, over the test files given as name -> text."""
+    out = []
+    for name, text in files.items():
+        marks, elsewhere = windows_marks(text)
+        out += [f"{name} line {n}: the mark is not on a test" for n in elsewhere]
+        for test, row in marks:
+            if row is None:
+                out.append(f"{name}: {test}: its mark does not write its row out")
+            elif row not in rows:
+                out.append(f"{name}: {test}: row {row} is not in PROMISES.json")
+            elif rows[row].get("test"):
+                out.append(f"{name}: {test}: row {row} is built, so the mark must go")
+            elif rows[row]["ship_in"] != planned:
+                out.append(f"{name}: {test}: row {row} is due in {rows[row]['ship_in']}, and Windows in {planned}")
+        for fn in ast.walk(ast.parse(text)):
+            if not (isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and fn.name.startswith("test")):
+                continue
+            for n in ast.walk(fn):
+                if not (isinstance(n, ast.If) and re.search(r"\bos\.name\b|\bsys\.platform\b|\bplatform\.system\(",
+                                                            ast.unparse(n.test))):
+                    continue
+                if any(isinstance(x, ast.Return) or "SkipTest" in ast.unparse(x) or "skipTest" in ast.unparse(x)
+                       for b in n.body for x in ast.walk(b)):
+                    out.append(f"{name}: {fn.name} line {n.lineno}: an if on the system ends the test early; mark the "
+                               "test instead")
+    return out
 
 
 class Hygiene(unittest.TestCase):
@@ -1678,6 +1782,7 @@ class Hygiene(unittest.TestCase):
             self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text)
 
 
+    @waits_for_windows("R288")
     def test_G9_10_main_carries_install_lines_only_pinned_to_a_released_tag(self):
         # Rules 15 and 16 (the maintainer's rulings, 2026-11-23): before a release, main's README has no install
         # lines; after it, every clone there names a version tag that exists. Runs the CI step itself, as written.
@@ -1700,6 +1805,7 @@ class Hygiene(unittest.TestCase):
             elif "--branch v0.1.0" in readme and not tags:
                 self.assertIn("not a tag of this repository yet", r.stdout)
 
+    @waits_for_windows("R288")
     def test_G9_21_a_release_line_differs_from_main_only_in_what_names_its_version(self):
         # Row R223 (the maintainer's ruling of 2026-11-27): the release-place step on a release branch passes a branch
         # whose only differences from main are the README, the changelog, the manifest, the tool's VERSION line and
@@ -1770,6 +1876,7 @@ class Hygiene(unittest.TestCase):
                     said = out.split("differs from main only in: ", 1)[1].split()
                     self.assertEqual(sorted(said), sorted(changes), what)
 
+    @waits_for_windows("R288")
     def test_G9_16_a_gate_reads_a_version_only_where_it_stands_whole(self):
         # Row R194: three places where a gate took a version, or this repository, from part of a word. Each form is
         # planted where that gate reads it: the CI step on main's README, and the reads test_G9_8 makes of the
