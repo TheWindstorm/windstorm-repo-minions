@@ -764,11 +764,10 @@ def admin_cwd(argv: list[str]) -> dict:
     return {"cwd": "/"} if argv[:1] == ["sudo"] else {}
 
 
-# R300: one admin step at a time, and none is ever ended by this tool. "now": the step at work for longer than
-# STEP_SAID_S, as the record holds it (its words, when it began, sudo's process and what tells that process from a later one
-# of the same number); "late": the step of this run that outlived its limit, after which this run starts no other;
-# "earlier": one that a run before this one left at work; "left": the processes not waited for.
-STEP_SAID_S = 1
+# R300: one admin step at a time, and none is ever ended by this tool. "now": the step at work, as the record holds it from
+# before it starts (its words and the moment; then sudo's process and what tells that process from a later one of the same
+# number); "late": the step of this run that outlived its limit, after which this run starts no other; "earlier": one that a
+# run before this one left at work; "left": the processes not waited for.
 _STEP = {"now": None, "known": False, "late": None, "earlier": None, "left": []}
 
 
@@ -804,9 +803,15 @@ def started_at(host: "Host", pid: int) -> tuple[str, bool]:
     return (rest[19], rest[0] in ("T", "t")) if len(rest) > 19 and rest[0] not in ("Z", "X") else ("", False)
 
 
-def step_begun(host: "Host", argv, pid: int) -> None:
-    _STEP["now"] = {"what": step_words(argv), "at": host.now().strftime("%Y-%m-%dT%H:%M:%SZ"), "pid": pid,
-                    "start": started_at(host, pid)[0], "boot": boot_id(host)}
+def step_begun(host: "Host", argv) -> None:
+    """R300: written before the step starts, with no process yet, so a run cut in that very moment leaves it too."""
+    _STEP["now"] = {"what": step_words(argv), "at": host.now().strftime("%Y-%m-%dT%H:%M:%SZ"), "boot": boot_id(host)}
+    step_saved(host)
+
+
+def step_known(host: "Host", pid: int) -> None:
+    """R300: the step has started: its process, and when that began."""
+    _STEP["now"] = {**_STEP["now"], "pid": pid, "start": started_at(host, pid)[0]}
     step_saved(host)
 
 
@@ -838,13 +843,33 @@ def step_in_record(data: dict) -> dict:
     return {**{k: v for k, v in data.items() if k != "begun"}, **({"begun": begun} if begun else {})}
 
 
+def step_found(host: "Host", step: dict) -> dict:
+    """R300: the process of a step whose record names none (the run was cut in the moment between the two writes): the one
+    that sudo was started as, by its own words; of two with the same words, sudo's own second one, the first that began."""
+    found = []
+    for n in host.listdir("/proc"):
+        if n.isascii() and n.isdigit():
+            argv = (host.read(f"/proc/{n}/cmdline") or "").split("\0")[:-1]
+            if admin_step(argv) and step_words(argv) == step.get("what"):
+                found.append((started_at(host, int(n))[0], int(n)))
+    found = sorted((int(start), pid) for start, pid in found if start)
+    return {"pid": found[0][1], "start": str(found[0][0])} if found else {}
+
+
 def step_state(host: "Host", step: dict) -> str:
     """R300: what the step the record names does now, the same process of the same boot: "at work", "stopped" (it goes on
-    by nothing this tool or a wait does), or "" where it is through. A step that asks at the terminal is stopped too, but
-    only while the run that started it lasts: the system ends it with that run (seen on a stock Ubuntu 24.04.5), so only a
-    later run says "stopped"."""
+    by nothing this tool or a wait does), "unread" (its process is not known and this system shows no other account's), or
+    "" where it is through, or never began. A step that asks at the terminal is stopped too, but only while the run that
+    started it lasts: the system ends it with that run (seen on a stock Ubuntu 24.04.5), so only a later run says
+    "stopped"."""
+    if step.get("boot") != boot_id(host):
+        return ""
+    if not step.get("start"):
+        if not started_at(host, 1)[0]:
+            return "unread"
+        step.update(step_found(host, step))
     start, stopped = started_at(host, step.get("pid") or 0)
-    if not start or start != step.get("start") or step.get("boot") != boot_id(host):
+    if not start or start != step.get("start"):
         return ""
     return "stopped" if stopped else "at work"
 
@@ -874,16 +899,16 @@ def step_stop(step: dict) -> str:
 def step_cut(host: "Host", argv, p, e: KeyboardInterrupt) -> None:
     """R300: the person pressed Ctrl-C while an admin step was at work. The tool stops at once and the step goes on: the
     record names it, the rest of this run (what it tidies up on its way out) starts no other, and main says it."""
-    if p.poll() is not None:  # it ended in the same moment
-        if _STEP["now"]:
-            step_over(host)
+    if p is not None and p.poll() is not None:  # it ended in the same moment
+        step_over(host)
         return
-    if not _STEP["now"]:
-        step_begun(host, argv, p.pid)
-    else:
-        step_saved(host)  # again: the Ctrl-C may have come while the record was being written
-    _STEP["left"].append(p)
-    e.admin_step = {"what": step_words(argv), "pid": p.pid, "limit": None}
+    pid = p.pid if p is not None else step_found(host, _STEP["now"]).get("pid")
+    if pid is None:  # not started, as far as is seen; its words stay in the record, so the next run looks again
+        return
+    step_known(host, pid)  # again, where the Ctrl-C came while the record was being written
+    if p is not None:
+        _STEP["left"].append(p)
+    e.admin_step = {"what": step_words(argv), "pid": pid, "limit": None}
     if _GUARD["depth"]:
         _STEP["late"] = {**e.admin_step, "cut": e}
 
@@ -906,15 +931,16 @@ def earlier_step(host: "Host", name: str, rep: "Report") -> bool:
             step_over(host)
         return False
     _STEP["earlier"] = step
-    words = (f"an admin step of an earlier run of this tool is still at work here: {step.get('what')}, begun at "
-             f"{step.get('at')}") if state == "at work" else (
-        f"an admin step of an earlier run of this tool was stopped by the system here, and it will not end by itself: "
-        f"{step.get('what')}, begun at {step.get('at')}")
+    words = {"at work": "an admin step of an earlier run of this tool is still at work here: {what}, begun at {at}",
+             "stopped": "an admin step of an earlier run of this tool was stopped by the system here, and it will not end by "
+                        "itself: {what}, begun at {at}",
+             "unread": "could not tell whether an admin step of an earlier run of this tool is still at work here: {what}, of "
+                       "{at} (this system hides other accounts' processes)"}[state].format(what=step.get("what"), at=step.get("at"))
     if name not in ("setup", "uninstall", "drain", "resume", "doctor"):
         if name != "watch":
             rep.warn(words + ": this command starts no admin step beside it, so what it would read that way is not read")
         return False
-    rep.stop(words + ". Nothing was started beside it, and nothing was changed. " + step_next(step, stopped=state == "stopped"))
+    rep.stop(words + ". Nothing was started beside it, and nothing was changed. " + step_next(step, stopped=state != "at work"))
     return True
 
 
@@ -958,30 +984,28 @@ class Host:
     def admin(self, argv: list[str], input: str | None, timeout: int, env: dict) -> tuple[int, str]:
         """R300: an admin step, never ended by this tool. At its limit the tool stops waiting and the step goes on to its
         own end: its answer goes to files with no name, so nothing it writes breaks on a reader that left, and `input`
-        goes by a pipe (INV2). A step at work for longer than STEP_SAID_S is in the record with sudo's process until it
-        ends, so a later run sees it even where this one was cut."""
+        goes by a pipe (INV2). A step is in the record from before it starts until it ends, so a later run sees it even
+        where this one was cut."""
+        p = None
+        step_begun(self, argv)
         try:
             with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-                p = subprocess.Popen(argv, stdin=subprocess.DEVNULL if input is None else subprocess.PIPE, stdout=out,
-                                     stderr=err, env=env, **admin_cwd(argv), **own_group())
                 try:
+                    p = subprocess.Popen(argv, stdin=subprocess.DEVNULL if input is None else subprocess.PIPE, stdout=out,
+                                         stderr=err, env=env, **admin_cwd(argv), **own_group())
+                    step_known(self, p.pid)
                     if input is not None:
                         try:  # what the tool hands a step fits a pipe's own buffer, so this never waits for the step
                             p.stdin.write(input.encode("utf-8", "surrogateescape"))
                             p.stdin.close()
                         except OSError:  # the step ended, or closed its input, before it read: its answer says so
                             pass
-                    began = time.monotonic()
                     try:
-                        p.wait(min(STEP_SAID_S, timeout))
-                    except subprocess.TimeoutExpired:
-                        step_begun(self, argv, p.pid)
-                        try:
-                            p.wait(max(0.0, timeout - (time.monotonic() - began)))
-                        except subprocess.TimeoutExpired as e:
-                            _STEP["left"].append(p)  # held, so Python never ends or forgets it while this run lasts
-                            return 127, ran_out(e, timeout)
-                        step_over(self)
+                        p.wait(timeout)
+                    except subprocess.TimeoutExpired as e:
+                        _STEP["left"].append(p)  # held, so Python never ends or forgets it while this run lasts
+                        return 127, ran_out(e, timeout)
+                    step_over(self)
                 except KeyboardInterrupt as e:
                     step_cut(self, argv, p, e)
                     raise
@@ -989,6 +1013,7 @@ class Host:
                 err.seek(0)
                 return p.returncode, answer_of(subprocess.CompletedProcess(argv, p.returncode, out.read(), err.read()))
         except OSError as e:  # R261: not found, or found and not started: apart
+            step_over(self)
             return 127, not_started(e, argv, env)
 
     def run_own(self, argv: list[str], timeout: int = 20) -> tuple[int, str]:
@@ -4352,7 +4377,7 @@ def sudo(host: Host, argv: list[str], input: str | None = None, timeout: int = 6
     if _STEP["late"]:  # R300: an earlier step of this run may still be at work
         raise StillAtWork()
     if _STEP["earlier"]:
-        out = Out("", f"not started: an earlier run's admin step, {_STEP['earlier'].get('what')}, is still at work")
+        out = Out("", f"not started: an earlier run's admin step, {_STEP['earlier'].get('what')}, may still be at work")
         out.sudo_said = "held"
         return 127, out
     rc, out = host.run_in(full, input, timeout) if input is not None else host.run(full, timeout)

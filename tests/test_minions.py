@@ -9254,6 +9254,64 @@ class G6(unittest.TestCase):
                 self.assertTrue(asked)
                 self.assertNotIn("begun", M.load_state(host))
 
+        # The record is written before a step starts, so a run cut in that moment (a closed terminal) leaves one that names no
+        # process. A later run looks for that very command among the processes: there, it is at work; not there, it is
+        # through or never began, so such a record holds nothing up. Where the system hides processes, it says so and stops.
+        bare = {k: v for k, v in step.items() if k not in ("pid", "start")}
+
+        def named_by_none(name, **files):
+            host, gh = planted(name)
+            del host.files["/proc/4321/stat"]
+            host.files.update({"/proc/1/stat": "1 (systemd) S " + "0 " * 18 + "5 0 0\n", **files})
+            d = M.load_state(host)
+            d["begun"] = {"step": bare}
+            M.save_state(host, d)
+            listed = sorted({f.split("/")[2] for f in host.files if re.fullmatch(r"/proc/[0-9]+/stat", f)} | {"self", "1"})
+            host.dirs = {**host.dirs, "/proc": listed}
+            return host, gh
+        ours = {"/proc/4321/cmdline": "sudo\0-n\0bash\0installdependencies.sh\0",
+                "/proc/4321/stat": "4321 (sudo) S " + "0 " * 18 + "777 0 0\n",
+                # sudo's own second process, with the same words, began after it
+                "/proc/4322/cmdline": "sudo\0-n\0bash\0installdependencies.sh\0",
+                "/proc/4322/stat": "4322 (sudo) S " + "0 " * 18 + "779 0 0\n"}
+        with self.subTest("a record with no process: the step is at work"):
+            host, gh = named_by_none("setup", **ours)
+            _, code, lines, asked, _ = run_once("setup", host_gh=(host, gh))
+            self.assertEqual((code, asked, len(lines)), (M.EXIT_STOP, [], 1), lines)
+            self.assertIn("is still at work here: sudo bash installdependencies.sh, begun at 2026-12-13T08:00:00Z. Nothing was "
+                          "started beside it, and nothing was changed. Your next step: wait until it is through (`ps -p 4321` ",
+                          lines[0])
+        for label, files in (("no such process", {}),
+                             ("another command of sudo's", {**ours, "/proc/4321/cmdline": "sudo\0-n\0true\0x\0",
+                                                            "/proc/4322/cmdline": "vi\0sudo\0"})):
+            with self.subTest("a record with no process: the step is through or never began", how=label):
+                host, gh = named_by_none("setup", **files)
+                _, code, lines, asked, _ = run_once("setup", host_gh=(host, gh))
+                self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertTrue(asked)
+                self.assertNotIn("begun", M.load_state(host))
+        for name in ("setup", "status", "uninstall --all"):
+            for label, lost in (("no process in the record", bare), ("its beginning was not read", {**step, "start": ""})):
+                with self.subTest("the system hides other accounts' processes", command=name, how=label):
+                    host, gh = named_by_none(name)
+                    del host.files["/proc/1/stat"]
+                    d = M.load_state(host)
+                    d["begun"] = {"step": lost}
+                    M.save_state(host, d)
+                    _, code, lines, asked, _ = run_once(name, host_gh=(host, gh))
+                    self.assertEqual(asked, [], "an admin step was started, and one may be at work")
+                    said = [x for x in lines if "could not tell whether an admin step of an earlier run of this tool is still at "
+                                                "work here: sudo bash installdependencies.sh, of 2026-12-13T08:00:00Z "
+                                                "(this system hides other accounts' processes)" in x]
+                    self.assertEqual(len(said), 1, lines)
+                    if name != "status":
+                        self.assertEqual((code, lines), (M.EXIT_STOP, said))
+                        self.assertTrue(said[0].endswith("Your next step: restart this computer, which ends that step; then "
+                                                         "run the same command again"), said)
+                        host.files["/proc/sys/kernel/random/boot_id"] = "boot-2\n"  # the one way out, and it always goes on
+                        _, code, lines, asked, _ = run_once(name, host_gh=(host, gh))
+                        self.assertTrue(asked, lines)
+
         # its words stay one line, nothing in them shown changed
         self.assertEqual(M.step_words(["sudo", "-n", "find", "/x", "-printf", "%D %y\n"]), r"sudo find /x -printf '%D %y\n'")
 
@@ -9271,7 +9329,7 @@ class G6(unittest.TestCase):
                 return os.path.join(home, ".minions")
         host = Real()
         env = {**os.environ, "PATH": bin_ + os.pathsep + os.environ["PATH"]}
-        with mock.patch.dict(os.environ, env), mock.patch.object(M, "STEP_SAID_S", 0.2):
+        with mock.patch.dict(os.environ, env):
             self.addCleanup(M.steps_afresh)
             rc, out = M.sudo(host, ["sh", "-c", "cat; echo e >&2; exit 3"], input="by a pipe")
             self.assertEqual((rc, str(out), out.err), (3, "by a pipe", "e\n"))
@@ -9287,13 +9345,21 @@ class G6(unittest.TestCase):
             M.fcntl.flock(fd, M.fcntl.LOCK_EX)
             M._LOCK["fd"] = fd
             try:
-                # within its limit: in the record while it is at work, gone from it at its end
-                rc, _ = M.sudo(host, ["sh", "-c", f"sleep 1; cp {record} {copy}"], timeout=30)
-                with open(copy) as f:
-                    was = json.load(f)["begun"]["step"]
+                # within its limit: in the record before it starts, with its process while it is at work, and gone at its end
+                rc, _ = M.sudo(host, ["sh", "-c", f"cp {record} {copy}-0; sleep 1; cp {record} {copy}"], timeout=30)
+                first, was = (json.loads(host.read(x))["begun"]["step"] for x in (copy + "-0", copy))
                 self.assertEqual(rc, 0)
-                self.assertTrue(was["what"].startswith("sudo sh -c 'sleep 1; cp ") and was["start"] and was["boot"], was)
+                self.assertTrue(was["what"].startswith("sudo sh -c 'cp ") and was["start"] and was["boot"] and was["pid"], was)
+                self.assertEqual({k: first.get(k) for k in ("what", "at", "boot")}, {k: was[k] for k in ("what", "at", "boot")})
                 self.assertNotIn("begun", M.load_state(host))
+                self.assertEqual(M.sudo(host, ["no-such-program-here"])[0], 127)
+                self.assertNotIn("begun", M.load_state(host))
+                # as a run cut before it wrote the process down leaves it: found by its words, among the real processes
+                there = subprocess.Popen(["sudo", "-n", "-"], executable="/bin/cat", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+                held = {"what": "sudo -", "at": "2026-12-13T08:00:00Z", "boot": M.boot_id(host)}
+                self.assertEqual((M.step_state(host, held), held.get("pid")), ("at work", there.pid))
+                there.communicate()
+                self.assertEqual(M.step_state(host, {k: v for k, v in held.items() if k not in ("pid", "start")}), "")
                 # past its limit: the tool comes back, the step is at work, the record says which, and it goes to its end
                 t = time.monotonic()
                 rc, out = M.sudo(host, ["sh", "-c", f"sleep 4; echo words; echo done > {end}"], timeout=1)
@@ -9306,21 +9372,36 @@ class G6(unittest.TestCase):
                 self.assertEqual(M._STEP["left"][-1].wait(20), 0, "the step was ended or broken")
                 self.assertTrue(os.path.exists(end), "the step did not come to its own end")
                 self.assertEqual(M.step_state(host, held), "")
-                # a Ctrl-C in the very moment the record is being written: the step is in it all the same
-                came, saved = [], M.step_saved
+                # a Ctrl-C in the very moment the process is being written down: the step is in the record all the same
+                came, saved, start = [], M.step_saved, subprocess.Popen
 
-                def cut_once(h):
-                    if not came:
-                        came.append(1)
+                def cut_at_the_second(h):
+                    came.append(1)
+                    if len(came) == 2:
                         raise KeyboardInterrupt
                     saved(h)
                 M.steps_afresh()
                 M.save_state(host, {"looks": {}})
-                with mock.patch.object(M, "step_saved", cut_once), self.assertRaises(KeyboardInterrupt):
+                with mock.patch.object(M, "step_saved", cut_at_the_second), self.assertRaises(KeyboardInterrupt):
                     M.sudo(host, ["sleep", "2"], timeout=30)
                 held = (M.load_state(host).get("begun") or {}).get("step") or {}
                 self.assertEqual(M.step_state(host, held), "at work", "a later run could not see the step")
+                self.assertTrue(held.get("pid"), held)
                 self.assertEqual(M._STEP["left"][-1].wait(20), 0)
+                # a Ctrl-C while the step is being started: found by its words, and said as any other
+                there = []
+
+                def cut_in_the_start(argv, **kw):
+                    there.append(start(argv, executable="/bin/cat", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL))
+                    while not (host.read(f"/proc/{there[0].pid}/cmdline") or "").startswith("sudo"):
+                        time.sleep(0.01)
+                    raise KeyboardInterrupt
+                M.steps_afresh()
+                with mock.patch.object(M.subprocess, "Popen", cut_in_the_start), self.assertRaises(KeyboardInterrupt) as cut:
+                    M.sudo(host, ["-"], timeout=30)
+                self.assertEqual(cut.exception.admin_step["pid"], there[0].pid)
+                self.assertEqual(M.load_state(host)["begun"]["step"]["pid"], there[0].pid)
+                there[0].communicate()
             finally:
                 M.lock_free()
 
