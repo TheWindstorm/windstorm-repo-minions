@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.1.5 (2026-12-13)
+
+The tool names a program that was late, and the Windows lines of the README and the skill are the ones we walked.
+Thirteen rows due in this version; how each was seen, or what it still waits for, is in its row in `PROMISES.json`.
+
+- A program that did not answer in time is named in the tool's own words, with the time limit: "systemctl did not answer
+  in time (no answer within 20 seconds)". Where it was asked to do something, the line adds that it may still have been
+  done. Lines that stated a fact from a late read now say that it was not read: setup, for one, said "a unit named X is
+  already on this computer" when the look for its file had not ended in time (row R267).
+- On a Mac, or a Linux without systemd that this tool did not set up, every command now stops as its first act, as on
+  Windows: one line says that this version sets up Linux with systemd only, that nothing was set up or changed, and what
+  you need: a computer you own, running Linux with systemd. Before, `look` asked there for a yes to a start test, which
+  pushes a branch to your repository, for a setup that could only stop, and `status` named `setup` as the next step.
+  `--help` still answers. macOS comes in a later version (rows R271, R299).
+- Where systemd did not give its list of units, uninstall's closing census no longer says "runner services: none"; it
+  says the list could not be read, with why (row R272).
+- On Windows, the README and the skill start the tool with `py -3 -I`, each line with the variable that stops Python's
+  install manager from installing a Python unasked. They say what to do when only the Microsoft Store's stand-in
+  answers, when `py` is not found, and when Git is there and not found by name (rows R280, R281).
+- Every `python3` line a person on Windows can meet says that it is for Linux: there, a `python3` line whose file is
+  missing can make the install manager install a Python by itself (row R281).
+- The README says what to do when Claude Code's native installer on Windows leaves `claude` off the path (row R290),
+  which of this project's tests run on Windows, and that each test that waits for Windows support is skipped there by
+  its name (row R289).
+- The README said that `status` does not read the watch's timer. It does, each time it runs; the README now says so,
+  and says what remains: nothing tells you before you run `status` (row R296).
+- The test gate: a row that still owes proof is not called proven (row R184); a system that refuses the new session is
+  named with its file, and the rest goes on (row R282); a gate stopped by hand ends what it started (row R283); a test
+  that fails part-way leaves no child and no socket open (row R270). CI now reads the line for a Python below 3.10 on
+  Linux with a real Python 3.9, since on a Mac another line comes first (row R268).
+- Known, 2026-12-13: in the first minutes after your computer starts, `status` can say that the watch is not running when its first pass is only not due yet. It says so first, as a stop ("the watch is not running, so the job hook here refuses each job before its first step"), while further down the same answer the watch's timer reads active and enabled. This comes when the computer was off for more than 15 minutes: the watch's first pass comes about 2 minutes after a start, and `status` goes by the last one. By its code, a job that lands then is not refused for it: it waits up to 6 minutes for that pass. What to do: nothing, until the computer has been on for about four minutes; then run `status` again. If the same line is still there, the watch really is stopped: run the command the line gives (row R298, due in 0.1.6).
+- Known, 2026-12-13: an admin step (`sudo`) that takes longer than its time limit, 10 minutes for nearly all of them, may go on by itself after the tool has moved on, or be cut part-way. If you press Ctrl-C or close the terminal while the tool waits for an admin step, that step is cut part-way: keep the terminal open and let it finish. If a command says that a program did not answer in time, wait until that program has ended before you run another command of this tool. Due 0.1.6 (row R300).
+- Known, 2026-12-13: a setup that is cut part-way, by a closed terminal or a power cut, can leave the runner's user or a system package behind that the next run does not know as its own. It can then refuse that user, or say that no package was added. Due 0.1.6 (row R301).
+
 ## 0.1.4 (2026-12-11)
 
 Each line says what the tool read and what this run wrote, and no more. Ten rows due in this version; how each was
