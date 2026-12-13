@@ -8838,6 +8838,109 @@ class G6(unittest.TestCase):
             run_cmd(M.watch, host=host, gh=StatusGH(status="offline"))
             self.assertEqual(M.load_state(host)["runners"][REPO].get("offline_since"), "2026-11-22T23:00:00Z")
 
+    @waits_for_windows("R284")
+    def test_G7_27_a_late_read_says_the_program_was_late(self):
+        # R267 (read in the code at c1c779f, 2026-12-10): where a program gave no answer in time, the lines said only
+        # not read, failed or did not start, or showed Python's own words. Here every command is run once with every
+        # program answering, which also lists the programs it asks; then once for each of those with that one late. A
+        # line only the late run prints, that says something was not read or not done, stands at or after the words
+        # that name the late program and its limit; a program asked to do something is said to may have done it.
+        self.addCleanup(M.RAN_OUT.clear)
+        late_words = "did not answer in time (no answer within 20 seconds)"
+        of_gh = "gh did not answer in time: asked whether it has a login for github.com"  # R254's words, with the limit
+        not_so = re.compile(r"(?!ok ).*(?:not read|could not|cannot|fail|did not|wrote nothing|is (still|already|gone)|are left|not kept)"
+                            r"|ok .*(?:not read|could not|did not make)")
+        recent = lambda: StandIn(load("look-recent-runs.jsonl"))
+        look_ = lambda h, g, out: M.look(REPO, False, host=h, gh=g, out=out)
+        commands = {name: (make, run) for name, make, run in every_command()}
+        commands["look on macOS"] = (lambda: (linux_host(
+            system="Darwin", groups=("staff", "admin"), which=("gh", *M.DARWIN_ONLY),
+            runs={("netstat",): (0, "tcp4 0 0 *.22 *.* LISTEN\n"), ("launchctl", "list"): (0, "PID\tStatus\tLabel\n"),
+                  ("pmset", "-g", "batt"): (0, "Now drawing from 'AC Power'\n"), ("pmset", "-g"): (0, " sleep 1\n"),
+                  ("sysctl", "-n", "vm.swapusage"): (0, "total = 0M used = 1.00M free = 0M\n"),
+                  ("sysctl", "-n", "hw.memsize"): (0, "17179869184\n"), ("sw_vers",): (0, "15.1\n"),
+                  ("diskutil", "info"): (0, "   Solid State:   Yes\n")}), recent()), look_)
+        theirs = "actions.runner.other-org-other.box.service"
+        units = {("systemctl", "list-units"): (0, f"{theirs} loaded active running x\n"),
+                 ("systemctl", "show", "-p", "User"): (0, "person\n"), ("systemd-detect-virt",): (1, "none\n")}
+        commands["look, a runner of the person's, docker"] = (
+            lambda: (linux_host(which=("gh", "sudo", "systemctl", "docker"),
+                                runs={**units, ("docker", "ps"): (0, "shop-db\n")}), recent()), look_)
+        keyring = (0, "github.com\n  ✓ Logged in to github.com account example-person (keyring)\n"
+                      "  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n")
+        commands["look, a login in the keyring"] = (
+            lambda: (linux_host(runs={("gh", "auth", "token"): (1, "no oauth token found for github.com\n"),
+                                      ("own", "gh", "auth", "status"): keyring}), recent()), look_)
+        commands["drain --stop"] = (commands["drain"][0], lambda h, g, out: M.drain(
+            REPO, stop=True, host=h, gh=g, out=out, wait_s=0, poll_s=0))
+        facts = {  # the lines that stated a fact from a late read nobody acts on: (command, the program, the fact)
+            "where gh keeps the login": ("look, a login in the keyring", ("gh", "auth", "status"), "gh names no place"),
+            "the disk": ("look, a runner of the person's, docker", ("systemd-detect-virt",), "folders: SSD"),
+            "sleep": ("look", ("systemctl", "is-enabled"), "the system may sleep"),
+            "a service of the person's": ("look, a runner of the person's, docker", ("systemctl", "show", "-p", "User"),
+                                          "that do not run as you")}
+
+        def run_once(name, late=None):
+            make, run = commands[name]
+            M.RAN_OUT.clear()
+            host, gh = make()
+            if name == "doctor":  # the runner user's home is there
+                host.runs[("sudo", "-n", "test", "-e", "/home/minions-runner")] = (0, "")
+            asked, answer = {}, host._answer
+
+            def key(argv):  # the temporary folders of one run are not the next one's
+                return tuple(a.replace(host.state_dir(), "STATE") for a in argv if a != "own")
+
+            def one_late(argv, input=None):
+                asked[key(argv)] = True
+                if late is not None and key(argv) == late:
+                    return 127, M.ran_out(subprocess.TimeoutExpired([a for a in argv if a != "own"], 20), 20)
+                return answer(argv, input)
+            host._answer = one_late
+            out = Out()
+            run(host, gh, out)
+            return re.sub(r"\d\d:\d\d(:\d\d)?Z", "TIME", out.getvalue().replace(host.state_dir(), "STATE")).splitlines(), list(asked)
+
+        reached, acts = set(), 0
+        with mock.patch.object(M, "LEND_ACCEPT_S", 0.005):
+            for name in commands:
+                as_answered, asked = run_once(name)
+                self.assertFalse([x for x in as_answered if "in time" in x], name)
+                for argv in asked:
+                    with self.subTest(command=name, late=" ".join(argv)[:120]):
+                        lines, again = run_once(name, argv)
+                        self.assertIn(argv, again)
+                        self.assertFalse([x for x in lines if "timed out" in x or "answered code 127" in x], lines)
+                        said = [i for i, x in enumerate(lines) if late_words in x or of_gh in x and "20 seconds" in x]
+                        bad = [i for i, x in enumerate(lines) if x not in as_answered and not_so.match(x)]
+                        if bad:
+                            self.assertTrue(said, [lines[i] for i in bad])
+                            self.assertLessEqual(said[0], bad[0], lines[bad[0]])
+                        if bad and "sudo" in argv and {"useradd", "enable", "start", "rmdir", "userdel", "tee"} & set(argv):
+                            self.assertIn("may still have been done", "\n".join(lines))
+                            acts += 1
+                        for what, (where, prefix, fact) in facts.items():
+                            if where == name and argv[:len(prefix)] == prefix:
+                                reached.add(what)
+                                self.assertNotIn(fact, "\n".join(lines), what)
+        self.assertEqual(reached, set(facts))
+        self.assertGreater(acts, 2)
+        # the last two of the six: the runner user's home handed to root, and the census's count of other people's
+        M.RAN_OUT.clear()
+        host = linux_host()
+        answer = host._answer
+        host._answer = lambda argv, input=None: (
+            (127, M.ran_out(subprocess.TimeoutExpired(list(argv), 20), 20)) if "find" in argv or argv[:2] == [
+                "systemctl", "show"] and "User" in argv else (0, f"{theirs} loaded active running x\n")
+            if "list-units" in argv else answer(argv, input))
+        rep = M.Report(Out())
+        M.hand_home_to_root(host, rep)
+        self.assertIn(late_words, rep.stayed["home_not_handed"])
+        self.assertNotIn("could not be handed", rep.stayed["home_not_handed"])
+        M.census(DrainGH(), host, [], False, rep)
+        self.assertFalse([x for x in rep.lines if "not running as you" in x or "runner services: none" in x], rep.lines)
+        self.assertTrue([x for x in rep.lines if "runner services: not counted whole: systemctl, asked as whom" in x], rep.lines)
+
     @waits_for_windows("R288")
     def test_G7_29_a_401_in_the_path_of_gh_is_never_read_as_a_refused_login(self):
         # R276 (seen 2026-12-11 in this repository's CI, not on a person's computer: main's run 48736526619, job
@@ -9445,6 +9548,8 @@ class G6(unittest.TestCase):
             with mock.patch.object(M, "census", census):
                 code, lines = run_uninstall(gh, host, repo=None if everything else REPO, everything=everything)
             self.assertTrue(begun)
+            # R168: in the run with a warning at every command, the words of a failed answer show that warning too
+            lines = [x.replace(STREAM_WARNING.strip() + " / ", "") for x in lines]
             return code, lines, list(world.order)
 
         for everything in (False, True):
@@ -13771,9 +13876,11 @@ for name, make, run in runs:
         # known_folders names it as the source of a name it did not take; neither writes it
         # R205: the guard reads it first, and restore puts the copy in its place through save_state
         # R274: look notes where its own finally (record_look) marks the look, only so a stop can say it; no write
+        # R271: not_set_up_stop reads the record and its copy, on a Linux with no systemctl on its PATH; no write
         self.assertEqual(where.get("state_path"), {"load_state", "save_state", "record_look", "names_unread",
                                                    "known_folders", "record_guard", "guarded", "restore",
-                                                   "last_whole_pass", "watch_no_record", "lost_words", "look"})
+                                                   "last_whole_pass", "watch_no_record", "lost_words", "look",
+                                                   "not_set_up_stop"})
         # R208: the watch's words, read only; (s): watch_no_record names the record that is not there and writes nothing
         docs = {id(d.body[0].value) for d in ast.walk(tree)
                 if isinstance(d, (ast.Module, ast.ClassDef, ast.FunctionDef)) and d.body

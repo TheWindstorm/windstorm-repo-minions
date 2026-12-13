@@ -3759,7 +3759,7 @@
    "codon": "G7.27",
    "first_ship_in": "0.1.5",
    "ship_in": "0.1.5",
-   "test": "",
+   "test": "test_G7_27_a_late_read_says_the_program_was_late",
    "owner": "maintainer",
    "proven": "",
    "issue": 499,
