@@ -16363,6 +16363,40 @@ class G5Voice(unittest.TestCase):
                 self.assertEqual("could not read" in r.stdout, speaks, r.stdout)
                 self.assertEqual(bool(r.stdout), speaks, r.stdout)
 
+    @unittest.skipIf(os.name == "nt", "the shell's part of the line; PowerShell reads it as a comment")
+    def test_G5_31_where_nothing_is_set_up_the_hook_starts_no_python(self):
+        # The line runs at the start of every session of a person who has the plugin, set up here or not. With nothing
+        # set up the shell alone sees it: no Python is started, nothing is printed, nothing is made. With the folder of
+        # this tool's record there, or the watch's unit, the tool is asked as before, so nothing left goes unsaid.
+        with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
+            line = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        unit = M.unit_path(f"{M.WATCH_UNIT}.service")
+        self.assertIn(f"[ -e {unit} ]", line)
+        for what in ("nothing", "the folder", "the unit"):
+            with self.subTest(there=what):
+                base = tempfile.mkdtemp(dir=TMP)
+                home, bin_, calls = (os.path.join(base, x) for x in ("home", "bin", "calls"))
+                os.mkdir(home), os.mkdir(bin_)
+                with open(os.path.join(bin_, "python3"), "w", encoding="utf-8") as f:
+                    f.write(f'#!/bin/sh\necho "$@" >> "{calls}"\n')
+                os.chmod(os.path.join(bin_, "python3"), 0o755)
+                said = line
+                if what == "the folder":
+                    os.mkdir(os.path.join(home, ".minions"))
+                else:  # this computer may have a watch of its own: the line is given another place to look
+                    said = line.replace(unit, os.path.join(base, "unit"))
+                if what == "the unit":
+                    open(os.path.join(base, "unit"), "w").close()
+                before = sorted(os.listdir(home))
+                r = subprocess.run(["sh", "-c", said], input="{}", capture_output=True, text=True, timeout=60, env={
+                    "PATH": bin_ + os.pathsep + os.environ["PATH"], "HOME": home, "CLAUDE_PLUGIN_ROOT": ROOT})
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+                self.assertEqual(sorted(os.listdir(home)), before)
+                self.assertEqual(os.path.exists(calls), what != "nothing")
+                if what != "nothing":
+                    with open(calls, encoding="utf-8") as f:
+                        self.assertIn("minions.py session", f.read())
+
     def test_G5_31_on_windows_the_hook_says_nothing_and_does_not_fail(self):
         with mock.patch.object(M.platform, "system", return_value="Windows"):
             self.assertEqual(M.main(["session"], host=linux_host(), out=(out := Out())), M.EXIT_OK)

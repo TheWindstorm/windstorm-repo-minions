@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "set x \"\\\" <# \"; F=\"${CLAUDE_PLUGIN_ROOT}/scripts/minions.py\"; [ -f \"$F\" ] || exit 0; if python3 -I -c pass </dev/null >/dev/null 2>&1; then exec python3 -I \"$F\" session; fi; [ -e \"$HOME/.minions/minions.json\" ] || exit 0; printf '%s\\n' '{\"systemMessage\": \"Repo Minions: could not read what it set up on this computer: python3 does not run here. Your next step: say \\\"minions status\\\" here\"}' #>",
+            "command": "set x \"\\\" <# \"; F=\"${CLAUDE_PLUGIN_ROOT}/scripts/minions.py\"; [ -f \"$F\" ] || exit 0; [ -e \"$HOME/.minions\" ] || [ -e /etc/systemd/system/minions-watch.service ] || exit 0; if python3 -I -c pass </dev/null >/dev/null 2>&1; then exec python3 -I \"$F\" session; fi; [ -e \"$HOME/.minions/minions.json\" ] || exit 0; printf '%s\\n' '{\"systemMessage\": \"Repo Minions: could not read what it set up on this computer: python3 does not run here. Your next step: say \\\"minions status\\\" here\"}' #>",
             "timeout": 10
           }
         ]
