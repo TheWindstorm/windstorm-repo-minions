@@ -119,6 +119,22 @@ def unfold(lines):
     return out
 
 
+def end_child(p):
+    """R270: a child stopped if it still runs, waited for, and its pipes closed."""
+    if p.poll() is None:
+        p.kill()
+    p.wait()
+    close_pipes(p)
+
+
+def started(test, argv, **kw):
+    """R270: every child a test starts, by this one road: it is ended in the test's own cleanup, set before anything else
+    can fail, so a test that stops part-way leaves no child running and no pipe open."""
+    p = subprocess.Popen(argv, **kw)
+    test.addCleanup(end_child, p)
+    return p
+
+
 def folded(lines):
     out = []
     for sentence, commands in unfold(lines):
@@ -5506,11 +5522,8 @@ class G5(unittest.TestCase):
         before = file_bytes(M.state_path(host))
         code = ("import fcntl, os, sys, time; fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600); "
                 "fcntl.flock(fd, fcntl.LOCK_EX); print('ready', flush=True); sys.stdin.readline()")
-        holder = subprocess.Popen([sys.executable, "-I", "-c", code, M.lock_path(host)], stdin=subprocess.PIPE,
-                                  stdout=subprocess.PIPE, text=True)
-        self.addCleanup(close_pipes, holder)
-        self.addCleanup(holder.wait)
-        self.addCleanup(holder.kill)
+        holder = started(self, [sys.executable, "-I", "-c", code, M.lock_path(host)], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, text=True)
         self.assertEqual(holder.stdout.readline().strip(), "ready")
         for _ in range(2):  # asked twice while held: GitHub is asked nothing either time
             code_, lines = run_cmd(M.status, REPO, host=host, gh=gh, rerun=9001)
@@ -11078,8 +11091,8 @@ class P1a(unittest.TestCase):
             text = M.job_started_script(folder, seen=seen, hold_wait_s=20).replace("command -v systemd-inhibit", "false")
             with open(os.path.join(folder, "s.sh"), "w") as f:
                 f.write(text)
-            p = subprocess.Popen(["bash", os.path.join(folder, "s.sh")], env=dict(no_event(), PATH=machine_guard.path("/usr/bin:/bin")),
-                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            p = started(self, ["bash", os.path.join(folder, "s.sh")], env=dict(no_event(), PATH=machine_guard.path("/usr/bin:/bin")),
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             time.sleep(2)
             fresh_seen(folder)
             out = p.communicate(timeout=60)[0]
@@ -14626,9 +14639,9 @@ def lock_helper_path():
     return path
 
 
-def lock_writer(kind, home, pairs=1, gap_ms=0, seed=1, *extra, tree=None):
-    return subprocess.Popen([sys.executable, lock_helper_path(), tree or os.path.join(ROOT, "scripts"), kind, home,
-                             str(pairs), str(gap_ms), str(seed), *extra], stdout=subprocess.PIPE, text=True)
+def lock_writer(test, kind, home, pairs=1, gap_ms=0, seed=1, *extra, tree=None):
+    return started(test, [sys.executable, lock_helper_path(), tree or os.path.join(ROOT, "scripts"), kind, home,
+                          str(pairs), str(gap_ms), str(seed), *extra], stdout=subprocess.PIPE, text=True)
 
 
 def lock_result(p, timeout=300):
@@ -14696,7 +14709,7 @@ class G6Lock(unittest.TestCase):
         for gap in (0, 5, 50):
             with self.subTest(gap_ms=gap):
                 home = made_home()
-                ps = [lock_writer("watch", home, 300, gap, 1), lock_writer("look", home, 300, gap, 2)]
+                ps = [lock_writer(self, "watch", home, 300, gap, 1), lock_writer(self, "look", home, 300, gap, 2)]
                 watch, look = (lock_result(p) for p in ps)
                 sd = os.path.join(home, ".minions")
                 rec, why = read_whole(os.path.join(sd, "minions.json"))
@@ -14727,10 +14740,10 @@ class G6Lock(unittest.TestCase):
         sd = os.path.join(home, ".minions")
         holding = os.path.join(TMP, f"holding-{os.getpid()}-{time.monotonic_ns()}")
         go = holding + ".go"
-        mv = lock_writer("move", home, 1, 0, 1, holding, go)
+        mv = lock_writer(self, "move", home, 1, 0, 1, holding, go)
         wait_file(holding)
         try:  # the holder holds until the watch's passes have all been read (a fixed 1.5 s lost that race under load)
-            watch = lock_result(lock_writer("watch", home, M.SEEN_PASSES + 2, 0, 3))
+            watch = lock_result(lock_writer(self, "watch", home, M.SEEN_PASSES + 2, 0, 3))
         finally:
             open(go, "w").close()
         self.assertEqual(watch["whole"], 0)
@@ -14744,7 +14757,7 @@ class G6Lock(unittest.TestCase):
         self.assertEqual(mv.returncode, 0, "the move holder ended non-zero: its go file never came within its own "
                          "ceiling (its line is on standard error)")
         self.assertEqual(json.loads(mv_out.strip().splitlines()[-1])["whole"], 1)
-        after = lock_result(lock_writer("watch", home, 1, 0, 4))
+        after = lock_result(lock_writer(self, "watch", home, 1, 0, 4))
         self.assertEqual((after["whole"], after["codes"]), (1, {"0": 1}))
         self.assertEqual(M.held_passes(home_host(home)), 0)
         rec, why = read_whole(os.path.join(sd, "minions.json"))
@@ -14761,7 +14774,7 @@ class G6Lock(unittest.TestCase):
         sd = os.path.join(home, ".minions")
         holding = os.path.join(TMP, f"holding-{os.getpid()}-{time.monotonic_ns()}")
         go = holding + ".go"
-        holder = lock_writer("setup", home, 1, 0, 1, holding, go)
+        holder = lock_writer(self, "setup", home, 1, 0, 1, holding, go)
         wait_file(holding)
         before = file_bytes(os.path.join(sd, "minions.json"))
         ran = []
@@ -14800,7 +14813,7 @@ class G6Lock(unittest.TestCase):
         # exact process id, and the lock free while the child still runs; the child holds no handle on the file.
         home = made_home()
         holding = os.path.join(TMP, f"holding-{os.getpid()}-{time.monotonic_ns()}")
-        p = lock_writer("setup", home, 1, 0, 1, holding, "child")
+        p = lock_writer(self, "setup", home, 1, 0, 1, holding, "child")
         wait_file(holding)
         child = None
         end = time.monotonic() + 10
@@ -14846,7 +14859,7 @@ class G6Lock(unittest.TestCase):
         sd = os.path.join(home, ".minions")
         holding = os.path.join(TMP, f"holding-{os.getpid()}-{time.monotonic_ns()}")
         go = holding + ".go"
-        holder = lock_writer("uninstall", home, 1, 0, 1, holding, go)
+        holder = lock_writer(self, "uninstall", home, 1, 0, 1, holding, go)
         wait_file(holding)
         ran = []
 
@@ -14879,9 +14892,9 @@ class G6Lock(unittest.TestCase):
         def setup(host=None, out=None):
             self.assertEqual(M.lend_pass(host), "")
             got["mode"] = stat.S_IMODE(os.lstat(os.path.join(home, ".minions", M.LEND_NAME)).st_mode)
-            got["lent"] = lock_result(lock_writer("watch", home, 1, 0, 1))
+            got["lent"] = lock_result(lock_writer(self, "watch", home, 1, 0, 1))
             got["took"] = M.lend_back(host)
-            got["again"] = lock_result(lock_writer("watch", home, 1, 0, 2))  # a second pass: no lend left
+            got["again"] = lock_result(lock_writer(self, "watch", home, 1, 0, 2))  # a second pass: no lend left
             return M.EXIT_OK
 
         with mock.patch.object(M, "lend_peer_ok", helper_is_watch):
@@ -14913,7 +14926,7 @@ class G6Lock(unittest.TestCase):
         @M.record_guard
         def setup(host=None, out=None):
             M.lend_pass(host)
-            got["pass"] = lock_result(lock_writer("watch", home, 1, 0, 1))
+            got["pass"] = lock_result(lock_writer(self, "watch", home, 1, 0, 1))
             got["took"] = M.lend_back(host)
             return M.EXIT_OK
 
@@ -14938,7 +14951,7 @@ class G6Lock(unittest.TestCase):
         @M.record_guard
         def setup(host=None, out=None):
             got["why"] = M.lend_pass(host)
-            got["pass"] = lock_result(lock_writer("watch", home, 1, 0, 1))
+            got["pass"] = lock_result(lock_writer(self, "watch", home, 1, 0, 1))
             got["took"] = M.lend_back(host)
             return M.EXIT_OK
 
@@ -14966,9 +14979,8 @@ class G6Lock(unittest.TestCase):
                 elif kind == "link":
                     os.symlink(target, path)
                 else:
-                    dead = socket.socket(socket.AF_UNIX)
-                    dead.bind(path)
-                    dead.close()  # its lender is gone: no one listens
+                    with socket.socket(socket.AF_UNIX) as dead:  # closed at once: its lender is gone, no one listens
+                        dead.bind(path)
                 got = {}
 
                 @M.record_guard
@@ -14979,7 +14991,7 @@ class G6Lock(unittest.TestCase):
 
                 @M.record_guard
                 def look(host=None, out=None):
-                    got["watch"] = lock_result(lock_writer("watch", home, 1, 0, 1))
+                    got["watch"] = lock_result(lock_writer(self, "watch", home, 1, 0, 1))
                     return M.EXIT_OK
 
                 if kind != "socket":
@@ -14996,10 +15008,9 @@ class G6Lock(unittest.TestCase):
         # A dead lend found by the next command that takes the lock: taken away (lock_leftovers)
         home = made_home()
         path = os.path.join(home, ".minions", M.LEND_NAME)
-        dead = socket.socket(socket.AF_UNIX)
-        dead.bind(path)
-        dead.close()
-        self.assertEqual(lock_result(lock_writer("look", home, 1, 0, 1))["whole"], 1)
+        with socket.socket(socket.AF_UNIX) as dead:
+            dead.bind(path)
+        self.assertEqual(lock_result(lock_writer(self, "look", home, 1, 0, 1))["whole"], 1)
         self.assertFalse(os.path.lexists(path))
 
     @waits_for_windows("R284")
@@ -15014,7 +15025,7 @@ class G6Lock(unittest.TestCase):
         @M.record_guard
         def setup(host=None, out=None):
             M.lend_pass(host)
-            got["pass"] = lock_writer("slowwatch", home, 1, 0, 1, holds, "3", )
+            got["pass"] = lock_writer(self, "slowwatch", home, 1, 0, 1, holds, "3", )
             wait_file(holds)
             got["took"] = M.lend_back(host)
             return M.EXIT_OK
@@ -15032,7 +15043,7 @@ class G6Lock(unittest.TestCase):
         @M.record_guard
         def setup2(host=None, out=None):
             M.lend_pass(host)
-            p = lock_writer("slowwatch", home, 1, 0, 1, holds2, "60")
+            p = lock_writer(self, "slowwatch", home, 1, 0, 1, holds2, "60")
             wait_file(holds2)
             p.kill()
             p.wait(30)
@@ -15107,7 +15118,7 @@ class G6Lock(unittest.TestCase):
 
         def person_waits(answer):
             def wait(*_):
-                seen.setdefault("passes", []).append(lock_result(lock_writer("watch", home, 1, 0, 1)))
+                seen.setdefault("passes", []).append(lock_result(lock_writer(self, "watch", home, 1, 0, 1)))
                 return answer
             return wait
 
@@ -15260,7 +15271,7 @@ class G6Lock(unittest.TestCase):
             return rep.code()
 
         h = home_host(home)
-        h.sleep = lambda s: seen.setdefault("pass", lock_result(lock_writer("watch", home, 1, 0, 1)))
+        h.sleep = lambda s: seen.setdefault("pass", lock_result(lock_writer(self, "watch", home, 1, 0, 1)))
         with mock.patch.object(M, "listed_runner", lambda *a: next(answers)), \
                 mock.patch.object(M, "runner_pids", lambda *a: []):
             out = Out()
@@ -15283,7 +15294,7 @@ class G6Lock(unittest.TestCase):
         seen = M.seen_path(f"/home/minions-runner/runners/{REPO.replace('/', '-')}")
         holding = os.path.join(TMP, f"holding-{os.getpid()}-{time.monotonic_ns()}")
         go = holding + ".go"
-        holder = lock_writer("setup", home, 1, 0, 1, holding, go)
+        holder = lock_writer(self, "setup", home, 1, 0, 1, holding, go)
         self.addCleanup(lambda: holder.poll() is None and holder.kill())
         wait_file(holding)
         codes = []
@@ -15321,7 +15332,7 @@ class G6Lock(unittest.TestCase):
             @M.record_guard
             def drain(host=None, out=None):
                 if n:
-                    lock_result(lock_writer("watch", home, n, 0, 7))
+                    lock_result(lock_writer(self, "watch", home, n, 0, 7))
                 return M.EXIT_OK
             return drain
 
@@ -15477,10 +15488,7 @@ class G6Lock(unittest.TestCase):
         for take in (True, False):
             code = ("import fcntl, os, sys, time; fd = os.open(sys.argv[1], os.O_RDWR); "
                     + ("fcntl.flock(fd, fcntl.LOCK_EX); " if take else "") + "print('ready', flush=True); time.sleep(60)")
-            k = subprocess.Popen([sys.executable, "-I", "-c", code, path], stdout=subprocess.PIPE, text=True)
-            self.addCleanup(close_pipes, k)
-            self.addCleanup(k.wait)
-            self.addCleanup(k.kill)
+            k = started(self, [sys.executable, "-I", "-c", code, path], stdout=subprocess.PIPE, text=True)
             self.assertEqual(k.stdout.readline().strip(), "ready")
             kids.append(k)
         holder, waiter = kids
@@ -15517,10 +15525,7 @@ class G6Lock(unittest.TestCase):
         open(path, "w").close()
         code = ("import fcntl, os, sys, time; fd = os.open(sys.argv[1], os.O_RDWR); fcntl.flock(fd, fcntl.LOCK_EX); "
                 "print('ready', flush=True); time.sleep(60)")
-        k = subprocess.Popen([sys.executable, "-I", "-c", code, path], stdout=subprocess.PIPE, text=True)
-        self.addCleanup(close_pipes, k)
-        self.addCleanup(k.wait)
-        self.addCleanup(k.kill)
+        k = started(self, [sys.executable, "-I", "-c", code, path], stdout=subprocess.PIPE, text=True)
         self.assertEqual(k.stdout.readline().strip(), "ready")
         fd = os.open(path, os.O_RDWR)
         self.addCleanup(os.close, fd)
@@ -15690,7 +15695,7 @@ class G6Lock(unittest.TestCase):
         sd = os.path.join(home, ".minions")
         holding = os.path.join(TMP, f"holding-{os.getpid()}-{time.monotonic_ns()}")
         go = holding + ".go"
-        holder = lock_writer("setup", home, 1, 0, 1, holding, go)
+        holder = lock_writer(self, "setup", home, 1, 0, 1, holding, go)
         wait_file(holding)
         before = file_bytes(os.path.join(sd, "minions.json"))
         seen = {}

@@ -3801,7 +3801,7 @@
    "codon": "G9.30",
    "first_ship_in": "0.1.5",
    "ship_in": "0.1.5",
-   "test": "",
+   "test": "test_G9_30_a_test_that_fails_part_way_leaves_nothing_open",
    "owner": "maintainer",
    "proven": "",
    "issue": 505,

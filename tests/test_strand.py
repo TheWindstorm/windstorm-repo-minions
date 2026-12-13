@@ -1024,6 +1024,69 @@ class Strand(unittest.TestCase):
             if want:
                 self.assertIn("test_probe.py: unclosed file", got[0])
 
+    @waits_for_windows("R284")
+    def test_G9_30_a_test_that_fails_part_way_leaves_nothing_open(self):
+        # R270 (2026-12-10, a Mac): four lock tests stopped on an assert before they ended their child, and a socket's
+        # bind raised before its close, so G9_15 named what they left. Here a real test of each such kind is stopped
+        # part-way on purpose, in the gate's own run of a file, with its child or its socket open, and nothing is left.
+        planted = """
+import os, subprocess, sys, types, unittest, weakref
+from unittest import mock
+sys.path.insert(0, {tests!r})
+import test_minions as T
+
+BEGUN = weakref.WeakSet()
+class Child(subprocess.Popen):
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        BEGUN.add(self)
+
+def stop(*args, **kw):
+    n = sum(1 for p in BEGUN if p.stdout is not None and not p.stdout.closed)
+    raise AssertionError(f"stopped part-way on purpose, {{n}} children open")
+
+class Socket(T.socket.socket):
+    def bind(self, path):
+        raise OSError("AF_UNIX path too long (stopped part-way on purpose, 1 socket open)")
+
+def like(module, **other):
+    return types.SimpleNamespace(**dict(vars(module), **other))
+
+def load_tests(loader, tests, pattern):
+    for what, name, other in {patches}:  # this process runs this one test and ends
+        mock.patch.object(what, name, other).start()
+    return unittest.TestSuite([{case}])
+"""
+        kinds = (
+            ("G6Lock", "test_G6_36_two_real_processes_lose_nothing_and_leave_the_record_and_its_copy_whole",
+             '[(T.subprocess, "Popen", Child), (T, "lock_result", stop)]', "2 children open"),
+            ("P1a", "test_G5_15_the_job_hook_refuses_a_job_without_a_fresh_private_read",
+             '[(T.subprocess, "Popen", Child), (T, "time", like(T.time, sleep=stop))]', "1 children open"),
+            ("G6Lock", "test_G6_36_what_stands_at_the_lend_s_path_is_a_stop_or_a_clean_take_over_never_followed",
+             '[(T, "socket", like(T.socket, socket=Socket))]', "1 socket open"))
+        for case, name, patches, held in kinds:
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                with open(os.path.join(d, "test_probe.py"), "w", encoding="utf-8") as f:
+                    f.write(planted.format(tests=TESTS, case=f"T.{case}({name!r})", patches=patches))
+                before, kept = len(LEFT_OPEN), FAILED_THERE.pop(name, None)
+                ran = names_that_ran(d)
+                left, failed = LEFT_OPEN[before:], FAILED_THERE.pop(name, [])
+                del LEFT_OPEN[before:]
+                if kept is not None:
+                    FAILED_THERE[name] = kept
+                self.assertEqual(ran, set())
+                self.assertTrue(any(f"stopped part-way on purpose, {held}" in x for x in failed), failed)
+                self.assertEqual(left, [], "left open by a test that failed part-way")
+        # every child of that file starts by the one road that ends it, and every socket is opened in a with
+        tree = ast.parse(fread(os.path.join(TESTS, "test_minions.py")))
+        inside = {id(x) for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "started"
+                  for x in ast.walk(n)}
+        inside |= {id(i.context_expr) for n in ast.walk(tree) if isinstance(n, ast.With) for i in n.items}
+        opened = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                  and ast.unparse(n.func) in ("subprocess.Popen", "socket.socket")]
+        self.assertGreater(len(opened), 0)
+        self.assertEqual([n.lineno for n in opened if id(n) not in inside], [], "opened with no cleanup")
+
     def test_G9_26_the_gates_limit_stops_every_process_a_test_file_started(self):
         # R249 (2026-12-05): at its limit the gate stopped a test file's own process only, so a process that file had
         # started ran on; and on Windows the gate then waited, with no limit, on output pipes such a process holds
