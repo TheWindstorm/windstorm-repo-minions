@@ -3672,6 +3672,40 @@ def watch_no_record(host: Host, out) -> int:
     return rep.code()
 
 
+NOT_SET_UP_HERE = ("this version sets up Linux with systemd only; macOS comes in a later version. It set up nothing on "
+                   "this computer. Nothing was changed, and there is no step to take on this computer now")
+
+
+def not_set_up_stop(host: Host, out) -> int | None:
+    """R271: the stop of setup, watch and uninstall where this version sets nothing up, before anything is read, asked or
+    made: no program run, no lock, no line in the journal. None where the command goes on. On a Linux whose PATH holds no
+    systemctl, what this tool did set up there (its record or that record's copy says so, or cannot be read; or the copy
+    of the tool is there) keeps the command's own road: "set up nothing" would not be true."""
+    if host.system() == "Linux":
+        if host.which("systemctl") or host.there(TOOL_COPY) is not False:
+            return None
+        for path in (state_path(host), copy_path(host)):
+            data, why = read_record_file(path)
+            if why or any((data or {}).get(k) for k in ("runners", "setting_up", "watch", "runner_user_made")):
+                return None
+    rep = Report(out)
+    rep.stop(NOT_SET_UP_HERE)
+    return rep.code()
+
+
+def where_set_up(fn):
+    """R271: the command stops first on a computer this version sets nothing up on (see not_set_up_stop)."""
+    @functools.wraps(fn)
+    def first(*a, **kw):
+        if not _GUARD["depth"]:
+            kw["host"] = kw.get("host") or Host()
+            code = not_set_up_stop(kw["host"], kw.get("out") or sys.stdout)
+            if code is not None:
+                return code
+        return fn(*a, **kw)
+    return first
+
+
 @record_guard(read=False)
 def restore(host: Host | None = None, out=None) -> int:
     """R205: one name, one job. The record's second copy goes in the record's place; the
@@ -5161,6 +5195,7 @@ def no_systemd_words(where: str) -> str:
             f"systemd is turned on by systemd=true under [boot] in /etc/wsl.conf, then {C0}wsl --shutdown{C1} in Windows")
 
 
+@where_set_up
 @record_guard
 def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=None,
           interactive: bool | None = None, limits: tuple[int, int] | None = None, beside_live: bool = False) -> int:
@@ -5175,9 +5210,9 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
         return rep.code()
     if not check_gh_road(host, rep, repo):  # R144: setup's own line names the account it acts as
         return rep.code()
-    if host.system() != "Linux" or not host.which("systemctl"):
-        rep.stop(f"this version sets up Linux with systemd only; macOS comes in the next version. {nothing_changed()}, "
-                 "and there is no step to take on this computer now")
+    if not host.which("systemctl"):  # R271: only where this tool set something up before; elsewhere it stopped first
+        rep.stop(f"systemctl could not be found with this PATH, and setup needs it. {nothing_changed()}. Your next step: "
+                 "settle that first (a terminal whose PATH holds systemctl); then run the same command again")
         return rep.code()
     if systemd_runs_here(host) is False:  # R155: before the first write, on this computer and on GitHub
         rep.stop(no_systemd_words(nothing_changed(", on this computer or on GitHub") + "."))
@@ -7152,6 +7187,7 @@ def rerun_once(gh: GitHub, host: Host, repo: str, job_id: int, named: dict, data
 
 
 
+@where_set_up
 @record_guard
 def watch(host: Host | None = None, gh: GitHub | None = None, out=None) -> int:
     """G5.3: one pass, run by the timer every WATCH_EVERY_S; one journal line per pass, and the heartbeat."""
@@ -10423,6 +10459,7 @@ def user_left_to_finish(data: dict) -> bool:
     return not (data.get("runners") or {}) and bool(data.get("runner_user_made"))
 
 
+@where_set_up
 @record_guard
 def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WAIT_S, poll_s: float = 10,
            host: Host | None = None, gh: GitHub | None = None, out=None, interactive: bool | None = None,

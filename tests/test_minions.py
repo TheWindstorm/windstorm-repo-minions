@@ -46,6 +46,12 @@ atexit.register(shutil.rmtree, TMP, True)
 REPO = "example-org/example-repo"
 
 
+def reads_linux(what: str):
+    """R271: the mark of a test that reads what Linux alone gives: on any other system it is skipped by its name, with
+    this reason, never a traceback. On Windows waits_for_windows, which stands above it, says the row it waits for."""
+    return unittest.skipIf(sys.platform not in ("linux", "win32"), f"only on Linux: it reads {what}")
+
+
 def _read(*args, **kw):
     """R177: a file's text, the file closed again (open(...).read() leaves it to the collector: a ResourceWarning)."""
     with open(*args, **kw) as f:
@@ -1356,8 +1362,11 @@ class G1(unittest.TestCase):
             host.runs[("sudo", "-n", "true")] = lambda argv, input=None: (
                 refused if not asked.append(1) and len(asked) == 1 else late(*argv))
         stops = {  # each stop: the world's change, the line it is known by, its old words that claim nothing here
-            "not Linux with systemd": ({"which": ("gh", "sudo")}, None,
-                                       "stop this version sets up Linux with systemd only", "Nothing was changed, and"),
+            # R271: where nothing is set up, this stop comes before the record is read (G8.38's test)
+            "set up here, and no systemctl now": ({"which": ("gh", "sudo")},
+                                                  plant(lambda d: d.__setitem__("runners", {REPO: {"name": "b"}})),
+                                                  "stop systemctl could not be found with this PATH",
+                                                  "Nothing was changed. Your next step"),
             "systemd not running": ({}, lambda h: h.dirs.pop(M.SYSTEMD_RUN_DIR), "stop systemd does not run this computer",
                                     "Nothing was changed, on this computer or on GitHub."),
             "another repository": ({}, plant(lambda d: d.__setitem__("runners", {"example-org/other-repo": {"name": "b"}})),
@@ -5481,6 +5490,7 @@ class G5(unittest.TestCase):
         self.assertIn("stop job 1234 is not one this computer cut or its limit stopped: nothing was run again", lines)
 
     @waits_for_windows("R284")
+    @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_36_status_rerun_while_another_holds_the_record_asks_github_nothing_and_names_the_holder(self):
         # R208: status, while another of this tool's processes holds the
         # record, reads it and saves nothing (condition d); with --rerun it still asked GitHub to run the job again,
@@ -10065,6 +10075,77 @@ class G8(unittest.TestCase):
             M.main(["uninstall", REPO], host=host, out=out)
         self.assertNotIn("move-pr", out.getvalue())
 
+    @waits_for_windows("R284")
+    def test_G8_38_off_linux_setup_watch_and_uninstall_stop_first_and_change_nothing(self):
+        # Row R271: on a Mac (and on a Linux with no systemctl that this tool never set up) the four commands that set
+        # up, watch or take off stop as their first act: one line, exit 2, no program run, GitHub not asked, every file
+        # of the state folder as it was, and none made. The other seven keep their own lines.
+        said = ("stop this version sets up Linux with systemd only; macOS comes in a later version. It set up nothing "
+                "on this computer. Nothing was changed, and there is no step to take on this computer now")
+        four = (["setup", REPO], ["watch"], ["uninstall", REPO], ["uninstall", "--all"])
+        seven = (["look", REPO], ["move", REPO], ["status"], ["drain", REPO], ["resume", REPO], ["doctor"], ["restore"])
+        worlds = {"a Mac": dict(system="Darwin", which=("gh", "sudo"), groups=("staff", "admin")),
+                  "a Linux with no systemctl": dict(which=("gh", "sudo"))}
+
+        def read(host):  # each file of the state folder: its name, its bytes and its time
+            top = host.state_dir()
+            return {n: (_read(os.path.join(top, n), "rb"), os.stat(os.path.join(top, n)).st_mtime_ns)
+                    for n in sorted(os.listdir(top))} if os.path.isdir(top) else None
+
+        class Asked:  # a GitHub that fails the test when it is asked
+            why = ""
+
+            def __getattr__(_, name):
+                raise AssertionError(f"GitHub was asked: {name}")
+
+        def world(which, after_look):
+            host = linux_host(**worlds[which])
+            if after_look:
+                fresh_look(host)
+                M.journal(host, "look", REPO)
+            return host
+
+        def run(argv, host, gh):
+            out = Out()
+            with mock.patch.object(M, "GitHub", lambda *a, **kw: gh):
+                return M.main(argv, host=host, out=out, gh=gh), folded(out.getvalue().splitlines())
+        for which in worlds:
+            for after_look in (False, True):
+                for argv in four:
+                    with self.subTest(which=which, after_look=after_look, argv=argv):
+                        host = world(which, after_look)
+                        before, ran = read(host), len(host.ran)
+                        with mock.patch.object(sys, "stdout", out := Out()):  # setup and watch print there themselves
+                            code, lines = run(argv, host, Asked())
+                        self.assertEqual((code, lines or folded(out.getvalue().splitlines())), (M.EXIT_STOP, [said]))
+                        self.assertEqual(host.ran[ran:], [])
+                        self.assertEqual(read(host), before)
+        for after_look in (False, True):
+            for argv in seven:
+                with self.subTest(argv=argv, after_look=after_look):
+                    with mock.patch.object(sys, "stdout", out := Out()):
+                        _, lines = run(argv, world("a Mac", after_look), StandIn(load("look-recent-runs.jsonl")))
+                    self.assertNotIn(said, lines + folded(out.getvalue().splitlines()))
+        # Before the repository's name, too: called with one that is none, setup's answer is the same.
+        self.assertEqual((M.setup("none", host=world("a Mac", False), gh=Asked(), out=(out := Out())),
+                          folded(out.getvalue().splitlines())), (M.EXIT_STOP, [said]))
+        # A Linux this tool did set up, whose PATH holds no systemctl now: "it set up nothing" would be false, so the
+        # command goes its own road, as before.
+        for mark in ("the record", "the tool's copy"):
+            with self.subTest(set_up=mark):
+                host = world("a Linux with no systemctl", False)
+                if mark == "the record":
+                    M.save_state(host, {"runners": {REPO: {"name": "minions-x"}}})
+                else:
+                    host.files[M.TOOL_COPY] = "x"
+                self.assertIsNone(M.not_set_up_stop(host, Out()))
+        # The lock tests that read what Linux alone gives: skipped by name on a Mac, run on Linux; on Windows the mark
+        # above them speaks.
+        for system, skipped in (("darwin", True), ("freebsd14", True), ("linux", False), ("win32", False)):
+            with mock.patch.object(sys, "platform", system):
+                marked = reads_linux("x")(lambda: None)
+            self.assertEqual(getattr(marked, "__unittest_skip__", False), skipped, system)
+
     def test_G8_29_on_windows_every_command_says_what_is_not_there_yet(self):
         # R239: seen 2026-12-03 on Windows 11: every command of 0.1.1 ended in Python's traceback at `import fcntl`,
         # before any word of the tool. Now the Unix-only modules are optional at import, and on Windows main() stops
@@ -14637,6 +14718,7 @@ class G6Lock(unittest.TestCase):
                       f"look whole {look['whole']}, held answers {look['held']}")
 
     @waits_for_windows("R284")
+    @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_36_a_command_longer_than_a_pass_the_watch_skips_says_so_ends_failed_then_reads_again(self):
         # The watch never waits behind a command; each pass skipped is
         # journaled; past SEEN_PASSES in a row it ends failed and says why, naming the holder; after the command
@@ -14671,6 +14753,7 @@ class G6Lock(unittest.TestCase):
         self.assertEqual(rec["watch"]["pass"], 1)
 
     @waits_for_windows("R284")
+    @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_36_a_command_by_hand_waits_says_what_for_then_stops_naming_the_holder_and_the_step_is_taken(self):
         # Bounded, said after a moment, a stop that changed nothing with the holder's
         # process id and command name (no arguments), and the step taken: the holder ends, the same command again.
@@ -14711,6 +14794,7 @@ class G6Lock(unittest.TestCase):
         self.assertEqual(set(rec["looks"]), {"o/held", "o/drain"})
 
     @unittest.skipIf(os.name == "nt", "not on Windows: os.kill(pid, 0) there is CTRL_C_EVENT to the whole console; row R239")
+    @reads_linux("a process's children and open files in Linux's /proc")
     def test_G6_36_no_program_the_tool_starts_holds_the_lock(self):
         # A long child (sleep, through the tool's own Host.run), the tool ended by its
         # exact process id, and the lock free while the child still runs; the child holds no handle on the file.
@@ -15224,6 +15308,7 @@ class G6Lock(unittest.TestCase):
         self.assertNotIn("no whole pass", st.getvalue())
 
     @waits_for_windows("R284")
+    @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_36_a_command_whose_own_hold_made_the_watch_skip_says_so_at_its_end(self):
         # The person at the command that held the lock is told, at its end, how many passes its
         # hold made the watch skip, what that meant for jobs past SEEN_PASSES, and that nothing else is theirs to do.
@@ -15378,6 +15463,7 @@ class G6Lock(unittest.TestCase):
         self.assertIn("nor a copy of it, so this tool made nothing here yet", out.getvalue())
 
     @waits_for_windows("R288")
+    @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_36_a_process_with_the_lock_file_open_that_does_not_hold_it_is_never_named_its_holder(self):
         # /proc/locks is matched by inode number only (its device is not the
         # one stat gives on btrfs), so a process that has this lock file open WITHOUT holding it (another command
@@ -15421,6 +15507,7 @@ class G6Lock(unittest.TestCase):
         self.assertNotEqual(pid, waiter.pid)
 
     @waits_for_windows("R288")
+    @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_46_the_holder_is_named_when_one_read_of_the_list_of_locks_missed_it(self):
         # Row R229. The kernel's list of locks, read while other locks come and go, can miss one that is held, while
         # its holder's fdinfo carries it. The list is read again, a fixed number of times, then "could not name" is said.
@@ -15596,6 +15683,7 @@ class G6Lock(unittest.TestCase):
         self.assertIn("aside_step(path)", inspect_source(M.lock_unasked))
 
     @waits_for_windows("R284")
+    @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_36_status_never_waits_and_saves_nothing_while_another_holds_the_record(self):
         # Status reads on, says who holds the record, and writes nothing.
         home = made_home()
