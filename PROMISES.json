@@ -4108,6 +4108,21 @@
    "issue": 544,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R292",
+   "seen": "2026-12-12, read in the code at 31f3560, every background part of this tool one by one; not seen on a machine. The watch runs a copy of the tool that setup installs, and only setup moves it. status and doctor compare the two versions (row R101); nothing else does, and neither the watch nor the journal says that the copy is behind. 2026-12-12, in a reading of this family's other skills on computers in ordinary use: the running copy of one of them was one or two versions behind its plugin on three computers, and nobody had been told.",
+   "promise": "When the copy the watch runs is older than the plugin's tool, the line at the start of a session (row R291) says so: both versions and the one step, setup again with the newer tool. A copy whose version cannot be read is said as could not read. The copy does not follow by itself, for the reason in this row's field 'exception'.",
+   "codon": "G4.13",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "exception": "The copy is root's file, so that neither the runner nor a job can change the code the watch runs as the person. The watch has no admin rights, so only a helper running as root could move the copy by itself, and it would take, unattended, whatever stands in a folder that the person's own account can write. That same copy, run by hand at uninstall, asks for the admin password. So setup moves it, where the person gives the password, and the line says so.",
+   "issue": 545,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
