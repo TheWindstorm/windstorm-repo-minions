@@ -9331,6 +9331,7 @@ class G6(unittest.TestCase):
         env = {**os.environ, "PATH": bin_ + os.pathsep + os.environ["PATH"]}
         with mock.patch.dict(os.environ, env):
             self.addCleanup(M.steps_afresh)
+            self.addCleanup(lambda: [end_child(p) for p in M._STEP["left"]])
             rc, out = M.sudo(host, ["sh", "-c", "cat; echo e >&2; exit 3"], input="by a pipe")
             self.assertEqual((rc, str(out), out.err), (3, "by a pipe", "e\n"))
             self.assertEqual(M.sudo(host, ["no-such-program-here"])[0], 127)
@@ -9355,7 +9356,7 @@ class G6(unittest.TestCase):
                 self.assertEqual(M.sudo(host, ["no-such-program-here"])[0], 127)
                 self.assertNotIn("begun", M.load_state(host))
                 # as a run cut before it wrote the process down leaves it: found by its words, among the real processes
-                there = subprocess.Popen(["sudo", "-n", "-"], executable="/bin/cat", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+                there = started(self, ["sudo", "-n", "-"], executable="/bin/cat", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
                 held = {"what": "sudo -", "at": "2026-12-13T08:00:00Z", "boot": M.boot_id(host)}
                 self.assertEqual((M.step_state(host, held), held.get("pid")), ("at work", there.pid))
                 there.communicate()
@@ -9393,6 +9394,7 @@ class G6(unittest.TestCase):
 
                 def cut_in_the_start(argv, **kw):
                     there.append(start(argv, executable="/bin/cat", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL))
+                    self.addCleanup(end_child, there[0])
                     while not (host.read(f"/proc/{there[0].pid}/cmdline") or "").startswith("sudo"):
                         time.sleep(0.01)
                     raise KeyboardInterrupt
