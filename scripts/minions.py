@@ -11371,7 +11371,7 @@ def session_start(host: Host, out, given=None) -> int:
                 out.flush()
 
     def too_long() -> None:
-        say("Repo Minions: could not read what it set up on this computer: the reads did not end within "
+        say("Repo Minions: could not read how it stands on this computer: the reads did not end within "
             f"{SESSION_ALL_S} seconds. " + SAY.format("minions status"))
         os._exit(EXIT_OK)  # the read that hangs cannot be ended from here
 
@@ -11387,7 +11387,7 @@ def session_start(host: Host, out, given=None) -> int:
             if any(kind == 4 for kind, _ in found):
                 day = host.now().astimezone().strftime("%Y-%m-%d")  # by this computer's own clock
         except Exception as e:  # noqa: BLE001 -- never a silence, never a failed hook
-            line = plain(f"Repo Minions: could not read what it set up on this computer ({type(e).__name__}). "
+            line = plain(f"Repo Minions: could not read how it stands on this computer ({type(e).__name__}). "
                          + SAY.format("minions status"))[0]
         try:
             given = given or sys.stdin

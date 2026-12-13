@@ -16572,7 +16572,7 @@ class G5Voice(unittest.TestCase):
                 self.assertIn(f"could not read this tool's record, {M.state_path(host)} (", self.line(host))
         host, _ = self.computer()
         host.run = mock.Mock(side_effect=RuntimeError("x"))  # an error this tool did not expect
-        self.assertIn("could not read what it set up on this computer (RuntimeError)", self.line(host))
+        self.assertIn("could not read how it stands on this computer (RuntimeError)", self.line(host))
 
     @waits_for_windows("R284")
     def test_G5_31_the_worst_comes_first_and_the_rest_are_counted(self):
@@ -16722,6 +16722,34 @@ class G5Voice(unittest.TestCase):
                 if what != "nothing":
                     with open(calls, encoding="utf-8") as f:
                         self.assertIn("minions.py session", f.read())
+
+    @unittest.skipIf(os.name == "nt", "the shell's part of the line; PowerShell reads it as a comment")
+    def test_G5_31_where_python_does_not_run_the_hook_says_so_and_never_that_something_was_set_up(self):
+        # The shell's own last words, with a python3 that answers nothing. After a look alone there is a record and
+        # nothing was set up, so the words claim neither; the watch's unit with the record gone is not silent.
+        with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
+            line = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        said = {"systemMessage": "Repo Minions: could not read how it stands on this computer: python3 does not run here. "
+                                 "Your next step: say \"minions status\" here"}
+        for there, speaks in (((), False), (("folder",), False), (("folder", "record"), True), (("unit",), True)):
+            with self.subTest(there=there):
+                base = tempfile.mkdtemp(dir=TMP)
+                home, bin_ = os.path.join(base, "home"), os.path.join(base, "bin")
+                os.mkdir(home), os.mkdir(bin_)
+                with open(os.path.join(bin_, "python3"), "w", encoding="utf-8") as f:
+                    f.write("#!/bin/sh\nexit 1\n")
+                os.chmod(os.path.join(bin_, "python3"), 0o755)
+                if "folder" in there:
+                    os.mkdir(os.path.join(home, ".minions"))
+                for name, path in (("record", os.path.join(home, ".minions", "minions.json")),
+                                   ("unit", os.path.join(base, "unit"))):
+                    if name in there:
+                        open(path, "w").close()
+                r = subprocess.run(["sh", "-c", line.replace(M.unit_path(f"{M.WATCH_UNIT}.service"), os.path.join(base, "unit"))],
+                                   input="{}", capture_output=True, text=True, timeout=60, env={
+                                       "PATH": bin_ + os.pathsep + os.environ["PATH"], "HOME": home, "CLAUDE_PLUGIN_ROOT": ROOT})
+                self.assertEqual((r.returncode, r.stderr), (0, ""))
+                self.assertEqual(json.loads(r.stdout or "null"), said if speaks else None)
 
     def test_G5_31_on_windows_the_hook_says_nothing_and_does_not_fail(self):
         with mock.patch.object(M.platform, "system", return_value="Windows"):
