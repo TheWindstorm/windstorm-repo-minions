@@ -880,6 +880,8 @@ def step_cut(host: "Host", argv, p, e: KeyboardInterrupt) -> None:
         return
     if not _STEP["now"]:
         step_begun(host, argv, p.pid)
+    else:
+        step_saved(host)  # again: the Ctrl-C may have come while the record was being written
     _STEP["left"].append(p)
     e.admin_step = {"what": step_words(argv), "pid": p.pid, "limit": None}
     if _GUARD["depth"]:

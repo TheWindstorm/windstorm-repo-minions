@@ -9306,6 +9306,21 @@ class G6(unittest.TestCase):
                 self.assertEqual(M._STEP["left"][-1].wait(20), 0, "the step was ended or broken")
                 self.assertTrue(os.path.exists(end), "the step did not come to its own end")
                 self.assertEqual(M.step_state(host, held), "")
+                # a Ctrl-C in the very moment the record is being written: the step is in it all the same
+                came, saved = [], M.step_saved
+
+                def cut_once(h):
+                    if not came:
+                        came.append(1)
+                        raise KeyboardInterrupt
+                    saved(h)
+                M.steps_afresh()
+                M.save_state(host, {"looks": {}})
+                with mock.patch.object(M, "step_saved", cut_once), self.assertRaises(KeyboardInterrupt):
+                    M.sudo(host, ["sleep", "2"], timeout=30)
+                held = (M.load_state(host).get("begun") or {}).get("step") or {}
+                self.assertEqual(M.step_state(host, held), "at work", "a later run could not see the step")
+                self.assertEqual(M._STEP["left"][-1].wait(20), 0)
             finally:
                 M.lock_free()
 

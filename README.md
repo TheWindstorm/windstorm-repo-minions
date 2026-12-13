@@ -247,7 +247,8 @@ The one command that takes them off, on Linux, in your own terminal:
   the runner's dependency script) is never ended by the tool. The command stops, names the step and how to see when it
   is through, and a later command starts nothing beside it. The same if you press Ctrl-C or close the terminal while the
   tool waits for such a step: the tool stops, and the step goes on to its own end. Should it never end, a restart of the
-  computer ends it, and the same command then goes on.
+  computer ends it, and the same command then goes on. One gap is left: where the terminal is closed within the first
+  second of a step, the step goes on too, but a later command does not know of it.
 
 ## What GitHub charges
 
