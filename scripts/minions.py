@@ -11047,6 +11047,10 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
         say_lines(WINDOWS_NOT_YET, out)
         return EXIT_STOP
     host.own_step = ""  # R233: no step of this command yet
+    if a.cmd in ("setup", "watch", "uninstall"):  # R271: before the Python check, which would send a person on a Mac
+        code = not_set_up_stop(host, out)  # to install a newer Python for a command that sets nothing up there
+        if code is not None:
+            return code
     if sys.version_info < PYTHON_FLOOR:  # R95: before any step, so nothing is made that this Python cannot finish
         say_lines(python_floor_line(sys.version_info), out)
         return EXIT_STOP

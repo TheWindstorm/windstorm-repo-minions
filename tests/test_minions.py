@@ -10238,6 +10238,13 @@ class G8(unittest.TestCase):
                         self.assertEqual((code, lines or folded(out.getvalue().splitlines())), (M.EXIT_STOP, [said]))
                         self.assertEqual(host.ran[ran:], [])
                         self.assertEqual(read(host), before)
+        # Before the Python check (R95) too: Apple's own python3 is 3.9.6, and its line sends the person to a newer
+        # Python, where this one would be the next thing said. The other commands keep the Python line there.
+        for argv in four + (["status"],):
+            with self.subTest("Apple's own Python", argv=argv), mock.patch.object(sys, "version_info", (3, 9, 6)):
+                code, lines = run(argv, world("a Mac", False), Asked())
+                self.assertEqual((code, lines), (M.EXIT_STOP, [said] if argv in four else
+                                                 [M.python_floor_line((3, 9, 6))]))
         for after_look in (False, True):
             for argv in seven:
                 with self.subTest(argv=argv, after_look=after_look):
