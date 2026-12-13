@@ -33,6 +33,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
+from windows_waits import waits_for_windows  # noqa: E402  R289: the one mark of a test that waits for Windows support
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -546,6 +547,7 @@ class G1(unittest.TestCase):
         self.recent = load("look-recent-runs.jsonl")
         self.start = load("look-start-test.jsonl")
 
+    @waits_for_windows("R284")
     def test_G1_1_look_stops_on_a_repository_that_is_not_private(self):
         rows = with_repo(self.recent, lambda d: d.update(visibility="public", private=False))
         gh = StandIn(rows)
@@ -554,6 +556,7 @@ class G1(unittest.TestCase):
         self.assertTrue(lines[-1].startswith("stop ") and "is public" in lines[-1], lines)
         self.assertEqual(gh.calls, [("GET", "repos/" + REPO)], "nothing more is read or written after the stop")
 
+    @waits_for_windows("R284")
     def test_G1_22_a_stopped_look_changes_only_its_own_entry(self):
         # Row R165, read in the code 2026-11-24 with R160's cure: on a computer that already holds the tool's record,
         # a look that stops writes that repository's look entry, marked stopped, over the earlier one, as designed; since
@@ -582,6 +585,7 @@ class G1(unittest.TestCase):
         self.assertEqual(after, json.dumps(want, indent=1, sort_keys=True))  # byte for byte, but for that entry
         self.assertEqual(_read(copy, encoding="utf-8"), after)
 
+    @waits_for_windows("R284")
     def test_G1_2_look_names_account_kind_and_runner_scope(self):
         _, lines = look(StandIn(self.recent), linux_host())
         self.assertIn("ok organisation: this version gives this one repository its own runner on this computer; "
@@ -590,6 +594,7 @@ class G1(unittest.TestCase):
         _, lines = look(StandIn(rows), linux_host())
         self.assertIn("ok personal account: one runner per repository", lines)
 
+    @waits_for_windows("R284")
     def test_G1_3_look_names_missing_token_rights(self):
         rows = with_repo(self.recent, lambda d: d["permissions"].update(admin=False))
         host = linux_host(runs={("gh", "auth", "status"): (0, SCOPES.replace(", 'workflow'", ""))})
@@ -626,6 +631,7 @@ class G1(unittest.TestCase):
                                 ("gh", "api", "-i", "user"): (0, "HTTP/2.0 200 OK\r\n\r\nX-Oauth-Scopes: workflow")})
         self.assertIsNone(M.token_scopes(host))
 
+    @waits_for_windows("R284")
     def test_G1_27_no_start_test_yes_without_the_workflow_permission(self):
         # R246, seen on a stock Ubuntu 24.04 guest (12-04): a login without GitHub's workflow permission was still
         # asked the start test's yes; the test's workflow file then met GitHub's bare 404 (create-a-tree).
@@ -655,6 +661,7 @@ class G1(unittest.TestCase):
         _, lines = look(StandIn(self.recent), linux_host())
         self.assertTrue(any(x.startswith("need you: say yes to one start test") for x in lines), lines)
 
+    @waits_for_windows("R286")
     def test_G1_28_a_login_question_that_runs_out_of_time_is_said_as_that(self):
         # R254, seen on a stock Ubuntu 24.04 guest (12-06, the second 0.1.2 walk): a look whose gh was held past the
         # tool's time limit was told the GitHub CLI "could not be found or run with this PATH", and that running it
@@ -717,6 +724,7 @@ class G1(unittest.TestCase):
                 self.assertNotIn("changes nothing", stop)
                 self.assertNotIn("PATH", stop)
 
+    @waits_for_windows("R284")
     def test_G1_4_the_start_test_leaves_nothing_and_names_a_zero_job_startup_failure(self):
         # 1. The recorded real start test: jobs start; the run and the branch are deleted and read back gone.
         gh = StandIn(self.start)
@@ -899,6 +907,7 @@ class G1(unittest.TestCase):
                 self.assertFalse(phrase in flat, f"{name} promises a time for the delete: {phrase!r}")
         self.assertIn("Repo Minions start test (temporary branch)", places["start_test"])
 
+    @waits_for_windows("R284")
     def test_G1_31_a_late_start_test_run_is_found_at_the_next_look(self):
         # R257 (seen 2026-12-06, the sitting of R256: GitHub made the start test's run after the tool's wait; it stayed
         # on the repository and no later command read it). Recorded answers, 2026-12-09: GitHub's list of the start
@@ -994,6 +1003,7 @@ class G1(unittest.TestCase):
         found = sorted({m.group(0) for m in re.finditer(time_words, text)})
         self.assertEqual(found, [], f"the start workflow's comment names a time for the delete: {found}")
 
+    @waits_for_windows("R284")
     def test_G1_5_look_names_the_secrets_a_job_could_read(self):
         sec = {"total_count": 2, "secrets": [{"name": "DEPLOY_KEY"}, {"name": "NPM_TOKEN"}]}
         env = {"total_count": 1, "environments": [{"name": "prod"}]}
@@ -1011,6 +1021,7 @@ class G1(unittest.TestCase):
         _, lines = look(StandIn(self.recent), linux_host())
         self.assertIn("ok no Actions secrets a job of this repository can read", lines)
 
+    @waits_for_windows("R284")
     def test_G1_25_secrets_that_could_not_be_read_are_not_none(self):
         reads = {"repository secrets": f"repos/{REPO}/actions/secrets?per_page=100",
                  "environments": f"repos/{REPO}/environments?per_page=100",
@@ -1033,6 +1044,7 @@ class G1(unittest.TestCase):
                         lines)
         # found somewhere and a list not read: the lines stay as they were (G1.5's test reads them)
 
+    @waits_for_windows("R284")
     def test_G1_6_look_surveys_the_computer(self):
         host = linux_host(dirs={"/sys/class/power_supply": ["BAT0"]},
                           files={"/sys/class/power_supply/BAT0/type": "Battery\n",
@@ -1055,6 +1067,7 @@ class G1(unittest.TestCase):
         self.assertIn("warn sleep: not read", lines)
         self.assertTrue(any("disk kind not read" in x for x in lines), lines)
 
+    @waits_for_windows("R284")
     def test_G1_7_look_names_what_already_lives_on_the_computer(self):
         host = linux_host(which=("gh", "sudo", "systemctl", "podman"),
                           runs={("podman", "ps"): (0, "my-db\n")})
@@ -1093,6 +1106,7 @@ class G1(unittest.TestCase):
         s = M.load_state(host)["looks"][REPO]["survey"]
         self.assertEqual((s["serves"], s["serves_what"]), (True, "port(s) open to the network: 8088"))
 
+    @waits_for_windows("R288")
     def test_G1_16_names_are_printed_only_of_what_the_person_chose(self):
         # The family's rule 18 (2026-11-23): what the person did not choose is counted; its names (which may be the
         # person's projects) are printed only on a flag of their own. The repository they named is theirs to see.
@@ -1113,6 +1127,7 @@ class G1(unittest.TestCase):
         self.assertIn("1 container(s) of yours running: client-acme-db (podman, yours)", said)
         self.assertIn("1 other runner service(s) of yours here: actions.runner.o-r.box-r.service", said)
 
+    @waits_for_windows("R284")
     def test_G1_12_other_peoples_things_are_counted_never_named(self):
         host = linux_host(which=("gh", "sudo", "systemctl", "docker"),
                           runs={("docker", "ps"): (0, "shop-db\nshop-web\n"),
@@ -1148,6 +1163,7 @@ class G1(unittest.TestCase):
                       "they may be another person's; this tool did not make them)", said)
         self.assertNotIn("kept for this tool's other runners", said)
 
+    @waits_for_windows("R288")
     def test_G1_33_look_counts_runner_services_that_are_not_loaded(self):
         # R260 (read in the code of 0.1.2, 2026-12-08): look counted runner services from systemd's list of LOADED
         # units only, and said nothing when that list was not read. A runner service that is disabled and does not
@@ -1219,6 +1235,7 @@ class G1(unittest.TestCase):
             self.assertIn("runner services here: not counted", said[0])
             self.assertIsNone(re.search(r"\b\d+ (other )?runner service", said[0]), said)
 
+    @waits_for_windows("R284")
     def test_G1_34_a_stop_says_what_this_run_wrote(self):
         # R274 (seen 2026-12-10 in our proof walk of main ddafada): each stop of look below said this tool made nothing
         # on this computer, or touched nothing. But look writes this tool's record as it ends, stopped too, wherever that
@@ -1398,6 +1415,7 @@ class G1(unittest.TestCase):
                         self.assertIn(f"but this tool's own record in {host.state_dir()}, which now keeps where gh "
                                       "saves its login", hit)
 
+    @waits_for_windows("R284")
     def test_G1_8_look_lists_each_jobs_needs_against_the_computer(self):
         wf = """name: ci
 on: [push]
@@ -1466,6 +1484,7 @@ jobs:
         self.assertEqual(M.disk_kind(h, "/home"), "spinning disk")
         self.assertEqual(M.disk_kind(linux_host(), "/home"), "SSD")
 
+    @waits_for_windows("R284")
     def test_G1_14_look_offers_only_what_this_setup_does(self):
         _, lines = look(StandIn(self.recent), linux_host())  # the recorded repository is an organisation's
         org = [x for x in lines if x.startswith("ok organisation:")]
@@ -1474,6 +1493,7 @@ jobs:
         self.assertIn("come in the next version", org[0])
         self.assertFalse([x for x in lines if "runner group limited" in x or "repositories you choose" in x], lines)
 
+    @waits_for_windows("R284")
     def test_G1_9_look_reads_the_current_cost_rule_with_its_date(self):
         host = linux_host()
         host.now = lambda: M.dt.datetime(2026, 11, 22, 18, 0, tzinfo=M.dt.timezone.utc)
@@ -1489,6 +1509,7 @@ jobs:
             self.assertIn("I could not read GitHub's page about charges today.", tells_of(lines))
             self.assertFalse(any("lists \"Self-hosted runners\"" in x for x in lines))
 
+    @waits_for_windows("R284")
     def test_G1_10_no_github_cli_or_login_is_the_first_need_you(self):
         gh = StandIn(self.recent)
         code, lines = look(gh, linux_host(which=("sudo",)))
@@ -1511,6 +1532,7 @@ jobs:
         self.assertIn("no SSH key and no other saved login on this computer is used or looked for", M.GH_ONLY)
         self.assertIn("This step is yours", M.GH_ONLY)
 
+    @waits_for_windows("R284")
     def test_G1_11_no_admin_rights_on_the_computer_stops_before_anything(self):
         gh = StandIn(self.recent)
         host = linux_host(runs={("sudo", "-n", "true"): (1, "a password is required")})
@@ -1765,6 +1787,7 @@ def run_doctor(host, sha, **kw):
 
 
 class G2(unittest.TestCase):
+    @waits_for_windows("R284")
     def test_G2_31_a_sudo_refusal_in_any_words_is_never_a_broken_promise(self):
         # R262 (seen 2026-12-08 on a stock Ubuntu 26.04.1 virtual machine): Ubuntu 26.04's default sudo (sudo-rs) refuses
         # `sudo -n` with no admin ticket in other words than the classic sudo. Both wordings read as not read; words of
@@ -1848,6 +1871,7 @@ class G2(unittest.TestCase):
                 self.assertFalse([x for x in lines if false in x], (false, lines))
             self.assertEqual(code, M.EXIT_OK, lines)
 
+    @waits_for_windows("R284")
     def test_G2_32_a_sudo_refusal_names_no_password_the_person_did_not_type(self):
         # R265 (seen 2026-12-10 on a stock Ubuntu 26.04.1 guest at f9bf268, doctor from an agent's shell with no tty):
         # the runner's version line sent the person back to "the terminal where you typed the password", when no
@@ -1901,6 +1925,7 @@ class G2(unittest.TestCase):
                     M._ASKED["admin"] = was
                 self.assertIn("run the same command again from the terminal " + typed, M.said(out))
 
+    @waits_for_windows("R284")
     def test_G6_12_the_runner_says_the_skill_was_removed_and_the_way_off(self):
         # The family's rule 8 (2026-11-23): a runner is what the person set up, so it goes on after
         # Claude Code's own plugin uninstall, and its own report says so, with the one command that takes it off.
@@ -1971,6 +1996,7 @@ class G2(unittest.TestCase):
         self.assertIn(way_off, line)
         self.assertNotIn("/plugins/cache/", line)
 
+    @waits_for_windows("R284")
     def test_G4_10_doctor_and_status_name_an_older_copy_running_the_watch(self):
         # Found 2026-11-23 (row R101): after the plugin updates, the watch runs the copy setup installed until setup
         # runs again; nothing said so.
@@ -2019,6 +2045,7 @@ class G2(unittest.TestCase):
                             for x in lines), lines)
         self.assertFalse(any("the watch runs this version" in x for x in lines))
 
+    @waits_for_windows("R284")
     def test_G7_6_version_0_1_says_and_holds_one_repository_per_computer(self):
         host, sha = setup_host()
         fresh_look(host)
@@ -2042,6 +2069,7 @@ class G2(unittest.TestCase):
         self.assertIn("This version serves one repository per computer.", skill)
         self.assertNotIn("next version", skill)
 
+    @waits_for_windows("R284")
     def test_G6_41_a_look_stamped_later_than_the_clock_is_said_so(self):
         # Row R213, seen 2026-11-26 in a stand-in trial: "the last look of ... is -4848 minutes old". A look stamped
         # later than this computer's clock (a clock moved back after it) is said as such, with both times, never as a
@@ -2142,6 +2170,7 @@ class G2(unittest.TestCase):
         self.assertIn("warn could not read: repository secrets beyond the 100 of 101 read (GitHub's answer 2 of that "
                       "list could not be read (HTTP 502: an answer from GitHub's own side, which often clears within minutes))", rep.lines)  # R231
 
+    @waits_for_windows("R284")
     def test_G1_24_a_stopped_look_keeps_the_last_good_survey(self):
         # Row R234 (seen 2026-12-01 in the record of a walk on a stock Ubuntu 24.04.5 virtual machine): status named the
         # system before a look stopped early, and said "not surveyed" after: the stopped look wrote an empty survey over
@@ -2193,6 +2222,7 @@ class G2(unittest.TestCase):
         self.assertEqual((e["survey"], e["survey_time"], e["surveyed"]), ({}, "", False))
         self.assertEqual(M.survey_words(M.load_state(host), REPO), "OS not surveyed (from this computer's own survey)")
 
+    @waits_for_windows("R284")
     def test_G2_1_setup_needs_a_fresh_clean_look(self):
         host, sha = setup_host()
         code, lines = run_setup(setup_gh(sha), host)
@@ -2227,6 +2257,7 @@ class G2(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP)
         self.assertIn("ended with a stop", lines[-1])
 
+    @waits_for_windows("R284")
     def test_G2_2_the_runner_user_has_no_admin_rights(self):
         host, sha = setup_host()
         fresh_look(host)
@@ -2274,6 +2305,7 @@ class G2(unittest.TestCase):
         self.assertEqual((code, admin_steps(host)), (M.EXIT_NEED, []))
         self.assertIn("chmod 750 /home/person", lines[-1])
 
+    @waits_for_windows("R284")
     def test_G2_3_the_runner_release_is_checked_before_use(self):
         rep = M.Report(Out())
         rel = M.runner_release(StandIn(load("setup-release.jsonl")), REPO, linux_host(), rep)
@@ -2304,6 +2336,7 @@ class G2(unittest.TestCase):
         self.assertEqual(run_setup(setup_gh(sha), host)[0], M.EXIT_OK)
         self.assertEqual(M.load_state(host)["runners"][REPO]["version"], "2.338.2")
 
+    @waits_for_windows("R284")
     def test_G2_4_each_runner_has_its_own_folders(self):
         host, sha = setup_host()
         fresh_look(host)
@@ -2324,6 +2357,7 @@ class G2(unittest.TestCase):
         self.assertIn("exists already", lines[-2])
         self.assertFalse(any("tar" in a for a in host.ran))
 
+    @waits_for_windows("R284")
     def test_G2_5_the_registration_token_goes_by_stdin_only(self):
         host, sha = setup_host()
         echo = host.runs[("sudo", "-n", "-u", "minions-runner", "--", *M.RUNNER_ENV, "bash", "-c", M.CONFIG_SCRIPT)]
@@ -2345,6 +2379,7 @@ class G2(unittest.TestCase):
             with open(os.path.join(host.state_dir(), name), errors="replace") as f:
                 self.assertNotIn(TOKEN, f.read(), name)
 
+    @waits_for_windows("R284")
     def test_G1_7_setup_asks_before_jobs_run_beside_something_live(self):
         # Seen on a stock VM (2026-11-23): look warned "setup will ask", and setup never asked (row R72).
         host, sha = setup_host()
@@ -2379,6 +2414,7 @@ class G2(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP, lines)
         self.assertIn(f"run `look {REPO}` first; then setup again", lines[-1])  # rule 7: the change, named
 
+    @waits_for_windows("R284")
     def test_G2_13_root_runs_only_what_root_wrote_and_checked(self):
         # R127 (rule 28, ROOT RUNS ONLY WHAT ROOT OWNS; CHECKED AND USED ARE THE SAME COPY): root never runs the
         # runner's own scripts (svc.sh); the unit is this tool's own writing; the dependency script runs from root's
@@ -2415,6 +2451,7 @@ class G2(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP, lines)
         self.assertFalse([a for a in host.ran if "installdependencies.sh" in " ".join(a) or a[5:6] == ("tar",)])
 
+    @waits_for_windows("R284")
     def test_G2_14_setup_takes_only_a_runner_user_it_made(self):
         # R129 (rule 28): a minions-runner this tool did not make (no record here says it made it), or one whose
         # answer could not be read, stops setup before any admin step; uninstall never removes a user it did not make.
@@ -2454,6 +2491,7 @@ class G2(unittest.TestCase):
         self.assertNotIn("userdel", world.order)
         self.assertFalse([a for a in host.ran if a[-1:] == ("minions-runner",) and a[2:3] in (("crontab",), ("loginctl",))])
 
+    @waits_for_windows("R284")
     def test_G2_17_root_follows_nothing_in_the_runner_users_home(self):
         # R128 (rule 28): every act on the runner user's home (unpack, read, write, chmod, kill, delete) runs as the
         # runner user; root's only steps there are on the home folder itself, an entry in root's /home.
@@ -2481,6 +2519,7 @@ class G2(unittest.TestCase):
         self.assertEqual((svc["KillMode"], svc["KillSignal"], svc["User"]), ("mixed", "SIGTERM", M.RUNNER_USER))
         self.assertEqual(text.count("KillMode="), 1)
 
+    @waits_for_windows("R284")
     def test_G2_20_setup_records_the_system_packages_the_dependency_script_added(self):
         # R139 (rule 8, A LEAVE LEAVES THE HOME AS IT FOUND IT; the owner's ruling 2026-11-24): the runner's own
         # dependency script may install system packages (on a stock Ubuntu 24.04.5: liblttng-ust1t64 and two it
@@ -2556,6 +2595,7 @@ class G2(unittest.TestCase):
             self.assertFalse([a for a in host.ran if {"apt", "apt-get", "dpkg", "rpm", "dnf", "yum", "zypper"} & set(a)])
             self.assertTrue(lines[-1].startswith("ok census: your record of what this tool did"), lines[-1])
 
+    @waits_for_windows("R284")
     def test_G2_25_a_version_the_dependency_step_changed_is_recorded(self):
         # R186 (seen on a stock Ubuntu 24.04 machine and an earlier fresh install of the same image): the
         # runner's dependency script installed a package that was already there, which moved it to the archive's
@@ -2646,6 +2686,7 @@ class G2(unittest.TestCase):
             self.assertFalse([a for a in host.ran if {"apt", "apt-get", "dpkg", "rpm", "dnf", "yum", "zypper"} & set(a)])
             self.assertTrue(lines[-1].startswith("ok census: your record of what this tool did"), lines[-1])
 
+    @waits_for_windows("R285")
     def test_G2_15_every_root_step_is_on_the_list(self):
         # R135 (rule 28): docs/root-steps.md lists every place the tool runs a command as root, each with its answers
         # (runs a job's file? a job's path? what it creates, with mode and owner). A root step not on the list, or a
@@ -2665,6 +2706,7 @@ class G2(unittest.TestCase):
         self.assertEqual(sorted(rows - code), [], "rows on docs/root-steps.md the tool no longer has")
         self.assertIn("nothing a job can write is ever run, sourced or followed by root", " ".join(doc.split()))
 
+    @waits_for_windows("R285")
     def test_G2_16_setup_under_umask_000_makes_nothing_another_account_can_write(self):
         # R134 (rule 28, NOTHING A SKILL MAKES IS WRITABLE BY ANOTHER ACCOUNT): a launcher may start the tool with
         # umask 000. main raises it to at least 022 before anything else; every root step that makes something names
@@ -2719,6 +2761,7 @@ class G2(unittest.TestCase):
             for p in [top] + [os.path.join(top, n) for n in names]:
                 self.assertFalse(os.stat(p).st_mode & 0o022, p)
 
+    @waits_for_windows("R284")
     def test_G2_12_admin_steps_stay_on_the_terminal_that_was_asked(self):
         # Asked once, in this terminal; every admin step after it is `sudo -n` (it never asks again by itself).
         host, sha = setup_host()
@@ -2761,6 +2804,7 @@ class G2(unittest.TestCase):
         self.assertEqual(host.validated, 1)
         self.assertIn(("sudo", "-n", "systemctl", "start", UNIT), [tuple(a[:5]) for a in host.ran])
 
+    @waits_for_windows("R284")
     def test_G2_6_a_runner_serves_only_chosen_private_repositories(self):
         host, sha = setup_host()
         fresh_look(host)
@@ -2772,6 +2816,7 @@ class G2(unittest.TestCase):
         self.assertFalse([c for c in gh.calls if c[1].startswith("orgs/")], "never an organisation runner")
         self.assertIn(REPO, M.load_state(host)["runners"])
 
+    @waits_for_windows("R284")
     def test_G2_7_runners_carry_only_our_labels(self):
         gbs = 1024 ** 3
         self.assertEqual(M.size_label({"cores": 2, "mem": 4 * gbs}), "minions-small")
@@ -2787,6 +2832,7 @@ class G2(unittest.TestCase):
         self.assertEqual(config[-1], "minions,minions-medium")
         self.assertIn("--no-default-labels", M.CONFIG_SCRIPT)
 
+    @waits_for_windows("R284")
     def test_G2_8_credential_files_are_the_runner_users_only(self):
         host, sha = setup_host()
         fresh_look(host)
@@ -2809,6 +2855,7 @@ class G2(unittest.TestCase):
         self.assertFalse(any("svc.sh" in " ".join(a) or UNIT in " ".join(a) for a in host.ran),
                          "no service before the files are closed")
 
+    @waits_for_windows("R284")
     def test_G2_9_the_runner_is_a_boot_service_started_after_its_limits(self):
         host, sha = setup_host()
         fresh_look(host)
@@ -2839,6 +2886,7 @@ class G2(unittest.TestCase):
         self.assertIn("Slice='system.slice'", lines[-2])
         self.assertNotIn("runners", M.load_state(host))
 
+    @waits_for_windows("R284")
     def test_G2_10_setup_ends_with_both_sides_read(self):
         host, sha = setup_host()
         fresh_look(host)
@@ -2861,6 +2909,7 @@ class G2(unittest.TestCase):
             self.assertIn(s, steps)
         self.assertNotIn("svc.sh", steps)
 
+    @waits_for_windows("R284")
     def test_G2_11_a_job_asking_only_for_self_hosted_never_lands_on_ours(self):
         for s in ({"cores": 1}, {"cores": 8, "mem": 16 * 1024 ** 3}, {"cores": 64, "mem": 256 * 1024 ** 3}):
             labels = M.runner_labels(s)
@@ -2874,6 +2923,7 @@ class G2(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP)
         self.assertIn("no job asking for self-hosted can land on it", lines[-1])
 
+    @waits_for_windows("R284")
     def test_G2_23_what_will_refuse_is_asked_before_the_first_write_and_a_later_stop_names_what_it_left(self):
         # Rule 11, row R155: read in the code and walked here (2026-11-24). Cut at the runner downloads list, at
         # the registration token, at config.sh, at systemd: each stop after the first write named nothing it left;
@@ -3142,6 +3192,7 @@ class G3(unittest.TestCase):
     FILES = {".github/workflows/ci.yml": CI_YML, ".github/workflows/mac.yml": MAC_YML,
              ".github/workflows/release.yml": RELEASE_YML, ".github/workflows/deploy.yml": DEPLOY_YML}
 
+    @waits_for_windows("R284")
     def test_G3_1_move_opens_a_pull_request_and_never_merges(self):
         host, gh = move_host(), MoveGH(self.FILES)
         code, lines = run_move(gh, host)
@@ -3186,6 +3237,7 @@ class G3(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP)
         self.assertIn("no look of", lines[-1])
 
+    @waits_for_windows("R284")
     def test_G1_15_look_and_move_judge_jobs_alike(self):
         files = dict(self.FILES)
         files[".github/workflows/theirs.yml"] = ("name: theirs\non: workflow_dispatch\njobs:\n  alone:\n"
@@ -3223,6 +3275,7 @@ class G3(unittest.TestCase):
         cannot = body.split("## Left as they are (they cannot run on this computer)")[1].split("##")[0]
         self.assertNotIn("not ours", cannot)
 
+    @waits_for_windows("R284")
     def test_G3_12_move_says_what_look_says_of_a_file_with_no_job(self):
         # Row R203 (the maintainer's sighting on a copy of the tool, 2026-11-25): a workflow file whose plain jobs:
         # key has no job under it. look said no job was read; move named it nowhere on the terminal. Now move says
@@ -3246,6 +3299,7 @@ class G3(unittest.TestCase):
                 M.check_workflows(MoveGH(files), REPO, {}, rep)
                 self.assertIn(f"warn {path}: no job read", folded(rep.lines))
 
+    @waits_for_windows("R284")
     def test_G3_2_jobs_that_cannot_move_are_left_and_named(self):
         host, gh = move_host(), MoveGH(self.FILES)
         code, lines = run_move(gh, host)
@@ -3326,6 +3380,7 @@ class G3(unittest.TestCase):
                 self.assertEqual(M.plan_job(".github/workflows/ci.yml", triggers, job, "Linux", "x86_64",
                                             M.runner_labels(survey_), set())[:2], ("left", words))
 
+    @waits_for_windows("R284")
     def test_G3_3_publishing_jobs_are_never_moved_silently(self):
         host, gh = move_host(), MoveGH(self.FILES)
         run_move(gh, host)
@@ -3348,6 +3403,7 @@ class G3(unittest.TestCase):
         (dep,) = [c for c in gh.blobs() if c.startswith("name: deploy")]
         self.assertEqual(dep.count("runs-on: [minions]"), 1)
 
+    @waits_for_windows("R284")
     def test_G8_23_the_move_pages_step_moves_that_one_job(self):
         # Row R193 (found by the maintainer on 2a4fcc7): the step the move page prints for a publishing job is taken
         # from the body the real move opened, split as a shell splits it, and run with exactly that word: that one
@@ -3385,6 +3441,7 @@ class G3(unittest.TestCase):
         self.assertIn("rename the file on GitHub to a name without it, then run", line)
         self.assertIn(f"`look {REPO}`", line)
 
+    @waits_for_windows("R284")
     def test_G8_24_a_step_never_carries_a_name_no_command_may_and_every_step_runs_as_printed(self):
         # Row R200 (the maintainer's ruling (A), 2026-11-25): a name holding a backtick or a dollar sign before a
         # parenthesis gets no step, in look's line and on the move page alike, and both say to rename the file; on the
@@ -3459,6 +3516,7 @@ class G3(unittest.TestCase):
             self.assertNotIn("$(", body)
             self.assertNotIn(name, body)
 
+    @waits_for_windows("R284")
     def test_G8_25_setup_says_the_command_below_only_where_it_hands_over_a_step(self):
         # Seen 2026-11-26 on a stock VM (row R217): setup, run from the agent's shell, printed the limits line with
         # "the command below" and a placeholder command before the need-you line and the step's own; the walk took the
@@ -3539,6 +3597,7 @@ class G3(unittest.TestCase):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
             self.assertRegex(f.read(), r"`setup [A-Z]+/[A-Z]+ --limits PROCESSORS,")
 
+    @waits_for_windows("R284")
     def test_G3_8_an_include_job_word_that_matches_no_job_stops_before_any_write(self):
         # Row R197 (read in the code by the maintainer, 2026-11-25): a word of --include-job that matched no job was
         # passed in silence, and move opened its pull request as if it had not been given. Now it stops before the
@@ -3596,6 +3655,7 @@ class G3(unittest.TestCase):
         self.assertFalse([x for x in lines if "--include-job" in x or "ci.yml:test" in x], lines)
         self.assertTrue(any(p.endswith("/pulls") for _, p, _ in gh.writes))
 
+    @waits_for_windows("R284")
     def test_G3_7_verify_counts_a_job_on_another_computer_of_ours(self):
         # Seen 2026-11-23 (run I, row R114): two computers of ours served one repository; the other one took the
         # moved job and verify said it did not move. A runner of ours elsewhere counts, and is named; one GitHub no
@@ -3639,6 +3699,7 @@ class G3(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP, lines)
         self.assertTrue([x for x in lines if x.startswith("stop ") and "did not move" in x], lines)
 
+    @waits_for_windows("R284")
     def test_G3_6_moved_is_said_only_after_a_real_job_ran(self):
         files = {".github/workflows/ci.yml": CI_YML, ".github/workflows/lint.yml":
                  "name: lint\non: [push, workflow_dispatch]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n"
@@ -3707,6 +3768,7 @@ class G3(unittest.TestCase):
                                     f"`move {REPO} --verify` again")
         self.assertFalse([x for x in lines if x.startswith("ok moved")])
 
+    @waits_for_windows("R284")
     def test_G3_6_b_verify_starts_no_run_and_waits_for_the_merges_own(self):
         # R224 (seen 2026-11-28 on a stock Ubuntu 24.04.5 virtual machine at the 0.1.1 release head): verify ran two
         # seconds after the merge, before GitHub listed the merge's run, and started the workflow by hand, so the
@@ -3835,6 +3897,7 @@ def run_drain(gh, host, **kw):
 
 
 class G4(unittest.TestCase):
+    @waits_for_windows("R284")
     def test_G4_1_one_job_at_a_time_per_runner(self):
         # The runner takes one job at a time; setup never registers it in a way that changes that, and a second
         # runner for the same repository is not made on top of the first (more runners come only with G12).
@@ -3852,6 +3915,7 @@ class G4(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP)
         self.assertFalse(any(M.CONFIG_SCRIPT in a for a in host2.ran))
 
+    @waits_for_windows("R284")
     def test_G4_3_the_disk_never_fills_from_jobs(self):
         # setup names both hooks in the runner's .env, root-owned and 755, read back.
         host, sha = setup_host()
@@ -4040,6 +4104,7 @@ class G4(unittest.TestCase):
                       skill)
         self.assertIn("one that puts off a requested sleep by the short delay the system allows", skill)
 
+    @waits_for_windows("R284")
     def test_G4_5_runner_self_update_stays_on_and_is_reported(self):
         self.assertNotIn("--disableupdate", M.CONFIG_SCRIPT)
         host, sha = setup_host()
@@ -4049,6 +4114,7 @@ class G4(unittest.TestCase):
         self.assertIn("ok runner version 2.338.2; GitHub's own self-update stays on", lines)
         self.assertEqual(M.load_state(host)["runners"][REPO]["version"], "2.338.2")
 
+    @waits_for_windows("R284")
     def test_G4_6_the_service_is_stopped_only_after_a_drain(self):
         stops = lambda h: [a for a in h.ran if "stop" in a and "systemctl" in a]
         # A job runs past the deadline: held, waiting with its deadline and the next command, exit 4, nothing stopped.
@@ -4119,6 +4185,7 @@ class G4(unittest.TestCase):
         self.assertIn("two copies never run", folded(rep.lines)[-1])
         self.assertFalse(any(a[:4] == ("sudo", "-n", "systemctl", "start") for a in host.ran))
 
+    @waits_for_windows("R284")
     def test_G4_2_the_runner_runs_low_and_capped(self):
         gb = 1024 ** 3
         # From the survey: half the processors (never less than one), memory max 60 %, no high mark and no swap for
@@ -4176,6 +4243,7 @@ class G4(unittest.TestCase):
         self.assertTrue(any("did not keep jobs out of swap" in x and "though setup read it kept" in x for x in lines),
                         lines)
 
+    @waits_for_windows("R284")
     def test_G11_1_a_laptop_is_named_and_its_limits_said_before_setup(self):
         page = load("look-recent-runs.jsonl")
         cases = (({"/sys/class/power_supply": ["BAT0"]}, {"/sys/class/power_supply/BAT0/type": "Battery\n"},
@@ -4199,6 +4267,7 @@ class G4(unittest.TestCase):
                                          "jobs on battery as well (with your repository's name (owner/name) in place of "
                                          "OWNER/REPO)")
 
+    @waits_for_windows("R284")
     def test_G11_2_on_battery_the_runners_are_held(self):
         def laptop(host, plugged):
             host.dirs["/sys/class/power_supply"] = ["AC", "BAT0"]
@@ -4244,6 +4313,7 @@ class G4(unittest.TestCase):
         host, clock = g5_host()
         self.assertEqual(M.power_source(host), "mains")
 
+    @waits_for_windows("R284")
     def test_G4_8_limits_have_floors_and_too_little_is_said_before_setup(self):
         gib = 1024 ** 3
         # Never less than one processor.
@@ -4435,6 +4505,7 @@ class G9Version(unittest.TestCase):
             self.assertEqual([c for c, where in M.PRINTED_COMMANDS.items() if not where], [],
                              "printed for the person and never run as printed")
 
+    @waits_for_windows("R284")
     def test_G9_9_the_evals_are_the_cold_start_cases_and_each_is_whole(self):
         # Rule 13 (row R103): the skill's evals, in the skill-creator layout, are the cold-start runs written as
         # cases: the sentence, what must be said, what must not happen.
@@ -4623,6 +4694,7 @@ class G9Version(unittest.TestCase):
 
 
 class G5(unittest.TestCase):
+    @waits_for_windows("R285")
     def test_G5_20_no_line_says_the_hook_holds_without_its_caveat(self):
         # R133: a job can blank the start hook in the runner's own .env (seen on a stock VM, 2026-11-24), so no line,
         # shown or written, says the hook refuses a job without saying "unless a job that already ran here switched
@@ -4642,6 +4714,7 @@ class G5(unittest.TestCase):
                           "nothing on this computer refuses a job, and a job already running finishes"):
                 self.assertIn(words, text, p)
 
+    @waits_for_windows("R285")
     def test_G5_30_each_of_the_six_texts_carries_the_hook_caveat(self):
         # R232: R133's caveat was missing where the words were others than "hook here refuses". Each text is named
         # whole, as the tool's source gives it with its parts joined; a wider finder sees that no other text says it.
@@ -4705,6 +4778,7 @@ class G5(unittest.TestCase):
         for why, words in needs_none.items():  # an entry that names nothing any more is taken off
             self.assertIn(" ".join(words.split()), " ".join(flat.split()), why)
 
+    @waits_for_windows("R284")
     def test_G5_17_status_says_when_github_last_handed_this_runner_a_job(self):
         # Seen once, on one new private repository (2026-11-23, row R105): a 10-minute schedule did not fire once in
         # an hour, with the runner connected and waiting. A job GitHub never hands over is GitHub's side.
@@ -4727,6 +4801,7 @@ class G5(unittest.TestCase):
                             for x in lines))
         self.assertFalse(any("has not handed" in x for x in lines))
 
+    @waits_for_windows("R284")
     def test_G5_1_status_reads_both_sides_and_the_queue(self):
         host, clock = g5_host()
         gh = StatusGH(queued=[{"id": 1, "name": "check", "status": "queued", "labels": ["minions"],
@@ -4746,6 +4821,7 @@ class G5(unittest.TestCase):
         gh = StatusGH()
         self.assertIn(f"ok queue for {REPO}: no run, not begun or under way, has a job waiting for our runner", run_cmd(M.status, REPO, host=host, gh=gh)[1])  # R237: runs under way are read
 
+    @waits_for_windows("R284")
     def test_G5_1_status_never_says_idle_from_a_job_process_read_that_could_not_answer(self):
         # Row R170 (AN ERROR IS NEVER AN ABSENCE), read in the code 2026-11-24: status took a pgrep that could not answer (an exit other
         # than 0 or 1) as no job process. Now this computer's side is said as not read, with what pgrep answered.
@@ -4764,6 +4840,7 @@ class G5(unittest.TestCase):
         line = next(x for x in run_cmd(M.status, REPO, host=host, gh=StatusGH())[1] if " minions-box-1 for " in x)
         self.assertIn(f"for {REPO}: idle.", line)
 
+    @waits_for_windows("R284")
     def test_G5_2_idle_only_when_both_sides_agree(self):
         cases = [(False, False, "idle"), (True, False, "the two sides disagree"),
                  (False, True, "the two sides disagree"), (True, True, "busy")]
@@ -4789,6 +4866,7 @@ class G5(unittest.TestCase):
         self.assertIn("GitHub says offline, busy", line)
         self.assertIn("a job process runs (4321)", line)
 
+    @waits_for_windows("R284")
     def test_G5_1_status_never_begins_with_ok_while_a_job_waits_on_a_runner_that_cannot_take_it(self):
         # P2, 2026-11-23: the runner offline, a job waiting, and status began `ok minions-stock-vm ...: not ready`.
         job = {"id": 1, "name": "check", "status": "queued", "labels": ["minions"],
@@ -4816,6 +4894,7 @@ class G5(unittest.TestCase):
         lines = run_cmd(M.status, REPO, host=host, gh=StatusGH(queued=[job]))[1]
         self.assertTrue(lines[0].startswith("ok "), lines)
 
+    @waits_for_windows("R284")
     def test_G5_3_the_watch_runs_and_its_silence_is_noticed(self):
         # The units: a system timer every 5 minutes; its service runs as the person, the tool's root-owned copy.
         svc, tmr = M.watch_units("person", M.WATCH_EVERY_S)
@@ -4857,6 +4936,7 @@ class G5(unittest.TestCase):
         lines = run_cmd(M.status, REPO, host=host, gh=StatusGH())[1]
         self.assertTrue(lines[0].startswith("stop the watch is not running"), lines)
 
+    @waits_for_windows("R284")
     def test_G5_22_status_reads_the_watch_timer_not_only_its_heartbeat(self):
         # Row R152 (A SETTING SAYS WHAT WAS ASKED FOR, NOT WHAT IS THERE), read in the code 2026-11-24: the
         # watch line came from the heartbeat alone, so a timer stopped or disabled was said ok for up to three
@@ -4890,6 +4970,7 @@ class G5(unittest.TestCase):
             self.assertIn(tuple(M.systemctl("is-active", "minions-watch.timer")), host.ran)
             self.assertIn(tuple(M.systemctl("is-enabled", "minions-watch.timer")), host.ran)
 
+    @waits_for_windows("R284")
     def test_G5_23_lifts_by_itself_is_said_only_with_the_timer_enabled(self):
         # Row R153 (A SETTING SAYS WHAT WAS ASKED FOR, NOT WHAT IS THERE), read in the code 2026-11-24: `drain --restart` and status's held-for-a-restart line said
         # "the hold lifts by itself once this computer has restarted" without reading whether the watch's timer starts
@@ -4924,6 +5005,7 @@ class G5(unittest.TestCase):
                 self.assertNotIn("lifts by itself", line)
                 self.assertNotIn("lifts by itself", lines[-1])
 
+    @waits_for_windows("R284")
     def test_G5_4_a_repository_no_longer_private_gets_no_job_here_and_our_runner_leaves_it(self):
         # Plan 2.0: the watch has no admin rights (G9.7). A job still runs: it finishes (GitHub refuses to remove a
         # busy runner, 422, seen); the record says `public` at once (the hook refuses every later job, G5.15), our
@@ -5026,6 +5108,7 @@ class G5(unittest.TestCase):
         self.assertNotIn("public_stop", M.load_state(host3)["runners"][REPO])
         self.assertTrue(host3.files[M.seen_path(FOLDER)].strip().isdigit())  # resume read it private: a fresh time
 
+    @waits_for_windows("R284")
     def test_G5_4_what_github_took_is_read_back_never_assumed(self):
         # Seen: GitHub answered the label change with an error (HTTP 502) and had taken it. The hold reads back.
         class ErrorButTaken(StatusGH):
@@ -5060,6 +5143,7 @@ class G5(unittest.TestCase):
         self.assertIn("(GitHub not read now (HTTP 0: no answer from GitHub): from the watch's pass)",
                       run_cmd(M.status, REPO, host=host, gh=Unread(private=False))[1][0])
 
+    @waits_for_windows("R284")
     def test_G5_6_drain_ends_with_online_and_idle_read(self):
         host, clock = g5_host()
         code, lines = run_cmd(M.drain, REPO, host=host, gh=StatusGH())
@@ -5077,6 +5161,7 @@ class G5(unittest.TestCase):
         self.assertEqual(code, M.EXIT_WAIT)
         self.assertIn("GitHub says busy, a job process runs here (4321)", lines[-1])
 
+    @waits_for_windows("R284")
     def test_G5_11_drain_before_a_planned_restart_lifts_after_the_boot(self):
         other = "example-org/other-repo"
         host, clock = g5_host(repos=(REPO, other))
@@ -5102,6 +5187,7 @@ class G5(unittest.TestCase):
         self.assertFalse(any("safe to restart" in x for x in lines))
         self.assertIn("Next: `drain --restart` again", lines[-1])
 
+    @waits_for_windows("R284")
     def test_G5_24_a_restart_hold_ends_when_the_person_resumes_or_drains_by_name(self):
         # R154 (found 2026-11-24 reading rule 24's lines): `drain --restart`, then resume without restarting, left the
         # restart hold kept; status still said "held for a restart ... lifts by itself", and a later `drain REPO`
@@ -5177,6 +5263,7 @@ class G5(unittest.TestCase):
         self.assertEqual(run_uninstall(gh, host)[0], M.EXIT_OK)
         self.assertNotIn("restart_hold", M.load_state(host))
 
+    @waits_for_windows("R284")
     def test_G4_3_below_the_floor_the_watch_holds_and_lifts_by_itself(self):
         # P4 (seen 2026-11-23: 4 GB free and the watch said only "online, not busy"): held before the disk fills.
         host, clock = g5_host()
@@ -5210,6 +5297,7 @@ class G5(unittest.TestCase):
         self.assertEqual(len(gh.puts), n)
         self.assertFalse([a for a in host.ran if a[:1] == ("sudo",)], "the watch asks for no admin rights")
 
+    @waits_for_windows("R284")
     def test_G5_10_a_change_in_the_cost_rule_is_told(self):
         host, clock = g5_host()
         refuse_sudo(host)
@@ -5245,6 +5333,7 @@ class G5(unittest.TestCase):
         with open(os.path.join(host.state_dir(), "journal.log")) as f:
             self.assertIn("cost rule GitHub's page could not be read", f.read())
 
+    @waits_for_windows("R284")
     def test_G5_12_a_runner_github_removed_is_named_and_registered_again(self):
         host, clock = g5_host()
         refuse_sudo(host)  # G9.7: the watch is a system timer run as the person, with no sudo ticket
@@ -5284,6 +5373,7 @@ class G5(unittest.TestCase):
         self.assertNotIn("gone_on_github", M.load_state(host2)["runners"][REPO])
         self.assertTrue(lines[-1].startswith("ok both sides"), lines)
 
+    @waits_for_windows("R284")
     def test_G5_13_a_job_waiting_behind_our_hold_is_warned(self):
         job = {"id": 1, "name": "check", "status": "queued", "labels": ["minions"], "created_at": "2026-11-22T22:13:00Z"}
         host, clock = g5_host()
@@ -5326,6 +5416,7 @@ class G5(unittest.TestCase):
 
     CUT_STEPS = [{"name": "Set up job", "conclusion": "success"}, {"name": "Run tests", "conclusion": "cancelled"}]
 
+    @waits_for_windows("R284")
     def test_G5_7_a_job_cut_by_a_restart_is_named_and_offered_again(self):
         t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
         start = f"start {t0} 555 1 0 check\n"
@@ -5389,6 +5480,7 @@ class G5(unittest.TestCase):
         self.assertEqual((code, gh.reruns), (M.EXIT_STOP, [9001]))
         self.assertIn("stop job 1234 is not one this computer cut or its limit stopped: nothing was run again", lines)
 
+    @waits_for_windows("R284")
     def test_G6_36_status_rerun_while_another_holds_the_record_asks_github_nothing_and_names_the_holder(self):
         # R208: status, while another of this tool's processes holds the
         # record, reads it and saves nothing (condition d); with --rerun it still asked GitHub to run the job again,
@@ -5430,6 +5522,7 @@ class G5(unittest.TestCase):
         self.assertEqual(gh.reruns, [9001])
         self.assertIn(9001, M.load_state(host)["reruns"], "the once is kept")
 
+    @waits_for_windows("R284")
     def test_G11_4_after_a_wake_or_network_change_the_runner_is_seen_back(self):
         # The watch writes down since when GitHub has shown our runner offline while its service runs here with no
         # job process; it restarts nothing (no admin rights). Past two intervals, status names it first, with the
@@ -5486,6 +5579,7 @@ class G5(unittest.TestCase):
             run_cmd(M.watch, host=host, gh=StatusGH(status="offline"))
             self.assertNotIn("offline_since", M.load_state(host)["runners"][REPO], kw)
 
+    @waits_for_windows("R284")
     def test_G11_5_a_job_cut_by_sleep_is_named_and_offered_again(self):
         # After a wake: a job the sleep cut is named as cut by the sleep (both sides agree), offered once, and run
         # again once on the person's word (as G5.7).
@@ -5507,6 +5601,7 @@ class G5(unittest.TestCase):
         host, gh, _ = self._named(rec, {"conclusion": "success", "steps": []}, slept)
         self.assertFalse([x for x in run_cmd(M.status, REPO, host=host, gh=gh)[1] if x.startswith("warn job")])
 
+    @waits_for_windows("R284")
     def test_G5_18_a_stopped_job_is_named_by_its_workflow_file(self):
         # Seen 2026-11-23 (run K, row R118): status named a job killed at the cap only as 'j' and its run; the agent
         # could not say which of the person's workflows it was, since several name their job `j`.
@@ -5532,6 +5627,7 @@ class G5(unittest.TestCase):
         named = [x for x in lines if x.startswith("warn job 'check'")]
         self.assertTrue(named and "which workflow it came from could not be read" in named[0], lines)
 
+    @waits_for_windows("R284")
     def test_G5_14_a_job_killed_by_our_limit_is_named_as_such(self):
         t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
         failed = {"conclusion": "failure", "steps": [{"name": "Build", "conclusion": "failure"}]}
@@ -6112,6 +6208,7 @@ def run_uninstall(gh, host, repo=REPO, **kw):
 
 
 class G6(unittest.TestCase):
+    @waits_for_windows("R284")
     def test_G6_33_the_census_names_ghs_plain_text_login(self):
         # Row R166, seen 2026-11-24 on a stock Ubuntu 24.04 virtual machine (steered): after the step R160 prints, gh
         # kept the login in hosts.yml as plain text, and uninstall --all said nothing of it, though it outlives the
@@ -6150,6 +6247,7 @@ class G6(unittest.TestCase):
         self.assertTrue(said[0].startswith(f"warn census: gh's file {path}: not read ('[Errno 13] Permission denied"), said)
         self.assertIn("so whether it holds a login for github.com as plain text is not known", said[0])
 
+    @waits_for_windows("R284")
     def test_G6_17_the_last_uninstall_leaves_nothing_of_the_runner_user_alive_or_scheduled(self):
         # R130 (rule 28, the one-after-another hole): when the last runner goes, its user goes in this order: the
         # service stopped; no process of that user, read back; its crontab and at jobs off; linger off; its files in
@@ -6191,6 +6289,7 @@ class G6(unittest.TestCase):
         self.assertTrue(world.user)
         self.assertIn("/tmp/kept-by-a-job", " ".join(lines))
 
+    @waits_for_windows("R284")
     def test_G6_17_with_the_user_there_its_crontab_and_at_jobs_go_before_userdel_or_the_leave_stops(self):
         # Change 4, 2026-11-24: this tool's own uninstall is never the road that leaves a
         # crontab or an at job for the next user of that name (userdel leaves both, seen on run61). With the user
@@ -6243,6 +6342,7 @@ class G6(unittest.TestCase):
         self.assertTrue(lines[-1].endswith(M.SHOWN_CHANGED), lines[-1])
         self.assertNotIn("userdel", world.order)
 
+    @waits_for_windows("R284")
     def test_G2_14_setup_with_the_user_gone_reads_what_it_left_scheduled_before_useradd(self):
         # Change 4 (seen on a stock Ubuntu 24.04.5, vm/run61): userdel, with or without -r, leaves the user's crontab
         # (cron runs it by the NAME) and its at jobs (at runs them as the NUMBER, which useradd gives again): a new user
@@ -6356,6 +6456,7 @@ class G6(unittest.TestCase):
             self.assertIsNone(M.runner_release(StandIn(changed), REPO, mac, rep), bad)
             self.assertIn("not in the shape this tool knows", folded(rep.lines)[-1], bad)
 
+    @waits_for_windows("R284")
     def test_G6_30_uninstall_with_the_user_gone_names_what_it_left_scheduled(self):
         # Change 4: uninstall with the user absent runs nothing as it and deletes none of its schedules; it names them
         # as what stayed, with the rehearsed steps, in its warning and in the census; the leave finishes.
@@ -6376,6 +6477,7 @@ class G6(unittest.TestCase):
             self.assertIn("`sudo atrm 4`", x)
         self.assertEqual((len(census), len(warned)), (1, 1), lines)
 
+    @waits_for_windows("R284")
     def test_G6_17_a_stop_at_the_last_runner_names_a_step_that_finishes(self):
         # R130 (the owner's item 7, 2026-11-25; the lane's own finding): the stops of the last uninstall of one
         # repository said "run the same command again", and the same command found no runner of that repository and
@@ -6414,6 +6516,7 @@ class G6(unittest.TestCase):
             self.assertNotIn(home, world.paths, (name, lines))
             self.assertIn(f"ok the user {M.RUNNER_USER} and its home are deleted, read back", lines)
 
+    @waits_for_windows("R284")
     def test_G6_18_a_unit_that_failed_is_not_left_loaded_after_uninstall(self):
         # R132: a failed oneshot unit stays loaded as "failed" after its file is deleted, until reset-failed (seen on
         # a stock Ubuntu 24.04 virtual machine, 2026-11-24): uninstall resets the units it deleted after the reload.
@@ -6426,6 +6529,7 @@ class G6(unittest.TestCase):
             self.assertTrue(reset, units)
             self.assertTrue(any(a[1] == "daemon-reload" for a in ran[:reset[0]]), units)
 
+    @waits_for_windows("R284")
     def test_G6_19_a_foreign_file_does_not_stop_a_leave(self):
         # The fake's deletes answer as the real commands did on a stock Ubuntu 24.04 (coreutils 9.4, findutils 4.9.0,
         # sudo 1.9.15p5; 2026-11-25, the harness's own scratch folders): rmdir refuses a file, rm -f refuses a folder,
@@ -6526,6 +6630,7 @@ class G6(unittest.TestCase):
         fresh_look(host)
         self.assertEqual(run_setup(setup_gh(sha), host)[0], M.EXIT_STOP)
 
+    @waits_for_windows("R284")
     def test_G6_22_the_way_back_in_is_walked(self):
         # R149 (rule 8, THE WAY BACK IN IS WALKED TOO): for each form of leaving, setup again meets what that leave
         # kept, decides by what is there now, ends on its own check of both sides with exit 0, and a watch pass after
@@ -6557,6 +6662,7 @@ class G6(unittest.TestCase):
             self.assertIn(REPO, M.load_state(h)["runners"])
             self.assertEqual(M.watch(host=h, gh=StatusGH(), out=Out()), M.EXIT_OK, form)
 
+    @waits_for_windows("R284")
     def test_G6_40_a_cut_after_the_journal_is_kept_does_not_add_it_twice(self):
         # Row R212, seen 2026-11-26 in a stand-in trial: a cut after the journal was added to the person's record
         # and before journal.log was deleted made the next uninstall --all add it again (59 lines for 34).
@@ -6595,6 +6701,7 @@ class G6(unittest.TestCase):
         self.assertEqual(M.journal_kept_already(host2, "q 9\n"), 0)
         self.assertEqual(M.journal_kept_already(linux_host(), "q 9\n"), 0, "no journal in the record yet")
 
+    @waits_for_windows("R284")
     def test_G6_10_uninstall_keeps_the_persons_record_in_one_folder_they_own(self):
         # Rule 8 and INV6 (plan 3.0, row R99): the record of what the tool did is the person's. It is moved into one
         # plain-text folder they own, named last by the census, and deleted only on a flag typed at a terminal.
@@ -6652,6 +6759,7 @@ class G6(unittest.TestCase):
             self.assertEqual(host.record_count() != (0, 0), kept, typed)
             self.assertIn("census:", o.getvalue().splitlines()[-1])
 
+    @waits_for_windows("R284")
     def test_G6_11_the_tools_own_copy_alone_runs_uninstall_all_to_the_end(self):
         # Rule 8 (2026-11-23): a person may leave by Claude Code's own plugin uninstall, which leaves our runner
         # and watch running by design. The one command that takes them off runs from the copy setup installed,
@@ -6686,6 +6794,7 @@ class G6(unittest.TestCase):
             self.assertIn("plugin uninstall", readme)
             self.assertIn(f"python3 -I {M.TOOL_COPY} uninstall --all", readme)
 
+    @waits_for_windows("R284")
     def test_G6_1_uninstall_takes_a_runner_away_on_both_sides(self):
         gh, world, host = remove_setup(busy=(True, True, True, False))
         code, lines = run_uninstall(gh, host, wait_s=600, poll_s=10)
@@ -6716,6 +6825,7 @@ class G6(unittest.TestCase):
         self.assertIsNotNone(gh.runner)
         self.assertIn(FOLDER, world.paths)
 
+    @waits_for_windows("R284")
     def test_G6_1_an_error_answer_from_github_is_never_taken_for_gone(self):
         # Seen: GitHub answered errors (HTTP 502) while it still listed our runner, and an uninstall that took an
         # error for "not listed" deleted everything here and left the runner on GitHub. From any read on, errors:
@@ -6751,6 +6861,7 @@ class G6(unittest.TestCase):
         self.assertFalse(any("no longer lists" in x for x in lines), lines)
         self.assertIn("GitHub could not be read for example-org/example-repo's runners now (HTTP 502)", lines[0])
 
+    @waits_for_windows("R284")
     def test_G6_6_uninstall_runs_as_the_runner_and_github_goes_first(self):
         gh, world, host = remove_setup()
         self.assertEqual(run_uninstall(gh, host, everything=True)[0], M.EXIT_NEED)  # the put-back PR is the person's
@@ -6790,6 +6901,7 @@ class G6(unittest.TestCase):
         self.assertFalse(any(x.startswith(("rm ", "empty ", "rmdir ")) and not x.endswith((".service", ".d"))
                              for x in world.order), world.order)
 
+    @waits_for_windows("R284")
     def test_G6_5_uninstall_stops_the_slice_before_deleting_it(self):
         gh, world, host = remove_setup()
         code, lines = run_uninstall(gh, host, everything=True)
@@ -6813,6 +6925,7 @@ class G6(unittest.TestCase):
         self.assertIn(f"{M.SLICE} was told to stop and reads {M.SLICE}: running (active): its file was not deleted", lines[-1])
         self.assertIn(SLICE_FILE, world.paths)
 
+    @waits_for_windows("R284")
     def test_G6_27_every_unit_is_read_stopped_before_anything_is_removed(self):
         # R167 (family rule 30, Linux, 2026-11-24): a skill's uninstall said "off" and ended 0 while systemd
         # still held its service; ours read a systemctl that answered nothing (no manager reached, a timeout) as
@@ -6892,6 +7005,7 @@ class G6(unittest.TestCase):
         self.assertIn(f"whether {M.SLICE} is gone could not be read", lines[-1])
         self.assertNotIn("still loaded or active", lines[-1])
 
+    @waits_for_windows("R284")
     def test_G6_27_a_pgrep_that_cannot_answer_is_never_no_process(self):
         # R167 (rule 6, each read failed in turn): pgrep's exit 0 is the list, 1 is none, anything else could not be
         # read (a user that does not exist answers 2 with one line, seen; a timeout is the host's 127). No stop,
@@ -6929,6 +7043,7 @@ class G6(unittest.TestCase):
         self.assertIn(FOLDER, world.paths)
         self.assertFalse(any(m == "DELETE" for m, p in gh.calls), gh.calls)
 
+    @waits_for_windows("R284")
     def test_G6_27_an_absent_user_has_no_process_and_the_uninstall_finishes(self):
         # R167 (2026-11-24): pgrep answers exit 2 for a user that does not exist (seen). With a
         # runner in the record and the runner user absent (a setup cut before the user was made; a user removed by
@@ -6953,6 +7068,7 @@ class G6(unittest.TestCase):
         self.assertEqual(M.pids_list_or_none(host), [])
         self.assertFalse([a for a in host.ran if a[:1] == ("pgrep",)], "R172: no pgrep for a user read absent")
 
+    @waits_for_windows("R284")
     def test_G6_30_a_user_removed_outside_the_tool_leaves_its_home_named_and_the_leave_finishes(self):
         # R167, R173 (2026-11-24; seen on a stock Ubuntu 24.04): the runner user removed by
         # hand, its home kept. Every read in that home was made AS that user, who was gone, so it was "could not be
@@ -7006,6 +7122,7 @@ class G6(unittest.TestCase):
         self.assertIn(f"a disk is mounted inside it ({home}/mnt)", x)
         self.assertLess(x.index("unmount it first"), x.index("`sudo rm -rf"))
 
+    @waits_for_windows("R284")
     def test_G6_19_a_foreign_thing_in_a_public_place_does_not_stop_a_leave(self):
         # R136 (the owner's ruling 2026-11-25, item 2): /tmp, /var/tmp and /dev/shm are a place a job can write. A
         # foreign thing a job's own folder there holds, or a file of the runner user's in a folder of someone else's,
@@ -7186,6 +7303,7 @@ class G6(unittest.TestCase):
                        ("x find: ‘/tmp/a’: No such file or directory\n", 0)):
             self.assertEqual(M.gone_only(err, tops), n, err)
 
+    @waits_for_windows("R284")
     def test_G6_19_a_name_read_from_the_state_or_journal_is_checked_before_a_delete(self):
         # R136 (the owner's ruling 2026-11-25, item 4): a runner folder's name read from the state or from a journal
         # line is deleted in only after it is checked: absolute, no ".." part, directly under the runners' own folder,
@@ -7312,6 +7430,7 @@ class G6(unittest.TestCase):
             self.assertNotIn(top, world.paths, what)
             self.assertFalse([p_ for p_ in world.paths if p_.startswith(top + "/")], what)
 
+    @waits_for_windows("R284")
     def test_G6_19_every_folder_the_leave_empties_keeps_what_is_not_ours(self):
         # R136 (the owner's word 2026-11-25): the test walks EVERY folder the uninstall deletes or empties, from the
         # code's own list (leave_folders). In each, alone: (A) a folder only this tool writes: a foreign plain file, a
@@ -7334,6 +7453,7 @@ class G6(unittest.TestCase):
                 self.leave_world(rules, top, kind, name, plant, named)
         self.assertEqual(n, 5 * 3 + 3 * 7)  # every folder, every world
 
+    @waits_for_windows("R284")
     def test_G6_30_a_home_left_by_this_tools_own_userdel_is_said_from_the_record(self):
         # Change 2 (2026-11-24), as R136 reworded it (2026-11-25): the runner user's home holds a file of root's. The
         # runner user deletes only what it made there; userdel runs WITHOUT -r; the home stays, named with what it holds
@@ -7389,6 +7509,7 @@ class G6(unittest.TestCase):
         self.assertNotIn(home, world.paths)
         self.assertIn(f"ok the user {M.RUNNER_USER} and its home are not on this computer, read back", lines)
 
+    @waits_for_windows("R284")
     def test_G6_19_a_read_only_tree_the_runner_user_made_goes_before_its_user(self):
         # R136 (the owner's fault 1, 2026-11-25; GNU find 4.9.0 tried by the owner on a tree of the shape Go gives its
         # module cache): the runner user's own folders with no write right for it. Its delete leaves them ("cannot
@@ -7463,6 +7584,7 @@ class G6(unittest.TestCase):
             self.assertNotIn(held, world.paths, name)
             self.assertNotIn(home, world.paths, name)
 
+    @waits_for_windows("R284")
     def test_G6_19_a_later_run_says_what_stayed_as_the_first_run_did(self):
         # R136 (the owner's fault 2, 2026-11-25, run on this stand-in at bb1218b): uninstall --all deletes the state, so
         # a second run said a home that holds root's file was "yours" with a root rm -rf of it, and a records folder of
@@ -7527,6 +7649,7 @@ class G6(unittest.TestCase):
                             self.assertNotIn("`", x, (what, x))
                             self.assertNotIn("yours", x, (what, x))
 
+    @waits_for_windows("R284")
     def test_G6_47_a_later_uninstall_says_only_what_that_run_did(self):
         # Row R236 (seen 2026-12-01 in the record of a walk on a stock Ubuntu 24.04.5 virtual machine, three later runs):
         # an uninstall --all after one that had finished said the slice was stopped before its file was deleted and
@@ -7555,6 +7678,7 @@ class G6(unittest.TestCase):
         for words in did:
             self.assertNotIn(words, said, "a later leave did none of it")
 
+    @waits_for_windows("R284")
     def test_G6_45_what_uninstall_and_setup_say_stayed_is_true_of_this_computer_at_that_run(self):
         # Row R222 (seen 2026-11-27 on a stock Ubuntu 24.04.5 virtual machine at the tag v0.1.0): a leave that left the
         # runner user's home and a job's folder in /tmp (each holding a file of root's), then root's hand took both
@@ -7684,6 +7808,7 @@ class G6(unittest.TestCase):
             self.assertEqual(M.stayed_on_record(host)[0], {home: (stamp, ["left.txt (a file of root)"])}, n)
         self.assertIn(f"{home}/left.txt", world.paths)
 
+    @waits_for_windows("R284")
     def test_G6_19_a_name_with_a_line_feed_is_one_name(self):
         # R136 (the owner's item 4, 2026-11-25, read in code): a name a job or another user chose, read from find by
         # lines, was two items when it held a line feed; in a public place the second could be any text, reaching the
@@ -7721,6 +7846,7 @@ class G6(unittest.TestCase):
         for x in body:
             self.assertFalse(set(x) & {"\t", "`"} or "$(" in x, x)
 
+    @waits_for_windows("R284")
     def test_G6_19_a_cut_at_the_hand_to_root_is_finished_by_the_next_run(self):
         # R136 (the owner's item 5, 2026-11-25): the hand to root ran only in the run that deleted the user, with the
         # number read before, and its find's code was not read; a run cut between userdel and the hand left things
@@ -7749,6 +7875,7 @@ class G6(unittest.TestCase):
             self.assertEqual(sorted(p_ for p_ in world.paths if world.owner_of(p_) == R), [], name)
             self.assertTrue({p_ for p_, w in plant.items() if w == "root"} <= world.paths, name)
 
+    @waits_for_windows("R284")
     def test_G2_14_setup_with_a_kept_home_and_no_record_says_only_what_it_read(self):
         # Change 2 (case c): setup with the home there, the user not, and no record of this tool: the stop says what
         # was read and that the record does not say this tool made such a user; the rm line is offered only as "if
@@ -7770,6 +7897,7 @@ class G6(unittest.TestCase):
         self.assertIn("If it is something else of yours, move it away first; then run the same command again", x)
         self.assertLess(x.index("If you know"), x.index("If it is something else"))
 
+    @waits_for_windows("R284")
     def test_G2_14_setup_refuses_a_home_left_by_a_user_removed_outside_the_tool(self):
         # R173 (2026-11-24; R130): with the runner user absent and its home there, setup went on
         # to useradd, which keeps a folder that is there, so a new user of that name took over what a job had left
@@ -7790,6 +7918,7 @@ class G6(unittest.TestCase):
         del host.dirs[home]  # the step taken as printed
         self.assertEqual(run_setup(setup_gh(sha), host)[0], M.EXIT_OK)
 
+    @waits_for_windows("R284")
     def test_G6_30_doctor_with_the_runner_user_gone_tries_nothing_as_it_and_names_why(self):
         # R178 (AN ERROR IS NEVER AN ABSENCE): doctor read the user with `id -nG` and took any exit but 0 as "not there"; with the user
         # gone, its read of the credential files as that user got sudo's refusal and said they "are not 600 and its
@@ -7814,6 +7943,7 @@ class G6(unittest.TestCase):
                             and "getent: enumeration not supported" in x for x in lines), lines)
         self.assertFalse([x for x in lines if f"the user {M.RUNNER_USER} is not there" in x], lines)
 
+    @waits_for_windows("R284")
     def test_G6_30_setup_with_the_runner_user_and_its_home_gone_starts_fresh(self):
         # R178: setup again for a runner of this tool, with the runner user removed outside the tool and its home
         # with it, went on as if the runner were there: re-registered in place as the user that is gone (sudo's
@@ -7880,6 +8010,7 @@ class G6(unittest.TestCase):
             self.assertNotEqual(end(run(w)[1]), e1, f"the step taken as printed ended in the same stop: {e1}")
         return code1, e1
 
+    @waits_for_windows("R284")
     def test_G7_19_every_stop_of_uninstall_taken_as_printed_twice_does_not_come_back(self):
         # R174 (family rule 7, THE SAME STOP MUST NOT COME BACK): each stop and "run it again" line, taken as printed
         # twice with nothing changed between, ends differently or names what must change first.
@@ -7994,6 +8125,7 @@ class G6(unittest.TestCase):
         self.assertIn("spent until 23:23Z", folded(rep.lines)[-1])
         self.assertNotIn("check the name", folded(rep.lines)[-1])
 
+    @waits_for_windows("R284")
     def test_G7_20_the_stops_and_the_branch_line_name_githubs_answer_by_what_it_was(self):
         # R230: four stops gave a cause they had not read, and "the branch was deleted again" was not read back.
         # Each is asked itself, with every kind of answer; a cause is said only where it is what GitHub answered.
@@ -8165,6 +8297,7 @@ class G6(unittest.TestCase):
         visit(ast.parse(src), None)
         return out
 
+    @waits_for_windows("R284")
     def test_G7_21_every_stop_that_names_githubs_answer_reads_the_limit_first(self):
         # R231: every place that shows an answer's number names it through the one reading (answer_kind): stops by
         # github_next (or refused_words / pushed_words on it), warnings and lines by answer_named. The places are
@@ -8351,6 +8484,7 @@ class G6(unittest.TestCase):
                     self.assertIn(f"could not list the workflows (HTTP {s}: ", " ".join(folded(rep.lines)))
                     self.assertIn(short, " ".join(folded(rep.lines)))
 
+    @waits_for_windows("R288")
     def test_G7_25_after_a_time_limit_no_stop_says_running_it_again_changes_nothing(self):
         # R264, read in the code at 897e835: a call of the tool's Host that runs out of its time limit comes back
         # could not be read, and the stops after it ended in settle_first's "Running it again changes nothing",
@@ -8388,6 +8522,7 @@ class G6(unittest.TestCase):
             ran_out.clear()
         self.assertEqual(M.settle_first(), old)  # nothing late again: the true case keeps its words
 
+    @waits_for_windows("R286")
     def test_G7_24_a_program_that_did_not_answer_in_time_is_said_so(self):
         # R261, seen 2026-12-08 on a stock Ubuntu 24.04 guest at v0.1.2: a look held still past the tool's time limit
         # was told gh "could not be found or run with this PATH"; one answer was kept for not found, could not start
@@ -8506,6 +8641,7 @@ class G6(unittest.TestCase):
                 self.assertIn("Your way out: make gh reachable",
                               M.blind_words("o/r", {"passes": 1, "since": "now", "why": g.why}, 300))
 
+    @waits_for_windows("R284")
     def test_G7_26_a_late_program_is_never_read_as_its_answer(self):
         # R266 (read in the code at c1c779f, 2026-12-10; the maintainer's split under "an error is never an absence"): a
         # program that does not answer in time comes back from Host as exit 127 with Python's own timed-out words,
@@ -8679,6 +8815,7 @@ class G6(unittest.TestCase):
             run_cmd(M.watch, host=host, gh=StatusGH(status="offline"))
             self.assertEqual(M.load_state(host)["runners"][REPO].get("offline_since"), "2026-11-22T23:00:00Z")
 
+    @waits_for_windows("R288")
     def test_G7_29_a_401_in_the_path_of_gh_is_never_read_as_a_refused_login(self):
         # R276 (seen 2026-12-11 in this repository's CI, not on a person's computer: main's run 48736526619, job
         # test (3.13)): G7.24's stand-in gh sat in a temporary folder whose random name held "401", and the watch's
@@ -8738,6 +8875,7 @@ class G6(unittest.TestCase):
                 self.assertIn("Your way out: in your own terminal, STEP", line)
                 self.assertTrue(M.login_refused(why))
 
+    @waits_for_windows("R284")
     def test_G7_19_every_stop_of_setups_first_steps_taken_as_printed_twice_does_not_come_back(self):
         # R174: the same for setup's first steps: the look, the runner user, its home, the Enter and the admin password.
         home = f"/home/{M.RUNNER_USER}"
@@ -8778,6 +8916,7 @@ class G6(unittest.TestCase):
                 code, e = self.twice(make, fix, run)
                 self.assertIsNotNone(e, f"{name}: the world was meant to stop")
 
+    @waits_for_windows("R284")
     def test_G6_27_the_slice_is_never_stopped_while_a_unit_in_it_runs(self):
         # R167 (2026-11-24; rule 30): a stop of the slice ends every unit in it, a running job
         # too, a runner unit whose record was lost included. Its own units are read first (systemd's SliceOf, and,
@@ -8819,6 +8958,7 @@ class G6(unittest.TestCase):
             self.assertNotIn(f"stop {M.SLICE}", world.order)
             self.assertIn(SLICE_FILE, world.paths)
 
+    @waits_for_windows("R284")
     def test_G6_27_one_call_one_unit_and_each_unit_file_removed_by_hand(self):
         # R167 (rule 30, ONE CALL, ONE UNIT; 2026-11-24): every systemctl call that acts on units names one
         # unit; a stop is its own call by name, never only the --now of a disable (seen, systemd 255: `disable --now A
@@ -8845,6 +8985,7 @@ class G6(unittest.TestCase):
         reads = [a for a in host.ran if "is-enabled" in a]
         self.assertEqual([units(a) for a in reads], [["sleep.target"], ["suspend.target"]])
 
+    @waits_for_windows("R284")
     def test_G6_27_no_process_read_is_made_without_the_runners_own_folder(self):
         # R167 (2026-11-24): with a record that lost its folder (none of the tool's roads writes
         # one so; a hand edit could), pgrep's pattern would have been "/bin/Runner.": every runner of the runner
@@ -8863,6 +9004,7 @@ class G6(unittest.TestCase):
             with self.assertRaises(M.PidsUnread):
                 M.runner_pids(host, folder)
 
+    @waits_for_windows("R284")
     def test_G6_27_the_copy_uninstall_runs_from_goes_last(self):
         # R167 (2026-11-24): the skill tells the person to run `uninstall --all` from the copy
         # setup installed. That copy was deleted before the runner user, whose stops say "run the same command
@@ -8885,6 +9027,7 @@ class G6(unittest.TestCase):
         finally:
             M.tool_path = real
 
+    @waits_for_windows("R284")
     def test_G6_28_a_refusal_on_standard_error_is_shown_in_its_own_words(self):
         # R168 (2026-11-24, words lost): where a line the person reads carries a program's answer, a
         # refusal on standard error (standard output empty) is shown in its own words, never "not read" alone. One
@@ -8919,6 +9062,7 @@ class G6(unittest.TestCase):
         self.assertEqual(M.answer_or_words(M.Out("", "x: WORDS\n")), "not read: x: WORDS")
         self.assertEqual(M.answer_or_words(M.Out("inactive\n", "")), "inactive")
 
+    @waits_for_windows("R284")
     def test_G6_27_a_copy_left_by_a_first_uninstall_all_is_finished_by_the_next_run(self):
         # R167 (2026-11-24): a first `uninstall --all` removed the state and then could
         # not delete the tool's copy (rm refused), or could not read whether it is gone; the second run, with no state
@@ -9023,6 +9167,7 @@ class G6(unittest.TestCase):
         with mock.patch.object(M.platform, "system", lambda: "Darwin"):
             self.assertEqual(M.c_language(shell), shell)
 
+    @waits_for_windows("R284")
     def test_G6_29_nothing_the_tool_starts_for_a_job_or_the_person_carries_the_c_language(self):
         # R172 (rule 30, WHAT IT NEVER TOUCHES): the runner's configuration and its service start from an environment
         # built by name (env -i, with the locale every job gets, LANG=C.UTF-8, R143); no unit, drop-in, .env or
@@ -9074,6 +9219,7 @@ class G6(unittest.TestCase):
         self.assertEqual(sorted(matched - listed - own), [], "matched in the code, not on docs/phrases.md")
         self.assertEqual(sorted(listed - matched), [], "on docs/phrases.md, no longer matched in the code")
 
+    @waits_for_windows("R284")
     def test_G6_28_a_warning_on_standard_error_is_never_part_of_an_answer(self):
         # R168 (2026-11-24; family rule 30's last paragraph, "a warning is not part of the answer"): every
         # run through Host joined standard output and standard error, so a warning (seen: sudo's "unable to resolve
@@ -9120,6 +9266,7 @@ class G6(unittest.TestCase):
         self.assertEqual(M.mask(M.Out("a s3cr3t", "b s3cr3t"), "s3cr3t").err, "b ***")
 
     @unittest.skipIf(os.environ.get("MINIONS_TEST_STREAMS") == "1", "this is the run it starts")
+    @waits_for_windows("R284")
     def test_G6_28_the_whole_suite_with_a_warning_at_every_command(self):
         # R168: every test of this file run again with every answer on its own stream and a warning line on standard
         # error at every command: each world the suite has, the same end.
@@ -9165,6 +9312,7 @@ class G6(unittest.TestCase):
             self.assertEqual(M.stop_runner(host, UNIT, FOLDER, rep, drained=True), ok, ans)
             self.assertIn(words, folded(rep.lines)[-1])
 
+    @waits_for_windows("R284")
     def test_G6_27_a_watch_unit_not_read_gone_ends_the_run_and_its_stop_is_sent_every_run(self):
         # R167 (rule 30): a watch unit read still there after its removal: that run removes nothing more (the slice,
         # the tool's own folders and copy, the records and the runner user stay); and the stop to the watch's units is
@@ -9187,6 +9335,7 @@ class G6(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP, lines)
         self.assertGreaterEqual(world.order[n:].count(f"stop {W_SVC}"), 2, world.order[n:])  # watch_off and the removal
 
+    @waits_for_windows("R284")
     def test_G6_27_a_warning_of_sudo_is_never_taken_for_the_answer(self):
         # R167 (2026-11-24): sudo on a computer whose name does not resolve writes "sudo: unable to
         # resolve host NAME: ..." and runs the command, its exit passed on (seen: sudo 1.9.15p5, Ubuntu 24.04). Taken
@@ -9204,6 +9353,7 @@ class G6(unittest.TestCase):
         self.assertFalse(said[""][3])
         self.assertEqual(said[WARN], said[""])
 
+    @waits_for_windows("R284")
     def test_G6_27_an_answer_that_is_not_the_list_is_never_none(self):
         # R167 (rule 6, the uninstall road's other reads, each failed in turn): root's test -e says "not there" only
         # with exit 1 and nothing written (sudo's own refusal is exit 1 with its words); atq's list only with exit 0;
@@ -9246,6 +9396,7 @@ class G6(unittest.TestCase):
         self.assertTrue([x for x in rep.lines if "census: systemd's units of ours: not read (systemctl answered code 1"
                          in x], rep.lines)
 
+    @waits_for_windows("R284")
     def test_G6_2_uninstall_all_leaves_nothing_and_offers_the_workflows_back(self):
         gh, world, host = remove_setup()
         state = host.state_dir()
@@ -9272,6 +9423,7 @@ class G6(unittest.TestCase):
         self.assertTrue(any("was not recorded" in x and "put it back by hand" in x for x in lines), lines)
         self.assertEqual(gh.blobs(), [])
 
+    @waits_for_windows("R284")
     def test_G6_13_the_census_names_the_folder_the_skill_was_downloaded_into(self):
         # Seen 2026-11-23 (run J, row R117): the census said nothing of the clone, and the agent filled the silence
         # by offering to delete it. After `uninstall --all` the census names it: there and whose, gone, or not known.
@@ -9313,6 +9465,7 @@ class G6(unittest.TestCase):
             self.assertTrue(lines[-1].startswith("ok census: your record"), lines[-2:])  # the record stays last
             self.assertNotIn("rm ", line)  # no delete command is printed for it
 
+    @waits_for_windows("R284")
     def test_G6_26_nothing_setup_writes_names_a_plugin_cache_version_folder(self):
         # R161 (family rule 29 (a), 2026-11-24: AN ANSWER TO (a) IS THE TEST'S OUTCOME, NEVER A READING). The skill
         # copied into a made-up plugins/cache/<catalog>/<plugin>/<version>/ folder, setup run from there; every
@@ -9343,6 +9496,7 @@ class G6(unittest.TestCase):
         self.assertEqual(M.load_state(host)["skill_from"],
                          {"plugin": "repo-minions@the-catalog", "list": os.path.join(base, "plugins", "installed_plugins.json")})
 
+    @waits_for_windows("R284")
     def test_G6_3_uninstall_ends_with_a_census(self):
         gh, world, host = remove_setup()
         code, lines = run_uninstall(gh, host)
@@ -9374,6 +9528,7 @@ class G6(unittest.TestCase):
         self.assertIn(f"warn census: runners on GitHub for {REPO}: someone-elses-runner (not ours)", out.getvalue())
         self.assertIn("warn census: the runner user: minions-runner", out.getvalue())
 
+    @waits_for_windows("R284")
     def test_G6_4_uninstall_again_finishes_an_interrupted_removal(self):
         # Cut right after the GitHub side was removed, at the first delete.
         gh, world, host = remove_setup(interrupt_on=lambda a: a[:6] == ["sudo", "-n", "-u", "minions-runner", "--", "find"]
@@ -9396,6 +9551,7 @@ class G6(unittest.TestCase):
         self.assertIn(code, (M.EXIT_OK, M.EXIT_NEED), lines)
 
 
+    @waits_for_windows("R284")
     def test_G5_19_a_watch_pass_in_the_same_second_as_the_last_is_still_seen(self):
         # Seen in CI (2026-11-23): the watch's time is to the second, and a setup whose first pass fell in the same
         # second as the pass before read as "the watch's first pass wrote nothing". On a real computer the timer's
@@ -9420,6 +9576,7 @@ class G6(unittest.TestCase):
         self.assertEqual(after["time"], first["time"])
         self.assertEqual(after["pass"], first["pass"] + 1)
 
+    @waits_for_windows("R284")
     def test_G2_12_a_setup_cut_part_way_is_found_again(self):
         # Seen on a stock VM (2026-11-23): sudo's permission ran out during the runner's configuration; setup again
         # stopped on the half-made folder and sent to uninstall, which said there was nothing to uninstall.
@@ -9487,6 +9644,7 @@ class G6(unittest.TestCase):
 
 
 class G8(unittest.TestCase):
+    @waits_for_windows("R285")
     def test_G8_15_below_its_python_floor_the_tool_stops_before_any_step(self):
         # Seen on a stock Ubuntu 20.04 VM (2026-11-23, Python 3.8): setup made the runner, then failed on a 3.9+
         # operator. Now every command stops first, nothing run, and the file still reads in 3.8's grammar.
@@ -9505,6 +9663,7 @@ class G8(unittest.TestCase):
         self.assertEqual(host.ran, [])
         self.assertNotIn(" | {", src.replace(" ", " "))  # no dict union operator (3.9+) in the tool
 
+    @waits_for_windows("R284")
     def test_G4_7_doctor_never_passes_one_copy_from_a_read_that_could_not_answer(self):
         # Row R171 (AN ERROR IS NEVER AN ABSENCE), read in the code 2026-11-24: doctor took a pgrep that could not answer as no copy of
         # the runner running, so its one-copy check passed unread. Now it is named not read, with what pgrep
@@ -9522,6 +9681,7 @@ class G8(unittest.TestCase):
         code, lines = run_doctor(host, sha)
         self.assertTrue(lines[-1].startswith("stop 1 promise(s) not kept here:"), lines[-1])
 
+    @waits_for_windows("R284")
     def test_G8_4_doctor_checks_install_and_finishes_half_done_steps(self):
         # Every promise of G2 and G4 read back as kept, one line each, and nothing changed.
         host, sha = doctor_world()
@@ -9571,6 +9731,7 @@ class G8(unittest.TestCase):
         self.assertEqual((code, lines), (M.EXIT_OK, [f"ok no runner of ours serves {REPO} on this computer: nothing "
                                                      "to check"]))
 
+    @waits_for_windows("R288")
     def test_G8_3_commands_and_line_kinds_are_exactly_these(self):
         # The commands built so far are the plan's own, in its order (a subsequence of it); more come with genes.
         plan = ("look", "setup", "move", "lint", "status", "watch", "hold", "resume", "drain", "doctor", "restore",
@@ -9631,6 +9792,7 @@ class G8(unittest.TestCase):
         with open(os.path.join(host.state_dir(), "journal.log"), encoding="utf-8") as f:
             self.assertIn("interrupted by you, during: register o/r as box-1", f.read().splitlines()[-1])
 
+    @waits_for_windows("R284")
     def test_G1_25_jobs_that_could_not_be_read_are_not_no_jobs(self):
         # R235: a run's jobs are read in three answers. Not read is never told as none: not a broken workflow file,
         # not the account's setting or billing, not "no finished run", not "not in run N".
@@ -9713,6 +9875,7 @@ class G8(unittest.TestCase):
                 self.assertFalse([w for w in told if w in said], said)
                 self.assertFalse([x for x in lines if x.startswith("ok moved")], said)
 
+    @waits_for_windows("R284")
     def test_G1_25_jobs_read_in_part_are_not_the_whole_run(self):
         # R235: GitHub gives 30 jobs of a run in one answer. A job that is not among those read is never "not in run
         # N"; more counted than given and none given is never "no jobs". R237 reads every page; here GitHub's second
@@ -9757,6 +9920,7 @@ class G8(unittest.TestCase):
                 self.assertIn(want, said)
                 self.assertNotIn(never, said)
 
+    @waits_for_windows("R284")
     def test_G1_25_status_says_no_job_waits_only_of_what_it_read(self):
         # R235: the list of waiting runs, or the jobs of one, not read or read in part, is never "no job waiting". R237
         # reads on; here GitHub's next answer is not given (404), so each is still read in part, and said so.
@@ -9803,6 +9967,7 @@ class G8(unittest.TestCase):
         said = lines_of(jobs, (200, {"jobs": none, "total_count": 1}), none)
         self.assertEqual(said, [f"ok queue for {REPO}: no run, not begun or under way, has a job waiting for our runner"])  # R237: runs under way are read too
 
+    @waits_for_windows("R288")
     def test_G8_28_an_interrupted_command_names_only_its_own_step(self):
         # R233: the journal's last line can be the watch's (a pass every five minutes). Seen on a stock VM,
         # 2026-12-01: an uninstall stopped at its first question said "interrupted by you during: watch ...".
@@ -9952,8 +10117,14 @@ class G8(unittest.TestCase):
                     out.append(f"windows-promise: lacks {line!r}")
             if not re.search(r"^    continue-on-error: true\s*$", inv, re.M):
                 out.append("windows-inventory: its red would make the run red")
-            if 'name: "windows: inventory, Linux-only tests red until 0.2.0"' not in inv:
+            if f'name: "windows: inventory, what waits for {M.WINDOWS_PLANNED} skipped by name"' not in inv:
                 out.append("windows-inventory: its name does not say what it is")
+            for line in ('[ "$code" = 0 ] || [ "$t" = tests/test_strand.py ] || {',  # R289: its green means something
+                         "grep -qE '^Ran [0-9]+ tests? in ' \"$log\" && grep -qE '^OK( \\(.*\\))?$' \"$log\" || {",
+                         "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)",
+                         '"gate: FAILED: "*) [ "$unasked" = 3 ] || {', "exit $red\n"):
+                if line not in inv:
+                    out.append(f"windows-inventory: lacks {line!r}")
             return out
 
         real = _read(os.path.join(ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8")
@@ -9977,8 +10148,12 @@ class G8(unittest.TestCase):
                 ("ok not read", 'ok$" "$log" || { echo "::error::$name has', 'ok$" "$log"; true || { echo "::error::$name has',
                  "lacks 'grep -qE \"^$name"),
                 ("inventory turns red", "    continue-on-error: true\n", "", "would make the run red"),
-                ("inventory unnamed", '    name: "windows: inventory, Linux-only tests red until 0.2.0"\n', "",
-                 "does not say what it is"),
+                ("inventory unnamed", f'    name: "windows: inventory, what waits for {M.WINDOWS_PLANNED} skipped by name"\n',
+                 "", "does not say what it is"),
+                ("a red file unread", '[ "$code" = 0 ] || [ "$t" = tests/test_strand.py ] || {', "true || {",
+                 "windows-inventory: lacks"),
+                ("any red gate taken", '"gate: FAILED: "*) [ "$unasked" = 3 ] || {', '"gate: FAILED: "*) true || {',
+                 "windows-inventory: lacks"),
                 ("a third Windows job", "\n  windows-inventory:\n", "\n  windows:\n    runs-on: windows-2025\n"
                  "\n  windows-inventory:\n", "the jobs on Windows are")):
             with self.subTest(plant=name):
@@ -9986,6 +10161,7 @@ class G8(unittest.TestCase):
                 got = faults(real.replace(old, new))
                 self.assertTrue(any(want in g for g in got), (name, got))
 
+    @waits_for_windows("R284")
     def test_G8_5_no_system_call_waits_on_a_pager(self):
         host, sha = setup_host()
         fresh_look(host)
@@ -10040,6 +10216,7 @@ def hook_run(folder, seen_value, wait_s=0, event=None):
 class P1a(unittest.TestCase):
     """What the two cold starts (P1a, 2026-11-22) found: each fix and its test."""
 
+    @waits_for_windows("R284")
     def test_G4_9_the_delay_said_is_the_one_this_computer_gives(self):
         # R48: the words name logind's own delay, read without admin rights, never a fixed number.
         def move_words(host):  # G7.14: look reads the delay; move says it, from look's record of this computer
@@ -10061,6 +10238,7 @@ class P1a(unittest.TestCase):
         self.assertIn("warn the delay a sleep gets while a job runs: not read",
                       look(StandIn(load("look-recent-runs.jsonl")), linux_host())[1])
 
+    @waits_for_windows("R284")
     def test_G7_10_look_prints_what_to_tell_the_person_before_setup(self):
         code, lines = look(StandIn(load("look-recent-runs.jsonl")), linux_host())
         tells = tells_of(lines)
@@ -10089,6 +10267,7 @@ class P1a(unittest.TestCase):
         self.assertTrue(all(TELL.match(x) for x in lines[first:-1]), lines[first:])
         self.assertTrue(lines[first - 1].startswith("----- ") and lines[-1].startswith("----- end"), lines)  # G7.16
 
+    @waits_for_windows("R284")
     def test_G7_13_the_block_points_to_githubs_page_for_cost_and_claims_none(self):
         # Seen 2026-11-23 (row R109): a cold start relayed the block's cost sentence as "lists self-hosted runners as
         # free", dropping its date, the storage clause and the source. The block now says whose it is to say and
@@ -10103,6 +10282,7 @@ class P1a(unittest.TestCase):
             self.assertNotIn(never, said)
         self.assertEqual(len([x for x in lines if x.startswith("ok GitHub's billing page, read ")]), 1, lines)
 
+    @waits_for_windows("R284")
     def test_G7_15_setup_and_uninstall_show_the_persons_lines_and_wait_for_a_key(self):
         # Rule 7 (2026-11-23, row R112): in run I the smallest model reworded a five-, a three- and a one-line block,
         # so the lines a person must hear before an act are shown by the command the person runs, in their own
@@ -10273,6 +10453,7 @@ class P1a(unittest.TestCase):
         self.assertIn(f"ok {name}\n".encode("utf-8").replace(b"\n", os.linesep.encode()), p.stdout)
         self.assertTrue(p.stdout.endswith(f"main returned {M.EXIT_STOP}{os.linesep}".encode()), p.stdout)
 
+    @waits_for_windows("R284")
     def test_G7_22_a_byte_that_is_not_utf8_before_enter_still_lets_setup_go_on(self):
         # Row R242: Enter was read strictly as UTF-8, and a decode error was taken for "no Enter was read": a person
         # whose terminal sent one byte that is not UTF-8 before Enter (a key in another code page, a paste) pressed
@@ -10321,6 +10502,7 @@ class P1a(unittest.TestCase):
             with mock.patch.object(M.sys, "stdin", gone):
                 self.assertFalse(M.Host().read_enter())
 
+    @waits_for_windows("R284")
     def test_G8_20_a_printed_command_line_quotes_every_path_a_folder_with_a_space(self):
         # R175 (2026-11-24): every path in a printed command line is quoted for the shell, so
         # a copy of the tool in a folder with a space in its name is one argument when the line is pasted as printed.
@@ -10353,6 +10535,7 @@ class P1a(unittest.TestCase):
             self.assertEqual(shlex.split(as_said(M.copy_gone_step({})).strip("`")), ["python3", "-I", spaced, "uninstall",
                                                                            "--all"])
 
+    @waits_for_windows("R288")
     def test_G8_23_a_printed_step_never_holds_a_name_in_angle_brackets(self):
         # R193 (family rule 7, the maintainer's ruling 2026-11-25): a printed step is taken as printed. Where the tool
         # knows the repository, the step carries it as one shell word; where it does not, the step holds the plain
@@ -10436,6 +10619,7 @@ class P1a(unittest.TestCase):
         self.assertIn("look OWNER/REPO", said)
         self.assertIn("your repository's name (owner/name) in place of OWNER/REPO", said)
 
+    @waits_for_windows("R284")
     def test_G7_15_each_line_on_the_persons_screen_is_one_sentence_and_the_count_is_bound(self):
         # The owner's word (2026-11-23): twelve lines is a lot to read, so each is one plain sentence, and the count
         # grows only with a row: eleven, twelve on a laptop.
@@ -10449,6 +10633,7 @@ class P1a(unittest.TestCase):
             for x in lines:
                 self.assertIsNone(re.search(r"[.!?] +[A-Z`(]", x), f"more than one sentence: {x}")
 
+    @waits_for_windows("R284")
     def test_G7_17_the_move_pull_request_opens_with_moves_lines(self):
         # The owner's ruling (2026-11-23, row R116): the page the person reads when they decide carries move's own
         # lines, word for word from one source, above anything else.
@@ -10460,6 +10645,7 @@ class P1a(unittest.TestCase):
         self.assertTrue(body.startswith("## Before you merge\n\n" + "".join(f"- {x}\n" for x in said)), body)
         self.assertLess(body.index(said[-1]), body.index("This pull request changes only"))
 
+    @waits_for_windows("R284")
     def test_G7_16_a_relayed_block_has_a_head_and_a_foot_line(self):
         # The owner's ruling (2026-11-23, row R113): the instruction travels in the tool's own output, at the head
         # and the foot of each block an agent relays, not only in the skill file.
@@ -10483,6 +10669,7 @@ class P1a(unittest.TestCase):
         self.assertTrue(lines[first - 1].startswith("----- the "), lines[first - 1])
         self.assertTrue(lines[-1].startswith("----- end of the lines for the person"), lines[-1])
 
+    @waits_for_windows("R284")
     def test_G7_14_each_line_for_the_person_is_said_at_the_stop_where_it_matters(self):
         # The owner's ruling (2026-11-23, rule 7, row R111): nine lines before setup were pasted whole in one small-model
         # run of three; what matters only once jobs move is move's own block, the last thing before the merge it asks
@@ -10509,6 +10696,7 @@ class P1a(unittest.TestCase):
         self.assertTrue(lines[-1].startswith("----- end of the lines for the person"), lines)
         self.assertNotIn("than that", M.MEMORY_TRADE_OFF)  # it stands alone now, away from the limits line
 
+    @waits_for_windows("R284")
     def test_G7_12_the_tell_block_carries_only_what_the_person_must_hear_within_a_bound(self):
         # Seen 2026-11-23 (row R104): the smallest model kept all nine lines in meaning but reworded seven and lost
         # three clauses, each only good to know. What is only good to know lives in the README; the block is bound.
@@ -10524,6 +10712,7 @@ class P1a(unittest.TestCase):
             for never in ("next version", "(seen)", "GitHub's own computers come with"):
                 self.assertNotIn(never, said)
 
+    @waits_for_windows("R284")
     def test_G7_11_setup_limits_changes_an_installed_runner_in_place(self):
         # Seen on a stock VM (2026-11-23): the kill line named `setup --limits` the one way to change the limit, and
         # on a runner set up here it stopped with "exists already", nothing changed.
@@ -10578,6 +10767,7 @@ class P1a(unittest.TestCase):
         self.assertIn("ok the runner had no service here", out.getvalue())
         self.assertFalse([a for a in host.ran if a[:1] == ("systemctl",) or "systemctl" in a])
 
+    @waits_for_windows("R284")
     def test_G6_8_uninstall_all_ends_our_leftover_sleep_holds_and_names_anything_else(self):
         # Seen on a stock VM (2026-11-23): a job's sleep hold outlived a service stopped mid-job; `uninstall --all`
         # then stopped on "processes of minions-runner still run" with no way out, though the processes were ours.
@@ -10620,6 +10810,7 @@ class P1a(unittest.TestCase):
         self.assertIn("run the same command again", stop)
         self.assertTrue(world.user)
 
+    @waits_for_windows("R284")
     def test_G6_7_uninstall_says_the_put_back_checks_before_its_pull_request(self):
         gh, world, host = remove_setup()
         code, lines = run_uninstall(gh, host, repo=None, everything=True)
@@ -10629,6 +10820,7 @@ class P1a(unittest.TestCase):
         self.assertLess(tell, ask)
         self.assertIn("runs there once for it, before you merge", lines[tell])
 
+    @waits_for_windows("R284")
     def test_G5_16_a_job_held_at_our_memory_limit_is_named(self):
         # R87 (seen on a stock machine): with the default marks a job that outgrows the limit is not killed; the
         # kernel holds it at the high mark and it barely moves. The watch finds it so pass by pass, from the slice's
@@ -10679,6 +10871,7 @@ class P1a(unittest.TestCase):
         run_cmd(M.watch, host=host, gh=StatusGH())
         self.assertNotIn("memory_held", M.load_state(host)["runners"][REPO])
 
+    @waits_for_windows("R284")
     def test_G5_15_a_blind_watch_says_so_and_holds_after_three_passes(self):
         host, clock = g5_host()
         seen = M.seen_path(FOLDER)
@@ -10723,6 +10916,7 @@ class P1a(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP)
         self.assertIn("could not write", lines[-1])
 
+    @waits_for_windows("R288")
     def test_G5_15_the_job_hook_refuses_a_job_without_a_fresh_private_read(self):
         with tempfile.TemporaryDirectory(dir=TMP) as d:
             folder = os.path.realpath(d)
@@ -10766,6 +10960,7 @@ class P1a(unittest.TestCase):
         for check in ("event=\"$(python3", "refused-public", "refused-stale"):
             self.assertLess(script.index(check), script.index("setsid"), check)
 
+    @waits_for_windows("R284")
     def test_G5_15_status_names_a_refused_job_as_refused(self):
         t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
         failed = {"conclusion": "failure", "steps": [{"name": "Set up job", "conclusion": "failure"}]}
@@ -10786,6 +10981,7 @@ class P1a(unittest.TestCase):
         host, gh, _ = G5._named(self, f"start {t0} 555 1 0 check\nend {t0 + 60} 555 1 0 check\n", failed, notes=note)
         self.assertFalse(any(x.startswith("warn job") for x in run_cmd(M.status, REPO, host=host, gh=gh)[1]))
 
+    @waits_for_windows("R284")
     def test_G5_15_setup_reads_back_one_real_watch_pass(self):
         host, sha = setup_host()
         fresh_look(host)
@@ -10807,6 +11003,7 @@ class P1a(unittest.TestCase):
         self.assertTrue(lines[-2].startswith("stop the watch's first pass could not read whether the repository is "
                                              "private: the GitHub CLI (gh) could not be found"), lines[-1])
 
+    @waits_for_windows("R288")
     def test_G8_9_every_program_a_service_runs_by_name_is_listed_and_resolved(self):
         import ast
         with open(M.__file__, encoding="utf-8") as f:
@@ -10918,6 +11115,7 @@ class G9(unittest.TestCase):
         self.assertEqual(set(tok), {"token", "expires_at"})
         self.assertEqual(tok["token"], "RECORDED-TOKEN-REMOVED")
 
+    @waits_for_windows("R284")
     def test_G9_7_a_stand_in_grants_nothing_a_real_machine_refuses(self):
         # The watch's passes, on a stand-in that refuses `sudo -n` as a system timer does: private, blind, public,
         # and kept public. None asks for admin rights, and each still does its work (the record, the labels).
@@ -10933,6 +11131,7 @@ class G9(unittest.TestCase):
 
 
 class G8Limit(unittest.TestCase):
+    @waits_for_windows("R284")
     def test_G8_14_a_spent_api_limit_is_named_and_never_polled_into(self):
         # Seen 2026-11-23: the fleet's login spent its 5000 calls; every call then was refused with HTTP 403 until
         # GitHub's reset, and the watch's words said to check the network.
@@ -11010,6 +11209,7 @@ class G8Limit(unittest.TestCase):
 
 
 class INV(unittest.TestCase):
+    @waits_for_windows("R284")
     def test_INV1_never_a_runner_on_a_public_repository(self):
         # Every door, for every visibility that is not private.
         for vis in ("public", "internal"):
@@ -11048,6 +11248,7 @@ class INV(unittest.TestCase):
         self.assertIn("was not private", lines[-1])
 
 
+    @waits_for_windows("R284")
     def test_INV8_an_interrupted_step_is_finished_or_undone(self):
         # A setup cut part-way is undone by doctor, read back; it says how to set up again.
         host, sha = setup_host()
@@ -11089,6 +11290,7 @@ class INV(unittest.TestCase):
         self.assertIn(f"ok uninstalled: {REPO} has no runner on this computer now", lines)
         self.assertNotIn(REPO, M.load_state(host).get("runners") or {})
 
+    @waits_for_windows("R284")
     def test_INV4_never_kill_a_running_job(self):
         # Every command that could stop the runner, run while a job runs: it holds and waits, and neither stops the
         # runner's service nor sends any process a signal. (0.1.0 has no `uninstall --now`: no exception exists.)
@@ -11123,6 +11325,7 @@ class INV(unittest.TestCase):
 
 
 class G8Waits(unittest.TestCase):
+    @waits_for_windows("R284")
     def test_G8_6_no_command_hangs_on_waiting(self):
         start = M.parse_stamp("2026-11-22T23:00:00Z")
         # drain, with a job that never ends: the deadline said, the command ends when it passes.
@@ -11143,6 +11346,7 @@ class G8Waits(unittest.TestCase):
         self.assertTrue([x for x in lines if re.search(r"until \d\d:\d\d:\d\dZ at the latest", x)], lines)
         self.assertLessEqual((clock.t - start).total_seconds(), 60)
 
+    @waits_for_windows("R284")
     def test_G8_7_waiting_exits_4_and_names_what_and_what_next(self):
         host, clock = g5_host(worker=True)
         code, lines = run_cmd(M.drain, REPO, host=host, gh=StatusGH(busy=True))
@@ -11170,6 +11374,7 @@ class G8Words(unittest.TestCase):
     NEXT = re.compile(r"`|\bagain\b|\bfirst\b|\bcheck\b|\bwrite owner|\bno step to take\b|\bopen an issue\b|\bask\b|"
                       r"\btype\b|\bpress Enter\b|\bFree some space\b|\bmerge\b|\bsettle\b|\bway out\b|\brun\b|\binstall\b", re.I)
 
+    @waits_for_windows("R285")
     def test_G8_12_every_stop_and_need_you_line_names_what_happened_and_the_next_step(self):
         # Run B again: move stopped on "could not read it, so nothing is moved", with no answer and no way out, and a
         # cold agent went into the tool's source. Every stop and need-you line carries its next step; one that is
@@ -11255,6 +11460,7 @@ class G8Words(unittest.TestCase):
                            capture_output=True, text=True, timeout=60)
         self.assertNotIn("Traceback", r.stdout + r.stderr)
 
+    @waits_for_windows("R287")
     def test_G8_36_a_line_printed_to_a_reader_that_stopped_never_ends_in_a_traceback(self):
         # Row R252, seen 2026-12-05 through the command: `look OWNER/REPO | head -c 0` ended in a
         # BrokenPipeError traceback and exit 120, where a stop promises exit 2. Each kind of line, run as a person
@@ -11375,6 +11581,7 @@ class RuleTwo(unittest.TestCase):
              "GH_ENTERPRISE_TOKEN": "made-up-ent", "HTTPS_PROXY": "http://proxy.invalid:3128",
              "SSL_CERT_FILE": "/etc/ssl/person.pem", "LANG": "de_DE.UTF-8", "HOME": "/home/person"}
 
+    @waits_for_windows("R284")
     def test_G2_21_the_runners_configuration_gets_an_environment_built_by_name(self):
         # R143: config.sh, at registration and at removal, runs under `env -i` with six names and nothing else, so
         # nothing of the person's shell crosses, whatever sudo here keeps; the locale every job gets is the tool's.
@@ -11404,6 +11611,7 @@ class RuleTwo(unittest.TestCase):
         self.assertTrue(removal)
         self.assertTrue(all(a[5:5 + len(M.RUNNER_ENV)] == M.RUNNER_ENV for a in removal), removal)
 
+    @waits_for_windows("R288")
     def test_G1_17_the_tools_gh_goes_to_github_com_as_the_saved_login(self):
         # R144: every gh call of the tool names github.com and runs without the shell's token and host settings;
         # proxy and certificate settings stay; setup and the watch read the saved login from the same place.
@@ -11479,6 +11687,7 @@ class RuleTwo(unittest.TestCase):
                         lines)
         self.assertTrue(lines[2].startswith("warn Found in your shell and not used by this tool: GH_TOKEN"), lines)
 
+    @waits_for_windows("R284")
     def test_G1_19_a_login_the_watch_cannot_read_stops_before_the_first_write(self):
         # R160 (owner's ruling 11-24, option A). Seen 2026-11-24 on a stock virtual machine with a keyring started by
         # hand: a login gh kept only in the keyring was read by setup's shell and never by the watch (a system timer),
@@ -11616,6 +11825,7 @@ class RuleTwo(unittest.TestCase):
         self.assertIn("This tool made nothing", stop)
         self.assertNotIn("insecure-storage", stop)
 
+    @waits_for_windows("R284")
     def test_G1_23_a_gh_with_no_auth_token_is_read_from_its_file_and_a_stop_carries_only_its_error_words(self):
         # R204, seen 2026-11-26 on a stock Ubuntu 22.04 virtual machine with the distribution's gh 2.4.0, each form of
         # the call with its exit and both streams (only gh's error words are planted, nothing else of that machine).
@@ -11717,6 +11927,7 @@ class RuleTwo(unittest.TestCase):
         self.assertEqual([p for p, v in host.files.items() if isinstance(v, (str, bytes)) and
                           (made_up in (v if isinstance(v, str) else v.decode("utf-8", "replace")))], [])
 
+    @waits_for_windows("R284")
     def test_G1_29_no_login_saved_is_said_as_none_never_as_could_not_be_read(self):
         # R255 (read in the code at c78b479, 2026-12-06): with no GitHub login saved at all, gh 2.17 and later answer
         # that they have no token for github.com, and look and setup stopped with "could not read your GitHub login":
@@ -11816,6 +12027,7 @@ class RuleTwo(unittest.TestCase):
         self.assertTrue(stop.startswith(f"stop {M.NO_LOGIN} "), stop)
         self.assertNotIn("no GitHub login is saved", stop)
 
+    @waits_for_windows("R284")
     def test_G1_20_a_login_github_refuses_makes_no_record_on_a_fresh_home(self):
         # R160, owner 11-24: the need to log in comes after the login was read as the watch reads it, and before
         # gh's place is kept; on a home that never held the tool's record, it leaves none, for each of its answers
@@ -11826,6 +12038,7 @@ class RuleTwo(unittest.TestCase):
             self.assertTrue(lines[0].startswith("need you: log in to GitHub: run `gh auth login`"), lines)
             self.assertEqual(os.listdir(host.state_dir()), [], f"the need to log in made the tool's record: {answer}")
 
+    @waits_for_windows("R284")
     def test_G5_27_the_watch_unit_carries_its_values_whole_or_refuses(self):
         # R190: every value in the watch's unit is one value in systemd's grammar, or
         # setup refuses before its first write. systemd reads an Environment= line by expanding its specifiers
@@ -12047,6 +12260,7 @@ class RuleTwo(unittest.TestCase):
             self.assertIn(f"\nExecStart={folder}/runsvc.sh\n", text)
             self.assertEqual(os.path.dirname(folder), "/home/minions-runner/runners", good)
 
+    @waits_for_windows("R284")
     def test_G5_25_the_watch_and_status_say_each_reason_by_its_kind(self):
         # R160 (owner's ruling 11-24): seen 2026-11-24, a watch with no login it could read said "GitHub answered
         # HTTP 404" and "check this computer's network", and status said "GitHub does not list it" from a call sent
@@ -12108,6 +12322,7 @@ class RuleTwo(unittest.TestCase):
         self.assertFalse(any("does not list it" in x for x in lines), lines)
         self.assertTrue(any("GitHub not read (at " in x for x in lines), lines)
 
+    @waits_for_windows("R284")
     def test_G1_18_the_login_read_has_three_answers(self):
         # R146 (family rule 6): logged in / no saved login / could not be read, each as Ubuntu's own gh 2.45.0 said it
         # on a stock virtual machine; the third never says to log in, log out or refresh.
@@ -12171,6 +12386,7 @@ class RuleTwo(unittest.TestCase):
 
 
 class Helpers(unittest.TestCase):
+    @waits_for_windows("R284")
     def test_look_end_to_end_on_recorded_answers_reads_every_call_it_makes(self):
         gh = StandIn(load("look-recent-runs.jsonl"))
         code, lines = look(gh, linux_host())
@@ -12373,6 +12589,7 @@ GUARD_CAUGHT = {"test_opens_the_real_home": "in this account's real home",
 
 
 class MachineGuard(unittest.TestCase):
+    @waits_for_windows("R288")
     def test_G9_12_a_test_that_reaches_this_machine_is_stopped_and_counted(self):
         # Rule 17 (R142): every test file imports the guard first. This process and every child have a temporary
         # home, and loud stand-ins first on PATH; a test that runs this machine's admin, service, package,
@@ -12411,6 +12628,7 @@ class MachineGuard(unittest.TestCase):
         FakeHost().run(["sudo", "-n", "true"])  # the stand-in for the machine reaches nothing
         self.assertEqual(machine_guard.seen(), [])
 
+    @waits_for_windows("R286")
     def test_G9_12_each_control_is_seen_to_fail(self):
         # Part 5 of rule 17's guard: planted tests, one of each kind, in a test file of their own that imports the
         # guard. Guarded, each kind fails in its own result with the line that says why (the one that swallowed
@@ -12439,6 +12657,7 @@ class MachineGuard(unittest.TestCase):
             self.assertIn("Ran 11 tests", r.stderr)
             self.assertNotIn("rule 17", r.stderr)
 
+    @waits_for_windows("R288")
     def test_G9_12_where_the_suite_starts_does_not_change_what_it_finds(self):
         # Row R183 (the maintainer's trial 2026-11-25, on 6cc829a): started from a folder inside the home, the suite
         # failed 3 tests and left 19 folders in /tmp: the guard joined every relative name to the current folder, and
@@ -12583,6 +12802,7 @@ class Cleanups(unittest.TestCase):
                 os.chdir(here)
                 machine_guard.REAL_HOME, machine_guard.ALLOWED = old
 
+    @waits_for_windows("R288")
     def test_G9_12_the_guard_has_no_switch(self):
         # Rule 17, THE GUARD HAS NO SWITCH (the maintainer's ruling 2026-11-24): MINIONS_GUARD_OFF=1 set in the
         # suite's own run fails it with a line that says so, and the guard stays on; the counting-only setting is
@@ -12662,6 +12882,7 @@ def every_command():
 
 
 class Rule31(unittest.TestCase):
+    @waits_for_windows("R284")
     def test_rule_31_iv_names_others_chose_are_shown_changed_and_said_so_in_look_and_move(self):
         files = {ODD_A: ODD_A_YML, ODD_B: ODD_B_YML}
 
@@ -12712,6 +12933,7 @@ class Rule31(unittest.TestCase):
             self.assertNotIn("$(", head)
 
 
+    @waits_for_windows("R284")
     def test_rule_31_v_a_text_one_run_keeps_and_a_later_run_prints_keeps_its_command_on_its_own_line(self):
         # 2026-11-24: a text written to the record and shown again by another road. The watch keeps
         # its login step in minions.json; status, a later process with marks of its own, prints it.
@@ -12738,6 +12960,7 @@ class Rule31(unittest.TestCase):
         M.save_state(host, data)
         self.assertEqual(M.load_state(host)["odd"], "a " + "0" * 12 + "x" + "0" * 12 + " b")
 
+    @waits_for_windows("R284")
     def test_rule_31_a_names_with_a_line_break_or_a_terminal_escape_never_make_a_line_or_a_command(self):
         # 2026-11-24: three publish jobs whose workflow files hold a line feed, a
         # carriage return and an escape, and a job that moves from a file with a line feed (for the pull request).
@@ -12832,6 +13055,7 @@ class Rule31(unittest.TestCase):
             self.assertTrue(line.endswith(M.SHOWN_CHANGED), line)
             line.encode("utf-8")  # printable as it is
 
+    @waits_for_windows("R284")
     def test_rule_31_vi_bent_values_through_every_command(self):
         # 2026-11-24: a road is found by running it, not by reading the code. Every command of the
         # tool, each in four worlds: GitHub's names bent (every name, path, title, branch, label and message GitHub
@@ -12929,6 +13153,7 @@ class Rule31(unittest.TestCase):
     LE_WHERE = ("github", "programs", "files", "file contents", "all", "programs after the login",
                 "github after our runner")
 
+    @waits_for_windows("R284")
     def test_rule_31_vi_a_line_ends_at_a_line_feed_every_command_reads_one_item_as_one(self):
         # Every command, in seven worlds: the marker planted in GitHub's names (and as a comment line in each
         # workflow file's content), in other programs' answers, in folder listings, in the content of every file
@@ -13152,6 +13377,7 @@ for name, make, run in runs:
     print("DONE %s %s" % (name, code), flush=True)
 """
 
+    @waits_for_windows("R284")
     def test_rule_31_vi_not_text_on_the_way_in_with_and_without_a_language(self):
         # 2026-11-24, "not text, on the way in", as a planted trial: in look, move, status and
         # uninstall --all, every other program's answer (gh's login read aside) carries the byte 0xFF, written by a
@@ -13180,6 +13406,7 @@ for name, make, run in runs:
                 streams = os.environ.get("MINIONS_TEST_STREAMS") == "1"
                 self.assertGreaterEqual(said.count(M.SHOWN_CHANGED), 1 if streams else 2, said[-800:])
 
+    @waits_for_windows("R284")
     def test_rule_31_vi_a_workflow_file_that_is_not_text_is_named_and_the_others_go_on(self):
         # 2026-11-24, seen in the planted trial: one workflow file whose content is not UTF-8 stopped
         # move for every file, with a step that could not help ("run the same command again"), and uninstall's
@@ -13271,6 +13498,7 @@ for name, make, run in runs:
         self.assertEqual(gh.blobs(), [])
         self.assertFalse([x for x in lines if "no job read" in x], lines)
 
+    @waits_for_windows("R284")
     def test_G3_11_a_file_whose_jobs_cannot_be_told_apart_is_not_read_and_the_others_go_on(self):
         # Row R202 (the maintainer's sighting, 2026-11-25): a job's key in another valid spelling started no job, and
         # its lines were read as part of the job above it: the page named a job moved that was not, gave a job a
@@ -13445,6 +13673,7 @@ class ZRule31(unittest.TestCase):
                           "test_G3_8_an_include_job_word_that_matches_no_job_stops_before_any_write",  # R197: a backtick
                           "test_G8_24_a_step_never_carries_a_name_no_command_may_and_every_step_runs_as_printed")  # R200
 
+    @waits_for_windows("R288")
     def test_rule_31_every_line_every_road_printed(self):
         bad, odd_starts, commands_seen = [], set(), 0
         kept = [(test, out.printed()) for test, out in PRINTED if not out.closed]
@@ -13555,6 +13784,7 @@ def printed_command(lines: list[str], line: str) -> str:
 class G6Record(unittest.TestCase):
     """R205, codon G6.35."""
 
+    @waits_for_windows("R284")
     def test_G6_35_a_record_that_could_not_be_read_is_never_written_over_and_every_command_names_it(self):
         # Seen 2026-11-26 in a stand-in trial on 35515f9: on a damaged record, watch and look wrote a new one over it
         # without the runners, uninstall then said "nothing to uninstall" with the runner still there, status and
@@ -13585,6 +13815,7 @@ class G6Record(unittest.TestCase):
                     if dname == "not UTF-8":
                         self.assertNotIn("\\xff", stop[0])  # where the read stopped, never a value of the file
 
+    @waits_for_windows("R284")
     def test_G6_35_the_way_out_is_restore_as_printed_then_status_then_uninstall_to_nothing_of_ours(self):
         # One command of the tool's own, taken as printed, in a plain home and in homes 1
         # and 5 of the walk; then status reads the record; then uninstall leaves nothing of ours and 0 runners.
@@ -13629,6 +13860,7 @@ class G6Record(unittest.TestCase):
                 self.assertEqual(sorted(os.listdir(host.state_dir())), aside)  # nothing else of ours
                 self.assertTrue([x for x in lines if x.startswith("ok this tool is off this computer")], lines)
 
+    @waits_for_windows("R284")
     def test_G6_35_uninstall_after_the_watch_on_a_damaged_record_still_finds_the_runner(self):
         gh, world, host = remove_setup(moved=False)
         open(M.state_path(host), "wb").close()
@@ -13639,6 +13871,7 @@ class G6Record(unittest.TestCase):
         self.assertNotIn(f"stop {UNIT}", world.order)
         self.assertIsNotNone(gh.runner)
 
+    @waits_for_windows("R284")
     def test_G6_35_with_the_record_gone_and_its_copy_there_no_command_by_hand_reads_the_home_as_fresh(self):
         # R205, the record gone and its copy there: with the record removed and the tool's
         # own second copy lying in its folder, doctor and uninstall REPO said "nothing to check / nothing to
@@ -13710,6 +13943,7 @@ class G6Record(unittest.TestCase):
                     if name not in ("setup", "move"):
                         self.assertFalse([x for x in said if any(f in x for f in fresh)], (name, said))
 
+    @waits_for_windows("R284")
     def test_G6_35_a_cut_at_each_removal_of_uninstall_all_s_last_stretch_leaves_what_the_next_one_finishes(self):
         # R205: uninstall --all ends by deleting this tool's files in its state folder one by one. A cut (power, a
         # kill) between two of those removals must never leave the second copy there with the record gone, and the
@@ -13756,6 +13990,7 @@ class G6Record(unittest.TestCase):
         self.assertEqual(removed[-2], "minions.lock", removed)
         self.assertEqual(removed[-1], "(the folder)", removed)  # then the folder itself, the last removal
 
+    @waits_for_windows("R284")
     def test_G6_35_with_no_copy_that_reads_the_stop_says_so_and_names_the_readme_place(self):
         # Both copies unreadable, or no copy: no road in the tool, said plainly, with the
         # README's place that lists what the tool makes and where GitHub lists a repository's runners.
@@ -13791,6 +14026,7 @@ class G6Record(unittest.TestCase):
                       "~/.minions", f"~/{M.RECORD_NAME}", "actions.runner.", "Settings", "Runners"):
             self.assertIn(place, part, place)
 
+    @waits_for_windows("R284")
     def test_G6_35_the_watch_says_its_line_when_the_state_begins_and_changes_never_each_pass(self):
         # Said when the state begins and when it changes; status says it while it stands.
         gh, world, host = remove_setup(moved=False)
@@ -13829,6 +14065,7 @@ class G6Record(unittest.TestCase):
         finally:
             os.chmod(jpath, 0o600)
 
+    @waits_for_windows("R284")
     def test_G6_35_save_state_never_writes_over_a_record_that_could_not_be_read_and_sets_a_bad_copy_aside(self):
         host = linux_host()
         Clock(host)
@@ -13889,6 +14126,7 @@ class G6Env(unittest.TestCase):
     """R209: no road of the tool deletes a runner's .env that is not shown to
     be as the tool left it; such a file is set aside as the person's, named by path with its lines by count."""
 
+    @waits_for_windows("R284")
     def test_G6_37_a_line_the_person_added_to_an_installed_runner_s_env_is_kept_by_uninstall_never_deleted(self):
         # THE ORDINARY WORLD (red on 35515f9): an installed runner, a line added to its .env, then uninstall
         gh, world, host = env_world(ADDED_ENV, M.env_sum(TOOLS_ENV))
@@ -13911,6 +14149,7 @@ class G6Env(unittest.TestCase):
         self.assertIn(("sudo", "-n", "-u", "minions-runner", "--", "cat", f"{FOLDER}/.env"), host.ran, "as the runner user")
         self.assertNotIn(("sudo", "-n", "cat", f"{FOLDER}/.env"), host.ran, "never as root")
 
+    @waits_for_windows("R284")
     def test_G6_37_a_env_as_the_tool_left_it_goes_with_the_folder_and_one_with_no_sum_on_record_is_kept(self):
         # (a) three answers: yes (goes, as today); no; could not be read
         gh, world, host = env_world(TOOLS_ENV, M.env_sum(TOOLS_ENV))
@@ -13939,6 +14178,7 @@ class G6Env(unittest.TestCase):
             self.assertNotIn(("sudo", "-n", "-u", "minions-runner", "--", "cat", f"{FOLDER}/.env"), host.ran, kind)
             self.assertEqual(kept_of(host), {})
 
+    @waits_for_windows("R284")
     def test_G6_37_a_kept_copy_that_cannot_be_made_or_does_not_read_back_leaves_the_env_and_its_folder(self):
         # (c): the copy cannot be made (the record cannot be written): the .env is not deleted, the folder stays
         gh, world, host = env_world(ADDED_ENV, M.env_sum(TOOLS_ENV))
@@ -13966,6 +14206,7 @@ class G6Env(unittest.TestCase):
         self.assertEqual((first[1], again[1]), ("", ""))
         self.assertNotEqual(first[0], again[0])
 
+    @waits_for_windows("R284")
     def test_G6_37_setup_again_over_a_cut_setup_keeps_the_env_before_any_delete_after_r206_s_step(self):
         # (f), (g): in the SAME stand-in computer, with setting_up in the record (no fresh look over it): R206's stop,
         # its step's effect (the file readable to the runner user), setup again: the .env kept before any delete
@@ -14015,6 +14256,7 @@ class G6Env(unittest.TestCase):
         self.assertFalse([a for a in host.ran if "-delete" in a and FOLDER in a])
         self.assertTrue(any(x.startswith("stop ") and chown in x for x in lines), lines)
 
+    @waits_for_windows("R284")
     def test_G6_37_setup_again_over_a_cut_setup_names_a_step_that_ends_its_stop_for_each_kind(self):
         # R209: setup again over a cut setup printed R206's chown line for
         # every kind of .env that stays, so for a file over the bound, a size not read, a copy that could not be made
@@ -14096,6 +14338,7 @@ class G6Env(unittest.TestCase):
                 code, lines = again(host, sha)
                 self.assertFalse([x for x in lines if x.startswith("stop") and ".env" in x], (label, lines))
 
+    @waits_for_windows("R284")
     def test_G6_37_setup_keeps_the_sum_of_what_it_wrote_and_the_name_r206_s_step_moves_it_to_is_read_too(self):
         host, sha = setup_host()
         fresh_look(host)
@@ -14315,6 +14558,7 @@ def read_whole(path):
 
 
 class G6Lock(unittest.TestCase):
+    @waits_for_windows("R284")
     def test_G6_36_two_real_processes_lose_nothing_and_leave_the_record_and_its_copy_whole(self):
         # A watch-shaped writer (read, GitHub's time, read again, its pass, save) beside a
         # command-shaped one (read, its work, one new look, save), 300 pairs at each of three gaps. Before R208 this
@@ -14343,6 +14587,7 @@ class G6Lock(unittest.TestCase):
                 print(f"R208 gap {gap} ms: watch whole {watch['whole']}, skipped {words.count('watch-held')}; "
                       f"look whole {look['whole']}, held answers {look['held']}")
 
+    @waits_for_windows("R284")
     def test_G6_36_a_command_longer_than_a_pass_the_watch_skips_says_so_ends_failed_then_reads_again(self):
         # The watch never waits behind a command; each pass skipped is
         # journaled; past SEEN_PASSES in a row it ends failed and says why, naming the holder; after the command
@@ -14376,6 +14621,7 @@ class G6Lock(unittest.TestCase):
         self.assertIn("o/long", rec["moves"])
         self.assertEqual(rec["watch"]["pass"], 1)
 
+    @waits_for_windows("R284")
     def test_G6_36_a_command_by_hand_waits_says_what_for_then_stops_naming_the_holder_and_the_step_is_taken(self):
         # Bounded, said after a moment, a stop that changed nothing with the holder's
         # process id and command name (no arguments), and the step taken: the holder ends, the same command again.
@@ -14460,6 +14706,7 @@ class G6Lock(unittest.TestCase):
             os.kill(child, 9)
         p.stdout.close()
 
+    @waits_for_windows("R284")
     def test_G6_36_a_command_that_waited_while_uninstall_took_the_folder_makes_nothing(self):
         # The file it locked is no longer the file at that path; it stops, and makes nothing.
         home = made_home()
@@ -14487,6 +14734,7 @@ class G6Lock(unittest.TestCase):
                       "it): nothing was made or changed here", out.getvalue())
         self.assertFalse(os.path.lexists(sd), "nothing made again")
 
+    @waits_for_windows("R284")
     def test_G6_36_the_watch_pass_a_command_starts_and_waits_for_runs_under_its_lock(self):
         # Setup starts the watch's first pass and waits for it (install_watch); that pass
         # asks for the lend, is handed setup's own lock and is whole; only one pass can take it; without the lend
@@ -14520,6 +14768,7 @@ class G6Lock(unittest.TestCase):
         M.journal(h, "watch-held", "this pass skipped")
         self.assertTrue(M.held_after(h, "the watch's first pass"))
 
+    @waits_for_windows("R284")
     def test_G6_36_the_lend_goes_only_to_the_watch_s_own_pass_of_this_account_and_a_stranger_is_journaled(self):
         # The lender checks who asks (the same account, a process of the watch's own service);
         # any other who asks gets nothing, and the journal says so. The real check: this suite's own process is not
@@ -14543,6 +14792,7 @@ class G6Lock(unittest.TestCase):
                                r"watch's pass this command started: it got nothing\n")
         self.assertIn(" watch-held this pass skipped", text)
 
+    @waits_for_windows("R284")
     def test_G6_36_a_home_whose_path_is_longer_than_a_socket_s_bound_still_lends_and_the_pass_is_whole(self):
         # A socket's path is bound by 107 bytes; the lend is bound through the folder opened
         # by itself, so a long home binds, and its first pass is whole.
@@ -14563,6 +14813,7 @@ class G6Lock(unittest.TestCase):
             setup(host=home_host(home), out=Out())
         self.assertEqual((got["why"], got["pass"]["whole"], got["took"]), ("", 1, True))
 
+    @waits_for_windows("R284")
     def test_G6_36_what_stands_at_the_lend_s_path_is_a_stop_or_a_clean_take_over_never_followed(self):
         # A file, a folder, a link: a stop naming it, never followed or taken; a socket a dead
         # lender left: taken over (stale: the one who makes a lend holds the lock). The watch asks a non-socket:
@@ -14618,6 +14869,7 @@ class G6Lock(unittest.TestCase):
         self.assertEqual(lock_result(lock_writer("look", home, 1, 0, 1))["whole"], 1)
         self.assertFalse(os.path.lexists(path))
 
+    @waits_for_windows("R284")
     def test_G6_36_both_ends_hold_one_lock_and_a_pass_killed_early_leaves_the_lender_to_finish(self):
         # Once handed over, the lock is free only when both have closed it: the lender gone
         # while the pass works, a third command still finds it held; the pass ends, it is free. A pass killed early:
@@ -14671,6 +14923,7 @@ class G6Lock(unittest.TestCase):
                                (0, word)})
             self.assertEqual(M.pass_state(h), want)
 
+    @waits_for_windows("R284")
     def test_G6_36_the_lock_that_could_not_be_asked_stops_before_any_change_and_its_step_is_taken(self):
         # The lock's third answer: the lock file is a kept file; nothing stands in it.
         for kind in ("folder", "link"):
@@ -14710,6 +14963,7 @@ class G6Lock(unittest.TestCase):
         src = inspect_source(M.lock_holder) + inspect_source(M.lock_take)
         self.assertNotIn("os.read(", src)
 
+    @waits_for_windows("R284")
     def test_G6_36_no_wait_for_a_person_is_inside_the_hold_and_after_the_answer_the_record_is_read_afresh(self):
         # A person who leaves a prompt open never holds the watch. At setup's Enter, at sudo's
         # password and at uninstall's typed word the lock is let go: a real watch pass run while the person waits is
@@ -14800,6 +15054,7 @@ class G6Lock(unittest.TestCase):
         self.assertIn("stop this tool's uninstall was about to write its record without holding its lock, which it "
                       "never does, so it wrote nothing more and stopped here", out.getvalue())
 
+    @waits_for_windows("R284")
     def test_G6_44_a_wait_with_no_answer_read_never_says_an_answer_came(self):
         # Row R216, seen on a stock Ubuntu 22.04 guest: setup's Enter with its input closed under a terminal. The wait
         # lets the lock go and the command runs again from its first line, as G6.36 says; when nothing was read, no
@@ -14840,6 +15095,7 @@ class G6Lock(unittest.TestCase):
         self.assertEqual(setup(host=h, out=out), M.EXIT_OK, out.getvalue())
         self.assertEqual(out.getvalue().count("after your answer this command took this tool's lock again"), 1)
 
+    @waits_for_windows("R284")
     def test_G6_36_every_wait_for_a_person_and_every_long_wait_runs_with_the_lock_let_go(self):
         # Every wait for a person in the tool is one of these three, each inside
         # outside_hold or last_wait: the Enter (persons_own_eyes: setup, uninstall), sudo's password (ask_admin_once:
@@ -14880,6 +15136,7 @@ class G6Lock(unittest.TestCase):
         self.assertIn("this tool's record is let go while it waits, so its watch goes on", out.getvalue())
         self.assertIn("ok then: idle", out.getvalue())
 
+    @waits_for_windows("R284")
     def test_G6_36_a_hold_past_the_watch_s_three_passes_heals_at_its_next_pass_with_nothing_for_a_person(self):
         # The REAL watch over a computer with our runner, its folder shared with a real process
         # of this tool's that holds the lock (setup's shape) past SEEN_PASSES passes: each pass skipped, the last
@@ -14917,6 +15174,7 @@ class G6Lock(unittest.TestCase):
         self.assertNotIn("skipped since", st.getvalue())
         self.assertNotIn("no whole pass", st.getvalue())
 
+    @waits_for_windows("R284")
     def test_G6_36_a_command_whose_own_hold_made_the_watch_skip_says_so_at_its_end(self):
         # The person at the command that held the lock is told, at its end, how many passes its
         # hold made the watch skip, what that meant for jobs past SEEN_PASSES, and that nothing else is theirs to do.
@@ -14945,6 +15203,7 @@ class G6Lock(unittest.TestCase):
             self.assertIn("the watch's next pass reads again by itself", text)
             self.assertEqual(f"at {M.SEEN_PASSES} in a row it ended failed" in text, n >= M.SEEN_PASSES, text)
 
+    @waits_for_windows("R284")
     def test_G6_46_b_a_skipped_pass_that_named_no_holder_is_said_apart_at_the_commands_end(self):
         # Row R229. What a command says at its end of the passes its hold made the watch skip goes by the holder's name in
         # the journal's lines; a pass that could not name one was left out of it, so a smaller number was said, or none.
@@ -14981,6 +15240,7 @@ class G6Lock(unittest.TestCase):
                     self.assertIn(words, text)
         self.assertEqual(M.SEEN_PASSES, 3)
 
+    @waits_for_windows("R284")
     def test_G6_36_a_watch_pass_with_its_folder_or_record_gone_says_so_makes_nothing_and_the_next_pass_reads(self):
         # The folder this tool keeps its record and lock in is gone, or the record alone is, when the
         # watch fires. The watch never takes that for a fresh home (it runs only after a setup): each pass says so,
@@ -15031,6 +15291,7 @@ class G6Lock(unittest.TestCase):
                       "you), then run the same command again", out.getvalue())
         self.assertNotIn("mv -n", out.getvalue())
 
+    @waits_for_windows("R284")
     def test_G6_36_restore_with_the_record_gone_and_a_copy_there_that_cannot_be_read_stops_as_the_watch_does(self):
         # R205: the record gone and a copy that IS there but
         # could not be read (0 bytes, a list, cannot be opened) was said by restore as "nor a copy of it ... made
@@ -15067,6 +15328,7 @@ class G6Lock(unittest.TestCase):
         self.assertEqual(M.main(["restore"], host=host, out=out), M.EXIT_OK)
         self.assertIn("nor a copy of it, so this tool made nothing here yet", out.getvalue())
 
+    @waits_for_windows("R288")
     def test_G6_36_a_process_with_the_lock_file_open_that_does_not_hold_it_is_never_named_its_holder(self):
         # /proc/locks is matched by inode number only (its device is not the
         # one stat gives on btrfs), so a process that has this lock file open WITHOUT holding it (another command
@@ -15109,6 +15371,7 @@ class G6Lock(unittest.TestCase):
         self.assertEqual(pid, holder.pid, "the process whose descriptor of this file holds the lock")
         self.assertNotEqual(pid, waiter.pid)
 
+    @waits_for_windows("R288")
     def test_G6_46_the_holder_is_named_when_one_read_of_the_list_of_locks_missed_it(self):
         # Row R229. The kernel's list of locks, read while other locks come and go, can miss one that is held, while
         # its holder's fdinfo carries it. The list is read again, a fixed number of times, then "could not name" is said.
@@ -15250,6 +15513,7 @@ class G6Lock(unittest.TestCase):
                 with open(path, "rb") as f:
                     self.assertEqual(hashlib.sha256(f.read()).hexdigest(), hashlib.sha256(body).hexdigest())
 
+    @waits_for_windows("R284")
     def test_G6_36_the_mv_step_is_taken_as_printed_from_a_home_with_a_space_and_never_moves_into_a_folder(self):
         # The lock's mv line goes through the helper every printed command does (R200),
         # is taken as printed from a home whose path holds a space; a kept name that stands already (a folder): -T
@@ -15282,6 +15546,7 @@ class G6Lock(unittest.TestCase):
         self.assertIn("set /home/user/a`b/.minions/minions.lock aside by hand", M.aside_step("/home/user/a`b/.minions/minions.lock"))
         self.assertIn("aside_step(path)", inspect_source(M.lock_unasked))
 
+    @waits_for_windows("R284")
     def test_G6_36_status_never_waits_and_saves_nothing_while_another_holds_the_record(self):
         # Status reads on, says who holds the record, and writes nothing.
         home = made_home()
@@ -15311,6 +15576,7 @@ class G6Lock(unittest.TestCase):
         self.assertIn("pass(es) skipped", src)
         self.assertIn("status read it as it stands and", src)
 
+    @waits_for_windows("R284")
     def test_G6_36_every_command_that_changes_the_record_takes_the_lock_and_no_save_goes_without_it(self):
         # Aims 1 and 2: every command of the tool runs through the guard; a save inside a command without the lock
         # is refused, never written.
@@ -15332,6 +15598,7 @@ inspect_source = inspect.getsource
 class G2Env(unittest.TestCase):
     """R206, codon G2.29."""
 
+    @waits_for_windows("R284")
     def test_G2_29_a_runner_env_that_could_not_be_read_is_never_written_over(self):
         # Seen 2026-11-26 in a stand-in trial on 35515f9: a .env the runner user could not open was taken for an
         # empty one and written over with only the tool's three lines; every line of the person's was lost.
@@ -15389,6 +15656,7 @@ class G2Env(unittest.TestCase):
 class G2EnvAgain(unittest.TestCase):
     """R221, codon G2.30."""
 
+    @waits_for_windows("R284")
     def test_G2_30_the_unreadable_env_stop_says_what_the_same_setup_again_does_with_the_file(self):
         # Seen once, steered, on a stock guest at the tag: a file of root's, mode 600, put in place after the
         # runner's configure ended. setup stopped on it as R206 promises and printed its step; the step was taken as
@@ -15506,6 +15774,7 @@ def said_of_ours_as_not_made(lines):
 class G6Lost(unittest.TestCase):
     """R210 (G6.38): a computer that holds what carries this tool's own names and its record here does not name."""
 
+    @waits_for_windows("R284")
     def test_G6_38_road_i_every_command_names_what_was_read_and_none_sends_the_person_to_setup(self):
         # World (a), road (i). Each command that would read the record stops before any change or call to GitHub,
         # naming what was read: the runner user, the runner service (running, enabled), what else of this tool's
@@ -15557,6 +15826,7 @@ class G6Lost(unittest.TestCase):
                 if run is not None:
                     self.assertFalse(os.path.exists(M.state_path(host)), "no record written")
 
+    @waits_for_windows("R284")
     def test_G6_38_road_i_a_runner_user_alone_gets_the_userdel_step_only_when_none_of_its_processes_runs(self):
         # The runner user alone (no runner service of this tool's form, no record naming it). status says setup sets
         # one up (setup's stop is the next stop); setup stops before any admin step. Its userdel step is printed only
@@ -15597,6 +15867,7 @@ class G6Lost(unittest.TestCase):
                                   if kind == "one runs" else
                                   "Whether a process of the user minions-runner runs now could not be read", lines[-1])
 
+    @waits_for_windows("R284")
     def test_G6_38_road_ii_uninstall_all_stops_before_any_change_while_that_service_can_still_run(self):
         # World (a), road (ii): a runner service of this tool's form that no record here names, running and enabled.
         # uninstall --all stops before any change (the watch, the slice and the hooks stay with it), saying what was
@@ -15648,6 +15919,7 @@ class G6Lost(unittest.TestCase):
         self.assertNotEqual(world.active.get(UNIT), "active")
         self.assertEqual((gh.runner or {}).get("name"), OURS)
 
+    @waits_for_windows("R284")
     def test_G6_38_road_ii_a_service_stopped_but_enabled_or_not_read_still_stops_before_any_change(self):
         # Only a service that neither runs nor starts at a restart, both read, lets the leave go on.
         enabled_q = list(M.systemctl("is-enabled", UNIT))
@@ -15668,6 +15940,7 @@ class G6Lost(unittest.TestCase):
                 self.assertIn(f"sudo systemctl disable --now {UNIT}", "\n".join(lines))
                 self.assertFalse([x for x in lines if " is off this computer" in x], lines)
 
+    @waits_for_windows("R284")
     def test_G6_38_the_new_reads_each_not_answered_is_said_and_never_taken_for_none(self):
         # Each of the reads that tell what carries this tool's names (the runner user, systemd's units, its unit
         # files, each folder beside the user), failed in turn on a computer with no record: the read not answered is
@@ -15710,6 +15983,7 @@ class G6Lost(unittest.TestCase):
                     self.assertEqual(code, M.EXIT_STOP, lines)
                     self.assertEqual(admin_steps(host), [], "nothing is touched")
 
+    @waits_for_windows("R284")
     def test_G6_38_uninstall_all_ends_not_off_with_exit_1_while_a_process_of_the_runner_user_runs(self):
         # The runner user alone stays (its record does not show this tool made it) and a process of it runs: the
         # last line is "not off", and the exit is 1, so an agent that trusts exit codes does not report the tool gone.
@@ -15727,6 +16001,7 @@ class G6Lost(unittest.TestCase):
                                              "the user minions-runner. 1 process of the user minions-runner runs now"),
                         lines[-1])
 
+    @waits_for_windows("R284")
     def test_G6_38_the_unit_files_read_is_systemd_s_count_line_at_exit_0_and_at_exit_1(self):
         # systemd's count line is the answer whichever of exit 0 and exit 1 it ends with (systemd 249, 255 and 259
         # end 1 for none; an older one may end 0): "0 unit files listed." is none, "N unit files listed." the names.
