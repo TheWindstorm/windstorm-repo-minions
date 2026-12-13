@@ -7,6 +7,7 @@ tests/fixtures/scrub.py); the computer by FakeHost. Run: python tests/test_minio
 # import time.
 from __future__ import annotations
 
+import argparse
 import ast
 import atexit
 import copy
@@ -14,6 +15,7 @@ import importlib.util
 import inspect
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
@@ -10197,11 +10199,10 @@ class G8(unittest.TestCase):
     def test_G8_38_off_linux_setup_watch_and_uninstall_stop_first_and_change_nothing(self):
         # Row R271: on a Mac (and on a Linux with no systemctl that this tool never set up) the four commands that set
         # up, watch or take off stop as their first act: one line, exit 2, no program run, GitHub not asked, every file
-        # of the state folder as it was, and none made. The other seven keep their own lines.
+        # of the state folder as it was, and none made. The other commands stop so too: G8.44.
         said = ("stop this version sets up Linux with systemd only; macOS comes in a later version. It set up nothing "
-                "on this computer. Nothing was changed, and there is no step to take on this computer now")
+                "on this computer. Nothing was changed. What you need: a computer you own, running Linux with systemd")
         four = (["setup", REPO], ["watch"], ["uninstall", REPO], ["uninstall", "--all"])
-        seven = (["look", REPO], ["move", REPO], ["status"], ["drain", REPO], ["resume", REPO], ["doctor"], ["restore"])
         worlds = {"a Mac": dict(system="Darwin", which=("gh", "sudo"), groups=("staff", "admin")),
                   "a Linux with no systemctl": dict(which=("gh", "sudo"))}
 
@@ -10239,18 +10240,10 @@ class G8(unittest.TestCase):
                         self.assertEqual(host.ran[ran:], [])
                         self.assertEqual(read(host), before)
         # Before the Python check (R95) too: Apple's own python3 is 3.9.6, and its line sends the person to a newer
-        # Python, where this one would be the next thing said. The other commands keep the Python line there.
-        for argv in four + (["status"],):
+        # Python, where this one would be the next thing said.
+        for argv in four:
             with self.subTest("Apple's own Python", argv=argv), mock.patch.object(sys, "version_info", (3, 9, 6)):
-                code, lines = run(argv, world("a Mac", False), Asked())
-                self.assertEqual((code, lines), (M.EXIT_STOP, [said] if argv in four else
-                                                 [M.python_floor_line((3, 9, 6))]))
-        for after_look in (False, True):
-            for argv in seven:
-                with self.subTest(argv=argv, after_look=after_look):
-                    with mock.patch.object(sys, "stdout", out := Out()):
-                        _, lines = run(argv, world("a Mac", after_look), StandIn(load("look-recent-runs.jsonl")))
-                    self.assertNotIn(said, lines + folded(out.getvalue().splitlines()))
+                self.assertEqual(run(argv, world("a Mac", False), Asked()), (M.EXIT_STOP, [said]))
         # Before the repository's name, too: called with one that is none, setup's answer is the same.
         self.assertEqual((M.setup("none", host=world("a Mac", False), gh=Asked(), out=(out := Out())),
                           folded(out.getvalue().splitlines())), (M.EXIT_STOP, [said]))
@@ -10270,6 +10263,72 @@ class G8(unittest.TestCase):
             with mock.patch.object(sys, "platform", system):
                 marked = reads_linux("x")(lambda: None)
             self.assertEqual(getattr(marked, "__unittest_skip__", False), skipped, system)
+
+    @waits_for_windows("R284")
+    def test_G8_44_where_nothing_can_be_set_up_every_command_stops_first(self):
+        # Row R299, read 2026-12-13 on a stand-in for a Mac: look went through the whole preparation of a setup that can
+        # only stop (the admin password, a yes to a start test, which pushes a branch to the person's repository), and
+        # status, drain, resume and move named setup as the next step. Every command stops first there, as on Windows.
+        lines_of = {"look": (["look", REPO], ["look", REPO, "--start-test"], ["look", REPO, "--delete-start-test-runs"]),
+                    "status": (["status"], ["status", REPO]), "drain": (["drain", REPO], ["drain", "--restart"]),
+                    "doctor": (["doctor"], ["doctor", REPO]), "uninstall": (["uninstall", REPO], ["uninstall", "--all"]),
+                    "setup": (["setup", REPO],), "watch": (["watch"],), "resume": (["resume", REPO],),
+                    "move": (["move", REPO],), "restore": (["restore"],)}
+        sub = next(x for x in M.parser()._actions if isinstance(x, argparse._SubParsersAction))
+        self.assertEqual(set(lines_of), set(sub.choices))  # a command added later is asked here too
+
+        class Asked:  # a GitHub that fails the test when it is asked
+            why = ""
+
+            def __getattr__(_, name):
+                raise AssertionError(f"GitHub was asked: {name}")
+
+        def files(host):
+            top = host.state_dir()
+            return {n: (_read(os.path.join(top, n), "rb"), os.stat(os.path.join(top, n)).st_mtime_ns)
+                    for n in sorted(os.listdir(top))} if os.path.isdir(top) else None
+
+        def run(argv, host, gh=None):  # what main printed, its own stream and the one setup, watch and status print to
+            with mock.patch.object(M, "GitHub", lambda *a, **kw: gh or Asked()), \
+                    mock.patch.object(sys, "stdout", out := Out()):
+                return M.main(argv, host=host, out=out, gh=gh or Asked()), folded(out.getvalue().splitlines())
+
+        worlds = {"a Mac": dict(system="Darwin", which=("gh", "sudo"), groups=("staff", "admin")),
+                  "a Linux with no systemctl": dict(which=("gh", "sudo"))}
+        need = "A computer you own, running Linux with systemd"
+        self.assertIn(f"- {need}.", _read(os.path.join(ROOT, "README.md"), encoding="utf-8"))  # the line's next step, as it says it
+        said = [f"stop {M.NOT_SET_UP_HERE}"]
+        self.assertTrue(said[0].endswith(f"What you need: {need[0].lower()}{need[1:]}"), said)
+        for which, after_look, python in itertools.product(worlds, (False, True), (None, (3, 9, 6))):
+            for argv in itertools.chain(*lines_of.values()):
+                with self.subTest(which=which, after_look=after_look, python=python, argv=argv):
+                    host = linux_host(**worlds[which])
+                    if after_look:
+                        fresh_look(host)
+                    before, ran = files(host), len(host.ran)
+                    with mock.patch.object(sys, "version_info", python or sys.version_info):
+                        self.assertEqual(run(argv, host), (M.EXIT_STOP, said))
+                    self.assertEqual((host.ran[ran:], files(host)), ([], before))
+        # What the tool is, and its version, are still told there.
+        for argv in (["-h"], ["--help"]):
+            with mock.patch.object(sys, "stdout", out := Out()), self.assertRaises(SystemExit) as end:
+                M.main(argv, host=linux_host(**worlds["a Mac"]), out=out, gh=Asked())
+            self.assertEqual(end.exception.code or 0, 0)
+            self.assertIn(f"Windstorm Repo Minions {M.VERSION}", out.getvalue())
+        # A Linux with systemctl is not stopped so; nor is one this tool did set up whose PATH holds none now: its person
+        # can still see it and take it off.
+        self.assertNotIn(said[0], run(["status"], linux_host())[1])
+        for argv in (["status"], ["uninstall", REPO], ["doctor"]):
+            for mark in ("the record", "the tool's copy"):
+                with self.subTest(set_up=mark, argv=argv):
+                    host = linux_host(**worlds["a Linux with no systemctl"])
+                    if mark == "the record":
+                        M.save_state(host, {"runners": {REPO: {"name": "minions-x"}}})
+                    else:
+                        host.files[M.TOOL_COPY] = "x"
+                    with mock.patch.object(M, argv[0], lambda *a, **kw: 7), \
+                            mock.patch.object(sys, "version_info", M.PYTHON_FLOOR):  # reached, not run
+                        self.assertEqual(run(argv, host), (7, []))
 
     def test_G8_29_on_windows_every_command_says_what_is_not_there_yet(self):
         # R239: seen 2026-12-03 on Windows 11: every command of 0.1.1 ended in Python's traceback at `import fcntl`,

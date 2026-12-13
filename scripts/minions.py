@@ -3749,11 +3749,11 @@ def watch_no_record(host: Host, out) -> int:
 
 
 NOT_SET_UP_HERE = ("this version sets up Linux with systemd only; macOS comes in a later version. It set up nothing on "
-                   "this computer. Nothing was changed, and there is no step to take on this computer now")
+                   "this computer. Nothing was changed. What you need: a computer you own, running Linux with systemd")
 
 
 def not_set_up_stop(host: Host, out) -> int | None:
-    """R271: the stop of setup, watch and uninstall where this version sets nothing up, before anything is read, asked or
+    """R271, R299: the stop of every command where this version sets nothing up, before anything is read, asked or
     made: no program run, no lock, no line in the journal. None where the command goes on. On a Linux whose PATH holds no
     systemctl, what this tool did set up there (its record or that record's copy says so, or cannot be read; or the copy
     of the tool is there) keeps the command's own road: "set up nothing" would not be true."""
@@ -11047,10 +11047,9 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
         say_lines(WINDOWS_NOT_YET, out)
         return EXIT_STOP
     host.own_step = ""  # R233: no step of this command yet
-    if a.cmd in ("setup", "watch", "uninstall"):  # R271: before the Python check, which would send a person on a Mac
-        code = not_set_up_stop(host, out)  # to install a newer Python for a command that sets nothing up there
-        if code is not None:
-            return code
+    code = not_set_up_stop(host, out)  # R299: every command, as on Windows: look would ready the person for a setup
+    if code is not None:  # that can only stop, and status would name it as the next step. R271: before the Python
+        return code  # check, which would send a person on a Mac to install a newer Python for nothing
     if sys.version_info < PYTHON_FLOOR:  # R95: before any step, so nothing is made that this Python cannot finish
         say_lines(python_floor_line(sys.version_info), out)
         return EXIT_STOP
