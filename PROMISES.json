@@ -4094,6 +4094,20 @@
    "issue": 543,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R291",
+   "seen": "2026-12-12, read in the code at 31f3560, every background part of this tool one by one; not seen on a machine. One part alone reaches a person by itself: when the watch has not read the repository private for 15 minutes, the job hook refuses the next job and its run is red on GitHub with a line that names the watch. That needs a job to come and a runner online to take it. A runner service that stopped, a runner GitHub shows offline, a registration GitHub took away, a hold that does not lift, a job held at the memory limit and a watch whose passes fail are each written in the journal or in this tool's record, and a person learns of them only by running status. A timer that was stopped writes nothing at all.",
+   "promise": "At the start of a Claude Code session, a hook of the plugin reads this computer's own record, the watch's heartbeat and timer, the runner's service and the version of the copy the watch runs, and shows the person one line when something is held, stopped or behind: what, since when, and the one next step. Nothing is set up for it, it makes no call to GitHub, uses no login and changes nothing. Three answers: where a read fails, the line says could not read and names what, never that all is well and never nothing. The line comes once in a session, and again in it only when what it says changes. Where this tool has set nothing up on the computer there is no line. It runs on every system the plugin installs on, or the README says plainly where it does not. The README says what reaches the person by itself, and that on a computer where nobody opens Claude Code the red run on GitHub is the one voice (row R295). Row R220's test reads today that the plugin holds no hook: that row's words and test change with this one.",
+   "codon": "G5.31",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 544,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
