@@ -4123,6 +4123,20 @@
    "issue": 545,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R293",
+   "seen": "2026-12-12, read in the code at 31f3560, every background part of this tool one by one; not seen on a machine. No part of this tool reads whether a newer release of it exists. 2026-12-12, in a reading of this family's other skills on computers in ordinary use: one of them ran an old release on one computer for about 18 days while three newer ones came out, and nothing told anyone.",
+   "promise": "When the copy of this skill's catalog that Claude Code keeps on this computer names a release newer than the one running, one line at the start of a session says so: the newer version, the one running, and the one step that moves it, once per session on each day, by the computer's own clock. When that copy of the catalog is older than 7 days, the line says how old it is and that a newer release cannot be seen until it is refreshed. It reads the catalog's own entry for this skill (its version tag), never a branch, makes no network call and changes nothing. A catalog that cannot be read is said as could not read, never taken for no newer release.",
+   "codon": "G10.3",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 546,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
