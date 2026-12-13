@@ -4180,6 +4180,20 @@
    "issue": 549,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R298",
+   "seen": "2026-12-13, on a stock Ubuntu 24.04.5 virtual machine, steered (a planted computer with no runner and no login, the watch's timer held off so that its last heartbeat was 4 minutes old at a pass every minute, then a restart). 9 seconds after the start status said first, as a stop, \"the watch is not running, so the job hook here refuses each job before its first step\", and ended 2, while further down the same answer the watch's timer reads active and enabled. 204 seconds after the start, with nothing done by a person, the same answer said \"the watch ran 0 min ago\". Read in the code: the watch's first pass comes 2 minutes after a start, and status judges by the last heartbeat's age alone, so a computer that was off for more than 15 minutes gets these words until that pass. A job that lands then is not refused either: the job hook waits up to 6 minutes for a fresh read. The same line is in v0.1.4. Its kind is FALSE (the maintainer's ruling, 2026-12-13).",
+   "promise": "In the first minutes after the computer starts, while the watch's first pass is still to come, status does not say that the watch is not running. It says when the computer started, that the first pass comes about 2 minutes after a start, when the last one was, and that a job that lands before it waits for it. No step is asked of the person. A watch that is stopped is still called stopped, first and as a stop: its timer off or not read, its first pass overdue, or the time of the start not read. The line at the start of a session (row R291) goes by the same rule.",
+   "codon": "G5.34",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G5_34_just_started_is_not_called_stopped",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 552,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

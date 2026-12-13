@@ -4977,6 +4977,43 @@ class G5(unittest.TestCase):
             self.assertIn(tuple(M.systemctl("is-enabled", "minions-watch.timer")), host.ran)
 
     @waits_for_windows("R284")
+    def test_G5_34_just_started_is_not_called_stopped(self):
+        # Row R298, seen 2026-12-13 nine seconds after a start: the heartbeat was old because the computer had been off,
+        # and status said first that the watch is not running. Its first pass comes 2 minutes after a start.
+        ACT, EN = ("systemctl", "is-active", "minions-watch.timer"), ("systemctl", "is-enabled", "minions-watch.timer")
+        ON = {ACT: (0, "active\n"), EN: (0, "enabled\n")}
+
+        def read(up, runs=ON, off=3600):
+            host, clock = g5_host(runs=runs)
+            if up is not None:
+                host.files["/proc/uptime"] = f"{up}.00 1.0\n"
+            clock.sleep(off)
+            code, lines = run_cmd(M.status, REPO, host=host, gh=StatusGH())
+            return code, lines, M.session_watch(host, M.load_state(host), host.now())
+        for up in (9, 120, M.FIRST_PASS_BY_S):
+            with self.subTest(up=up):
+                code, lines, said = read(up)
+                self.assertFalse([x for x in lines if "the watch is not running" in x], lines)
+                self.assertFalse([x for x in lines if x.startswith("stop ")], lines)
+                line = next(x for x in lines if "the watch's timer, read at" in x)
+                self.assertTrue(line.startswith("ok "), line)
+                self.assertIn(f"this computer started {M.minutes(up)} ago, and the watch's first pass comes about 2 min "
+                              "after a start; its last one was at 22:58:00Z. A job that lands before it waits for it, up "
+                              "to 6 min", line)
+                self.assertEqual((code, said), (M.EXIT_OK, []))
+        # a watch that is stopped is still called stopped: its first pass overdue, its timer off or not read, no pass
+        # ever written, or a start whose time was not read
+        stopped = (("first pass overdue", M.FIRST_PASS_BY_S + 1, ON), ("long since the start", 90000, ON),
+                   ("the start not read", None, ON),
+                   ("timer off", 9, {**ON, ACT: (3, "inactive\n")}), ("timer not read", 9, {**ON, ACT: (1, "no bus\n")}))
+        for what, up, runs in stopped:
+            with self.subTest(stopped=what):
+                code, lines, said = read(up, runs)
+                self.assertTrue(lines[0].startswith("stop the watch is not running"), lines)
+                self.assertNotEqual(code, M.EXIT_OK)
+                self.assertEqual(len(said), 1, "the line at the start of a session says it too")
+
+    @waits_for_windows("R284")
     def test_G5_23_lifts_by_itself_is_said_only_with_the_timer_enabled(self):
         # Row R153 (A SETTING SAYS WHAT WAS ASKED FOR, NOT WHAT IS THERE), read in the code 2026-11-24: `drain --restart` and status's held-for-a-restart line said
         # "the hold lifts by itself once this computer has restarted" without reading whether the watch's timer starts

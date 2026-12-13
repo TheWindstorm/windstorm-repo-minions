@@ -5387,6 +5387,8 @@ RECORDS_ROOT = "/var/lib/windstorm-repo-minions"  # G5.7, G5.14: each job's star
 SEEN_ROOT = f"{RECORDS_ROOT}/seen"
 SEEN_PASSES = 3  # as for a silent watch (G5.3): one or two missed reads are a blip; three are 15 minutes blind
 HOLD_WAIT_S = 360  # longer than one watch interval: after a boot or a wake the next pass comes within it
+FIRST_PASS_S = 120  # the watch's first pass after a start of the computer (its timer's OnBootSec)
+FIRST_PASS_BY_S = FIRST_PASS_S + 90  # by then it has run: the timer may be 30 s late, and the pass itself takes a while
 # G8.9 (P1a run B): every program the tool runs by name, and why. setup resolves each to a full path with your PATH,
 # and its services run with exactly those folders (a system service has the system's PATH, not yours: a `gh` in
 # your own folder was not found, in silence). A test fails when the tool runs a program by name not listed here.
@@ -6718,6 +6720,26 @@ def watch_heartbeat(data: dict, now: dt.datetime, slept_now: float | None = None
     return True, f"the watch ran {minutes(age)} ago, at {hms(last)} (every {minutes(every)})"
 
 
+def up_s(host: Host) -> float | None:
+    """Seconds since this computer started; None when that was not read."""
+    try:
+        return float(words_of(host.read("/proc/uptime") or "")[0])
+    except (IndexError, ValueError):
+        return None
+
+
+def first_pass_to_come(host: Host, data: dict, now: dt.datetime) -> str | None:
+    """R298 (G5.34): this computer started so lately that the watch's first pass is still to come: an old heartbeat
+    then says the computer was off, not that the watch is stopped. The words for that, or None where it is not so or
+    the start was not read. The caller has read the timer as on."""
+    up, last = up_s(host), parse_stamp((data.get("watch") or {}).get("time"))
+    if up is None or up > FIRST_PASS_BY_S or last is None:
+        return None
+    return (f"this computer started {minutes(up)} ago, and the watch's first pass comes about {minutes(FIRST_PASS_S)} "
+            f"after a start; its last one was at {hms(last)}. A job that lands before it waits for it, up to "
+            f"{minutes(HOLD_WAIT_S)}")
+
+
 @record_guard
 def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None = None, out=None,
            wait_warn_s: int = WAIT_WARN_S, rerun: int | None = None) -> int:
@@ -6830,6 +6852,8 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
         rest.extend(name_cut_jobs(gh, host, rp, mine, data, rerun))
     ok_, words = watch_heartbeat(data, now, host.slept_s())
     kind, timer = watch_timer_line(host, now)  # R152: the timer read now; the heartbeat's time beside it
+    started = first_pass_to_come(host, data, now) if not ok_ and kind == "ok" else None  # R298
+    ok_, words = (True, started) if started else (ok_, words)
     rest.append(("ok" if ok_ and kind == "ok" else "warn", f"{timer}; heartbeat: {words}"))
     held = held_passes(host)  # R208: how many passes were skipped since the last whole one
     if held:
@@ -7740,7 +7764,7 @@ def watch_units(user: str, every_s: int, path: str = "") -> tuple[str, str]:
            + f"ExecStart={WATCH_START}\nNice=10\nTimeoutStartSec={WATCH_PASS_S}s\n")  # R147: -I, as every start of the tool
     tmr = ("# Windstorm Repo Minions: the watch's schedule (G5.3).\n"
            f"[Unit]\nDescription=Windstorm Repo Minions watch, every {every_s // 60} minutes\n\n"
-           f"[Timer]\nOnBootSec=2min\nOnUnitActiveSec={every_s}s\nAccuracySec=30s\n\n"
+           f"[Timer]\nOnBootSec={FIRST_PASS_S // 60}min\nOnUnitActiveSec={every_s}s\nAccuracySec=30s\n\n"
            "[Install]\nWantedBy=timers.target\n")
     return svc, tmr
 
@@ -10962,14 +10986,6 @@ SESSION_KEPT = 50  # sessions whose last line is kept, the newest ones
 SAY = "Your next step: say \"{}\" here"
 
 
-def up_s(host: Host) -> float | None:
-    """Seconds since this computer started; None when that was not read."""
-    try:
-        return float(words_of(host.read("/proc/uptime") or "")[0])
-    except (IndexError, ValueError):
-        return None
-
-
 def since_words(now: dt.datetime, text: str | None) -> str:
     t = parse_stamp(text)
     return f"since {stamp(t)}, {minutes((now - t).total_seconds())} ago" if t else "since a time that was not written"
@@ -10989,8 +11005,7 @@ def session_watch(host: Host, data: dict, now: dt.datetime) -> list[tuple[int, s
     if runs == "unread":
         return [(2, f"could not read whether the watch runs ({words}). " + SAY.format("minions status"))]
     ok_, beat = watch_heartbeat(data, now, host.slept_s())
-    up = up_s(host)
-    if not ok_ and not (up is not None and up <= 3 * every):  # just started: its first pass is still to come
+    if not ok_ and not first_pass_to_come(host, data, now):
         return [(0, f"{beat}, though its timer runs. {refuses}. " + SAY.format("minions status"))]
     if boot == "no":
         return [(1, f"the watch does not start again when this computer restarts ({boot_w}). " + SAY.format("minions setup"))]
