@@ -3982,6 +3982,20 @@
    "issue": 532,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R283",
+   "seen": "2026-12-12, steered, on one Ubuntu computer (Python 3.12.3) at 4e94082: SIGINT sent to the gate's whole process group, as a terminal's Ctrl-C sends it, while the gate ran one of its own tests alone (G9.26's). The gate ended, and 2 seconds later two processes it had started were still there: a test file's and the one that file had started. SIGTERM to the gate alone left the same two. Read in the code: since row R249 (in v0.1.4) each test file has a session of its own, so a Ctrl-C does not reach it, and on Linux and macOS nothing ended that group when the gate itself was stopped. On Windows the Job Object ends it (read, not seen). It never makes a false pass: it leaves up to one whole test file running on the computer of whoever stops the gate. Not tried: the code from before R249, and macOS.",
+   "promise": "On Linux and macOS, when the gate ends before the test file it is running has, by SIGINT (a Ctrl-C), SIGTERM, SIGHUP, SIGQUIT, SIGUSR1, SIGUSR2, SIGALRM or SIGXCPU, or by its own error, it first ends every process still in that file's group, and then ends as it did before. A signal that comes while the file is being started waits until its group is known. Only a group the gate made itself is ended: 0, 1 and the gate's own group are refused. A signal the gate was started to ignore stays ignored. SIGKILL cannot be caught, and a process that left the group for a session of its own is not followed. On Windows the Job Object stays. A test, red before the cure, really stops a running gate (SIGINT to its whole group, SIGTERM and SIGHUP to it alone, SIGTERM during the start, an error of its own) and 2 seconds after its end reads the file's group with three answers: none left, some left, or could not be read, which never counts as none.",
+   "codon": "G9.32",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "test_G9_32_a_gate_stopped_by_hand_or_by_its_own_error_leaves_nothing_of_its_test_file",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 534,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
