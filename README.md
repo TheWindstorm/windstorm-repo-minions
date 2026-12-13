@@ -6,9 +6,9 @@
 agent a person reaches through a chat app), and nothing of it should be installed into one, by that agent or by a
 session installing it for someone else.
 
-## Status: 0.1.4, released 2026-12-11
+## Status: 0.1.5, released 2026-12-13
 
-This is release 0.1.4, tag `v0.1.4`. It is built in the open, in the order its plan,
+This is release 0.1.5, tag `v0.1.5`. It is built in the open, in the order its plan,
 [`DNA-STRAND-MASTER-PLAN.md`](DNA-STRAND-MASTER-PLAN.md), sets: every claim the skill makes has a test, and each
 part is seen on a fresh machine before a release. What a release has and has not been seen to do is written in
 [`CHANGELOG.md`](CHANGELOG.md).
@@ -25,7 +25,7 @@ Not seen by us: any coding agent other than Claude Code following these steps.
 0. If your person reaches you through OpenClaw, Hermes or any other gateway or chat app, and not by typing into
    Claude Code itself, STOP: install nothing, change nothing, and tell your person one exact sentence:
    "Windstorm Repo Minions is built for Claude Code and has not been tried in an agent that its person reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed."
-1. Clone this repository into the person's home folder: `cd ~ && git clone --branch v0.1.4 https://github.com/TheWindstorm/windstorm-repo-minions`.
+1. Clone this repository into the person's home folder: `cd ~ && git clone --branch v0.1.5 https://github.com/TheWindstorm/windstorm-repo-minions`.
    If `git` is not installed (a stock Debian has none), installing it is the person's step: ask them to run
    `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. On Windows, Git is needed for
    this clone and for Claude Code's own catalog add (`claude plugin marketplace add`), which without it stops with
