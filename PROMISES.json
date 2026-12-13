@@ -4194,6 +4194,48 @@
    "issue": 556,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R300",
+   "seen": "2026-12-13, on stock Ubuntu 24.04.5 virtual machines (sudo 1.9.15p5, no GitHub login), v0.1.4 and the code due in 0.1.5. Real: sudo, and the tool's own call that runs a program with a time limit. Steered: admin rights open without a password, a step of 12.5 seconds, and a limit of 3 seconds in place of the tool's 600. At its limit the tool ended sudo and went on. With no terminal, which is how Claude runs the tool, the step was not ended: it went on as root and finished 9 seconds after the tool had moved on. In a terminal, with Ubuntu's own settings, the step was cut partway. The terminal closed, on a third such machine the same day, the password typed once: closed after the tool had stopped waiting, the step went on to its own end; closed while the tool waited, the step was cut partway, and the tool with it. On a fourth, the same day, Ctrl-C while the tool waited: the step was cut partway, whether it was silent, printed every second or handled signals itself, and so it was with the terminal closed; with the hang-up and interrupt signals ignored the step that handles signals itself was still cut, and in a process group of its own none was. On a fifth, the same day: a step in a group of its own that reads its terminal was stopped by the system, not ended, so to wait for it has no end. Read in the code: 48 of the 103 places that start an admin step do not read its answer and go on, so the next admin step could start beside the late one. Its kind is RUNS (the maintainer's ruling, 2026-12-13).",
+   "promise": "An admin step is never ended by this tool. At its limit the tool stops waiting, starts no other admin step in that run, keeps its record, and ends on one line: which step is late, that it was not ended and may still be at work, and what to do next (wait until it is through, how to see that it is, then run the same command again; and where it never comes through, restart the computer, which ends the step, and the same command then goes on). The step runs in a process group of its own, so neither Ctrl-C nor a closed terminal cuts it while the tool waits: the tool stops at once, and after Ctrl-C its last line names the step as still at work in the same way. A step the system has stopped is said as that, never as at work, with the restart as the one next step. No command is given for ending a step. A step at work for longer than a second is in the tool's record with sudo's process, until it ends, so a later run sees it even where the run that started it was cut: setup, uninstall, drain, resume and doctor then stop first, and start and change nothing; status and look say it and go on without their admin reads. The record tells that process from a later one of the same number, and from one before a restart. Not covered: a signal sent by somebody straight to the step's own process ends it as before. Not covered either: the very last removal of uninstall --all, the tool's own copy, comes after the record is gone, so only the run itself says that it is late. Root's folder for the download, which a late step may still read, is named in the record and taken away by the next setup or by uninstall. A test, red before the cure, makes every admin step of every command late in turn and reads the admin steps started after it, the last line and the code; it plants a step of an earlier run, at work, stopped, through, and from before a restart; and it runs the real call with a stand-in for sudo, real processes and a real terminal: past the limit, Ctrl-C, the terminal closed, and a step that reads the terminal.",
+   "codon": "G7.30",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G7_30_no_admin_step_is_started_beside_one_still_at_work",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 557,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R301",
+   "seen": "2026-12-13, with the tests' stand-ins, not on a machine, in v0.1.4 and in the code due in 0.1.5. Two things were written into the tool's record only after they were done. The runner's user: setup was cut while useradd ran, and the user was made; setup again said that this computer holds a user its record does not name, and refused it. Where useradd had made the user and was read as failed, the stop said that setup again finishes it, and it did not. The system packages: setup was cut while the runner's dependency script ran, and one package was added; setup again found it there and recorded none, and uninstall --all said 'system packages added while the runner's dependency script ran: none'. Its kind is FALSE (the maintainer's ruling, 2026-12-13).",
+   "promise": "This tool writes what it is about to do into its record before it does it, for the runner's user and for the system packages, and the record keeps three answers apart: made, not made, and begun and not known, which is never said as none. The user: setup gives it a mark of its own in the user's comment field, the one the record holds, so a later setup or uninstall that finds the user with that mark knows this tool made it, says so and goes on; with any other mark it is begun and not known, setup refuses it and says why, and uninstall names it, asks, and leaves it. The packages: after a setup that ended before it read what the script added, setup, status and the census of uninstall --all say when that script was begun and that which packages it added is not known, or that there may be more; they stay, as before. A test, red before the cure, cuts setup at each of the two, reads the record as the step runs, and then runs setup again and uninstall --all.",
+   "codon": "G2.33",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G2_33_what_setup_is_about_to_make_is_in_the_record_first",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 558,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R302",
+   "seen": "2026-12-13, on one stock Ubuntu 24.04.5 virtual machine (sudo 1.9.15p5, no GitHub login), with the code due in 0.1.5. Real: sudo, apt-get, debconf, and the tool's own call for an admin step. Steered: that call was given apt-get install -y of a planted package that asks one question, and a limit of 25 seconds. The question was drawn where nobody sees it, because the tool keeps what a step writes, and the step waited for an answer until the limit. In a setup the runner's dependency script is the step that calls the package manager, and its limit is 15 minutes; read in the code, v0.1.4 starts it the same way. No real package was seen to ask. Its kind is RUNS (the maintainer's ruling, 2026-12-13).",
+   "promise": "No admin step of this tool waits on a question its person does not see. The runner's dependency script is the one admin step that runs a package manager; it is run as sudo -n env DEBIAN_FRONTEND=noninteractive bash SCRIPT, the word set after sudo, which drops the person's own, so the package manager asks nothing and each package takes its own default answer. The lines read before setup begins say so. The other program that could ask, the runner's own configuration, runs unattended, as before. Seen once on the same machine in that form, with a one-line script in the place of the runner's: the same package was installed in 0.7 seconds, with nothing asked. A test, red before the cure, reads every admin step of every command and the lines before setup, and runs the real call with a stand-in for sudo and a script that writes down what it was told and tries to read an answer.",
+   "codon": "G7.31",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G7_31_no_admin_step_waits_on_a_question_nobody_sees",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 560,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

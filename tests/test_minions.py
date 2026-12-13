@@ -25,6 +25,7 @@ import socket
 import stat
 import subprocess
 import sys
+import tarfile
 import time
 import tempfile
 import threading
@@ -1638,7 +1639,7 @@ def setup_host(**kw):
         ("sudo", "-n", "-u", "minions-runner", "--", "rm"): (0, ""),
         ("sudo", "-n", "mktemp", "-d"): (0, DEPS + "\n"),  # R127: root's own folder for the checked download
         ("sudo", "-n", "tar"): (0, ""),
-        ("sudo", "-n", "bash", f"{DEPS}/root/bin/installdependencies.sh"): (0, "-----\nlibicu found\n"),
+        ("sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "bash", f"{DEPS}/root/bin/installdependencies.sh"): (0, "-----\nlibicu found\n"),
         ("sudo", "-n", "rm"): (0, ""),
         ("sudo", "-n", "-u", "minions-runner", "--", *M.RUNNER_ENV, "bash", "-c", M.CONFIG_SCRIPT):
             (0, "√ Connected to GitHub\n√ Runner successfully added\n√ Settings Saved.\n"),
@@ -2290,8 +2291,9 @@ class G2(unittest.TestCase):
         fresh_look(host)
         code, lines = run_setup(setup_gh(sha), host)
         self.assertEqual(code, M.EXIT_OK, lines)
-        self.assertIn(("sudo", "-n", "useradd", "--create-home", "--user-group", "--shell", "/bin/bash",
-                       "minions-runner"), host.ran)
+        made = [a for a in host.ran if a[:3] == ("sudo", "-n", "useradd")]  # R301: the comment is this setup's mark
+        self.assertEqual([a[:8] + a[9:] for a in made], [("sudo", "-n", "useradd", "--create-home", "--user-group", "--shell",
+                                                          "/bin/bash", "--comment", "minions-runner")])
         self.assertIn(("sudo", "-n", "chmod", "0750", "/home/minions-runner"), host.ran)
         self.assertTrue(all(a[1] == "-n" for a in admin_steps(host)), "every admin step is sudo -n")
         self.assertFalse(any("-G" in a or "usermod" in a or "sudoers" in " ".join(a) for a in host.ran))
@@ -2459,14 +2461,14 @@ class G2(unittest.TestCase):
         i_copy = next(i for i, a in enumerate(root) if a[:7] == ("install", "-o", "root", "-g", "root", "-m", "0644")
                       and a[-1] == f"{DEPS}/runner.tgz" and a[-2].startswith(host.state_dir()))
         i_sum = root.index(("sha256sum", f"{DEPS}/runner.tgz"))
-        i_deps = root.index(("bash", f"{DEPS}/root/bin/installdependencies.sh"))
+        i_deps = root.index(("env", "DEBIAN_FRONTEND=noninteractive", "bash", f"{DEPS}/root/bin/installdependencies.sh"))
         self.assertLess(i_copy, i_sum)
         self.assertLess(i_sum, i_deps)
         self.assertIn(("tar", "xzf", f"{DEPS}/runner.tgz", "-C", FOLDER), runner)  # same copy
-        ran_scripts = [a for a in root if (a[:1] in (("bash",), ("sh",)) or (a and a[0].endswith(".sh")))
+        ran_scripts = [a for a in root if ("bash" in a or a[:1] == ("sh",) or (a and a[0].endswith(".sh")))
                        and a[:3] != ("sh", "-c", M.TEST_SH)]  # R167: the tool's own marked test -e, its text fixed
         self.assertNotIn("$", M.TEST_SH.replace('"$1"', ""))  # its one argument is the path, never in its text
-        self.assertEqual(ran_scripts, [("bash", f"{DEPS}/root/bin/installdependencies.sh")])
+        self.assertEqual(ran_scripts, [("env", "DEBIAN_FRONTEND=noninteractive", "bash", f"{DEPS}/root/bin/installdependencies.sh")])
         unit = [inp for argv, inp in host.fed if argv[2:4] == ("tee", f"/etc/systemd/system/{UNIT}")]
         self.assertEqual(unit, [M.unit_text(FOLDER, UNIT)])
         self.assertIn(f"User={M.RUNNER_USER}\n", unit[0])
@@ -2519,6 +2521,180 @@ class G2(unittest.TestCase):
         self.assertFalse([a for a in host.ran if a[-1:] == ("minions-runner",) and a[2:3] in (("crontab",), ("loginctl",))])
 
     @waits_for_windows("R284")
+    def test_G2_33_what_setup_is_about_to_make_is_in_the_record_first(self):
+        # R301 (seen 2026-12-13 with these stand-ins, v0.1.4 and 90f2a1b): the record named the runner user and the
+        # system packages only after they were there, so a setup cut in between left a user that setup refused and
+        # packages that the census called "none". Now the beginning is written first, and three answers are kept apart:
+        # made, not made, and begun and not known, which is never said as none, never taken and never removed.
+        class Cut(BaseException):
+            pass
+
+        GETENT, USERADD = ("getent", "passwd", "minions-runner"), ("sudo", "-n", "useradd")
+        SCRIPT = ("sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "bash", f"{DEPS}/root/bin/installdependencies.sh")
+
+        def mark_of(host):
+            """What useradd wrote in the user's comment field, as getent shows it."""
+            made = [a for a in host.ran if a[:3] == USERADD]
+            return made[-1][made[-1].index("--comment") + 1] if made and "--comment" in made[-1] else ""
+
+        def again(sha):
+            """GitHub for the second setup: it lists a runner only once that setup has registered one (as G2_12)."""
+            token = ("POST", f"repos/{REPO}/actions/runners/registration-token")
+            gh = setup_gh(sha)
+            gh.overrides[("GET", f"repos/{REPO}/actions/runners?per_page=100")] = lambda body: (
+                runners_answer() if token in gh.calls else (200, {"total_count": 0, "runners": []}))
+            return gh
+
+        def line_of(mark):
+            return f"minions-runner:x:1001:1001:{mark}:/home/minions-runner:/bin/bash\n"
+
+        def cut_at_useradd(how, there=True, mark=None):
+            """A setup whose useradd did its work (there) or not, and whose answer never came back as done."""
+            host, sha = setup_host()
+            fresh_look(host)
+            seen = []
+
+            def useradd(argv, input=None):
+                seen.append((M.load_state(host).get("begun") or {}).get("user"))  # what the record says as it runs
+                if how == "cut":
+                    raise Cut()
+                if how == "late":  # it may still be at work, so a user read absent now says nothing
+                    return 127, M.ran_out(subprocess.TimeoutExpired(list(argv), 600), 600)
+                return 1, "useradd: cannot lock /etc/passwd; try again later.\n"
+            host.runs[USERADD] = useradd
+            host.runs[GETENT] = lambda argv, input=None: (
+                (0, line_of(mark_of(host) if mark is None else mark))
+                if there and any(a[:3] == USERADD for a in host.ran) else (2, ""))
+            try:
+                code, lines = run_setup(setup_gh(sha), host)
+            except Cut:
+                code, lines = "cut", []
+            self.assertEqual(code, "cut" if how == "cut" else M.EXIT_STOP, lines)
+            self.assertTrue(seen and seen[0] and seen[0]["mark"] and seen[0]["at"], f"{how}: nothing written before: {seen}")
+            self.assertEqual(seen[0]["mark"], mark_of(host), "the user carries the mark the record holds")
+            host.runs[USERADD] = (9, "useradd: user 'minions-runner' already exists\n")
+            return host, sha
+
+        for how in ("cut", "answered as failed"):
+            with self.subTest("the user is there, with the mark: made", how=how):
+                host, sha = cut_at_useradd(how)
+                self.assertFalse(M.load_state(host).get("runner_user_made"))
+                before = len([a for a in host.ran if a[:3] == USERADD])
+                code, lines = run_setup(again(sha), host)
+                self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertTrue([x for x in lines if x.startswith("ok the user minions-runner is this tool's own: a setup "
+                                                                  "began to make it at ")], lines)
+                self.assertEqual(len([a for a in host.ran if a[:3] == USERADD]), before, "made once")
+                state = M.load_state(host)
+                self.assertTrue(state.get("runner_user_made"))
+                self.assertNotIn("begun", state)
+            with self.subTest("the user is there, without the mark: not known", how=how):
+                host, sha = cut_at_useradd(how, mark="someone else")
+                steps = len(admin_steps(host))
+                code, lines = run_setup(setup_gh(sha), host)
+                self.assertEqual(code, M.EXIT_STOP, lines)
+                self.assertIn("does not carry the mark that setup gives, so whether this tool made it is not known",
+                              lines[-1])
+                self.assertEqual(len(admin_steps(host)), steps, "nothing is touched")
+                self.assertTrue(M.load_state(host)["begun"]["user"], "the beginning stays in the record")
+        with self.subTest("useradd answered that it failed, and no user is there: not made"):
+            host, sha = cut_at_useradd("answered as failed", there=False)
+            self.assertNotIn("begun", M.load_state(host))
+        for how in ("cut", "late"):
+            with self.subTest("useradd did not come to its end, no user there yet: the same mark again", how=how):
+                host, sha = cut_at_useradd(how, there=False)
+                first = M.load_state(host)["begun"]["user"]["mark"]
+                host.runs[USERADD] = (0, "")
+                M.steps_afresh()
+                self.assertEqual(run_setup(again(sha), host)[0], M.EXIT_OK)
+                self.assertEqual(mark_of(host), first, "an earlier useradd may still be at work, with that mark")
+
+        def left_by_a_cut(begun, mark=""):
+            """uninstall --all on a computer whose record holds only a beginning of the user."""
+            gh, world, host = remove_setup(moved=False)
+            d = M.load_state(host)
+            d.pop("runner_user_made")
+            d["begun"] = begun
+            M.save_state(host, d)
+            real = host._answer
+            host._answer = lambda argv, input=None: ((0, line_of(mark)) if list(argv) == list(GETENT) and world.user
+                                                     else real(argv, input))
+            code, lines = run_uninstall(gh, host, repo=None, everything=True)
+            return world, host, code, lines
+        begun = {"user": {"at": "2026-12-13T08:00:00Z", "mark": "Windstorm Repo Minions 20261213T080000Z-0a1b2c3d"}}
+        with self.subTest("uninstall --all takes the user that carries the mark"):
+            world, host, code, lines = left_by_a_cut(begun, begun["user"]["mark"])
+            self.assertEqual(code, M.EXIT_OK, lines)
+            self.assertFalse(world.user, lines)
+        with self.subTest("uninstall --all names the one that does not, asks, and leaves it"):
+            world, host, code, lines = left_by_a_cut(begun, "someone else")
+            self.assertTrue(world.user, lines)
+            self.assertNotIn("userdel", world.order)
+            self.assertEqual(code, M.EXIT_NEED, lines)
+            asked = [i for i, x in enumerate(lines) if x.startswith("need you: say whether the user minions-runner is")]
+            self.assertEqual(len(asked), 1, lines)
+            self.assertIn("at 2026-12-13T08:00:00Z", lines[asked[0]])
+            self.assertIn("sudo userdel -r minions-runner", lines[asked[0]])
+            self.assertIn("ok census: the runner user: minions-runner (kept: whether this tool made it is not known, and you "
+                          "were asked above)", lines)
+
+        # the system packages
+        why = "installed for the whole system, and another program may use them now"
+
+        def packages(names):
+            return lambda argv, input=None: (0, "installed bash 5.2.21-2ubuntu4\n" + "".join(
+                f"installed {n} 1.0-1\n" for n in names))
+        for how in ("cut", "late"):
+            with self.subTest("the dependency script did not come to its end", how=how):
+                added, seen = [], []
+                host, sha = setup_host()
+                fresh_look(host)
+
+                def script(argv, input=None):
+                    seen.append((M.load_state(host).get("begun") or {}).get("packages"))
+                    added.append("libkrb5-3")
+                    if how == "cut":
+                        raise Cut()
+                    o = M.Out("", M.ran_out_words(argv, 900))
+                    o.timed_out = 900
+                    return 127, o
+                host.runs[("dpkg-query",)] = packages(added)
+                host.runs[SCRIPT] = script
+                try:
+                    code, lines = run_setup(setup_gh(sha), host)
+                except Cut:
+                    lines = []
+                self.assertTrue(seen and seen[0] and seen[0]["at"], "written before the script starts")
+                at = seen[0]["at"]
+                self.assertFalse([x for x in lines if "no system packages were added" in x], lines)
+                state = M.load_state(host)
+                self.assertEqual(state["begun"]["packages"], {"at": at})
+                self.assertTrue([x for x in M.what_setup_left(setup_gh(sha), host, REPO)
+                                 if "may have added" in x and at in x and "not known" in x])
+                # setup again reads a list that holds the package already: what it adds is none, and more may be there
+                host.runs[SCRIPT] = (0, "")
+                code, lines = run_setup(again(sha), host)
+                self.assertTrue([x for x in lines if f"an earlier setup began that script at {at} and ended before what it "
+                                 "added was read, so there may be more" in x], lines)
+                state = M.load_state(host)
+                self.assertEqual((state["dependency_packages"], state["begun"]["packages"]), ([], {"at": at}))
+                for names, said in (([], f"not known: a setup began that script at {at} and ended before what it added was "
+                                     f"read (kept, whatever they are: {why})"),
+                                    (["libkrb5-3"], f"libkrb5-3; a setup began that script at {at} and ended before what it "
+                                     f"added was read, so there may be more (kept, whatever they are: {why})")):
+                    gh, world, host2 = remove_setup()
+                    d = M.load_state(host2)
+                    d.update(dependency_packages=names, begun={"packages": {"at": at}})
+                    M.save_state(host2, d)
+                    code, lines = run_uninstall(gh, host2, repo=None, everything=True)
+                    self.assertIn("ok census: system packages added while the runner's dependency script ran: " + said, lines)
+        with self.subTest("a setup that went to its end leaves no beginning"):
+            host, sha = setup_host(runs={("dpkg-query",): packages([])})
+            fresh_look(host)
+            self.assertEqual(run_setup(setup_gh(sha), host)[0], M.EXIT_OK)
+            self.assertNotIn("begun", M.load_state(host))
+
+    @waits_for_windows("R284")
     def test_G2_17_root_follows_nothing_in_the_runner_users_home(self):
         # R128 (rule 28): every act on the runner user's home (unpack, read, write, chmod, kill, delete) runs as the
         # runner user; root's only steps there are on the home folder itself, an entry in root's /home.
@@ -2567,7 +2743,7 @@ class G2(unittest.TestCase):
         self.assertEqual(code, M.EXIT_OK, lines)
         ran = list(host.ran)
         reads = [i for i, a in enumerate(ran) if a[:1] == ("dpkg-query",)]
-        deps = ran.index(("sudo", "-n", "bash", f"{DEPS}/root/bin/installdependencies.sh"))
+        deps = ran.index(("sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "bash", f"{DEPS}/root/bin/installdependencies.sh"))
         self.assertEqual(len(reads), 2)
         self.assertLess(reads[0], deps)
         self.assertLess(deps, reads[1])
@@ -6585,7 +6761,13 @@ class G6(unittest.TestCase):
         def fake_run(argv, **kw):
             seen.append((argv[0], kw.get("cwd")))
             return subprocess.CompletedProcess(argv, 0, b"", b"")
-        with mock.patch.object(M.subprocess, "run", fake_run):
+        class Step:  # R300: an admin step is started by Popen, so that it is never ended at its limit
+            pid = returncode = 0
+            def __init__(self, argv, **kw):
+                seen.append((argv[0], kw.get("cwd")))
+            def wait(self, timeout=None):
+                return 0
+        with mock.patch.object(M.subprocess, "run", fake_run), mock.patch.object(M.subprocess, "Popen", Step):
             M.Host().run(["sudo", "-n", "-u", "minions-runner", "--", "find", "/x", "-mindepth", "1", "-delete"])
             M.Host().run_in(["sudo", "-n", "true"], "")
             M.Host().run(["uname", "-s"])
@@ -8891,7 +9073,8 @@ class G6(unittest.TestCase):
             asked, answer = {}, host._answer
 
             def key(argv):  # the temporary folders of one run are not the next one's
-                return tuple(a.replace(host.state_dir(), "STATE") for a in argv if a != "own")
+                return tuple("MARK" if a.startswith("Windstorm Repo Minions 20") else a.replace(host.state_dir(), "STATE")  # R301
+                             for a in argv if a != "own")
 
             def one_late(argv, input=None):
                 asked[key(argv)] = True
@@ -8919,7 +9102,8 @@ class G6(unittest.TestCase):
                             self.assertTrue(said, [lines[i] for i in bad])
                             self.assertLessEqual(said[0], bad[0], lines[bad[0]])
                         if bad and "sudo" in argv and {"useradd", "enable", "start", "rmdir", "userdel", "tee"} & set(argv):
-                            self.assertIn("may still have been done", "\n".join(lines))
+                            # R300: a late admin step's own stop says it as it is: the step was not ended
+                            self.assertRegex("\n".join(lines), "may still have been done|it may still be at work")
                             acts += 1
                         for what, (where, prefix, fact) in facts.items():
                             if where == name and argv[:len(prefix)] == prefix:
@@ -8942,6 +9126,361 @@ class G6(unittest.TestCase):
         M.census(DrainGH(), host, [], False, rep)
         self.assertFalse([x for x in rep.lines if "not running as you" in x or "runner services: none" in x], rep.lines)
         self.assertTrue([x for x in rep.lines if "runner services: not counted whole: systemctl, asked as whom" in x], rep.lines)
+
+    @waits_for_windows("R284")
+    def test_G7_30_no_admin_step_is_started_beside_one_still_at_work(self):
+        # R300 (seen 2026-12-13 on two stock Ubuntu 24.04.5 guests, steered: sudo 1.9.15p5, a 12.5 s step, a 3 s limit): at
+        # its limit the tool ended sudo and went on, and the step was still at work as root (no terminal) or was cut partway
+        # (a terminal). Now the step is never ended, the run starts no other after it and ends on one stop that says what
+        # to do, and a later run sees the step in the record and starts nothing beside it. First every admin step of every
+        # command late in turn, then the second run, then the real way a step is started, with a stand-in named sudo.
+        self.addCleanup(M.RAN_OUT.clear)
+        commands = {name: (make, run) for name, make, run in every_command()}
+
+        def admin(argv):
+            return tuple(argv[:2]) == ("sudo", "-n") and tuple(argv[2:]) != ("true",)
+
+        def run_once(name, late=None, host_gh=None):
+            make, run = commands[name]
+            M.RAN_OUT.clear()
+            host, gh = host_gh or make()
+            asked, after, answer = [], [], host._answer
+
+            def one_late(argv, input=None):
+                k = tuple("MARK" if a.startswith("Windstorm Repo Minions 20") else a.replace(host.state_dir(), "STATE") for a in argv)
+                if admin(argv):
+                    if late is not None and late in asked:
+                        after.append(k)
+                    asked.append(k)
+                    if k == late:
+                        return 127, M.ran_out(subprocess.TimeoutExpired(list(argv), 600), 600)
+                return answer(argv, input)
+            host._answer = one_late
+            out = Out()
+            code = run(host, gh, out)
+            host._answer = answer
+            return host, code, out.getvalue().splitlines(), asked, after
+        tried = {}
+        with mock.patch.object(M, "LEND_ACCEPT_S", 0.005):
+            for name in commands:
+                _, code, lines, asked, _ = run_once(name)
+                self.assertFalse([x for x in lines if "no other admin step" in x], name)
+                for argv in dict.fromkeys(asked):
+                    with self.subTest(command=name, late=" ".join(argv)[:120]):
+                        host, code, lines, _, after = run_once(name, argv)
+                        self.assertEqual(after, [], "an admin step was started after the late one")
+                        self.assertEqual(code, M.EXIT_STOP, lines[-3:])
+                        self.assertRegex(lines[-1], r"^stop the admin step sudo .* did not answer in time \(no answer within 600 seconds\)\. This tool "
+                                                    r"did not end it, and closing this terminal does not either: it may "
+                                                    r"still be at work, so no other admin step was started after it\. "
+                                                    r"Your next step: wait until it is through; then run the same "
+                                                    r"command again: what was done is read back, never done twice\. If it "
+                                                    r"never comes through, restart this computer: that ends the step, and the "
+                                                    r"same command then goes on$")
+                        self.assertEqual(len([x for x in lines if "no other admin step" in x]), 1, lines)
+                        # only uninstall --all's very last removal, the tool's own copy, comes after its record is gone
+                        self.assertTrue(os.path.exists(M.state_path(host)) or argv[-1].startswith(M.HOOKS_ROOT),
+                                        "the record stays, so a later run can read it")
+                        tried[name] = tried.get(name, 0) + 1
+        self.assertGreater(tried.get("setup", 0), 10, tried)
+        self.assertGreater(sum(n for k, n in tried.items() if k.startswith("uninstall")), 10, tried)
+        # A late step whose answer nobody reads, as the last one before uninstall --all takes its record away: the record stays.
+        real = M.remove_shared
+
+        def with_a_late_last_step(host, rep):
+            ok = real(host, rep)
+            M.sudo(host, ["a-last-step"])
+            return ok
+        with mock.patch.object(M, "remove_shared", with_a_late_last_step):
+            host, code, lines, _, after = run_once("uninstall --all", ("sudo", "-n", "a-last-step"))
+        self.assertEqual((code, after), (M.EXIT_STOP, []), lines[-3:])
+        self.assertIn("no other admin step was started after it", lines[-1])
+        self.assertTrue(os.path.exists(M.state_path(host)), "the record went, and a step was at work")
+
+        # A second run. The step in the record is the same process of the same boot: at work. Any other: through.
+        step = {"what": "sudo bash installdependencies.sh", "at": "2026-12-13T08:00:00Z", "pid": 4321, "start": "777",
+                "boot": "boot-1"}
+
+        def planted(name, start="777", state="S", boot="boot-1"):
+            host, gh = commands[name][0]()
+            host.files["/proc/4321/stat"] = f"4321 (sudo (x)) {state} " + "0 " * 18 + f"{start} 0 0\n"
+            host.files["/proc/sys/kernel/random/boot_id"] = boot + "\n"
+            d = M.load_state(host)
+            d["begun"] = {"step": step}
+            M.save_state(host, d)
+            return host, gh
+        acts = ("setup", "uninstall", "drain", "resume", "doctor")
+        for name in commands:
+            if name.startswith(("watch", "restore")):
+                continue
+            with self.subTest("a step of an earlier run is at work", command=name):
+                host, gh = planted(name)
+                before = host.read(M.state_path(host))
+                _, code, lines, asked, _ = run_once(name, host_gh=(host, gh))
+                self.assertEqual(asked, [], "an admin step was started beside it")
+                said = [x for x in lines if "an admin step of an earlier run of this tool is still at work here: sudo bash "
+                                            "installdependencies.sh, begun at 2026-12-13T08:00:00Z" in x]
+                self.assertEqual(len(said), 1, lines)
+                self.assertEqual(M.load_state(host)["begun"]["step"], step)
+                if name.split()[0].rstrip(",") in acts:
+                    self.assertEqual((code, lines), (M.EXIT_STOP, said))
+                    self.assertIn("Nothing was started beside it, and nothing was changed. Your next step: wait until it is "
+                                  "through (`ps -p 4321` lists it until then); then run the same command again. If it "
+                                  "never comes through, restart this computer: that ends the step, and the same command "
+                                  "then goes on", said[0])
+                    self.assertEqual(host.read(M.state_path(host)), before)
+            # A step the system has stopped (one that asks at a terminal it may not read): waiting is no way out of it.
+            for state in "Tt":
+                with self.subTest("a step of an earlier run was stopped by the system", command=name, state=state):
+                    host, gh = planted(name, state=state)
+                    _, code, lines, asked, _ = run_once(name, host_gh=(host, gh))
+                    self.assertEqual(asked, [], "an admin step was started beside it")
+                    self.assertFalse([x for x in lines if "still at work" in x or "wait until" in x], lines)
+                    said = [x for x in lines if "an admin step of an earlier run of this tool was stopped by the system here, "
+                                                "and it will not end by itself: sudo bash installdependencies.sh, begun at "
+                                                "2026-12-13T08:00:00Z" in x]
+                    self.assertEqual(len(said), 1, lines)
+                    if name.split()[0].rstrip(",") in acts:
+                        self.assertEqual((code, lines), (M.EXIT_STOP, said))
+                        self.assertTrue(said[0].endswith("Your next step: restart this computer, which ends that step; then "
+                                                         "run the same command again"), said)
+        for label, kw in (("its number is another process's now", {"start": "778"}), ("it ended", {"state": "Z"}),
+                          ("the computer restarted", {"boot": "boot-2"}),
+                          ("it was stopped, and the computer restarted", {"state": "T", "boot": "boot-2"})):
+            with self.subTest("the step is through", how=label):
+                host, gh = planted("setup", **kw)
+                _, code, lines, asked, _ = run_once("setup", host_gh=(host, gh))
+                self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertTrue(asked)
+                self.assertNotIn("begun", M.load_state(host))
+
+        # its words stay one line, nothing in them shown changed
+        self.assertEqual(M.step_words(["sudo", "-n", "find", "/x", "-printf", "%D %y\n"]), r"sudo find /x -printf '%D %y\n'")
+
+        # The real way: a program named sudo that runs what it is given, and real processes.
+        bin_, home = tempfile.mkdtemp(dir=TMP), tempfile.mkdtemp(dir=TMP)
+        with open(os.path.join(bin_, "sudo"), "w") as f:
+            f.write('#!/bin/sh\nshift\nexec "$@"\n')
+        os.chmod(os.path.join(bin_, "sudo"), 0o755)
+
+        class Real(M.Host):
+            def home(self):
+                return home
+
+            def state_dir(self):
+                return os.path.join(home, ".minions")
+        host = Real()
+        env = {**os.environ, "PATH": bin_ + os.pathsep + os.environ["PATH"]}
+        with mock.patch.dict(os.environ, env), mock.patch.object(M, "STEP_SAID_S", 0.2):
+            self.addCleanup(M.steps_afresh)
+            rc, out = M.sudo(host, ["sh", "-c", "cat; echo e >&2; exit 3"], input="by a pipe")
+            self.assertEqual((rc, str(out), out.err), (3, "by a pipe", "e\n"))
+            self.assertEqual(M.sudo(host, ["no-such-program-here"])[0], 127)
+            # in a process group of its own and in the same session: a Ctrl-C and a closed terminal do not reach it
+            rc, out = M.sudo(host, ["sh", "-c", "cut -d' ' -f5,6 /proc/$$/stat"])
+            group, session = map(int, str(out).split())
+            self.assertNotEqual(group, os.getpgrp())
+            self.assertEqual(session, os.getsid(0))
+            M.save_state(host, {"looks": {}})
+            record, copy, end = M.state_path(host), os.path.join(home, "seen"), os.path.join(home, "end")
+            fd, _ = M.lock_open(host)
+            M.fcntl.flock(fd, M.fcntl.LOCK_EX)
+            M._LOCK["fd"] = fd
+            try:
+                # within its limit: in the record while it is at work, gone from it at its end
+                rc, _ = M.sudo(host, ["sh", "-c", f"sleep 1; cp {record} {copy}"], timeout=30)
+                with open(copy) as f:
+                    was = json.load(f)["begun"]["step"]
+                self.assertEqual(rc, 0)
+                self.assertTrue(was["what"].startswith("sudo sh -c 'sleep 1; cp ") and was["start"] and was["boot"], was)
+                self.assertNotIn("begun", M.load_state(host))
+                # past its limit: the tool comes back, the step is at work, the record says which, and it goes to its end
+                t = time.monotonic()
+                rc, out = M.sudo(host, ["sh", "-c", f"sleep 4; echo words; echo done > {end}"], timeout=1)
+                self.assertLess(time.monotonic() - t, 3)
+                self.assertEqual((rc, M.late(out)), (127, 1))
+                held = M.load_state(host)["begun"]["step"]
+                self.assertEqual(M.step_state(host, held), "at work", held)
+                M.save_state(host, {"looks": {}})  # an older copy of the record a caller holds does not take it out
+                self.assertEqual(M.load_state(host)["begun"]["step"], held)
+                self.assertEqual(M._STEP["left"][-1].wait(20), 0, "the step was ended or broken")
+                self.assertTrue(os.path.exists(end), "the step did not come to its own end")
+                self.assertEqual(M.step_state(host, held), "")
+            finally:
+                M.lock_free()
+
+        # The person's own ways to leave a long silent step, in a real terminal: Ctrl-C, and the terminal closed. The step
+        # asks for both signals itself, as a program may. The tool stops at once, tidies up without another admin step,
+        # and the step goes to its own end.
+        import pty
+        import select
+        import signal
+        drive = os.path.join(bin_, "drive.py")
+        with open(drive, "w") as f:
+            f.write(f"""import os, sys
+sys.path.insert(0, {os.path.join(ROOT, "scripts")!r})
+import minions as M
+home, long_, beside = sys.argv[1:4]
+limit = int((sys.argv[4:] or [600])[0])
+class Here(M.Host):
+    def home(self): return home
+    def state_dir(self): return os.path.join(home, ".minions")
+@M.record_guard
+def uninstall(*a, host=None, out=None, **kw):
+    try:
+        M.sudo(host, [sys.executable, "-I", long_], timeout=limit)
+    finally:
+        M.sudo(host, ["touch", beside])
+    return 0
+M.uninstall = uninstall
+M.not_set_up_stop = lambda *a, **kw: None
+print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush=True)
+""")
+        with self.subTest("a step that asks at the terminal is stopped by the system, and said so"):
+            home = tempfile.mkdtemp(dir=TMP)
+            M.save_state(host, {"looks": {}})
+            asks = os.path.join(home, "asks.py")
+            with open(asks, "w") as f:
+                f.write("open('/dev/tty').readline()\n")
+            pid, fd = pty.fork()
+            if pid == 0:
+                os.execve(sys.executable, [sys.executable, "-I", drive, home, asks, os.path.join(home, "beside"), "2"],
+                          {**env, "PYTHONDONTWRITEBYTECODE": "1"})
+            held = {}
+            try:
+                t, shown = time.monotonic(), b""
+                while b"code " not in shown and time.monotonic() - t < 20 and select.select([fd], [], [], 20)[0]:
+                    shown += os.read(fd, 4096)
+                held = M.load_state(host)["begun"]["step"]
+                shown = shown.decode("utf-8", "replace").replace("\r\n", "\n")
+                self.assertRegex(shown, r"stop the admin step sudo [^\n]* did not answer in time \(no answer within 2 seconds\)\. This tool did not end "
+                                        r"it, and closing this terminal does not either: the system has stopped it, and it "
+                                        r"will not end by itself, so no other admin step was started after it\. Your next "
+                                        r"step: restart this computer, which ends that step; then run the same command again")
+                self.assertNotIn("wait until", shown)
+                self.assertEqual(M.step_state(host, held), "stopped")
+                self.assertFalse(os.path.exists(os.path.join(home, "beside")))
+            finally:
+                os.close(fd)
+                for n in (held.get("pid"), pid):
+                    try:
+                        os.kill(n or pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                os.waitpid(pid, 0)
+        for how in ("Ctrl-C", "the terminal closed"):
+            with self.subTest("the person leaves while a step is at work", how=how):
+                home = tempfile.mkdtemp(dir=TMP)  # Real() above reads this name
+                M.save_state(host, {"looks": {}})
+                begun, over, beside = (os.path.join(home, x) for x in ("begun", "over", "beside"))
+                long_ = os.path.join(home, "long.py")
+                with open(long_, "w") as f:
+                    f.write("import signal, sys, time\n"
+                            "for s in (signal.SIGINT, signal.SIGHUP, signal.SIGQUIT): signal.signal(s, lambda *a: sys.exit(1))\n"
+                            f"open({begun!r}, 'w').close(); time.sleep(4); open({over!r}, 'w').close()\n")
+                pid, fd = pty.fork()
+                if pid == 0:
+                    os.execve(sys.executable, [sys.executable, "-I", drive, home, long_, beside],
+                              {**env, "PYTHONDONTWRITEBYTECODE": "1"})
+                try:
+                    end_by = time.monotonic() + 20
+                    while not (os.path.exists(begun) and "step" in (M.load_state(host).get("begun") or {})):
+                        self.assertLess(time.monotonic(), end_by, "the step was not seen in the record")
+                        time.sleep(0.05)
+                    held, shown = M.load_state(host)["begun"]["step"], b""
+                    if how == "Ctrl-C":
+                        t = time.monotonic()
+                        os.write(fd, b"\x03")
+                        while b"code " not in shown and time.monotonic() - t < 10 and select.select([fd], [], [], 10)[0]:
+                            shown += os.read(fd, 4096)
+                        self.assertLess(time.monotonic() - t, 2, "the tool did not stop at once")
+                        shown = shown.decode("utf-8", "replace").replace("\r\n", "\n")
+                        self.assertIn("code 130", shown)
+                        self.assertRegex(shown, r"stop interrupted by you [^\n]*\. The admin step sudo [^\n]* was at work then\. "
+                                                r"This tool did not end it, and closing this terminal does not either: it may "
+                                                r"still be at work, so no other admin step was started after it\. Your next "
+                                                r"step: wait until it is through \(")
+                        self.assertIn("then run the same command again; doctor finishes or undoes a half-done step", shown)
+                    else:
+                        os.close(fd)
+                        fd = -1
+                    self.assertEqual(M.step_state(host, held), "at work", "the step did not outlive it")
+                    self.assertEqual(M.load_state(host)["begun"]["step"], held, "a later run could not see it")
+                    while not os.path.exists(over):
+                        self.assertLess(time.monotonic(), end_by, "the step was cut")
+                        time.sleep(0.05)
+                    self.assertFalse(os.path.exists(beside), "an admin step was started beside it")
+                finally:
+                    if fd >= 0:
+                        os.close(fd)
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    os.waitpid(pid, 0)
+
+    @waits_for_windows("R284")
+    def test_G7_31_no_admin_step_waits_on_a_question_nobody_sees(self):
+        # R302 (seen 2026-12-13 on a stock Ubuntu 24.04.5 guest, steered: a planted package that asks one question): the
+        # runner's dependency script runs the system's package manager, a package's question was drawn where nobody sees
+        # it, and the step waited for an answer until the tool's limit. Now that step is told to ask nothing. Every admin
+        # step of every command is read: none runs a package manager itself, and the one script that does is told.
+        managers = {"apt", "apt-get", "aptitude", "dpkg", "dnf", "yum", "zypper", "pacman", "apk", "rpm"}
+        ran = {}
+        for name, make, run in every_command():
+            M.RAN_OUT.clear()
+            host, gh = make()
+            run(host, gh, Out())
+            ran[name] = admin_steps(host)
+        self.assertFalse([a for steps in ran.values() for a in steps if managers & {os.path.basename(x) for x in a}])
+        scripts = [a for steps in ran.values() for a in steps if a[-1].endswith("/installdependencies.sh") and "tar" not in a]
+        self.assertTrue(scripts)
+        self.assertEqual({a[2:5] for a in scripts}, {("env", "DEBIAN_FRONTEND=noninteractive", "bash")})
+        self.assertEqual(M.asked_of(scripts[0]), ("bash", False))  # a late one is named by its own name
+        self.assertIn("--unattended", M.CONFIG_SCRIPT)  # the runner's own configuration, the other program that could ask
+        # the person hears it before setup begins
+        said = M.setup_lines(REPO, {"battery": False, "sleep_delay": 30}, M.slice_limits({"cores": 4, "mem": 8 * 1024 ** 3}))
+        self.assertEqual(len([x for x in said if "runs the dependency script that comes with that runner, which may install "
+                              "system packages and is told to ask nothing, so that each package takes its own default answer"
+                              in x]), 1, said)
+        # the real call, with a stand-in named sudo: the word reaches what the script starts, and nothing is there to read
+        bin_, home = tempfile.mkdtemp(dir=TMP), tempfile.mkdtemp(dir=TMP)
+        with open(os.path.join(bin_, "sudo"), "w") as f:
+            f.write('#!/bin/sh\nshift\n[ "$1" = install ] && exec mkdir -p "$9"\nexec "$@"\n')
+        os.chmod(os.path.join(bin_, "sudo"), 0o755)
+        with open(os.path.join(bin_, "dpkg-query"), "w") as f:
+            f.write("#!/bin/sh\necho installed bash 5.2.21-2ubuntu4\n")
+        os.chmod(os.path.join(bin_, "dpkg-query"), 0o755)
+        seen, tgz = os.path.join(home, "seen"), os.path.join(home, "runner.tgz")
+        script = (f"#!/bin/bash\nsh -c 'echo \"told:$DEBIAN_FRONTEND\"' > {seen}\n"
+                  f"if read -r x; then echo read >> {seen}; else echo nothing to read >> {seen}; fi\n").encode()
+        with tarfile.open(tgz, "w:gz") as t:
+            info = tarfile.TarInfo("./bin/installdependencies.sh")
+            info.size = len(script)
+            t.addfile(info, io.BytesIO(script))
+
+        class Real(M.Host):
+            def home(self):
+                return home
+
+            def state_dir(self):
+                return os.path.join(home, ".minions")
+        host = Real()
+        self.addCleanup(M.steps_afresh)
+        with mock.patch.dict(os.environ, {"PATH": bin_ + os.pathsep + os.environ["PATH"]}):
+            os.environ.pop("DEBIAN_FRONTEND", None)
+            M.save_state(host, {"looks": {}})
+            fd, _ = M.lock_open(host)
+            M.fcntl.flock(fd, M.fcntl.LOCK_EX)
+            M._LOCK["fd"] = fd
+            try:
+                out = Out()
+                M.run_dependencies(host, tgz, os.path.join(home, "root"), M.Report(out))
+            finally:
+                M.lock_free()
+        self.assertTrue(os.path.exists(seen), out.getvalue())
+        self.assertEqual(_read(seen).splitlines(), ["told:noninteractive", "nothing to read"], out.getvalue())
+        self.assertIn("ok the runner's own dependency script ran", out.getvalue())
 
     @waits_for_windows("R288")
     def test_G7_29_a_401_in_the_path_of_gh_is_never_read_as_a_refused_login(self):
@@ -11704,7 +12243,7 @@ class G8Words(unittest.TestCase):
                 if isinstance(a, (ast.Name, ast.Call)):
                     continue  # public_words, blind_words, the memory floor: checked below
                 steps = {"settle_first", "came_back", "github_next", "unit_next", "kept_home_step", "no_road_words",
-                         "jobs_unread", "pushed_words", "refused_words"}
+                         "jobs_unread", "pushed_words", "refused_words", "step_next"}
                 if any(isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and x.func.id in steps
                        for x in ast.walk(a)):
                     continue  # rule 7: the step is built by one of the step helpers, each checked below
@@ -11726,6 +12265,7 @@ class G8Words(unittest.TestCase):
                       M.unit_next("u", ("unread", "w"), "c"), M.unit_next("u", ("running", "active"), "c"),
                       M.zero_job_words(REPO), M.zero_job_words(None), M.public_words(REPO, {"time": "t"}),
                       M.no_road_words("c", None), M.no_road_words("c", "w"),
+                      M.step_next({"pid": 7}, False), M.step_next({}, False), M.step_next({}, True), M.step_stop({"what": "sudo x", "limit": 600, "pid": 7}),
                       *(M.jobs_unread(StandIn([]), REPO, 7, s) for s in (0, 200, 403, 404, 429, 502)),
                       *(M.refused_words(StandIn([]), REPO, s, d) for s, d in ((422, {"message": "x"}), (422, None),
                                                                               (403, {}), (502, {}))),  # R231
@@ -13946,7 +14486,8 @@ for name, make, run in runs:
         self.assertEqual(where.get("state_path"), {"load_state", "save_state", "record_look", "names_unread",
                                                    "known_folders", "record_guard", "guarded", "restore",
                                                    "last_whole_pass", "watch_no_record", "lost_words", "look",
-                                                   "not_set_up_stop"})
+                                                   "not_set_up_stop", "step_saved"})
+        # R300: step_saved asks whether there is a record, so a step never makes one; the write is save_state's
         # R208: the watch's words, read only; (s): watch_no_record names the record that is not there and writes nothing
         docs = {id(d.body[0].value) for d in ast.walk(tree)
                 if isinstance(d, (ast.Module, ast.ClassDef, ast.FunctionDef)) and d.body

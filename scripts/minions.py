@@ -36,6 +36,7 @@ import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unicodedata
@@ -690,8 +691,8 @@ def asked_of(argv) -> tuple[str, bool]:
         a = a[1:] if a[:1] == ["--"] else a
     if a == ["true"]:  # sudo alone was asked: whether it needs the password
         return "sudo", True
-    if a[:2] == ["env", "-i"]:
-        a = a[2:]
+    if a[:1] == ["env"]:
+        a = a[2:] if a[1:2] == ["-i"] else a[1:]
         while a and re.match(r"\w+=", a[0]):
             a = a[1:]
     if a[:2] == ["sh", "-c"]:  # the two scripts this tool hands sh only read whether a path is there
@@ -762,6 +763,160 @@ def admin_cwd(argv: list[str]) -> dict:
     admin command of this tool names absolute paths, or changes folder itself first."""
     return {"cwd": "/"} if argv[:1] == ["sudo"] else {}
 
+
+# R300: one admin step at a time, and none is ever ended by this tool. "now": the step at work for longer than
+# STEP_SAID_S, as the record holds it (its words, when it began, sudo's process and what tells that process from a later one
+# of the same number); "late": the step of this run that outlived its limit, after which this run starts no other;
+# "earlier": one that a run before this one left at work; "left": the processes not waited for.
+STEP_SAID_S = 1
+_STEP = {"now": None, "known": False, "late": None, "earlier": None, "left": []}
+
+
+class StillAtWork(Exception):
+    """R300: an admin step was asked for while a late one of this run may still be at work: none is started, and the command
+    ends at the one stop that says so (record_guard)."""
+
+
+def admin_step(argv: list[str]) -> bool:
+    """R300: a step run by sudo as another user; `sudo -n true`, which asks only whether sudo needs the password, is none."""
+    return argv[:2] == ["sudo", "-n"] and argv[2:] != ["true"]
+
+
+def step_words(argv) -> str:
+    """R300: an admin step as the person would type it, short enough for a line; no step holds a secret (INV2)."""
+    text = "sudo " + shlex.join(str(x) for x in list(argv)[2:]).replace("\n", "\\n").replace("\t", "\\t")
+    return text if len(text) <= 100 else text[:97] + "..."
+
+
+def own_group() -> dict:
+    """R300: how an admin step is started: as a process group of its own, still of this terminal, where sudo keeps the
+    password it was given. A Ctrl-C, and the hang-up of a terminal that is closed, go to the group in front of the person,
+    which is this tool's, so neither reaches the step, not even a program that asks for those signals itself. Seen
+    2026-12-13 on a stock Ubuntu 24.04.5 guest with real sudo: without this, each of the two cut the step partway."""
+    return {"process_group": 0} if sys.version_info >= (3, 11) else {"preexec_fn": os.setpgrp}
+
+
+def started_at(host: "Host", pid: int) -> tuple[str, bool]:
+    """R300: when a process began, as the kernel counts it (field 22 of its stat): with the boot's own id, this tells a
+    process from a later one of the same number. "" where no such process is there (an ended one not yet collected
+    included). Beside it, whether the system has stopped it (field 3: T, or t)."""
+    rest = words_of((host.read(f"/proc/{pid}/stat") or "").rsplit(")", 1)[-1])
+    return (rest[19], rest[0] in ("T", "t")) if len(rest) > 19 and rest[0] not in ("Z", "X") else ("", False)
+
+
+def step_begun(host: "Host", argv, pid: int) -> None:
+    _STEP["now"] = {"what": step_words(argv), "at": host.now().strftime("%Y-%m-%dT%H:%M:%SZ"), "pid": pid,
+                    "start": started_at(host, pid)[0], "boot": boot_id(host)}
+    step_saved(host)
+
+
+def step_over(host: "Host") -> None:
+    _STEP["now"] = None
+    step_saved(host)
+
+
+def step_saved(host: "Host") -> None:
+    """R300: the record says which step is at work (save_state puts it there, whichever copy of the record its caller
+    holds). Only a record that is there, and only under this tool's lock; one that cannot be written never stops a step."""
+    _STEP["known"] = True
+    if not lock_mine() or not os.path.lexists(state_path(host)):
+        return
+    try:
+        save_state(host, load_state(host))
+    except (OSError, RecordUnread):
+        pass
+
+
+def step_in_record(data: dict) -> dict:
+    """R300: the record as it is to be written: the step at work now, or none (a copy of it an earlier line read may say
+    otherwise)."""
+    if not _STEP["known"] or (data.get("begun") or {}).get("step") == _STEP["now"]:
+        return data
+    begun = {k: v for k, v in (data.get("begun") or {}).items() if k != "step"}
+    if _STEP["now"]:
+        begun["step"] = _STEP["now"]
+    return {**{k: v for k, v in data.items() if k != "begun"}, **({"begun": begun} if begun else {})}
+
+
+def step_state(host: "Host", step: dict) -> str:
+    """R300: what the step the record names does now, the same process of the same boot: "at work", "stopped" (by the
+    system, as one is that asks at a terminal it may not read: it goes on by nothing this tool or its wait does), or ""
+    where it is through."""
+    start, stopped = started_at(host, step.get("pid") or 0)
+    if not start or start != step.get("start") or step.get("boot") != boot_id(host):
+        return ""
+    return "stopped" if stopped else "at work"
+
+
+def step_next(step: dict, stopped: bool, after: str = "") -> str:
+    """R300: what the person does, with the way out where waiting is none: a restart ends the step, and the next run reads
+    in the record that this is another boot."""
+    if stopped:
+        return f"Your next step: restart this computer, which ends that step; then run the same command again{after}"
+    pid = step.get("pid")
+    see = f" ({C0}ps -p {pid}{C1} lists it until then)" if pid else ""
+    return (f"Your next step: wait until it is through{see}; then run the same command again{after}. If it never comes "
+            "through, restart this computer: that ends the step, and the same command then goes on")
+
+
+def step_stop(step: dict) -> str:
+    """R300: the last words of a run with an admin step that outlived its limit, or that was at work at the person's
+    Ctrl-C (no limit)."""
+    n, stopped = step["limit"], bool(step.get("stopped"))
+    was = (f"did not answer in time (no answer within {n} second{'' if n == 1 else 's'})" if n else
+           "was not through" if stopped else "was at work then")
+    return (f"the admin step {step['what']} {was}. This tool did not end it, and closing this terminal does not either: "
+            + ("the system has stopped it, and it will not end by itself" if stopped else "it may still be at work")
+            + ", so no other admin step was started after it. "
+            + step_next(step, stopped, ": what was done is read back, never done twice" if n else
+                        "; doctor finishes or undoes a half-done step"))
+
+
+def step_cut(host: "Host", argv, p, e: KeyboardInterrupt) -> None:
+    """R300: the person pressed Ctrl-C while an admin step was at work. The tool stops at once and the step goes on: the
+    record names it, the rest of this run (what it tidies up on its way out) starts no other, and main says it."""
+    if p.poll() is not None:  # it ended in the same moment
+        if _STEP["now"]:
+            step_over(host)
+        return
+    if not _STEP["now"]:
+        step_begun(host, argv, p.pid)
+    _STEP["left"].append(p)
+    e.admin_step = {"what": step_words(argv), "pid": p.pid, "limit": None, "stopped": started_at(host, p.pid)[1]}
+    if _GUARD["depth"]:
+        _STEP["late"] = {**e.admin_step, "cut": e}
+
+
+def steps_afresh() -> None:
+    """R300: each command begins with no step of its own."""
+    _STEP.update(now=None, known=False, late=None, earlier=None)
+    _STEP["left"] = [p for p in _STEP["left"] if p.poll() is None]
+
+
+def earlier_step(host: "Host", name: str, rep: "Report") -> bool:
+    """R300: a step that an earlier run left at work is seen before anything is started beside it. True: this command would
+    act, so it stops here. status, look and the others that only read go on, and start no admin step while it stands."""
+    step = (load_state(host).get("begun") or {}).get("step")
+    if not isinstance(step, dict):
+        return False
+    state = step_state(host, step)
+    if not state:  # it is through, or the computer restarted since: the record says so from here
+        if lock_mine():
+            step_over(host)
+        return False
+    _STEP["earlier"] = step
+    words = (f"an admin step of an earlier run of this tool is still at work here: {step.get('what')}, begun at "
+             f"{step.get('at')}") if state == "at work" else (
+        f"an admin step of an earlier run of this tool was stopped by the system here, and it will not end by itself: "
+        f"{step.get('what')}, begun at {step.get('at')}")
+    if name not in ("setup", "uninstall", "drain", "resume", "doctor"):
+        if name != "watch":
+            rep.warn(words + ": this command starts no admin step beside it, so what it would read that way is not read")
+        return False
+    rep.stop(words + ". Nothing was started beside it, and nothing was changed. " + step_next(step, state == "stopped"))
+    return True
+
+
 class Host:
     """The computer, read through these few calls so tests can stand in for it."""
 
@@ -786,6 +941,8 @@ class Host:
         as a lone surrogate, never a traceback; plain() shows it changed where it is printed. Every subprocess.run of
         this tool that reads an answer does the same."""
         env = self.gh_env() if argv[:1] == ["gh"] else c_language(os.environ)  # R144
+        if admin_step(argv):  # R300
+            return self.admin(argv, None, timeout, env)
         try:
             p = subprocess.run(argv, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env,
                                **admin_cwd(argv))
@@ -796,6 +953,42 @@ class Host:
             return 127, not_started(e, argv, env)
         except subprocess.SubprocessError as e:
             return 127, Out("", str(e))
+
+    def admin(self, argv: list[str], input: str | None, timeout: int, env: dict) -> tuple[int, str]:
+        """R300: an admin step, never ended by this tool. At its limit the tool stops waiting and the step goes on to its
+        own end: its answer goes to files with no name, so nothing it writes breaks on a reader that left, and `input`
+        goes by a pipe (INV2). A step at work for longer than STEP_SAID_S is in the record with sudo's process until it
+        ends, so a later run sees it even where this one was cut."""
+        try:
+            with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+                p = subprocess.Popen(argv, stdin=subprocess.DEVNULL if input is None else subprocess.PIPE, stdout=out,
+                                     stderr=err, env=env, **admin_cwd(argv), **own_group())
+                try:
+                    if input is not None:
+                        try:  # what the tool hands a step fits a pipe's own buffer, so this never waits for the step
+                            p.stdin.write(input.encode("utf-8", "surrogateescape"))
+                            p.stdin.close()
+                        except OSError:  # the step ended, or closed its input, before it read: its answer says so
+                            pass
+                    began = time.monotonic()
+                    try:
+                        p.wait(min(STEP_SAID_S, timeout))
+                    except subprocess.TimeoutExpired:
+                        step_begun(self, argv, p.pid)
+                        try:
+                            p.wait(max(0.0, timeout - (time.monotonic() - began)))
+                        except subprocess.TimeoutExpired as e:
+                            _STEP["left"].append(p)  # held, so Python never ends or forgets it while this run lasts
+                            return 127, ran_out(e, timeout)
+                        step_over(self)
+                except KeyboardInterrupt as e:
+                    step_cut(self, argv, p, e)
+                    raise
+                out.seek(0)
+                err.seek(0)
+                return p.returncode, answer_of(subprocess.CompletedProcess(argv, p.returncode, out.read(), err.read()))
+        except OSError as e:  # R261: not found, or found and not started: apart
+            return 127, not_started(e, argv, env)
 
     def run_own(self, argv: list[str], timeout: int = 20) -> tuple[int, str]:
         """R160: one read only, with this run's own environment unchanged (the person's shell, its session bus too):
@@ -813,6 +1006,8 @@ class Host:
     def run_in(self, argv: list[str], input: str, timeout: int = 600) -> tuple[int, str]:
         """Like run(), with `input` on standard input: the only way a secret reaches another program (INV2)."""
         env = self.gh_env() if argv[:1] == ["gh"] else c_language(os.environ)  # R144, R172
+        if admin_step(argv):  # R300
+            return self.admin(argv, input, timeout, env)
         try:
             p = subprocess.run(argv, input=None if input is None else input.encode("utf-8", "surrogateescape"),
                                capture_output=True, timeout=timeout, env=env, **admin_cwd(argv))
@@ -1290,6 +1485,10 @@ PRINTED_COMMANDS = {
         "stop printed a name still free, and that line as printed ended 0, the made file untouched. The same, on a "
         "stock Ubuntu 22.04.5 virtual machine (coreutils 8.32): mv ended 0 in silence and moved nothing, the next "
         "stop's line as printed ended 0",
+    "sudo userdel -r {}":  # R301: a runner user this tool only knows as begun
+        "2026-12-13, a stock Ubuntu 24.04.5 virtual machine, steered (a user of that name made by hand, with setup's "
+        "own options and another comment, a file in its home): typed as printed, the password at sudo's prompt: exit "
+        "0, the user and its home gone; userdel also said that it found no mail of that user",
     "sudo kill {}":
         "2026-11-23, a stock Ubuntu 24.04.5 virtual machine, steered (the runner's unit blanked in the state and its "
         "service file moved aside by hand): uninstall's line with the one PID, run as printed; no process of it left",
@@ -2798,7 +2997,7 @@ def ensure_state_dir(host: Host) -> str:
 RECORD_COPY = "minions.copy.json"  # R205: the record's second copy, written whole after it at each change
 RECORD_ASIDE = re.compile(r"minions(\.copy)?\.json\.unread-\d{8}T\d{6}Z(-\d+)?")  # R205: what restore set aside, never deleted
 # R205: the parts of the record this tool reads as objects; a record with one of another kind is not this tool's
-RECORD_OBJECTS = ("runners", "setting_up", "moves", "looks", "watch", "gh")
+RECORD_OBJECTS = ("runners", "setting_up", "moves", "looks", "watch", "gh", "begun")
 RECORD_ENTRIES = ("runners", "setting_up", "moves", "looks")
 
 
@@ -2912,7 +3111,7 @@ def save_state(host: Host, data: dict) -> None:
     _, why = read_record_file(path)
     if why:
         raise RecordUnread(path, why)
-    stored = _marks_moved(data, (C0, C1), _STORED)
+    stored = _marks_moved(step_in_record(data), (C0, C1), _STORED)  # R300
     copy = copy_path(host)
     for target in (path, copy):  # the record first, whole; then its copy, whole
         if target == copy and read_record_file(copy)[1]:
@@ -3677,7 +3876,24 @@ def record_guard(fn=None, *, read: bool = True):
                     _, why = read_record_file(path) if read else (None, None)
                     if why:
                         return record_stop(host, real, path, why, fn.__name__, begun=False)
-                    return fn(*a, **kw)
+                    steps_afresh()  # R300
+                    if read:
+                        rep = Report(real)
+                        if earlier_step(host, fn.__name__, rep):
+                            return rep.code()
+                    try:
+                        code = fn(*a, **kw)
+                    except StillAtWork:
+                        code = EXIT_STOP
+                    if (_STEP["late"] or {}).get("cut"):  # R300: the person's Ctrl-C, said by main
+                        raise _STEP["late"]["cut"]
+                    if _STEP["late"]:  # R300: the one place it is said, and always the last line
+                        rep = Report(kw.get("out") or real)
+                        if _STEP["late"]["call"] is not None:
+                            _STEP["late"]["call"].told = True  # this line names that step itself (R267)
+                        rep.stop(step_stop(_STEP["late"]))
+                        return rep.code()
+                    return code
                 except AskedOutside:
                     lock_free()
                     _ASKED["quiet"] = kw["out"] = Quiet(real)  # R208 (k): the next round, afresh
@@ -3699,6 +3915,7 @@ def record_guard(fn=None, *, read: bool = True):
                 _ASKED["quiet"].settle(keep=True, head="warn after your answer this command read this tool's record "
                                        "afresh and did not come back to the same question: what it did is below")
             _ASKED.update(answers={}, last=None, quiet=None, admin=None)
+            steps_afresh()
             _GUARD["depth"] -= 1
             lock_free()
             if since is not None:
@@ -3762,7 +3979,7 @@ def not_set_up_stop(host: Host, out) -> int | None:
             return None
         for path in (state_path(host), copy_path(host)):
             data, why = read_record_file(path)
-            if why or any((data or {}).get(k) for k in ("runners", "setting_up", "watch", "runner_user_made")):
+            if why or any((data or {}).get(k) for k in ("runners", "setting_up", "watch", "runner_user_made", "begun")):
                 return None
     rep = Report(out)
     rep.stop(NOT_SET_UP_HERE)
@@ -4131,6 +4348,12 @@ def sudo(host: Host, argv: list[str], input: str | None = None, timeout: int = 6
     """An admin step: always `sudo -n` (the password was asked once, before the first step). The answer carries
     `sudo_said`, sudo_answer's word for it (R262), read where a refusal must not read as a verdict."""
     full = ["sudo", "-n"] + argv
+    if _STEP["late"]:  # R300: an earlier step of this run may still be at work
+        raise StillAtWork()
+    if _STEP["earlier"]:
+        out = Out("", f"not started: an earlier run's admin step, {_STEP['earlier'].get('what')}, is still at work")
+        out.sudo_said = "held"
+        return 127, out
     rc, out = host.run_in(full, input, timeout) if input is not None else host.run(full, timeout)
     kind = sudo_answer(rc, out)
     if kind == "refused":  # G2.12: sudo's refusal, on its standard error (R168), in either wording (R262)
@@ -4142,6 +4365,10 @@ def sudo(host: Host, argv: list[str], input: str | None = None, timeout: int = 6
     else:  # both streams kept, whatever kind of answer the host gave
         out = out if isinstance(out, Out) else Out(str(out), getattr(out, "err", ""))
     out.sudo_said = kind
+    if late(out) and _GUARD["depth"]:
+        pid = (_STEP["now"] or {}).get("pid")
+        _STEP["late"] = {"what": step_words(full), "pid": pid, "limit": late(out),
+                          "stopped": bool(pid) and started_at(host, pid)[1], "call": RAN_OUT[-1] if RAN_OUT else None}
     return rc, out
 
 
@@ -4281,6 +4508,75 @@ def runner_user_state(host: Host) -> tuple[str, str]:
     if rc == 2 and not out.strip(BLANKS):
         return "absent", ""
     return "unread", tail(out) or f"getent answered code {rc}"
+
+
+USER_MARK = "Windstorm Repo Minions"  # R301: how the mark begins that setup gives the runner user (its comment field)
+
+
+def begun_user(host: Host, data: dict) -> str:
+    """R301, three answers for a runner user that a setup began to make and did not write down as made: "made" (it is
+    there and carries the very mark the record holds, so that setup's useradd made it), "not known" (it is there with
+    no such mark, or could not be read), "not made" (read absent). "" where the record says no such beginning."""
+    mark = ((data.get("begun") or {}).get("user") or {}).get("mark")
+    if not mark:
+        return ""
+    kind, _ = runner_user_state(host)
+    if kind == "absent":
+        return "not made"
+    rc, out = host.run(["getent", "passwd", RUNNER_USER]) if kind == "there" else (1, "")
+    fields = out.strip(BLANKS).split(":") if rc == 0 else []
+    return "made" if len(fields) >= 7 and fields[4] == mark else "not known"
+
+
+def user_made(host: Host, data: dict) -> bool:
+    """R129, R301: whether this tool made the runner user: its record says so, or the user carries the mark that the
+    record says a setup began to make it with."""
+    return bool(data.get("runner_user_made")) or begun_user(host, data) == "made"
+
+
+def begun_away(data: dict, what: str) -> None:
+    """R301: one beginning is over, and its entry goes; the caller saves."""
+    begun = data.get("begun") or {}
+    begun.pop(what, None)
+    if not begun:
+        data.pop("begun", None)
+
+
+def settle_begun_user(host: Host, rep: Report) -> None:
+    """R301: a setup cut while it made the runner user left only the beginning in the record. Where the user is there
+    with that setup's own mark, the record says now that this tool made it. Anything else is left as it reads."""
+    known = load_state(host)
+    if begun_user(host, known) != "made":
+        return
+    at = known["begun"]["user"].get("at")
+    known["runner_user_made"] = True
+    begun_away(known, "user")
+    save_state(host, known)
+    rep.ok(f"the user {RUNNER_USER} is this tool's own: a setup began to make it at {at} and ended before it wrote that "
+           "down; the user carries that setup's mark, so the record says it now")
+
+
+def begun_user_words(host: Host) -> str:
+    """R301: for a runner user the record does not say this tool made: what the record does say of it."""
+    known = load_state(host)
+    if begun_user(host, known) != "not known":
+        return ""
+    return (f" This tool's record says that a setup began to make a user of that name at {known['begun']['user'].get('at')} "
+            "and ended before it read it as made. The user here does not carry the mark that setup gives, so whether "
+            "this tool made it is not known.")
+
+
+def begun_packages(data: dict) -> str:
+    """R301: when a setup began the runner's dependency script and did not read what it added; "" where none did."""
+    return ((data.get("begun") or {}).get("packages") or {}).get("at") or ""
+
+
+APT_LOG = "/var/log/apt/history.log"
+
+
+def packages_log(host: Host) -> str:
+    """R301: where this system's own list of what was installed, and when, can be read."""
+    return f"; {APT_LOG} lists what was installed here, and when" if host.there(APT_LOG) else ""
 
 
 def runner_gone(host: Host) -> bool:
@@ -4531,7 +4827,7 @@ def lost_setup(host: Host, data: dict) -> dict | None:
                 named.add(m["unit"])
     found = {"user": False, "units": [], "more": [], "unread": [], "pids": None, "live": False}
     kind, said_ = runner_user_state(host)
-    if kind == "there" and not data.get("runner_user_made"):
+    if kind == "there" and not user_made(host, data):  # R301: or by the mark of a setup that was cut
         found["user"] = True
     elif kind == "unread":
         found["unread"].append(f"whether the user {RUNNER_USER} is here ({said_})")
@@ -4586,7 +4882,7 @@ def lost_words(host: Host, found: dict) -> str:
              + ". It may be left by an earlier setup of this tool whose record was lost, or be someone else's of the "
              "same names: this version has no road of its own to take it on again or to take it off, and it never takes "
              f"over, or removes, what its record does not show it made, so this command changed nothing here{record_only()} "
-             "and asked GitHub nothing.")
+             "and asked GitHub nothing." + (begun_user_words(host) if found["user"] else ""))
     pids = found["pids"]
     if found["user"] and not found["units"]:
         if pids == []:
@@ -4755,13 +5051,27 @@ def ensure_runner_user(host: Host, rep: Report) -> bool:
                      "commands are shown by at's -c option with its number, to keep before it is removed); "
                      f"{then}"))
             return False
+        # R301: what is about to be made is written before it is made, with a mark the user itself will carry; an earlier
+        # setup's mark is used again, as its own useradd may still be at work
+        known = load_state(host)
+        now = host.now()
+        begun = known.setdefault("begun", {}).setdefault("user", {
+            "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "mark": f"{USER_MARK} {now.strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(4)}"})
+        save_state(host, known)
         journal(host, "useradd", RUNNER_USER)
-        rc, out = sudo(host, ["useradd", "--create-home", "--user-group", "--shell", "/bin/bash", RUNNER_USER])
+        rc, out = sudo(host, ["useradd", "--create-home", "--user-group", "--shell", "/bin/bash", "--comment",
+                              begun["mark"], RUNNER_USER])
         if rc != 0:
+            known = load_state(host)
+            if not late(out) and begun_user(host, known) == "not made":  # it answered, and no user is there
+                begun_away(known, "user")
+                save_state(host, known)
             rep.stop(f"could not make the user {RUNNER_USER}: {tail(out)}. Settle what it says, then run the same command again: what was done is read back, never done twice")
             return False
         known = load_state(host)  # R129 (rule 28): a user this tool made is recorded; only a recorded one is removed
         known["runner_user_made"] = True
+        begun_away(known, "user")  # R301: in the one write
         known.pop("runner_home_left", None)  # R222: the home an earlier leave kept was not there for useradd
         save_state(host, known)
         rep.ok(f"made the user {RUNNER_USER}")
@@ -4894,13 +5204,32 @@ def unpack_runner(host: Host, rel: dict, folder: str, rep: Report, repo: str | N
 ROOTS_COPY_RE = r"/tmp/minions-download\.[A-Za-z0-9]{8}"
 
 
+def begun_download_away(host: Host) -> None:
+    """R300: root's own folder for the download, left by a setup that was cut or that had a late step in it (which may
+    have read from it): the record names it, and it goes before another is made, or when this tool leaves. Only a path of
+    the exact form that setup's mktemp gives; rm follows no link and stays on one file system."""
+    d = (load_state(host).get("begun") or {}).get("download")
+    if not d:
+        return
+    if isinstance(d, str) and re.fullmatch(ROOTS_COPY_RE, d):
+        journal(host, "delete", d)
+        sudo(host, ["rm", "-rf", "--one-file-system", d])
+    known = load_state(host)
+    begun_away(known, "download")
+    save_state(host, known)
+
+
 def unpack_from_roots_copy(host: Host, rel: dict, tmp: str, folder: str, rep: Report) -> bool:
+    begun_download_away(host)
     rc, made = sudo(host, ["mktemp", "-d", "/tmp/minions-download.XXXXXXXX"])
     d = made.strip(BLANKS)
     if rc != 0 or not re.fullmatch(ROOTS_COPY_RE, d):
         rep.stop(f"could not make a folder of root's own for the download ({tail(made)}): nothing unpacked. Settle what "
                  "it says, then run the same command again")
         return False
+    known = load_state(host)
+    known.setdefault("begun", {})["download"] = d
+    save_state(host, known)
     tgz = f"{d}/runner.tgz"
     journal(host, "unpack", folder)
     try:
@@ -4932,7 +5261,7 @@ def unpack_from_roots_copy(host: Host, rel: dict, tmp: str, folder: str, rep: Re
         run_dependencies(host, tgz, f"{d}/root", rep)
         return True
     finally:
-        sudo(host, ["rm", "-rf", "--one-file-system", d])
+        begun_download_away(host)
 
 
 def package_list(host: Host) -> dict[str, str] | None:
@@ -4955,14 +5284,17 @@ def package_list(host: Host) -> dict[str, str] | None:
 
 
 def record_packages(host: Host, before: dict[str, str] | None,
-                    after: dict[str, str] | None) -> tuple[list[str], list[tuple[str, str, str]]] | None:
+                    after: dict[str, str] | None, over: bool = False) -> tuple[list[str], list[tuple[str, str, str]]] | None:
     """R139: what was added to the system while the runner's dependency script ran (a list before and a list after
     tell what was added in that time, not who added it), kept in this tool's notes (and so, through the journal, in
     your record) for the census when the tool leaves; never removed by this tool. None: not read. A list not read at
     one setup stays said even when a later setup reads one: an error is never an absence. R186: the lists are
     compared by name and version, so a package already there that moved to another version is kept too, with its
-    version before and after (the first before and the latest after, over every setup)."""
+    version before and after (the first before and the latest after, over every setup).
+    R301: `over` takes away, in the same write, the beginning this setup wrote before it started the script."""
     known = load_state(host)
+    if over:
+        begun_away(known, "packages")
     if before is None or after is None:
         known["dependency_packages_unread"] = True
         save_state(host, known)
@@ -5004,8 +5336,20 @@ def run_dependencies(host: Host, tgz: str, d: str, rep: Report) -> None:
         rep.warn(f"the runner's own dependency script did not start: {tail(out)}; it added nothing to the system")
         return
     before = package_list(host)
-    rc, out = sudo(host, ["bash", script], timeout=900)
-    got = record_packages(host, before, package_list(host)) if before is not None else record_packages(host, None, None)
+    known = load_state(host)  # R301: written before the script starts; one an earlier setup left stays, with its time
+    earlier = begun_packages(known)
+    if not earlier:
+        known.setdefault("begun", {})["packages"] = {"at": host.now().strftime("%Y-%m-%dT%H:%M:%SZ")}
+        save_state(host, known)
+    # R302: the one step that runs a package manager, and it asks nothing (seen 2026-12-13: a package's question was drawn
+    # where nobody sees it, and the step never ended); each package takes its own default answer
+    rc, out = sudo(host, ["env", "DEBIAN_FRONTEND=noninteractive", "bash", script], timeout=900)
+    if late(out):  # R301: it may still add packages, so no list read now is what it added: the beginning stays
+        rep.warn(f"the runner's own dependency script did not finish: {tail(out)}; it may add system packages, which stay "
+                 "on this computer when this tool leaves; which it added is not known")
+        return
+    got = (record_packages(host, before, package_list(host), not earlier) if before is not None
+           else record_packages(host, None, None, not earlier))
     if got is None:
         what = ("it may add system packages, which stay on this computer when this tool leaves; which were added "
                 "while it ran could not be read here")
@@ -5022,6 +5366,9 @@ def run_dependencies(host: Host, tgz: str, d: str, rep: Report) -> None:
                     + ("they stay on this computer, at those versions, when this tool leaves" if added else
                        "they stay at those versions when this tool leaves")
                     + ", because another program may come to use them")
+    if earlier:  # R301
+        what += (f"; an earlier setup began that script at {earlier} and ended before what it added was read, so there may "
+                 "be more")
     if rc != 0:
         rep.warn(f"the runner's own dependency script did not finish: {tail(out)}; {what}")
     else:
@@ -5322,6 +5669,7 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
     if why:  # R190: setup's own refusal, before its first write and before any admin step
         rep.stop(why)
         return rep.code()
+    settle_begun_user(host, rep)  # R301: a user a cut setup made is this tool's, by its mark
     if lost_stop(host, rep, alone=True):  # R210: what carries this tool's names and its record does not name, before any change
         return rep.code()
     if not runner_user_is_ours_or_absent(host, rep):  # R129: before the person's lines and before any admin step
@@ -5462,6 +5810,10 @@ def what_setup_left(gh: GitHub, host: Host, repo: str) -> list[str]:
         items.append("system packages the runner's own dependency script added ("
                      + ", ".join(data["dependency_packages"]) + "; these stay after uninstall too, as another program "
                      "may use them)")
+    if begun_packages(data):  # R301
+        items.append("system packages the runner's own dependency script may have added (a setup began it at "
+                     f"{begun_packages(data)} and what it added was not read, so which is not known{packages_log(host)}; "
+                     "they stay after uninstall too, as another program may use them)")
     if data.get("dependency_packages_changed"):  # R186
         items.append("system packages whose version changed while the runner's own dependency script ran ("
                      + versions_said(data["dependency_packages_changed"]) + "; these stay at those versions after "
@@ -5510,7 +5862,8 @@ PROGRAMS = {
     "useradd": "the runner's user", "userdel": "removing it", "install": "folders and the tool's copy",
     "tee": "writing root's files from standard input", "cat": "reading root's files", "chown": "ownership",
     "chmod": "modes", "stat": "reading modes back", "id": "your group", "getent": "whether the runner user is there, by its exit code (R172)", "rm": "removing files", "test": "a path exists", "sh": "runs test -e with its answer marked (R167)",
-    "bash": "the runner's own scripts", "systemd-inhibit": "the two locks during a job",
+    "bash": "the runner's own scripts", "env": "a step's own settings, such as: ask nothing (R302)",
+    "systemd-inhibit": "the two locks during a job",
     "journalctl": "the runner's own log lines", "sha256sum": "the runner's checksum", "tar": "unpacking the runner",
     "mktemp": "a root-only folder for the download", "find": "emptying the runner's records, as the runner",
     "rmdir": "an emptied folder", "crontab": "the runner user's crontab off", "atq": "its at jobs, read",
@@ -9851,6 +10204,12 @@ def remove_runner_user(host: Host, rep: Report) -> bool:
                  + f": {rep.stayed['home']}. It is yours. {kept_home_next(host, made=rep.stayed['home_made'])}")
         return True
     if kind == "there":
+        if begun_user(host, load_state(host)) == "not known":  # R301: named and asked, never removed by this tool
+            rep.need(f"say whether the user {RUNNER_USER} is this tool's: it is left as it is."
+                     + begun_user_words(host) + " If you know that nobody else made it, its step is yours: "
+                     f"{C0}sudo userdel -r {RUNNER_USER}{C1}", blocks=False)
+            rep.stayed["user"] = "begun"
+            return True
         if not load_state(host).get("runner_user_made"):  # R129 (rule 28): never a user this tool did not make
             rep.ok(f"the user {RUNNER_USER} is left as it is: this tool's record here does not name it as one this "
                    "tool made, and this tool never removes a user its record does not show it made (named in the census)")
@@ -10387,6 +10746,7 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
         rep.warn(f"census: the runner user: not read ({uwords})")
     else:
         line("the runner user", [RUNNER_USER] if rc == 0 else [],
+             "kept: whether this tool made it is not known, and you were asked above" if theirs == "begun" else  # R301
              "kept: this tool's record here does not name it as one this tool made" if theirs else
              "" if everything or not ours_left else f"kept for this tool's other runners here; {C0}uninstall --all{C1} takes "
              "it")
@@ -10503,7 +10863,12 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
         names, unread = packages.get("dependency_packages") or [], packages.get("dependency_packages_unread")
         head = "census: system packages added while the runner's dependency script ran: "
         why = "installed for the whole system, and another program may use them now"
-        if names and unread:  # an error is never an absence: both are said
+        at = begun_packages(packages)  # R301: begun and not known is never "none"
+        if at:
+            cut = f"a setup began that script at {at} and ended before what it added was read"
+            rep.ok(f"{head}{', '.join(names) + '; ' + cut + ', so there may be more' if names else 'not known: ' + cut}"
+                   f"{packages_log(host)} (kept, whatever they are: {why})")
+        elif names and unread:  # an error is never an absence: both are said
             rep.ok(f"{head}{', '.join(names)}; at one setup the list could not be read, so there may be more (kept, "
                    f"whatever they are: {why})")
         elif names:
@@ -10609,6 +10974,7 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
                  "on its word and nothing was changed. Your next step: settle what it says first (the file back as this "
                  "tool wrote it, or readable by you); then run the same command again")
         return rep.code()
+    settle_begun_user(host, rep)  # R301: before the record is read for what this tool made
     data = load_state(host)
     rep.user_made_at_start = bool(data.get("runner_user_made"))  # R222: read before --all deletes the state
     adopt_unfinished(host, data, None if everything or not repo else {repo})
@@ -10636,6 +11002,7 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
     repos = ([repo] if repo in runners else []) if repo and not everything else sorted(runners)  # item 7: [] finishes
     known = sorted(set(repos) | set(data.get("moves") or {}) | ({repo} if repo else set()))
     next_cmd = "uninstall --all" if everything else f"uninstall {repo}"
+    begun_download_away(host)  # R300
     if everything and not watch_off(host, rep):
         return rep.code()
     for rp in repos:
@@ -10651,7 +11018,7 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
             return rep.code()
         for rp in sorted(data.get("moves") or {}):
             put_back(gh, host, rp, data, rep)
-        journal_copy_removal(host)
+        journal_copy_removal(host)  # it asks as root, so a late step before it stops here and the record stays (R300)
         journal(host, "delete", f"{host.state_dir()} (the last step but the tool's copy)")
         if keep_journal_record(host, rep):  # G6.10: the journal is the person's record; not kept, not deleted
             aside = aside_files(host)  # R205: what restore set aside is kept, never deleted, and named as such
@@ -10667,7 +11034,7 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
         # Rule 8: the census is the last thing printed; it names this tool's state folder and the person's record.
         census(gh, host, known, True, rep, state_left=os.path.isdir(host.state_dir()),
                skill_folder=kept_skill_from(data), packages={k: data.get(k) for k in (
-                   "dependency_packages", "dependency_packages_unread", "dependency_packages_changed")})
+                   "dependency_packages", "dependency_packages_unread", "dependency_packages_changed", "begun")})
         left = None if rep.stopped else lost_setup(host, load_state(host))  # R210: read again at the very end
         if left and left["live"]:  # R210: never "off this computer" while what carries its names can still run
             rep.warn(left_words(left))
@@ -10819,7 +11186,9 @@ class _Lines(list):
 
 ADMIN_MAKES = (f"With your admin password, setup makes the user {RUNNER_USER}, GitHub's runner as a service that starts "
                "at boot, a slice that holds the limits, job hooks and the watch (a timer that runs this tool's own copy "
-               "every 5 minutes), and it writes each step first in a journal that is kept for you as your record.")
+               "every 5 minutes), runs the dependency script that comes with that runner, which may install system "
+               "packages and is told to ask nothing, so that each package takes its own default answer, and it writes "
+               "each step first in a journal that is kept for you as your record.")
 MEMORY_BEFORE_SETUP = ("A job that needs more memory than this computer's limit for jobs is stopped when it reaches it, "
                        "and status names it; where this computer cannot keep jobs out of its swap, such a job may run "
                        "slowly instead, and setup says so.")  # true either way: whether swap is held is read only later
@@ -11085,15 +11454,17 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
             return uninstall(a.repo, everything=a.everything, wait_s=max(0, a.wait_minutes) * 60, host=host, gh=gh,
                           out=out, delete_record=a.delete_record)
         return EXIT_USAGE
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as e:
+        at_work = getattr(e, "admin_step", None)  # R300
         step = host.own_step  # R233: never the journal's last line, which may be the watch's
         when = f"during: {step}" if step else "before this command wrote a step of its own"
         try:
             journal(host, "interrupted", f"by you, {when}")
         except OSError:
             pass
-        say_lines(f"stop interrupted by you {when}. Run the same command again; doctor finishes or undoes a "
-                  "half-done step", out)
+        say_lines(f"stop interrupted by you {when}. " + (
+            step_stop(at_work)[:1].upper() + step_stop(at_work)[1:] if at_work else
+            "Run the same command again; doctor finishes or undoes a half-done step"), out)
         return EXIT_INTERRUPTED
     except Exception as e:  # noqa: BLE001 -- G8.3: an error the tool did not expect still ends in one clear line
         say_lines(f"stop the tool itself failed: {type(e).__name__}: {e}. The journal's last step: "
