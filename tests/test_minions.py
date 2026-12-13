@@ -7,6 +7,7 @@ tests/fixtures/scrub.py); the computer by FakeHost. Run: python tests/test_minio
 # import time.
 from __future__ import annotations
 
+import argparse
 import ast
 import atexit
 import copy
@@ -14,6 +15,7 @@ import importlib.util
 import inspect
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
@@ -44,6 +46,12 @@ FIX = os.path.join(ROOT, "tests", "fixtures")
 TMP = tempfile.mkdtemp(prefix="minions-test-")
 atexit.register(shutil.rmtree, TMP, True)
 REPO = "example-org/example-repo"
+
+
+def reads_linux(what: str):
+    """R271: the mark of a test that reads what Linux alone gives: on any other system it is skipped by its name, with
+    this reason, never a traceback. On Windows waits_for_windows, which stands above it, says the row it waits for."""
+    return unittest.skipIf(sys.platform not in ("linux", "win32"), f"only on Linux: it reads {what}")
 
 
 def _read(*args, **kw):
@@ -111,6 +119,22 @@ def unfold(lines):
         out.append((lines[i], lines[i + 1:i + 1 + n]))
         i += 1 + n
     return out
+
+
+def end_child(p):
+    """R270: a child stopped if it still runs, waited for, and its pipes closed."""
+    if p.poll() is None:
+        p.kill()
+    p.wait()
+    close_pipes(p)
+
+
+def started(test, argv, **kw):
+    """R270: every child a test starts, by this one road: it is ended in the test's own cleanup, set before anything else
+    can fail, so a test that stops part-way leaves no child running and no pipe open."""
+    p = subprocess.Popen(argv, **kw)
+    test.addCleanup(end_child, p)
+    return p
 
 
 def folded(lines):
@@ -1356,8 +1380,11 @@ class G1(unittest.TestCase):
             host.runs[("sudo", "-n", "true")] = lambda argv, input=None: (
                 refused if not asked.append(1) and len(asked) == 1 else late(*argv))
         stops = {  # each stop: the world's change, the line it is known by, its old words that claim nothing here
-            "not Linux with systemd": ({"which": ("gh", "sudo")}, None,
-                                       "stop this version sets up Linux with systemd only", "Nothing was changed, and"),
+            # R271: where nothing is set up, this stop comes before the record is read (G8.38's test)
+            "set up here, and no systemctl now": ({"which": ("gh", "sudo")},
+                                                  plant(lambda d: d.__setitem__("runners", {REPO: {"name": "b"}})),
+                                                  "stop systemctl could not be found with this PATH",
+                                                  "Nothing was changed. Your next step"),
             "systemd not running": ({}, lambda h: h.dirs.pop(M.SYSTEMD_RUN_DIR), "stop systemd does not run this computer",
                                     "Nothing was changed, on this computer or on GitHub."),
             "another repository": ({}, plant(lambda d: d.__setitem__("runners", {"example-org/other-repo": {"name": "b"}})),
@@ -5524,6 +5551,7 @@ class G5(unittest.TestCase):
         self.assertIn("stop job 1234 is not one this computer cut or its limit stopped: nothing was run again", lines)
 
     @waits_for_windows("R284")
+    @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_36_status_rerun_while_another_holds_the_record_asks_github_nothing_and_names_the_holder(self):
         # R208: status, while another of this tool's processes holds the
         # record, reads it and saves nothing (condition d); with --rerun it still asked GitHub to run the job again,
@@ -5539,11 +5567,8 @@ class G5(unittest.TestCase):
         before = file_bytes(M.state_path(host))
         code = ("import fcntl, os, sys, time; fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600); "
                 "fcntl.flock(fd, fcntl.LOCK_EX); print('ready', flush=True); sys.stdin.readline()")
-        holder = subprocess.Popen([sys.executable, "-I", "-c", code, M.lock_path(host)], stdin=subprocess.PIPE,
-                                  stdout=subprocess.PIPE, text=True)
-        self.addCleanup(close_pipes, holder)
-        self.addCleanup(holder.wait)
-        self.addCleanup(holder.kill)
+        holder = started(self, [sys.executable, "-I", "-c", code, M.lock_path(host)], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, text=True)
         self.assertEqual(holder.stdout.readline().strip(), "ready")
         for _ in range(2):  # asked twice while held: GitHub is asked nothing either time
             code_, lines = run_cmd(M.status, REPO, host=host, gh=gh, rerun=9001)
@@ -8861,6 +8886,111 @@ class G6(unittest.TestCase):
             run_cmd(M.watch, host=host, gh=StatusGH(status="offline"))
             self.assertEqual(M.load_state(host)["runners"][REPO].get("offline_since"), "2026-11-22T23:00:00Z")
 
+    @waits_for_windows("R284")
+    def test_G7_27_a_late_read_says_the_program_was_late(self):
+        # R267 (read in the code at c1c779f, 2026-12-10): where a program gave no answer in time, the lines said only
+        # not read, failed or did not start, or showed Python's own words. Here every command is run once with every
+        # program answering, which also lists the programs it asks; then once for each of those with that one late. A
+        # line only the late run prints, that says something was not read or not done, stands at or after the words
+        # that name the late program and its limit; a program asked to do something is said to may have done it.
+        self.addCleanup(M.RAN_OUT.clear)
+        late_words = "did not answer in time (no answer within 20 seconds)"
+        of_gh = "gh did not answer in time: asked whether it has a login for github.com"  # R254's words, with the limit
+        not_so = re.compile(r"(?!ok ).*(?:not read|could not|cannot|fail|did not|wrote nothing|is (still|already|gone)|are left|not kept)"
+                            r"|ok .*(?:not read|could not|did not make)")
+        recent = lambda: StandIn(load("look-recent-runs.jsonl"))
+        look_ = lambda h, g, out: M.look(REPO, False, host=h, gh=g, out=out)
+        commands = {name: (make, run) for name, make, run in every_command()}
+        commands["look on macOS"] = (lambda: (linux_host(
+            system="Darwin", groups=("staff", "admin"), which=("gh", *M.DARWIN_ONLY),
+            runs={("netstat",): (0, "tcp4 0 0 *.22 *.* LISTEN\n"), ("launchctl", "list"): (0, "PID\tStatus\tLabel\n"),
+                  ("pmset", "-g", "batt"): (0, "Now drawing from 'AC Power'\n"), ("pmset", "-g"): (0, " sleep 1\n"),
+                  ("sysctl", "-n", "vm.swapusage"): (0, "total = 0M used = 1.00M free = 0M\n"),
+                  ("sysctl", "-n", "hw.memsize"): (0, "17179869184\n"), ("sw_vers",): (0, "15.1\n"),
+                  ("diskutil", "info"): (0, "   Solid State:   Yes\n")}), recent()), look_)
+        theirs = "actions.runner.other-org-other.box.service"
+        units = {("systemctl", "list-units"): (0, f"{theirs} loaded active running x\n"),
+                 ("systemctl", "show", "-p", "User"): (0, "person\n"), ("systemd-detect-virt",): (1, "none\n")}
+        commands["look, a runner of the person's, docker"] = (
+            lambda: (linux_host(which=("gh", "sudo", "systemctl", "docker"),
+                                runs={**units, ("docker", "ps"): (0, "shop-db\n")}), recent()), look_)
+        keyring = (0, "github.com\n  ✓ Logged in to github.com account example-person (keyring)\n"
+                      "  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n")
+        commands["look, a login in the keyring"] = (
+            lambda: (linux_host(runs={("gh", "auth", "token"): (1, "no oauth token found for github.com\n"),
+                                      ("own", "gh", "auth", "status"): keyring}), recent()), look_)
+        commands["drain --stop"] = (commands["drain"][0], lambda h, g, out: M.drain(
+            REPO, stop=True, host=h, gh=g, out=out, wait_s=0, poll_s=0))
+        commands["session"] = (  # R291: the plugin's hook, its one line as JSON
+            lambda: (g5_host()[0], None), lambda h, g, out: M.session_start(h, out, io.StringIO("{}")))
+        facts = {  # the lines that stated a fact from a late read nobody acts on: (command, the program, the fact)
+            "where gh keeps the login": ("look, a login in the keyring", ("gh", "auth", "status"), "gh names no place"),
+            "the disk": ("look, a runner of the person's, docker", ("systemd-detect-virt",), "folders: SSD"),
+            "sleep": ("look", ("systemctl", "is-enabled"), "the system may sleep"),
+            "a service of the person's": ("look, a runner of the person's, docker", ("systemctl", "show", "-p", "User"),
+                                          "that do not run as you")}
+
+        def run_once(name, late=None):
+            make, run = commands[name]
+            M.RAN_OUT.clear()
+            host, gh = make()
+            if name == "doctor":  # the runner user's home is there
+                host.runs[("sudo", "-n", "test", "-e", "/home/minions-runner")] = (0, "")
+            asked, answer = {}, host._answer
+
+            def key(argv):  # the temporary folders of one run are not the next one's
+                return tuple(a.replace(host.state_dir(), "STATE") for a in argv if a != "own")
+
+            def one_late(argv, input=None):
+                asked[key(argv)] = True
+                if late is not None and key(argv) == late:
+                    return 127, M.ran_out(subprocess.TimeoutExpired([a for a in argv if a != "own"], 20), 20)
+                return answer(argv, input)
+            host._answer = one_late
+            out = Out()
+            run(host, gh, out)
+            return re.sub(r"\d\d:\d\d(:\d\d)?Z", "TIME", out.getvalue().replace(host.state_dir(), "STATE")).splitlines(), list(asked)
+
+        reached, acts = set(), 0
+        with mock.patch.object(M, "LEND_ACCEPT_S", 0.005):
+            for name in commands:
+                as_answered, asked = run_once(name)
+                self.assertFalse([x for x in as_answered if "in time" in x], name)
+                for argv in asked:
+                    with self.subTest(command=name, late=" ".join(argv)[:120]):
+                        lines, again = run_once(name, argv)
+                        self.assertIn(argv, again)
+                        self.assertFalse([x for x in lines if "timed out" in x or "answered code 127" in x], lines)
+                        said = [i for i, x in enumerate(lines) if late_words in x or of_gh in x and "20 seconds" in x]
+                        bad = [i for i, x in enumerate(lines) if x not in as_answered and not_so.match(x)]
+                        if bad:
+                            self.assertTrue(said, [lines[i] for i in bad])
+                            self.assertLessEqual(said[0], bad[0], lines[bad[0]])
+                        if bad and "sudo" in argv and {"useradd", "enable", "start", "rmdir", "userdel", "tee"} & set(argv):
+                            self.assertIn("may still have been done", "\n".join(lines))
+                            acts += 1
+                        for what, (where, prefix, fact) in facts.items():
+                            if where == name and argv[:len(prefix)] == prefix:
+                                reached.add(what)
+                                self.assertNotIn(fact, "\n".join(lines), what)
+        self.assertEqual(reached, set(facts))
+        self.assertGreater(acts, 2)
+        # the last two of the six: the runner user's home handed to root, and the census's count of other people's
+        M.RAN_OUT.clear()
+        host = linux_host()
+        answer = host._answer
+        host._answer = lambda argv, input=None: (
+            (127, M.ran_out(subprocess.TimeoutExpired(list(argv), 20), 20)) if "find" in argv or argv[:2] == [
+                "systemctl", "show"] and "User" in argv else (0, f"{theirs} loaded active running x\n")
+            if "list-units" in argv else answer(argv, input))
+        rep = M.Report(Out())
+        M.hand_home_to_root(host, rep)
+        self.assertIn(late_words, rep.stayed["home_not_handed"])
+        self.assertNotIn("could not be handed", rep.stayed["home_not_handed"])
+        M.census(DrainGH(), host, [], False, rep)
+        self.assertFalse([x for x in rep.lines if "not running as you" in x or "runner services: none" in x], rep.lines)
+        self.assertTrue([x for x in rep.lines if "runner services: not counted whole: systemctl, asked as whom" in x], rep.lines)
+
     @waits_for_windows("R288")
     def test_G7_29_a_401_in_the_path_of_gh_is_never_read_as_a_refused_login(self):
         # R276 (seen 2026-12-11 in this repository's CI, not on a person's computer: main's run 48736526619, job
@@ -9441,6 +9571,57 @@ class G6(unittest.TestCase):
         M.census(gh, host, [REPO], False, rep)
         self.assertTrue([x for x in rep.lines if "census: systemd's units of ours: not read (systemctl answered code 1"
                          in x], rep.lines)
+
+    @waits_for_windows("R284")
+    def test_G6_48_a_census_line_never_says_none_from_a_list_not_read(self):
+        # Row R272: systemd's list of units is not read once the removal is done (asked as the census begins; asked
+        # before, uninstall --all stops before any change, R210). The runner services' line says so, with why; every
+        # other line and every act is as in the run where the list was read.
+        bad = "Failed to connect to bus: x"
+        not_read = f"systemctl answered code 1: {bad}"
+
+        def run(everything, files_read=True, fails=True):
+            gh, world, host = remove_setup()
+            begun, real, real_census = [], world.answer, M.census
+
+            def answer(a, i=None):
+                if begun and fails and list(a)[:2] == ["systemctl", "list-units"]:
+                    return 1, bad + "\n"
+                if begun and not files_read and list(a)[:2] == ["systemctl", "list-unit-files"]:
+                    return 1, bad + "\n"
+                return real(a, i)
+
+            def census(*args, **kw):
+                begun.append(True)
+                return real_census(*args, **kw)
+            host._answer = answer
+            with mock.patch.object(M, "census", census):
+                code, lines = run_uninstall(gh, host, repo=None if everything else REPO, everything=everything)
+            self.assertTrue(begun)
+            # R168: in the run with a warning at every command, the words of a failed answer show that warning too
+            lines = [x.replace(STREAM_WARNING.strip() + " / ", "") for x in lines]
+            return code, lines, list(world.order)
+
+        for everything in (False, True):
+            with self.subTest(everything=everything):
+                _, read, acts = run(everything, fails=False)
+                code, lines, acts_now = run(everything)
+                self.assertIn("ok census: runner services: none", read)
+                said = [x for x in lines if "census: runner services:" in x]
+                self.assertEqual(said, [f"warn census: runner services: could not be read ({not_read}); of their unit "
+                                        "files, none is of this tool's naming form"])
+                self.assertEqual(acts_now, acts)
+                rest = [x for x in lines if x not in said and "systemd's units of ours: not read" not in x]
+                if everything:  # its last read of the same list: the tool is not said to be off this computer
+                    left = [x for x in rest if x not in read]
+                    self.assertEqual((code, len(left)), (M.EXIT_FAILED, 1), left)
+                    self.assertTrue(left[0].startswith("warn this tool is not off this computer"), left)
+                    rest.remove(left[0])
+                else:
+                    self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertEqual(rest, [x for x in read if x != "ok census: runner services: none"])
+                _, neither, _ = run(everything, files_read=False)  # nor the unit files: no word on them in the line
+                self.assertIn(f"warn census: runner services: could not be read ({not_read})", neither)
 
     @waits_for_windows("R284")
     def test_G6_2_uninstall_all_leaves_nothing_and_offers_the_workflows_back(self):
@@ -10061,6 +10242,151 @@ class G8(unittest.TestCase):
         with mock.patch.object(M, "uninstall", side_effect=KeyboardInterrupt):
             M.main(["uninstall", REPO], host=host, out=out)
         self.assertNotIn("move-pr", out.getvalue())
+
+    @waits_for_windows("R284")
+    def test_G8_38_off_linux_setup_watch_and_uninstall_stop_first_and_change_nothing(self):
+        # Row R271: on a Mac (and on a Linux with no systemctl that this tool never set up) the four commands that set
+        # up, watch or take off stop as their first act: one line, exit 2, no program run, GitHub not asked, every file
+        # of the state folder as it was, and none made. The other commands stop so too: G8.44.
+        said = ("stop this version sets up Linux with systemd only; macOS comes in a later version. It set up nothing "
+                "on this computer. Nothing was changed. What you need: a computer you own, running Linux with systemd")
+        four = (["setup", REPO], ["watch"], ["uninstall", REPO], ["uninstall", "--all"])
+        worlds = {"a Mac": dict(system="Darwin", which=("gh", "sudo"), groups=("staff", "admin")),
+                  "a Linux with no systemctl": dict(which=("gh", "sudo"))}
+
+        def read(host):  # each file of the state folder: its name, its bytes and its time
+            top = host.state_dir()
+            return {n: (_read(os.path.join(top, n), "rb"), os.stat(os.path.join(top, n)).st_mtime_ns)
+                    for n in sorted(os.listdir(top))} if os.path.isdir(top) else None
+
+        class Asked:  # a GitHub that fails the test when it is asked
+            why = ""
+
+            def __getattr__(_, name):
+                raise AssertionError(f"GitHub was asked: {name}")
+
+        def world(which, after_look):
+            host = linux_host(**worlds[which])
+            if after_look:
+                fresh_look(host)
+                M.journal(host, "look", REPO)
+            return host
+
+        def run(argv, host, gh):
+            out = Out()
+            with mock.patch.object(M, "GitHub", lambda *a, **kw: gh):
+                return M.main(argv, host=host, out=out, gh=gh), folded(out.getvalue().splitlines())
+        for which in worlds:
+            for after_look in (False, True):
+                for argv in four:
+                    with self.subTest(which=which, after_look=after_look, argv=argv):
+                        host = world(which, after_look)
+                        before, ran = read(host), len(host.ran)
+                        with mock.patch.object(sys, "stdout", out := Out()):  # setup and watch print there themselves
+                            code, lines = run(argv, host, Asked())
+                        self.assertEqual((code, lines or folded(out.getvalue().splitlines())), (M.EXIT_STOP, [said]))
+                        self.assertEqual(host.ran[ran:], [])
+                        self.assertEqual(read(host), before)
+        # Before the Python check (R95) too: Apple's own python3 is 3.9.6, and its line sends the person to a newer
+        # Python, where this one would be the next thing said.
+        for argv in four:
+            with self.subTest("Apple's own Python", argv=argv), mock.patch.object(sys, "version_info", (3, 9, 6)):
+                self.assertEqual(run(argv, world("a Mac", False), Asked()), (M.EXIT_STOP, [said]))
+        # Before the repository's name, too: called with one that is none, setup's answer is the same.
+        self.assertEqual((M.setup("none", host=world("a Mac", False), gh=Asked(), out=(out := Out())),
+                          folded(out.getvalue().splitlines())), (M.EXIT_STOP, [said]))
+        # A Linux this tool did set up, whose PATH holds no systemctl now: "it set up nothing" would be false, so the
+        # command goes its own road, as before.
+        for mark in ("the record", "the tool's copy"):
+            with self.subTest(set_up=mark):
+                host = world("a Linux with no systemctl", False)
+                if mark == "the record":
+                    M.save_state(host, {"runners": {REPO: {"name": "minions-x"}}})
+                else:
+                    host.files[M.TOOL_COPY] = "x"
+                self.assertIsNone(M.not_set_up_stop(host, Out()))
+        # The lock tests that read what Linux alone gives: skipped by name on a Mac, run on Linux; on Windows the mark
+        # above them speaks.
+        for system, skipped in (("darwin", True), ("freebsd14", True), ("linux", False), ("win32", False)):
+            with mock.patch.object(sys, "platform", system):
+                marked = reads_linux("x")(lambda: None)
+            self.assertEqual(getattr(marked, "__unittest_skip__", False), skipped, system)
+
+    @waits_for_windows("R284")
+    def test_G8_44_where_nothing_can_be_set_up_every_command_stops_first(self):
+        # Row R299, read 2026-12-13 on a stand-in for a Mac: look went through the whole preparation of a setup that can
+        # only stop (the admin password, a yes to a start test, which pushes a branch to the person's repository), and
+        # status, drain, resume and move named setup as the next step. Every command stops first there, as on Windows.
+        lines_of = {"look": (["look", REPO], ["look", REPO, "--start-test"], ["look", REPO, "--delete-start-test-runs"]),
+                    "status": (["status"], ["status", REPO]), "drain": (["drain", REPO], ["drain", "--restart"]),
+                    "doctor": (["doctor"], ["doctor", REPO]), "uninstall": (["uninstall", REPO], ["uninstall", "--all"]),
+                    "setup": (["setup", REPO],), "watch": (["watch"],), "resume": (["resume", REPO],),
+                    "move": (["move", REPO],), "restore": (["restore"],)}
+        sub = next(x for x in M.parser()._actions if isinstance(x, argparse._SubParsersAction))
+        # session is the plugin's hook (row R291): it stops nothing, and where nothing is set up it has no line to say.
+        self.assertEqual(set(lines_of) | {"session"}, set(sub.choices))  # a command added later is asked here too
+
+        class Asked:  # a GitHub that fails the test when it is asked
+            why = ""
+
+            def __getattr__(_, name):
+                raise AssertionError(f"GitHub was asked: {name}")
+
+        def files(host):
+            top = host.state_dir()
+            return {n: (_read(os.path.join(top, n), "rb"), os.stat(os.path.join(top, n)).st_mtime_ns)
+                    for n in sorted(os.listdir(top))} if os.path.isdir(top) else None
+
+        def run(argv, host, gh=None):  # what main printed, its own stream and the one setup, watch and status print to
+            with mock.patch.object(M, "GitHub", lambda *a, **kw: gh or Asked()), \
+                    mock.patch.object(sys, "stdout", out := Out()):
+                return M.main(argv, host=host, out=out, gh=gh or Asked()), folded(out.getvalue().splitlines())
+
+        worlds = {"a Mac": dict(system="Darwin", which=("gh", "sudo"), groups=("staff", "admin")),
+                  "a Linux with no systemctl": dict(which=("gh", "sudo"))}
+        need = "A computer you own, running Linux with systemd"
+        self.assertIn(f"- {need}.", _read(os.path.join(ROOT, "README.md"), encoding="utf-8"))  # the line's next step, as it says it
+        said = [f"stop {M.NOT_SET_UP_HERE}"]
+        self.assertTrue(said[0].endswith(f"What you need: {need[0].lower()}{need[1:]}"), said)
+        for which, after_look, python in itertools.product(worlds, (False, True), (None, (3, 9, 6))):
+            for argv in itertools.chain(*lines_of.values()):
+                with self.subTest(which=which, after_look=after_look, python=python, argv=argv):
+                    host = linux_host(**worlds[which])
+                    if after_look:
+                        fresh_look(host)
+                    before, ran = files(host), len(host.ran)
+                    with mock.patch.object(sys, "version_info", python or sys.version_info):
+                        self.assertEqual(run(argv, host), (M.EXIT_STOP, said))
+                    self.assertEqual((host.ran[ran:], files(host)), ([], before))
+            with self.subTest(which=which, after_look=after_look, python=python, argv="session"):
+                host = linux_host(**worlds[which])
+                if after_look:
+                    fresh_look(host)
+                before, ran = files(host), len(host.ran)
+                with mock.patch.object(sys, "version_info", python or sys.version_info), \
+                        mock.patch.object(sys, "stdin", io.StringIO("{}")):
+                    self.assertEqual(run(["session"], host), (M.EXIT_OK, []))
+                self.assertEqual((host.ran[ran:], files(host)), ([], before))
+        # What the tool is, and its version, are still told there.
+        for argv in (["-h"], ["--help"]):
+            with mock.patch.object(sys, "stdout", out := Out()), self.assertRaises(SystemExit) as end:
+                M.main(argv, host=linux_host(**worlds["a Mac"]), out=out, gh=Asked())
+            self.assertEqual(end.exception.code or 0, 0)
+            self.assertIn(f"Windstorm Repo Minions {M.VERSION}", out.getvalue())
+        # A Linux with systemctl is not stopped so; nor is one this tool did set up whose PATH holds none now: its person
+        # can still see it and take it off.
+        self.assertNotIn(said[0], run(["status"], linux_host())[1])
+        for argv in (["status"], ["uninstall", REPO], ["doctor"]):
+            for mark in ("the record", "the tool's copy"):
+                with self.subTest(set_up=mark, argv=argv):
+                    host = linux_host(**worlds["a Linux with no systemctl"])
+                    if mark == "the record":
+                        M.save_state(host, {"runners": {REPO: {"name": "minions-x"}}})
+                    else:
+                        host.files[M.TOOL_COPY] = "x"
+                    with mock.patch.object(M, argv[0], lambda *a, **kw: 7), \
+                            mock.patch.object(sys, "version_info", M.PYTHON_FLOOR):  # reached, not run
+                        self.assertEqual(run(argv, host), (7, []))
 
     def test_G8_29_on_windows_every_command_says_what_is_not_there_yet(self):
         # R239: seen 2026-12-03 on Windows 11: every command of 0.1.1 ended in Python's traceback at `import fcntl`,
@@ -11004,8 +11330,8 @@ class P1a(unittest.TestCase):
             text = M.job_started_script(folder, seen=seen, hold_wait_s=20).replace("command -v systemd-inhibit", "false")
             with open(os.path.join(folder, "s.sh"), "w") as f:
                 f.write(text)
-            p = subprocess.Popen(["bash", os.path.join(folder, "s.sh")], env=dict(no_event(), PATH=machine_guard.path("/usr/bin:/bin")),
-                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            p = started(self, ["bash", os.path.join(folder, "s.sh")], env=dict(no_event(), PATH=machine_guard.path("/usr/bin:/bin")),
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             time.sleep(2)
             fresh_seen(folder)
             out = p.communicate(timeout=60)[0]
@@ -13690,10 +14016,11 @@ for name, make, run in runs:
         # known_folders names it as the source of a name it did not take; neither writes it
         # R205: the guard reads it first, and restore puts the copy in its place through save_state
         # R274: look notes where its own finally (record_look) marks the look, only so a stop can say it; no write
+        # R271: not_set_up_stop reads the record and its copy, on a Linux with no systemctl on its PATH; no write
         self.assertEqual(where.get("state_path"), {"load_state", "save_state", "record_look", "names_unread",
                                                    "known_folders", "record_guard", "guarded", "restore",
                                                    "last_whole_pass", "watch_no_record", "lost_words", "look",
-                                                   "session_parts"})  # R291: read, and named where it was not read
+                                                   "session_parts", "not_set_up_stop"})  # R291: read, and named where it was not read
         # R208: the watch's words, read only; (s): watch_no_record names the record that is not there and writes nothing
         docs = {id(d.body[0].value) for d in ast.walk(tree)
                 if isinstance(d, (ast.Module, ast.ClassDef, ast.FunctionDef)) and d.body
@@ -14561,9 +14888,9 @@ def lock_helper_path():
     return path
 
 
-def lock_writer(kind, home, pairs=1, gap_ms=0, seed=1, *extra, tree=None):
-    return subprocess.Popen([sys.executable, lock_helper_path(), tree or os.path.join(ROOT, "scripts"), kind, home,
-                             str(pairs), str(gap_ms), str(seed), *extra], stdout=subprocess.PIPE, text=True)
+def lock_writer(test, kind, home, pairs=1, gap_ms=0, seed=1, *extra, tree=None):
+    return started(test, [sys.executable, lock_helper_path(), tree or os.path.join(ROOT, "scripts"), kind, home,
+                          str(pairs), str(gap_ms), str(seed), *extra], stdout=subprocess.PIPE, text=True)
 
 
 def lock_result(p, timeout=300):
@@ -14631,7 +14958,7 @@ class G6Lock(unittest.TestCase):
         for gap in (0, 5, 50):
             with self.subTest(gap_ms=gap):
                 home = made_home()
-                ps = [lock_writer("watch", home, 300, gap, 1), lock_writer("look", home, 300, gap, 2)]
+                ps = [lock_writer(self, "watch", home, 300, gap, 1), lock_writer(self, "look", home, 300, gap, 2)]
                 watch, look = (lock_result(p) for p in ps)
                 sd = os.path.join(home, ".minions")
                 rec, why = read_whole(os.path.join(sd, "minions.json"))
@@ -14653,6 +14980,7 @@ class G6Lock(unittest.TestCase):
                       f"look whole {look['whole']}, held answers {look['held']}")
 
     @waits_for_windows("R284")
+    @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_36_a_command_longer_than_a_pass_the_watch_skips_says_so_ends_failed_then_reads_again(self):
         # The watch never waits behind a command; each pass skipped is
         # journaled; past SEEN_PASSES in a row it ends failed and says why, naming the holder; after the command
@@ -14661,10 +14989,10 @@ class G6Lock(unittest.TestCase):
         sd = os.path.join(home, ".minions")
         holding = os.path.join(TMP, f"holding-{os.getpid()}-{time.monotonic_ns()}")
         go = holding + ".go"
-        mv = lock_writer("move", home, 1, 0, 1, holding, go)
+        mv = lock_writer(self, "move", home, 1, 0, 1, holding, go)
         wait_file(holding)
         try:  # the holder holds until the watch's passes have all been read (a fixed 1.5 s lost that race under load)
-            watch = lock_result(lock_writer("watch", home, M.SEEN_PASSES + 2, 0, 3))
+            watch = lock_result(lock_writer(self, "watch", home, M.SEEN_PASSES + 2, 0, 3))
         finally:
             open(go, "w").close()
         self.assertEqual(watch["whole"], 0)
@@ -14678,7 +15006,7 @@ class G6Lock(unittest.TestCase):
         self.assertEqual(mv.returncode, 0, "the move holder ended non-zero: its go file never came within its own "
                          "ceiling (its line is on standard error)")
         self.assertEqual(json.loads(mv_out.strip().splitlines()[-1])["whole"], 1)
-        after = lock_result(lock_writer("watch", home, 1, 0, 4))
+        after = lock_result(lock_writer(self, "watch", home, 1, 0, 4))
         self.assertEqual((after["whole"], after["codes"]), (1, {"0": 1}))
         self.assertEqual(M.held_passes(home_host(home)), 0)
         rec, why = read_whole(os.path.join(sd, "minions.json"))
@@ -14687,6 +15015,7 @@ class G6Lock(unittest.TestCase):
         self.assertEqual(rec["watch"]["pass"], 1)
 
     @waits_for_windows("R284")
+    @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_36_a_command_by_hand_waits_says_what_for_then_stops_naming_the_holder_and_the_step_is_taken(self):
         # Bounded, said after a moment, a stop that changed nothing with the holder's
         # process id and command name (no arguments), and the step taken: the holder ends, the same command again.
@@ -14694,7 +15023,7 @@ class G6Lock(unittest.TestCase):
         sd = os.path.join(home, ".minions")
         holding = os.path.join(TMP, f"holding-{os.getpid()}-{time.monotonic_ns()}")
         go = holding + ".go"
-        holder = lock_writer("setup", home, 1, 0, 1, holding, go)
+        holder = lock_writer(self, "setup", home, 1, 0, 1, holding, go)
         wait_file(holding)
         before = file_bytes(os.path.join(sd, "minions.json"))
         ran = []
@@ -14727,12 +15056,13 @@ class G6Lock(unittest.TestCase):
         self.assertEqual(set(rec["looks"]), {"o/held", "o/drain"})
 
     @unittest.skipIf(os.name == "nt", "not on Windows: os.kill(pid, 0) there is CTRL_C_EVENT to the whole console; row R239")
+    @reads_linux("a process's children and open files in Linux's /proc")
     def test_G6_36_no_program_the_tool_starts_holds_the_lock(self):
         # A long child (sleep, through the tool's own Host.run), the tool ended by its
         # exact process id, and the lock free while the child still runs; the child holds no handle on the file.
         home = made_home()
         holding = os.path.join(TMP, f"holding-{os.getpid()}-{time.monotonic_ns()}")
-        p = lock_writer("setup", home, 1, 0, 1, holding, "child")
+        p = lock_writer(self, "setup", home, 1, 0, 1, holding, "child")
         wait_file(holding)
         child = None
         end = time.monotonic() + 10
@@ -14778,7 +15108,7 @@ class G6Lock(unittest.TestCase):
         sd = os.path.join(home, ".minions")
         holding = os.path.join(TMP, f"holding-{os.getpid()}-{time.monotonic_ns()}")
         go = holding + ".go"
-        holder = lock_writer("uninstall", home, 1, 0, 1, holding, go)
+        holder = lock_writer(self, "uninstall", home, 1, 0, 1, holding, go)
         wait_file(holding)
         ran = []
 
@@ -14811,9 +15141,9 @@ class G6Lock(unittest.TestCase):
         def setup(host=None, out=None):
             self.assertEqual(M.lend_pass(host), "")
             got["mode"] = stat.S_IMODE(os.lstat(os.path.join(home, ".minions", M.LEND_NAME)).st_mode)
-            got["lent"] = lock_result(lock_writer("watch", home, 1, 0, 1))
+            got["lent"] = lock_result(lock_writer(self, "watch", home, 1, 0, 1))
             got["took"] = M.lend_back(host)
-            got["again"] = lock_result(lock_writer("watch", home, 1, 0, 2))  # a second pass: no lend left
+            got["again"] = lock_result(lock_writer(self, "watch", home, 1, 0, 2))  # a second pass: no lend left
             return M.EXIT_OK
 
         with mock.patch.object(M, "lend_peer_ok", helper_is_watch):
@@ -14845,7 +15175,7 @@ class G6Lock(unittest.TestCase):
         @M.record_guard
         def setup(host=None, out=None):
             M.lend_pass(host)
-            got["pass"] = lock_result(lock_writer("watch", home, 1, 0, 1))
+            got["pass"] = lock_result(lock_writer(self, "watch", home, 1, 0, 1))
             got["took"] = M.lend_back(host)
             return M.EXIT_OK
 
@@ -14870,7 +15200,7 @@ class G6Lock(unittest.TestCase):
         @M.record_guard
         def setup(host=None, out=None):
             got["why"] = M.lend_pass(host)
-            got["pass"] = lock_result(lock_writer("watch", home, 1, 0, 1))
+            got["pass"] = lock_result(lock_writer(self, "watch", home, 1, 0, 1))
             got["took"] = M.lend_back(host)
             return M.EXIT_OK
 
@@ -14898,9 +15228,8 @@ class G6Lock(unittest.TestCase):
                 elif kind == "link":
                     os.symlink(target, path)
                 else:
-                    dead = socket.socket(socket.AF_UNIX)
-                    dead.bind(path)
-                    dead.close()  # its lender is gone: no one listens
+                    with socket.socket(socket.AF_UNIX) as dead:  # closed at once: its lender is gone, no one listens
+                        dead.bind(path)
                 got = {}
 
                 @M.record_guard
@@ -14911,7 +15240,7 @@ class G6Lock(unittest.TestCase):
 
                 @M.record_guard
                 def look(host=None, out=None):
-                    got["watch"] = lock_result(lock_writer("watch", home, 1, 0, 1))
+                    got["watch"] = lock_result(lock_writer(self, "watch", home, 1, 0, 1))
                     return M.EXIT_OK
 
                 if kind != "socket":
@@ -14928,10 +15257,9 @@ class G6Lock(unittest.TestCase):
         # A dead lend found by the next command that takes the lock: taken away (lock_leftovers)
         home = made_home()
         path = os.path.join(home, ".minions", M.LEND_NAME)
-        dead = socket.socket(socket.AF_UNIX)
-        dead.bind(path)
-        dead.close()
-        self.assertEqual(lock_result(lock_writer("look", home, 1, 0, 1))["whole"], 1)
+        with socket.socket(socket.AF_UNIX) as dead:
+            dead.bind(path)
+        self.assertEqual(lock_result(lock_writer(self, "look", home, 1, 0, 1))["whole"], 1)
         self.assertFalse(os.path.lexists(path))
 
     @waits_for_windows("R284")
@@ -14946,7 +15274,7 @@ class G6Lock(unittest.TestCase):
         @M.record_guard
         def setup(host=None, out=None):
             M.lend_pass(host)
-            got["pass"] = lock_writer("slowwatch", home, 1, 0, 1, holds, "3", )
+            got["pass"] = lock_writer(self, "slowwatch", home, 1, 0, 1, holds, "3", )
             wait_file(holds)
             got["took"] = M.lend_back(host)
             return M.EXIT_OK
@@ -14964,7 +15292,7 @@ class G6Lock(unittest.TestCase):
         @M.record_guard
         def setup2(host=None, out=None):
             M.lend_pass(host)
-            p = lock_writer("slowwatch", home, 1, 0, 1, holds2, "60")
+            p = lock_writer(self, "slowwatch", home, 1, 0, 1, holds2, "60")
             wait_file(holds2)
             p.kill()
             p.wait(30)
@@ -15039,7 +15367,7 @@ class G6Lock(unittest.TestCase):
 
         def person_waits(answer):
             def wait(*_):
-                seen.setdefault("passes", []).append(lock_result(lock_writer("watch", home, 1, 0, 1)))
+                seen.setdefault("passes", []).append(lock_result(lock_writer(self, "watch", home, 1, 0, 1)))
                 return answer
             return wait
 
@@ -15192,7 +15520,7 @@ class G6Lock(unittest.TestCase):
             return rep.code()
 
         h = home_host(home)
-        h.sleep = lambda s: seen.setdefault("pass", lock_result(lock_writer("watch", home, 1, 0, 1)))
+        h.sleep = lambda s: seen.setdefault("pass", lock_result(lock_writer(self, "watch", home, 1, 0, 1)))
         with mock.patch.object(M, "listed_runner", lambda *a: next(answers)), \
                 mock.patch.object(M, "runner_pids", lambda *a: []):
             out = Out()
@@ -15215,7 +15543,7 @@ class G6Lock(unittest.TestCase):
         seen = M.seen_path(f"/home/minions-runner/runners/{REPO.replace('/', '-')}")
         holding = os.path.join(TMP, f"holding-{os.getpid()}-{time.monotonic_ns()}")
         go = holding + ".go"
-        holder = lock_writer("setup", home, 1, 0, 1, holding, go)
+        holder = lock_writer(self, "setup", home, 1, 0, 1, holding, go)
         self.addCleanup(lambda: holder.poll() is None and holder.kill())
         wait_file(holding)
         codes = []
@@ -15240,6 +15568,7 @@ class G6Lock(unittest.TestCase):
         self.assertNotIn("no whole pass", st.getvalue())
 
     @waits_for_windows("R284")
+    @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_36_a_command_whose_own_hold_made_the_watch_skip_says_so_at_its_end(self):
         # The person at the command that held the lock is told, at its end, how many passes its
         # hold made the watch skip, what that meant for jobs past SEEN_PASSES, and that nothing else is theirs to do.
@@ -15252,7 +15581,7 @@ class G6Lock(unittest.TestCase):
             @M.record_guard
             def drain(host=None, out=None):
                 if n:
-                    lock_result(lock_writer("watch", home, n, 0, 7))
+                    lock_result(lock_writer(self, "watch", home, n, 0, 7))
                 return M.EXIT_OK
             return drain
 
@@ -15394,6 +15723,7 @@ class G6Lock(unittest.TestCase):
         self.assertIn("nor a copy of it, so this tool made nothing here yet", out.getvalue())
 
     @waits_for_windows("R288")
+    @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_36_a_process_with_the_lock_file_open_that_does_not_hold_it_is_never_named_its_holder(self):
         # /proc/locks is matched by inode number only (its device is not the
         # one stat gives on btrfs), so a process that has this lock file open WITHOUT holding it (another command
@@ -15407,10 +15737,7 @@ class G6Lock(unittest.TestCase):
         for take in (True, False):
             code = ("import fcntl, os, sys, time; fd = os.open(sys.argv[1], os.O_RDWR); "
                     + ("fcntl.flock(fd, fcntl.LOCK_EX); " if take else "") + "print('ready', flush=True); time.sleep(60)")
-            k = subprocess.Popen([sys.executable, "-I", "-c", code, path], stdout=subprocess.PIPE, text=True)
-            self.addCleanup(close_pipes, k)
-            self.addCleanup(k.wait)
-            self.addCleanup(k.kill)
+            k = started(self, [sys.executable, "-I", "-c", code, path], stdout=subprocess.PIPE, text=True)
             self.assertEqual(k.stdout.readline().strip(), "ready")
             kids.append(k)
         holder, waiter = kids
@@ -15437,6 +15764,7 @@ class G6Lock(unittest.TestCase):
         self.assertNotEqual(pid, waiter.pid)
 
     @waits_for_windows("R288")
+    @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_46_the_holder_is_named_when_one_read_of_the_list_of_locks_missed_it(self):
         # Row R229. The kernel's list of locks, read while other locks come and go, can miss one that is held, while
         # its holder's fdinfo carries it. The list is read again, a fixed number of times, then "could not name" is said.
@@ -15446,10 +15774,7 @@ class G6Lock(unittest.TestCase):
         open(path, "w").close()
         code = ("import fcntl, os, sys, time; fd = os.open(sys.argv[1], os.O_RDWR); fcntl.flock(fd, fcntl.LOCK_EX); "
                 "print('ready', flush=True); time.sleep(60)")
-        k = subprocess.Popen([sys.executable, "-I", "-c", code, path], stdout=subprocess.PIPE, text=True)
-        self.addCleanup(close_pipes, k)
-        self.addCleanup(k.wait)
-        self.addCleanup(k.kill)
+        k = started(self, [sys.executable, "-I", "-c", code, path], stdout=subprocess.PIPE, text=True)
         self.assertEqual(k.stdout.readline().strip(), "ready")
         fd = os.open(path, os.O_RDWR)
         self.addCleanup(os.close, fd)
@@ -15612,13 +15937,14 @@ class G6Lock(unittest.TestCase):
         self.assertIn("aside_step(path)", inspect_source(M.lock_unasked))
 
     @waits_for_windows("R284")
+    @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_36_status_never_waits_and_saves_nothing_while_another_holds_the_record(self):
         # Status reads on, says who holds the record, and writes nothing.
         home = made_home()
         sd = os.path.join(home, ".minions")
         holding = os.path.join(TMP, f"holding-{os.getpid()}-{time.monotonic_ns()}")
         go = holding + ".go"
-        holder = lock_writer("setup", home, 1, 0, 1, holding, go)
+        holder = lock_writer(self, "setup", home, 1, 0, 1, holding, go)
         wait_file(holding)
         before = file_bytes(os.path.join(sd, "minions.json"))
         seen = {}
