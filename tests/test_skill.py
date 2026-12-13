@@ -538,8 +538,15 @@ class Skill(unittest.TestCase):
                      "`py install default` in your own terminal, then run the line again.",
                      "On Windows, Git is needed for this clone and for Claude Code's own catalog add (`claude plugin "
                      "marketplace add`), which without it stops with \"Failed to clone marketplace repository: Command "
-                     "'git' not found or is in an unsafe location\" (seen on Windows 11): installing Git for Windows from "
-                     "git-scm.com is the person's own step."):
+                     "'git' not found or is in an unsafe location\" (seen on Windows 11): installing Git for Windows "
+                     "from git-scm.com is the person's own step, and then a new terminal. Git can be installed and "
+                     "still not found by name: the same words came again in a new PowerShell (seen on Windows 11 "
+                     "over ssh, with Git in `C:\\Program Files\\Git` and its `cmd` folder not on the PATH). Then run, "
+                     "in PowerShell, `$env:Path += ';C:\\Program Files\\Git\\cmd'`, and the line again in the same "
+                     "window (seen on Windows 11 over ssh: the catalog add and the plugin install then worked). It "
+                     "lasts only for that window: in a later PowerShell the catalog's update stopped on Git again. "
+                     "To keep it, the person adds that folder to Path under \"Edit environment variables for your "
+                     "account\", which the Start menu finds."):
             self.assertIn(must, readme, must)
         for must in ("To see that message or the version, run it there, in PowerShell, with "
                      "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I` in place of `python3 -I` (in the Command "
