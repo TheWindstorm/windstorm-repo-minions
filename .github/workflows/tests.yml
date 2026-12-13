@@ -183,6 +183,30 @@ jobs:
             echo "::error::this runner's gh has no 'skill' command, so the Agent Skills validator did not run (rule: it is a gate, never a warning)"
             exit 1
           fi
+  # Row R268: the tool's Python floor on a real old Python, on Linux, where a setup can run and the floor line is the
+  # first line (on a Mac row R299's line comes first). `look` runs once and must say that line word for word and alone,
+  # exit 2, and make no state folder. This Python reads the whole file, which no planted version can show.
+  python-floor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+      - run: |
+          set -eo pipefail
+          old=$(command -v python); ver=$("$old" -c "import platform; print(platform.python_version())"); echo "$old $ver"
+          [[ "$ver" == 3.9.* ]] || { echo "::error::this Python is $ver, not a 3.9"; exit 1; }
+          command -v systemctl || { echo "::error::no systemctl here, so row R299's line would come first"; exit 1; }
+          [ ! -e "$HOME/.minions" ] || { echo "::error::a state folder was here before the tool ran"; exit 1; }
+          said="$RUNNER_TEMP/python-floor.log"; code=0
+          "$old" -I scripts/minions.py look example-org/example-repo > "$said" 2>&1 || code=$?
+          cat "$said"
+          [ "$code" -eq 2 ] || { echo "::error::the tool on Python $ver exited $code, not 2"; exit 1; }
+          want="stop this tool needs Python 3.10 or newer, and this computer's python3 is $ver; nothing was changed. This version runs where the system's own Python is new enough (Ubuntu 22.04 or newer, Debian 12 or newer): use such a computer for its jobs"
+          [ "$(cat "$said")" = "$want" ] || { echo "::error::the tool on Python $ver did not say its floor line, word for word and alone"; exit 1; }
+          [ ! -e "$HOME/.minions" ] || { echo "::error::the tool made its state folder below its floor"; exit 1; }
   # Row R268: the gate on GitHub's macOS 15 image, named by its image and never by latest, with Apple's own python3
   # (/usr/bin/python3, the developer tools' Python; no setup-python): the Python a person on a Mac has (row R263).
   # That Python is below the tool's floor, so the tool's own tests stop at the floor there and their totals are only

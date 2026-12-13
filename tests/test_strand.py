@@ -1725,7 +1725,41 @@ class Hygiene(unittest.TestCase):
                 at = max([at] + hits)
             return out
 
+        def floor_faults(text):  # from 0.1.5: the floor line is read on Linux, on a real Python below the floor
+            b = jobs(text).get("python-floor", "")
+            return [what for what, line in (
+                ("its image", "    runs-on: ubuntu-24.04\n"),
+                ("its Python", '          python-version: "3.9"\n'),
+                ("a Python that is not 3.9", '\n          [[ "$ver" == 3.9.* ]] || {'),
+                ("no systemctl", "\n          command -v systemctl || {"),
+                ("the tool as the README runs it", '\n          "$old" -I scripts/minions.py look example-org/example-repo '
+                                                   '> "$said" 2>&1 || code=$?\n'),
+                ("its exit 2", '\n          [ "$code" -eq 2 ] || {'),
+                ("its floor line", '\n          want="' + floor_line + '"\n'),
+                ("that line alone", '\n          [ "$(cat "$said")" = "$want" ] || {'),
+                ("no state folder", '\n          [ ! -e "$HOME/.minions" ] || { echo "::error::the tool made '),
+            ) if b.count(line) != 1]
+
+        # the tool's own words, read from its file: a change there without the job is red here
+        src = fread(os.path.join(ROOT, "scripts", "minions.py"))
+        body = src[src.index("def python_floor_line("):].split("\n\n\n", 1)[0]
+        floor_line = "".join(re.findall(r'f?"([^"]*)"', body)).replace("{PYTHON_FLOOR[0]}.{PYTHON_FLOOR[1]}", "3.10").replace(
+            "{v[0]}.{v[1]}.{v[2]}", "$ver")
+        self.assertNotIn("{", floor_line)
         real = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
+        self.assertEqual(floor_faults(real), [])
+        for name, old, new, want in (
+                ("no job", "\n  python-floor:\n", "\n  another:\n", "its image"),
+                ("a new Python", 'python-version: "3.9"', 'python-version: "3.12"', "its Python"),
+                ("any Python taken", '[[ "$ver" == 3.9.* ]] ||', "true ||", "a Python that is not 3.9"),
+                ("any exit", '[ "$code" -eq 2 ] ||', "true ||", "its exit 2"),
+                ("other words", "This version runs where the system's own", "It runs where the system's own", "its floor line"),
+                ("the words not read", '[ "$(cat "$said")" = "$want" ] ||', "true ||", "that line alone"),
+                ("a folder made", '|| { echo "::error::the tool made its', '|| true || { echo "::error::the tool made its',
+                 "no state folder")):
+            with self.subTest(python_floor=name):
+                self.assertEqual(real.count(old), 1, name)
+                self.assertIn(want, floor_faults(real.replace(old, new)), name)
         self.assertEqual(faults(real), [])
         # Each fault planted on a copy, never the real file.
         gate = '"$py" tests/test_strand.py -v 2>&1 | tee "$log"'
