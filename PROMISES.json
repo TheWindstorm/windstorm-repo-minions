@@ -4151,6 +4151,21 @@
    "issue": 547,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R295",
+   "seen": "2026-12-12, read in the code at 31f3560, every background part of this tool one by one; not seen on a machine. The line at the start of a Claude Code session (row R291) does not reach a computer where nobody opens Claude Code. There the red run on GitHub is the one voice, and it needs a job to come. No hold that went unheard that way has been reported.",
+   "promise": "On a computer where nobody opens Claude Code, what is held, stopped or behind is said at login by one message file that setup writes as root, named in the README's list of what setup makes and taken away by uninstall. Not built: it adds a step as root.",
+   "codon": "G5.33",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "filed": "By the maintainer's word, 2026-12-12: waits for a real report, a computer where nobody opens Claude Code and where a hold went unheard. Until then the red run on GitHub is the voice there, and the README says so with row R291.",
+   "issue": 548,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
