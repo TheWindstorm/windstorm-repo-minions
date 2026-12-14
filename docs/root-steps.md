@@ -40,7 +40,7 @@ Folders, and who can write them:
 | `unpack_from_roots_copy` | `install` | no | no: your checked download, copied into root's own folder | `runner.tgz` 0644 root:root |
 | `unpack_from_roots_copy` | `sha256sum` | no | no: root's copy is the one checked (R127) | nothing |
 | `unpack_from_roots_copy` | `chmod` | no | no: root's own folder | that folder 0711 root:root |
-| `begun_download_away` | `rm` | no | no: root's own folder, by the path this tool's record holds, only of the exact form `/tmp/minions-download.XXXXXXXX`; `rm` follows no link and stays on one file system (R300) | nothing |
+| `begun_download_away` | `rm` | no | no: root's own folder, by the path this tool's record holds, only of the exact form `/tmp/minions-download.XXXXXXXX`; `rm` follows no link and stays on one file system (R300); it is deleted only after the table of mounts showed nothing mounted in it (R309) | nothing |
 | `run_dependencies` | `install` | no | no: a folder inside root's own | `root` 0700 root:root |
 | `run_dependencies` | `tar` | no | no: from root's checked copy, never the runner's folder | `bin/installdependencies.sh` inside the 0700 root folder, deleted with it |
 | `run_dependencies` | `env` | no: `bash` with the script from root's checked copy (R127; it used to run from the runner's folder), and apt told to ask nothing (`DEBIAN_FRONTEND=noninteractive`, R302) | no | what the runner's dependency script installs (system packages) |
@@ -50,6 +50,7 @@ Folders, and who can write them:
 | `change_limits` | `systemctl daemon-reload` | no | no | nothing. The slice is written by `root_file` (0644 root:root) |
 | `install_hooks` | `install` | no | no: root's folders. Each repository's records folder is made in root's folder, then handed to the runner user | the hooks folders 0755 root:root; the records root 0755 root:root; the repository's records folder 2750, the runner user's, your group; `seen` 0755, yours, your group |
 | `install_hooks` | `stat` | no | no | nothing. The two hooks are written by `root_file` (0755 root:root) |
+| `refresh_hooks` | `mv` | no | no: the two job hooks by their exact names, from `NAME.new` to `NAME` in this tool's own folder of root's under `/usr/local/lib`, where the runner user cannot write; `-T`, so never into a folder of that name. Only over a hook whose text this tool wrote (R307) | nothing new: `NAME.new` is written by `root_file` (0755 root:root) and takes the old one's place in one step |
 | `install_watch` | `install` | no | no: the tool's copy, in root's folder | the hooks root 0755 root:root; the tool's copy 0755 root:root |
 | `install_watch` | `systemctl daemon-reload` | no | no | nothing: systemd reads the watch's unit files again, before they are read back word for word |
 | `install_watch` | `(argv)` | no: `enable --now` the timer, after its unit was read back as systemd parsed it. The watch runs as you (`User=`), from root's copy | no | nothing. The watch's service and timer are written by `root_file` (0644 root:root) |
@@ -67,7 +68,6 @@ Folders, and who can write them:
 | `remove_service` | `systemctl reset-failed` | no | no | nothing |
 | `clear_folder` | `rm` | no | no: `rm -f` by exact name, in a folder only this tool writes (the job hooks, the drop-in, the copy, `seen`'s files of this tool: root's), each name taken from the code's own list. A folder a job can write is emptied as the runner user, never by root (R128, R136). A runner's name read from `left-behind.txt` (this tool's own file in the person's record, a line read only when it has the shape of a folder this tool empties) leads root to remove only the two fixed hook files, `job-started.sh` and `job-completed.sh`, in this tool's hook folder of that name; no other file by that name (R136) | nothing |
 | `clear_folder` | `rmdir` | no | no: a folder of this tool, by exact name, once what this tool or the runner user made in it is gone. `rmdir` follows nothing and removes only an empty folder; a folder that still holds something stays, named. By a name read from `left-behind.txt`: only an empty folder of that name in this tool's two root-owned folders, the hooks' and the records' (R136) | nothing |
-| `empty_then_rmdir` | `rmdir` | no | no: a records folder that the runner user has already emptied. `rmdir` follows nothing and removes only an empty folder | nothing |
 | `remove_shared` | `systemctl stop` | no | no | nothing |
 | `remove_shared` | `systemctl disable` | no | no | nothing |
 | `remove_shared` | `rm` | no | no: root's folders, and `seen` (yours) | nothing |

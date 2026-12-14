@@ -1518,10 +1518,18 @@ PRINTED_COMMANDS = {
         "stop printed a name still free, and that line as printed ended 0, the made file untouched. The same, on a "
         "stock Ubuntu 22.04.5 virtual machine (coreutils 8.32): mv ended 0 in silence and moved nothing, the next "
         "stop's line as printed ended 0",
-    "sudo userdel -r {}":  # R301: a runner user this tool only knows as begun
-        "2026-12-13, a stock Ubuntu 24.04.5 virtual machine, steered (a user of that name made by hand, with setup's "
-        "own options and another comment, a file in its home): typed as printed, the password at sudo's prompt: exit "
-        "0, the user and its home gone; userdel also said that it found no mail of that user",
+    "sudo userdel {}":  # R301, R309: a runner user this tool only knows as begun; its home is left, never with -r
+        "2026-12-13, a stock Ubuntu 24.04.5 virtual machine, steered (a user of that name made by hand, another disk and two "
+        "folders of the same disk mounted in its home): typed as printed, the password not asked (a sudo rule of the "
+        "rehearsal's): exit 0, the user gone, the home and every file in it and in the three mounts still there",
+    "sudo umount {}":  # R309
+        "2026-12-13, the same machine and steering, also a name with a blank: each line typed as uninstall and the kept "
+        "home's step printed them, the last made first: exit 0 each, nothing mounted there afterwards, every file in the "
+        "disk and in the folders read the same",
+    "sudo mv -n -T -- {} {}":  # R307: a job hook that this tool did not write, set aside by name
+        "2026-12-13, the same machine, steered (a job hook of another text put there by hand): setup's own reader of the "
+        "hooks printed the stop and its line was typed as printed: exit 0, the file kept whole under the dated name "
+        "printed; the same step of setup then wrote this version's two hooks",
     "sudo kill {}":
         "2026-11-23, a stock Ubuntu 24.04.5 virtual machine, steered (the runner's unit blanked in the state and its "
         "service file moved aside by hand): uninstall's line with the one PID, run as printed; no process of it left",
@@ -4625,27 +4633,50 @@ def kept_home_command() -> str:
     return f"{C0}sudo rm -rf --one-file-system /home/{RUNNER_USER}{C1}"  # the name has no character a shell reads
 
 
-def mounts_inside(host: Host, folder: str) -> list[str]:
-    """R167 (seen in the rehearsal, a stock Ubuntu 24.04.5, coreutils 9.4): `rm -rf --one-file-system` skips a disk
-    mounted inside the folder ("rm: skipping ..., since it's on a different device", exit 1) and the folder stays.
-    The mount table is read as you (/proc/self/mountinfo, field 5 is the mount point, made for programs)."""
-    text = host.read("/proc/self/mountinfo") or ""
-    out = []
-    for line in lines_of(text):
-        f = words_of(line)
-        if len(f) > 4:
-            where = f[4].replace("\\040", " ")
-            if where.startswith(folder.rstrip("/") + "/"):
-                out.append(where)
-    return sorted(out)
+MOUNTS = "/proc/self/mountinfo"  # the mount table as you see it: field 5 is the mount point, made for programs
+
+
+def mounts_inside(host: Host, folder: str, itself: bool = False) -> tuple[list[str], str]:
+    """R167, R309 (seen 2026-12-13, a stock Ubuntu 24.04.5): what is mounted inside the folder, another disk or a folder
+    of the same one, in the table's order, and "" or why the table could not be read: never "nothing is mounted" from a
+    read that gave no table. Neither `find -xdev` nor `rm --one-file-system` stops at a mounted folder of the same disk.
+    `itself`: the folder's own place counts too. The kernel writes a blank, a tab, a line feed and a backslash in a name
+    as a backslash and three octal digits."""
+    text, why = host.read_checked(MOUNTS)
+    rows = [words_of(line) for line in lines_of(text or "")]
+    if why or not rows or any(len(f) < 5 for f in rows):
+        return [], why or f"{MOUNTS} is not there, or is no list of mounts"
+    top = folder.rstrip("/")
+    at = [re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), f[4]) for f in rows]
+    return [x for x in at if x.startswith(top + "/") or (itself and x == top)], ""
+
+
+def umount_step(mounts: list[str]) -> str:
+    """R309: the step that takes each mount away, the last made first; it deletes nothing in it."""
+    say = []
+    for m in reversed(mounts):
+        if m.isprintable() and "\ufffd" not in m:
+            say.append(f"{C0}sudo umount {shlex.quote(m)}{C1}")
+        else:  # a command with such a name is not one a person can copy
+            say.append(f"take away the mount at {plain(m)[0]} (its name holds a character that does not print)")
+    return "; then ".join(say)
+
+
+def mounted_names(mounts: list[str]) -> str:
+    return ", ".join(plain(m)[0] for m in mounts)
 
 
 def kept_home_step(host: Host) -> str:
-    """The step for a kept home: the one whole command, and before it any disk mounted inside, which it would skip."""
-    m = mounts_inside(host, f"/home/{RUNNER_USER}")
-    first = (f"a disk is mounted inside it ({', '.join(m)}), which that command skips and leaves (exit 1): unmount it "
-             "first; then " if m else "")
-    return f"{first}{kept_home_command()}"
+    """The step for a kept home: the one whole command, and before it whatever is mounted inside: a folder of the same
+    disk would be emptied by it, another disk is skipped and the home stays (R309)."""
+    m, why = mounts_inside(host, f"/home/{RUNNER_USER}")
+    if why:
+        return (f"first see that no disk and no folder is mounted inside it, since deleting this home can delete what is in one "
+                f"(this tool could not read whether one is: {why}); then {kept_home_command()}")
+    if m:
+        return (f"first take away what is mounted inside it ({mounted_names(m)}), since deleting this home also deletes what is in a "
+                f"mounted folder of the same disk, and stops at another disk: {umount_step(m)}; then {kept_home_command()}")
+    return kept_home_command()
 
 
 def kept_home_made(host: Host) -> bool:
@@ -4678,6 +4709,16 @@ def kept_home_why(host: Host) -> str:
     return f"{read}; {how}"
 
 
+# R309 (seen 2026-12-13, a stock Ubuntu 24.04.5): the line typed as printed deleted a person's own files in that home,
+# and nothing beside it said so.
+KEEP_FIRST = "move out of that folder whatever you want to keep; then delete it, with everything still in it: "
+
+
+def keep_first(host: Host) -> str:
+    """R309: the same, and the list to read first where an uninstall wrote one that names this home."""
+    return (f"read the list {left_behind_path(host)} first; " if home_on_record(host) else "") + KEEP_FIRST
+
+
 def kept_home_next(host: Host, then: str = "", made: bool | None = None) -> str:
     """Change 2: the rm line is THE step only where the record says this tool made the user; with no record it is
     said by what was read of it: if it is left from this tool's runner, that line; if it is something else of
@@ -4686,8 +4727,8 @@ def kept_home_next(host: Host, then: str = "", made: bool | None = None) -> str:
     # R222: the step is the form that belongs to the why printed beside it (kept_home_why): where the person's record
     # says this tool made that user and removed it, the step is the made form too (uninstall --all deletes the state)
     if kept_home_said_made(host) if made is None else made:
-        return f"Your next step: delete that folder first: {kept_home_step(host)}{after}"
-    return (f"If you know it is left from this tool's runner, your next step: delete that folder first: "
+        return f"Your next step: {keep_first(host)}{kept_home_step(host)}{after}"
+    return (f"If you know it is left from this tool's runner, your next step: {keep_first(host)}"
             f"{kept_home_step(host)}{after}. If it is something else of yours, move it away" + (f" first{after}" if then else ""))
 
 
@@ -4920,7 +4961,8 @@ def lost_words(host: Host, found: dict) -> str:
     if found["user"] and not found["units"]:
         if pids == []:
             words += (f" If you know the user is left from an earlier copy of this tool, your next step: remove it "
-                      f"yourself first (sudo userdel -r {RUNNER_USER}; none of its processes runs now); then run the same "
+                      f"yourself first (sudo userdel {RUNNER_USER}; none of its processes runs now; its home stays, with "
+                      f"anything in it or mounted in it, and this tool then says the step for it); then run the same "
                       f"command again. If it is someone else's user, this version cannot run on this computer: its "
                       f"runner's user must be named {RUNNER_USER}, and that name is taken here.")
         elif isinstance(pids, list):
@@ -5237,23 +5279,36 @@ def unpack_runner(host: Host, rel: dict, folder: str, rep: Report, repo: str | N
 ROOTS_COPY_RE = r"/tmp/minions-download\.[A-Za-z0-9]{8}"
 
 
-def begun_download_away(host: Host) -> None:
+def begun_download_away(host: Host) -> str:
     """R300: root's own folder for the download, left by a setup that was cut or that had a late step in it (which may
     have read from it): the record names it, and it goes before another is made, or when this tool leaves. Only a path of
-    the exact form that setup's mktemp gives; rm follows no link and stays on one file system."""
+    the exact form that setup's mktemp gives; rm follows no link and stays on one file system. "" when it is gone; or,
+    R309, why it stays, with the step: something is mounted in it, or that could not be read."""
     d = (load_state(host).get("begun") or {}).get("download")
     if not d:
-        return
+        return ""
     if isinstance(d, str) and re.fullmatch(ROOTS_COPY_RE, d):
+        m, why = mounts_inside(host, d, itself=True)
+        if why:
+            return (f"could not read whether a disk or a folder is mounted in {d}, root's own folder for a download ({why}), "
+                    "so it was not deleted. " + settle_first())
+        if m:
+            return (f"a disk or a folder is mounted in {d}, root's own folder for a download ({mounted_names(m)}), so it was not "
+                    f"deleted. Your next step: take it away first, which deletes nothing in it: {umount_step(m)}; then run the "
+                    "same command again")
         journal(host, "delete", d)
         sudo(host, ["rm", "-rf", "--one-file-system", d])
     known = load_state(host)
     begun_away(known, "download")
     save_state(host, known)
+    return ""
 
 
 def unpack_from_roots_copy(host: Host, rel: dict, tmp: str, folder: str, rep: Report) -> bool:
-    begun_download_away(host)
+    stays = begun_download_away(host)
+    if stays:
+        rep.stop(stays)
+        return False
     rc, made = sudo(host, ["mktemp", "-d", "/tmp/minions-download.XXXXXXXX"])
     d = made.strip(BLANKS)
     if rc != 0 or not re.fullmatch(ROOTS_COPY_RE, d):
@@ -5294,7 +5349,9 @@ def unpack_from_roots_copy(host: Host, rel: dict, tmp: str, folder: str, rep: Re
         run_dependencies(host, tgz, f"{d}/root", rep)
         return True
     finally:
-        begun_download_away(host)
+        stays = begun_download_away(host)
+        if stays:
+            rep.warn(stays)
 
 
 def package_list(host: Host) -> dict[str, str] | None:
@@ -5743,6 +5800,7 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
             kind, words = copy_version_line(host, repo)
             (rep.ok if kind == "ok" else rep.warn)(words + "; the runner, its service, its limits and a running job "
                                                    "were not touched")
+            refresh_hooks(host, repo, runner_folder(repo), rep)
         return rep.code()
     folder = runner_folder(repo)
     labels = runner_labels(survey_)
@@ -5895,7 +5953,7 @@ PROGRAMS = {
     "gh": "every GitHub call", "systemctl": "services and timers", "busctl": "what systemd parsed of a unit (R190)", "sudo": "admin steps, after one password",
     "systemd-detect-virt": "the disk kind", "pgrep": "runner processes", "kill": "a stop by exact PID",
     "useradd": "the runner's user", "userdel": "removing it", "install": "folders and the tool's copy",
-    "tee": "writing root's files from standard input", "cat": "reading root's files", "chown": "ownership",
+    "tee": "writing root's files from standard input", "mv": "a new job hook over the old one, in one step (R306)", "cat": "reading root's files", "chown": "ownership",
     "chmod": "modes", "stat": "reading modes back", "id": "your group", "getent": "whether the runner user is there, by its exit code (R172)", "rm": "removing files", "test": "a path exists", "sh": "runs test -e with its answer marked (R167)",
     "bash": "the runner's own scripts", "env": "a step's own settings, such as: ask nothing (R302)",
     "systemd-inhibit": "the two locks during a job",
@@ -5908,7 +5966,7 @@ PROGRAMS = {
 DARWIN_ONLY = {"launchctl", "pmset", "diskutil", "sw_vers", "sysctl", "netstat"}  # macOS; resolved there, later
 # The programs the two job hooks run (as the runner user, which cannot enter your home folder).
 HOOK_PROGRAMS = ("awk", "date", "cat", "dirname", "mkdir", "chmod", "env", "setsid", "systemd-inhibit", "sleep",
-                 "pgrep", "seq", "kill", "rm", "realpath", "find", "df", "tail", "tr", "python3")
+                 "pgrep", "seq", "kill", "rm", "find", "df", "tail", "head", "wc", "tr", "python3")
 MEMORY_EVENTS = f"/sys/fs/cgroup/{SLICE}/memory.events"  # its oom_kill count: a kill by OUR memory limit
 MEMORY_PRESSURE = f"/sys/fs/cgroup/{SLICE}/memory.pressure"  # R87: how much of the last minute jobs stalled on memory
 MEMORY_CURRENT = f"/sys/fs/cgroup/{SLICE}/memory.current"
@@ -6067,9 +6125,12 @@ def delete_record_if_typed(host: Host, rep: Report) -> None:
     if host.record_count() == (0, 0):
         rep.ok(f"your record ({d}) is deleted, as you typed")
     elif left:
-        rep.stayed["record"] = left  # R136 (rule 8): the person's, named in the census with why
-        rep.ok(f"your record's files are deleted, as you typed; left in {d}, not written by this tool: "
-               f"{', '.join(left)}")
+        theirs = [n for n in left if n != LEFT_BEHIND]
+        if theirs:
+            rep.stayed["record"] = theirs  # R136 (rule 8): the person's, named in the census with why
+        kept = [f"left in {d}: {LIST_IS}"] if theirs != left else []  # R310
+        kept += [f"left in {d}, not written by this tool: {', '.join(theirs)}"] if theirs else []
+        rep.ok("your record's files are deleted, as you typed; " + "; ".join(kept))
     else:
         rep.warn(f"your record ({d}) could not be deleted whole; it is yours to delete by hand")
 
@@ -6164,6 +6225,9 @@ exit 0
 """
 
 
+LEFT_COUNT = 1000  # R306: what a job left is counted up to here, so a very large folder does not hold the next job
+
+
 def job_completed_script(folder: str, records: str | None = None, path: str | None = None) -> str:
     """G4.3 and G4.4: ends the locks, empties this job's work folder, and marks a disk under the floor."""
     return f"""#!/bin/bash
@@ -6176,16 +6240,76 @@ mkdir -p "$STATE" && chmod 700 "$STATE"
   case "$pid" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null ;; esac
   rm -f "$STATE/inhibit.pid"
 fi
-ws="$(realpath -e -- "${{GITHUB_WORKSPACE:-/nonexistent}}" 2>/dev/null)"
-case "$ws" in
-  "$FOLDER/_work/"?*) find "$ws" -mindepth 1 -delete 2>/dev/null; echo "minions: this job's work folder was emptied" ;;
-esac
-[ -d "$FOLDER/_work/_temp" ] && find "$FOLDER/_work/_temp" -mindepth 1 -delete 2>/dev/null
-# The actions a job fetched: downloaded before any hook runs, even for a job the start hook refuses (seen).
-acts="$FOLDER/_work/_actions"
-if [ -d "$acts" ] && [ -n "$(find "$acts" -mindepth 1 -print -quit 2>/dev/null)" ]; then
-  find "$acts" -mindepth 1 -delete 2>/dev/null; echo "minions: the actions this job fetched were deleted"
-fi
+# R306: what this job left is deleted, and said to be gone only after it was read gone. All of it as the runner's own user.
+# the folder $1 by its own path, only when it is inside this runner's _work and is no link itself
+real() {{
+  case "${{1##*/}}" in ""|.|..) return 1 ;; esac
+  [ -d "$1" ] && [ ! -L "$1" ] && top="$(cd -P -- "$FOLDER" 2>/dev/null && pwd -P)" && up="$(cd -P -- "${{1%/*}}" 2>/dev/null && pwd -P)" || return 1
+  case "$up/${{1##*/}}" in "$top/_work/"?*) printf '%s\\n' "$up/${{1##*/}}" ;; *) return 1 ;; esac
+}}
+# the first mount in or at $1: another disk, or a folder from elsewhere, which is nothing of this job's. Three answers: 0 and
+# its name; 1 = none, and the table was read to its end; 2 = the table could not be read, is empty or is cut, which is never
+# "none". A Mac has no such table: there each of these folders is said NOT emptied, and stays.
+mounted() {{
+  table="$(cat -- "$MOUNTS" 2>/dev/null && echo end)" && [ "$table" != end ] || return 2
+  while read -r id _ _ _ at _; do
+    [ "$id$at" != end ] || return 1
+    [ -n "$at" ] || return 2
+    case "$at" in *\\\\*) at="$(printf '%b' "${{at//\\\\/\\\\0}}")" ;; esac
+    case "$at" in "$1"|"$1"/*) printf '%s\\n' "$at"; return 0 ;; esac
+  done <<< "$table"
+  return 2
+}}
+# reads $1. 0 = it is empty. Otherwise left says how many are there, counted to {LEFT_COUNT} and no further
+gone() {{
+  left="$(LC_ALL=C; export LC_ALL; find "$1" -xdev -mindepth 1 -print0 2>/dev/null | tr -dc '\\000' | head -c {LEFT_COUNT} | wc -c; [ "${{PIPESTATUS[0]}}" = 0 ] || echo unread)"
+  case "$left" in *unread) read_whole=no; left="${{left%unread}}" ;; *) read_whole=yes ;; esac
+  left=$((left)); [ "$left" = 0 ] && [ "$read_whole" = yes ]
+}}
+# deletes what is in $1, never through a link, never on another disk. Folders this user closed to itself are opened, its
+# own only: all that can be reached at once, then one by one on the way down.
+empty() {{
+  find "$1" -xdev -mindepth 1 -delete 2>/dev/null; gone "$1" && return
+  find "$1" -xdev -type d -user "$UID" ! -perm -u=rwx -exec chmod u+rwx {{}} + 2>/dev/null
+  find "$1" -xdev -mindepth 1 -delete 2>/dev/null; gone "$1" && return
+  find "$1" -xdev -type d -user "$UID" ! -perm -u=rwx -exec chmod u+rwx {{}} ';' 2>/dev/null
+  find "$1" -xdev -mindepth 1 -delete 2>/dev/null
+}}
+# $1 what it is, $2 its folder, $3 the words when it is empty
+say_gone() {{
+  if gone "$2"; then [ -z "$3" ] || echo "minions: $3"; return; fi
+  if [ "$left" = 0 ]; then n="what is still there after this job could not be read"
+  else n="at least $left files and folders are still there after this job"; fi
+  echo "minions: NOT emptied: $1, $2: $n. The runner's own user did not get all of it deleted, or something of this job still writes there; the next job can meet what is left. On that computer, delete it as its owner or as an administrator"
+}}
+MOUNTS=/proc/self/mountinfo
+ws= ; temp= ; acts=
+for what in ws temp acts; do
+  case "$what" in
+    ws) given="${{GITHUB_WORKSPACE:-}}"; given="${{given%/}}"; name="this job's work folder" ;;
+    temp) given="$FOLDER/_work/_temp"; name="this job's temporary folder" ;;
+    acts) given="$FOLDER/_work/_actions"; name="the folder of the actions this job fetched" ;;
+  esac
+  [ -d "$given" ] || continue
+  if ! dir="$(real "$given")"; then
+    echo "minions: NOT emptied: $name, $given: it is a link, or not inside this runner's own work folder, so nothing in it was touched"; continue
+  fi
+  on="$(mounted "$dir")"
+  case $? in
+    0) echo "minions: NOT emptied: $name, $dir: another disk or folder is mounted there ($on), so nothing in it was touched"; continue ;;
+    1) ;;
+    *) echo "minions: NOT emptied: $name, $dir: whether a disk or a folder is mounted there could not be read, so nothing in it was touched"; continue ;;
+  esac
+  # the actions are downloaded before any hook runs, even for a job the start hook refuses (seen)
+  [ "$what" = acts ] && gone "$dir" && continue
+  empty "$dir"
+  case "$what" in ws) ws="$dir" ;; temp) temp="$dir" ;; acts) acts="$dir" ;; esac
+done
+# read once more a moment later, so that a program of this job that still writes there is met
+[ -z "$ws$temp$acts" ] || sleep 1
+[ -z "$ws" ] || say_gone "this job's work folder" "$ws" "this job's work folder was emptied"
+[ -z "$temp" ] || say_gone "this job's temporary folder" "$temp" ""
+[ -z "$acts" ] || say_gone "the folder of the actions this job fetched" "$acts" "the actions this job fetched were deleted"
 avail="$(df --output=avail -B1 "$FOLDER" 2>/dev/null | tail -n 1 | tr -d ' ')"
 case "$avail" in
   ''|*[!0-9]*) ;;
@@ -6217,10 +6341,22 @@ def path_for(found: dict) -> str:
     return ":".join(dirs)
 
 
-def install_hooks(host: Host, repo: str, folder: str, rep: Report) -> bool:
-    """G4.3, G4.4: the two job hooks, root-owned and read-only to the runner; named in the runner's .env.
-    G8.9: every program they run is resolved here, outside your home folder (the runner user cannot enter it)."""
-    d = hook_dir(repo)
+# the two job hooks, and each one's name while a later setup writes it beside the old (R307)
+HOOK_FILES = {x: "file" for n in ("job-started.sh", "job-completed.sh") for x in (n, n + ".new")}
+# R307: the hooks as versions 0.1.0 to 0.1.5 wrote them, by the sum of their shape (hook_shape): setup puts this
+# version's in the place of one of these, or of one whose sum is in the record; never in the place of another text.
+RELEASED_HOOKS = {"565aa1b680f207a5", "8f7c75765e0256ff", "d5b47581124c0c9c"}
+
+
+def hook_shape(text: str, folder: str) -> str:
+    """The sum of a job hook's text without what differs from one computer to another: its PATH and its runner's folder."""
+    text = re.sub(r"(?m)^export PATH=.*$", "export PATH=", text).replace(folder, "FOLDER")
+    return hashlib.sha256(text.replace(os.path.basename(folder), "NAME").encode("utf-8")).hexdigest()[:16]
+
+
+def hook_texts(host: Host, folder: str, rep: Report) -> dict[str, str] | None:
+    """G8.9: the two job hooks' texts for this computer: every program they run is resolved here, outside your home
+    folder (the runner user cannot enter it). None when one is not: said."""
     found, missing = resolve_programs(host, HOOK_PROGRAMS)
     home = host.home().rstrip("/") + "/"
     inside = sorted(f"{n} ({p})" for n, p in found.items() if p.startswith(home))
@@ -6228,8 +6364,88 @@ def install_hooks(host: Host, repo: str, folder: str, rep: Report) -> bool:
         rep.stop("the job hooks need these programs where the runner's user can run them, outside your home folder: "
                  + ", ".join(inside + [f"{m} (not found)" for m in missing if m != "systemd-inhibit"])
                  + ". Install them for the whole computer, then run setup again")
+        return None
+    every_s = int((load_state(host).get("watch") or {}).get("every_s") or WATCH_EVERY_S)
+    return {"job-started.sh": job_started_script(folder, path=path_for(found), every_s=every_s),
+            "job-completed.sh": job_completed_script(folder, path=path_for(found))}
+
+
+def hooks_read(host: Host, repo: str, mine: dict) -> tuple[str, str]:
+    """R307: the two job hooks on this computer, against this version's. ("ours", ""), ("older", their names), or
+    ("other", what was read) where one is not there, could not be read, or is no text of this tool's."""
+    folder, d, older = mine.get("folder") or runner_folder(repo), hook_dir(repo), []
+    every_s = int((load_state(host).get("watch") or {}).get("every_s") or WATCH_EVERY_S)
+    kept = set(RELEASED_HOOKS) | set((mine.get("hook_sums") or {}).values())
+    for name, text in (("job-started.sh", job_started_script(folder, path="x", every_s=every_s)),
+                       ("job-completed.sh", job_completed_script(folder, path="x"))):
+        was, why = host.read_checked(f"{d}/{name}")
+        if was is None:
+            return "other", (f"{d}/{name} could not be read ({why})" if why else f"{d}/{name} is not there")
+        if hook_shape(was, folder) == hook_shape(text, folder):
+            continue
+        if hook_shape(was, folder) not in kept:
+            return "other", f"{d}/{name} is not as this tool wrote it"
+        older.append(name)
+    return ("older", " and ".join(older)) if older else ("ours", "")
+
+
+def hooks_line(host: Host, repo: str, mine: dict) -> tuple[str, str]:
+    """R307: the same for status and doctor, three answers."""
+    kind, what = hooks_read(host, repo, mine)
+    if kind == "ours":
+        return "ok", f"{repo}: the job hooks here are this version's ({VERSION})"
+    if kind == "older":
+        return "warn", (f"{repo}: the job hooks here are an older version's ({what}), so what {VERSION} changed in them does "
+                        f"not hold here yet: {C0}setup {repo}{C1} puts this version's in their place; a job may be running")
+    return "warn", (f"{repo}: whether the job hooks here are this version's is not known: {what}. {C0}setup {repo}{C1} "
+                    "puts this version's there, or says why not")
+
+
+def refresh_hooks(host: Host, repo: str, folder: str, rep: Report) -> bool:
+    """R307: on a computer that is set up, the job hooks are files an earlier setup wrote: this version's are put in
+    their place. Each is written beside the old one and moved over it in one step, so a job that runs meanwhile meets
+    the old one whole or the new one whole. A hook whose text is not one this tool wrote stays, and is said."""
+    texts = hook_texts(host, folder, rep)
+    if texts is None:
         return False
-    hook_path = path_for(found)
+    d, ours, new = hook_dir(repo), set(RELEASED_HOOKS), []
+    ours |= set((((load_state(host).get("runners") or {}).get(repo) or {}).get("hook_sums") or {}).values())
+    for name, text in texts.items():
+        path = f"{d}/{name}"
+        was, why = host.read_checked(path)
+        if why:
+            rep.stop(f"could not read {path} ({why}), so this version's job hook was not put in its place. Settle what it "
+                     "says, then run the same command again")
+            return False
+        if was == text:
+            continue
+        if was is not None and hook_shape(was, folder) not in ours:
+            aside = f"{path}.kept-{host.now().strftime('%Y%m%dT%H%M%SZ')}"
+            rep.stop(f"{path} is not as this tool wrote it, so it was left as it is, and this version's job hook is not in "
+                     "its place. Your next step moves it aside under a dated name, yours to read; then run the same "
+                     f"command again: {cmd(f'sudo mv -n -T -- {path} {aside}')}")
+            return False
+        journal(host, "write", path)
+        rc, out = root_file(host, path + ".new", text, "0755")
+        if rc == 0:
+            rc, out = sudo(host, ["mv", "-f", "-T", "--", path + ".new", path])
+        if rc != 0 or host.read(path) != text:
+            rep.stop(f"could not put this version's job hook in the place of {path}: {tail(out)}. Settle what it says, then "
+                     "run the same command again: what was done is read back, never done twice")
+            return False
+        new.append(name)
+    note_setting(host, repo, "hook_sums", {n: hook_shape(t, folder) for n, t in texts.items()})
+    if new:
+        rep.ok(f"the job hooks are this version's now ({', '.join(new)}): the next job that starts or ends runs them")
+    return True
+
+
+def install_hooks(host: Host, repo: str, folder: str, rep: Report) -> bool:
+    """G4.3, G4.4: the two job hooks, root-owned and read-only to the runner; named in the runner's .env."""
+    d = hook_dir(repo)
+    texts = hook_texts(host, folder, rep)
+    if texts is None:
+        return False
     journal(host, "write", f"{d}/job-started.sh, {d}/job-completed.sh and their lines in {folder}/.env")
     sudo(host, ["install", "-d", "-o", "root", "-g", "root", "-m", "0755", HOOKS_ROOT, d])
     # G5.7, G5.14: the jobs' records, written by the runner, read by you (nothing secret in them).
@@ -6243,13 +6459,12 @@ def install_hooks(host: Host, repo: str, folder: str, rep: Report) -> bool:
     sudo(host, ["install", "-d", "-o", RUNNER_USER, "-g", group, "-m", "2750", records_dir_of(folder)])
     # G5.15: where the watch, as you, writes when it last read the repository private; the runner reads it.
     sudo(host, ["install", "-d", "-o", host.user(), "-g", group, "-m", "0755", SEEN_ROOT])
-    every_s = int((load_state(host).get("watch") or {}).get("every_s") or WATCH_EVERY_S)
-    for name, text in (("job-started.sh", job_started_script(folder, path=hook_path, every_s=every_s)),
-                       ("job-completed.sh", job_completed_script(folder, path=hook_path))):
+    for name, text in texts.items():
         rc, out = root_file(host, f"{d}/{name}", text, "0755")
         if rc != 0:
             rep.stop(f"could not write {d}/{name}: {tail(out)}. Settle what it says, then run the same command again: what was done is read back, never done twice")
             return False
+    note_setting(host, repo, "hook_sums", {n: hook_shape(t, folder) for n, t in texts.items()})
     env = runner_env_read(host, folder, rep, repo)  # R128: read as the runner user, never followed by root
     if env is False:
         return False
@@ -6272,8 +6487,8 @@ def install_hooks(host: Host, repo: str, folder: str, rep: Report) -> bool:
     if rc != 0 or [x.strip(BLANKS) for x in lines_of(out) if x.strip(BLANKS)] != ["755 root", "755 root"]:
         rep.stop(f"the job hooks are not root's and read-only to the runner: {tail(out)}. Settle what it says, then run the same command again: what was done is read back, never done twice")
         return False
-    rep.ok("after each job its work folder is emptied, and during a job this computer does not fall asleep by "
-           "itself; a sleep you ask for, or the lid, still puts it to sleep (job hooks, owned by root, read back)")
+    rep.ok("after each job its work folder is emptied of what the runner's own user may delete, and the job's log says "
+           "when something stays; during a job this computer does not fall asleep by itself; a sleep you ask for, or the lid, still puts it to sleep (job hooks, owned by root, read back)")
     return True
 
 
@@ -7364,6 +7579,7 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
         rest.append(("ok", f"this tool's record is held by {_LOCK['held_by']}: status read it as it stands and "
                            "saved nothing"))
     rest.append(copy_version_line(host, repos[0] if len(repos) == 1 else None))  # G4.10; R193: one known name
+    rest += [hooks_line(host, rp, data["runners"][rp]) for rp in repos if data["runners"][rp].get("unit")]  # R307
     for parsed in parsed_lines(host, data):  # R190: what systemd parsed, word for word
         (first if parsed[0] == "stop" else rest).append(parsed)
     rest += held_lines(host, data)  # R294
@@ -9114,13 +9330,6 @@ def marked_test(path: str) -> list[str]:
     return ["sh", "-c", TEST_SH, "sh", path]
 
 
-def empty_then_rmdir(host: Host, path: str) -> None:
-    """R128 (rule 28): a folder of root's that the runner user writes into (a repository's jobs' records): its
-    contents deleted as the runner user, then the empty folder removed by root with rmdir, which follows nothing."""
-    as_runner(host, ["find", path, "-mindepth", "1", "-delete"])
-    sudo(host, ["rmdir", path])
-
-
 LEFT_ON_SCREEN = 5  # R136: what stayed in one folder, named on the screen up to this many; the whole list goes to the record
 
 
@@ -9192,7 +9401,7 @@ def leave_folders(host: Host, rep: Report | None = None) -> list[tuple[str, str,
     told = {os.path.basename(f) for f, k in ((f, stayed_shape(f)) for f in stayed_on_record(host, whole=True)[0])
             if f != f"/home/{RUNNER_USER}" and k == "runner" or os.path.dirname(f) == HOOKS_ROOT} - known
     bases = sorted(known.union(told))
-    hooks = {"job-started.sh": "file", "job-completed.sh": "file"}
+    hooks = HOOK_FILES
     out = [(f, "runner", {}) for f in known_folders(host, rep)]
     out += [(records_dir_of(f), "runner", {}) for f in known_folders(host, rep)]
     out += [(f"{HOOKS_ROOT}/{b}", "tool", hooks) for b in bases]
@@ -9219,6 +9428,15 @@ def clear_folder(host: Host, path: str, kind: str, names: dict, rep: Report) -> 
             rep.ok(f"{path} is a link, not a folder: not followed, and nothing where it points is deleted; the link "
                    "itself goes with the folder that holds it, or is named there")
             return "link", []
+        # R309: read right before each delete, since uninstall can wait long for a job: find -xdev goes into a mounted
+        # folder of the same disk. The home's own place may be a mount: what is in it is the runner user's home
+        m, why = mounts_inside(host, path, itself=path != f"/home/{RUNNER_USER}")
+        if why:
+            return "unread", [f"whether a disk or a folder is mounted in {path} could not be read ({why}), so nothing in it was "
+                              "deleted"]
+        if m:
+            return "unread", [f"a disk or a folder is mounted in {path} ({mounted_names(m)}), so nothing in it was deleted; "
+                              f"taking it away deletes nothing: {umount_step(m)}"]
         # R136 (the owner's fault 1): a job can leave folders of its own with no write right for it (Go's module cache
         # does); nothing in one is unlinked. The runner user gives itself back the rights on the folders IT owns inside
         # this one, as itself, one file system (-type d never matches a link, so none is followed); root changes no mode
@@ -9301,6 +9519,8 @@ HANDED_ONLY = {"handed", "public_handed", "public_unlisted", "public_listed", "h
 # R136: what root was handed is not, alone, what stayed for not being ours (the runner user's own kept records,
 # handed so no number without a user owns them)
 LEFT_BEHIND = "left-behind.txt"  # R136: in the person's record, the whole list of what stayed at each uninstall
+LIST_IS = (f"{LEFT_BEHIND}, this tool's list of what stayed on this computer at an uninstall, which a later run reads "
+           "and this tool never deletes: it is yours to delete")  # R310 (seen 2026-12-13): never "not written by this tool"
 
 
 def left_behind_path(host: Host) -> str:
@@ -9606,7 +9826,7 @@ def remove_folders(host: Host, repo: str, mine: dict, rep: Report, for_setup: bo
             # could already; root then removes an emptied records folder with rmdir, which follows nothing. R136: in
             # each, only ours is deleted (leave_folders says by which rule); what is not ours stays, named.
             kind, names = rules.get(path) or (("runner", {}) if path in (folder, records) else
-                                              ("tool", {"job-started.sh": "file", "job-completed.sh": "file"}))
+                                              ("tool", HOOK_FILES))
             answer, what = clear_folder(host, path, kind, names, rep)
             if answer == "stays":
                 foreign_stayed(rep, path, kind, what)
@@ -9994,6 +10214,10 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
         bad("job hooks", f"the job hooks are not root's and read-only to the runner ({tail(out)}): {again}")
     else:
         rep.ok(f"{repo}: the job hooks are root's and read-only to the runner")
+        kind, words = hooks_line(host, repo, mine)  # R307
+        (rep.ok if kind == "ok" else rep.warn)(words)
+        if hooks_read(host, repo, mine)[0] == "older":
+            broken.append(f"{repo} the job hooks' version")
     # G4.3: the disk floor.
     free = host.disk_free(folder) if folder else None
     free = free or host.disk_free(host.home())
@@ -10345,7 +10569,8 @@ def remove_runner_user(host: Host, rep: Report) -> bool:
         if begun_user(host, load_state(host)) == "not known":  # R301: named and asked, never removed by this tool
             rep.need(f"say whether the user {RUNNER_USER} is this tool's: it is left as it is."
                      + begun_user_words(host) + " If you know that nobody else made it, its step is yours: "
-                     f"{C0}sudo userdel -r {RUNNER_USER}{C1}", blocks=False)
+                     f"{C0}sudo userdel {RUNNER_USER}{C1}. Its home, /home/{RUNNER_USER}, then stays, with anything in it or "
+                     "mounted in it: yours to look at", blocks=False)
             rep.stayed["user"] = "begun"
             return True
         if not load_state(host).get("runner_user_made"):  # R129 (rule 28): never a user this tool did not make
@@ -10385,6 +10610,8 @@ def remove_runner_user(host: Host, rep: Report) -> bool:
             sudo(host, ["loginctl", "disable-linger", RUNNER_USER])
             if exists_as_root(host, linger):
                 left.append("its linger")
+        if mounts_stop(host, rep, [], public=True):  # R309: right before the delete
+            return False
         journal(host, "delete", f"what {RUNNER_USER} owns in {', '.join(PUBLIC_TMP)} (as {RUNNER_USER})")
         give_rights_back(host, list(PUBLIC_TMP))  # R136 (fault 1): its own read-only folders there too, as itself
         as_runner(host, ["find", *PUBLIC_TMP, "-xdev", "-user", RUNNER_USER, "-delete"])
@@ -11028,7 +11255,10 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
         rep.warn(f"census: your record of what this tool did ({host.record_dir()}): not read")
     elif rep.stayed.get("record") and n != (0, 0):  # R136 (rule 8): the record's own files went; the person's stay
         rep.ok(f"census: your record folder: {host.record_dir()}, kept: it holds {', '.join(rep.stayed['record'])}, "
-               "which this tool did not write; that and the folder are yours")
+               "which this tool did not write; that and the folder are yours"
+               + (f"; and {LIST_IS}" if LEFT_BEHIND in host.record_names() else ""))
+    elif host.record_names() == [LEFT_BEHIND]:  # R310: a typed delete took the rest; the same command never takes it
+        rep.ok(f"census: your record folder: {host.record_dir()}, kept: it holds {LIST_IS}")
     elif n != (0, 0):
         rep.ok(f"census: your record of what this tool did: {host.record_dir()}, {plural(n[1], 'line')} in "
                f"{plural(n[0], 'file')}, kept: it is yours. Delete it whenever you like, or run {C0}uninstall --all "
@@ -11085,6 +11315,47 @@ def skill_folder_census(host: Host, src: dict | None, rep: Report) -> None:
                "delete, and this tool does not touch it")
 
 
+def emptied_by(host: Host, data: dict, repo: str | None, everything: bool) -> list[str]:
+    """R309: every folder this uninstall empties as the runner user."""
+    runners = data.get("runners") or {}
+    going = sorted(runners) if everything or not repo else [r for r in (repo,) if r in runners]
+    folders = [f for f in (str((runners[r] or {}).get("folder") or "") for r in going) if f and runner_folder_shaped(f)]
+    out = folders + [records_dir_of(f) for f in folders]
+    if (everything or not set(runners) - set(going)) and user_made(host, data):
+        out = [f"/home/{RUNNER_USER}"] + [f for f in out if not f.startswith(f"/home/{RUNNER_USER}/")]
+    return out
+
+
+def mounts_stop(host: Host, rep: Report, tops: list[str], public: bool = False) -> bool:
+    """R309 (seen 2026-12-13, a stock Ubuntu 24.04.5): a disk or a folder that somebody mounted where uninstall empties.
+    Three answers: none; some, each named with the step that takes it away; or not read. The last two stop. `public`:
+    the places any user can write, where a mount stops it only when something of the runner user's is in it (asked as
+    that user, so after the admin password)."""
+    found, unread = [], []
+    for top in tops:
+        m, why = mounts_inside(host, top, itself=top != f"/home/{RUNNER_USER}")
+        found += m
+        unread += [why] if why else []
+    for top in PUBLIC_TMP if public else ():
+        m, why = mounts_inside(host, top)
+        unread += [why] if why else []
+        for x in m:
+            rc, out = as_runner(host, ["find", x, "-xdev", "-user", RUNNER_USER, "-print0", "-quit"])
+            if rc not in (0, 1):  # find ends 1 where it met a folder that user may not enter
+                unread.append(f"{mounted_names([x])}: {code_words('find', rc, out, tail(out))}")
+            elif nul_items(out):
+                found.append(x)
+    if unread:
+        rep.stop("could not read whether a disk or a folder is mounted in what this command empties "
+                 f"({'; '.join(sorted(set(unread)))}). It could delete what is in one, so it deletes nothing there. "
+                 + settle_first())
+    elif found:
+        rep.stop(f"a disk or a folder is mounted in what this command empties: {mounted_names(found)}. It could delete what is "
+                 "in it, so it deletes nothing there. Your next step: take it away first, which deletes nothing in it: "
+                 f"{umount_step(found)}; then run the same command again")
+    return bool(unread or found)
+
+
 def user_left_to_finish(data: dict) -> bool:
     """R130 (the owner's item 7, 2026-11-25): the last runner here is gone and this tool's record still says it made the
     runner user: a last uninstall stopped before the user was deleted (its stop said "run the same command again"), so
@@ -11128,6 +11399,9 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
         if found and found["live"] and (found["unread"] or any(lv for *_, lv in found["units"])):
             lost_all_stop(host, rep, found)
             return rep.code()
+    # R309: before anything is asked or changed. With the runner's user gone, nothing is emptied as it (R173)
+    if not runner_gone(host) and mounts_stop(host, rep, emptied_by(host, data, repo, everything)):
+        return rep.code()
     if interactive is None:
         interactive = host.isatty()
     target = "--all" if everything else (repo or "")
@@ -11137,10 +11411,16 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
         return rep.code()
     if not ask_admin_once(host, rep, interactive, "uninstall"):
         return rep.code()
+    last = everything or not set(runners) - {repo}
+    if last and user_made(host, data) and runner_user_state(host)[0] == "there" and mounts_stop(host, rep, [], public=True):
+        return rep.code()
     repos = ([repo] if repo in runners else []) if repo and not everything else sorted(runners)  # item 7: [] finishes
     known = sorted(set(repos) | set(data.get("moves") or {}) | ({repo} if repo else set()))
     next_cmd = "uninstall --all" if everything else f"uninstall {repo}"
-    begun_download_away(host)  # R300
+    stays = begun_download_away(host)  # R300
+    if stays:
+        rep.stop(stays)
+        return rep.code()
     if everything and not watch_off(host, rep):
         return rep.code()
     for rp in repos:
@@ -11636,6 +11916,18 @@ def session_copy(host: Host) -> list[tuple[int, str]]:
     return []
 
 
+def session_hooks(host: Host, repo: str, mine: dict) -> list[tuple[int, str]]:
+    """R307 (G4.15): the job hooks on this computer against this plugin's tool."""
+    kind, what = hooks_read(host, repo, mine) if mine.get("unit") else ("ours", "")
+    if kind == "older":
+        return [(3, f"the job hooks for {repo} here are an older version's, and this skill is {VERSION}. "
+                 + SAY.format(f"minions setup {repo}"))]
+    if kind == "other":
+        return [(2, f"whether the job hooks for {repo} are this version's is not known: {what}. "
+                 + SAY.format("minions status"))]
+    return []
+
+
 CATALOG_OLD_S = 7 * 86400  # R293: a catalog's copy older than this does not show a newer release
 
 
@@ -11699,6 +11991,8 @@ def session_parts(host: Host) -> list[tuple[int, str]]:
             found += session_runner(host, data, repo, runners[repo], now)
         found += session_set_up(data, now)
         found += session_copy(host)
+        for repo in sorted(runners):
+            found += session_hooks(host, repo, runners[repo])
         found += session_release(host, now)
     return sorted(found, key=lambda x: x[0])
 

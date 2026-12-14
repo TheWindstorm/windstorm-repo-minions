@@ -245,7 +245,10 @@ jobs:
           for t in test_G9_10_main_carries_install_lines_only_pinned_to_a_released_tag test_G9_16_a_gate_reads_a_version_only_where_it_stands_whole test_G9_21_a_release_line_differs_from_main_only_in_what_names_its_version; do grep -qE "^$t \(.*\) \.\.\. ok$" "$log" || { echo "::error::$t did not end in ok on this image's bash, $(bash --version | head -n 1)"; exit 1; }; done
           # The tests of test_minions.py that are red on a Mac until macOS is set up there, by their count and the sum of
           # their names, one per line in byte order (issue 559): one more, one fewer or another one is said and fails.
-          known="94 60c6242f39aef55425e02c953b39026805a09758f251968d4b18835f14cc2c54"
+          # The two that rows R306 and R307 brought: test_G4_15_setup_again... runs the whole of setup, which stops on a
+          # Mac; test_G4_15_a_job_that_runs... runs the start hook, whose lock against sleep is taken with setsid, a
+          # program of Linux that a Mac does not have. Neither is a fault of the hooks.
+          known="96 1581c40ebdf930d52725dfd5ad3fe9ed5ecf40ac9dd6fc8dac49cd23484dac1b"
           red=$(grep 'did not pass' "$log" | grep -oE 'test_minions\.py: test_[A-Za-z0-9_]+' | sed 's/^test_minions\.py: //' | LC_ALL=C sort -u || true)
           now="$(grep -c . <<<"$red" || true) $(shasum -a 256 <<<"$red" | cut -d ' ' -f 1)"
           [ "$now" = "$known" ] || { printf 'red on this Mac now:\n%s\n' "$red"; echo "::error::the tests of test_minions.py red on a Mac are not the ones known: now $now, known $known"; exit 1; }

@@ -687,6 +687,7 @@ class Skill(unittest.TestCase):
         first, then = "claude plugin marketplace update CATALOG", "claude plugin update windstorm-repo-minions@CATALOG"
         self.assertLess(flat(there).index(f"`{first}`"), flat(there).index(f"`{then}`"))
         self.assertIn("goes on with the copy that `setup` put there, until you run `setup` again", flat(there))
+        self.assertIn("and so does each runner with its two job hooks: run it once for each repository", flat(there))  # R307
         # the first of the two stops on git where it is not found by name: seen in a later PowerShell on Windows 11 (R280)
         self.assertIn("step 1 above says what to do, and what to do where the first one stops on Git", flat(there))
         (row,) = [b for b in blocks(skill) if b.startswith('| "minions update"')]
