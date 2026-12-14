@@ -323,7 +323,7 @@ class Skill(unittest.TestCase):
                       "written here.", own)
         self.assertEqual(skill.count("OpenClaw"), step.count("OpenClaw"), "nowhere else in the skill")
         get = flat(skill[:skill.index("\n## ")])
-        self.assertIn("read step 0 under \"Before setup\", then get it with `cd ~ && git clone", get)
+        self.assertIn("read step 0 under \"Before setup\", then get it with `cd ~` and then `git clone", get)
         for part in (told, own):
             self.assertNotRegex(part, r"(does not|doesn.t|will not|won.t|cannot) work")
         self.assertIn("\nTell Claude Code:\n", steps)
@@ -710,6 +710,22 @@ class Skill(unittest.TestCase):
         old = ("- Status's line is read from the watch's last heartbeat, not\n  from its timer at that moment. If the timer is "
                "stopped, status keeps saying it for up to\n  15 minutes of waking time. The hold's line is not read from the timer.")
         self.assertEqual(len(timer_unread_words(old)), 3)
+
+    def test_G8_64_no_line_the_pages_give_joins_two_commands_with_and_and(self):
+        # R314, seen 2026-12-14 from a test lane's report: the clone was "cd ~ && git clone ...", and the README says to
+        # run it in PowerShell on Windows, where Windows PowerShell 5.1 (a stock Windows has no other) refuses "&&".
+        # A line that is for Debian and Ubuntu alone ("sudo apt ...") may keep it; every other line is typed as two.
+        pages = {"README.md": fread(os.path.join(ROOT, "README.md")), "SKILL.md": text()}
+        for name, page in pages.items():
+            spans = re.findall(r"`([^`\n]+)`", page) + re.findall(r"```[^\n]*\n(.*?)```", page, re.S)
+            joined = [s for s in spans if "&&" in s and not s.startswith("sudo apt ")]
+            self.assertEqual(joined, [], f"{name}: a line given to a person joins commands with &&")
+            self.assertIn("`cd ~`", page, name)
+        # what it reads, each fault planted: the old clone line, one in a block, and the Debian line kept
+        planted = "`cd ~ && git clone x`\n```\ncd ~ && ls\n```\n`sudo apt update && sudo apt install git`\n"
+        spans = re.findall(r"`([^`\n]+)`", planted) + re.findall(r"```[^\n]*\n(.*?)```", planted, re.S)
+        self.assertEqual([s for s in spans if "&&" in s and not s.startswith("sudo apt ")], ["cd ~ && git clone x",
+                                                                                          "cd ~ && ls\n"])
 
 
 def blocks(t: str) -> list:
