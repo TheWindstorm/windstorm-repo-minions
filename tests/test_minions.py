@@ -10844,6 +10844,87 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
         self.assertEqual(gh.blobs(), [])
 
     @waits_for_windows("R284")
+    def test_G6_55_a_put_back_github_did_not_take_keeps_the_record_that_names_the_lines(self):
+        # R313, seen 2026-12-13 on the tests' stand-in computer: GitHub refused the put-back, the tool said to run the same
+        # command again, and had deleted the only record of each line before move: the second run ended 0 without a word.
+        by_hand = "job test: runs-on: ubuntu-latest   # the person's own comment"
+        for part, answer, how in (("contents/.github/workflows", 0, "GitHub did not answer"), ("contents/.github/workflows", 401, "the login is refused"),
+                                  ("/git/refs", 403, "the login may not change a workflow"), ("/pulls", 422, "the pull request is refused")):
+            for delete_record in (False, True):
+                with self.subTest(how=how, delete_record=delete_record):
+                    gh, world, host = remove_setup()
+                    real, moves = gh.api, M.load_state(host)["moves"]
+
+                    def refuses(m, p, b=None, _part=part, _answer=answer, _real=real):
+                        if _part in p and (m == "POST" or "contents" in _part):
+                            return _answer, None
+                        return _real(m, p, b)
+                    gh.api = refuses
+                    code, lines = run_uninstall(gh, host, repo=None, everything=True, delete_record=delete_record)
+                    self.assertEqual(code, M.EXIT_STOP, lines)
+                    self.assertEqual(M.load_state(host).get("moves"), moves)
+                    self.assertNotIn("put_back_pr", M.load_state(host)["moves"][REPO])
+                    self.assertFalse((M.load_state(host).get("runners") or {}), lines)  # the runner itself is gone
+                    last = lines[-1]
+                    for words in (f"the jobs of {REPO} that move brought to this computer are not put back", "its record alone names each line",
+                                  by_hand, "run the same command again"):
+                        self.assertIn(words, last)
+                    self.assertFalse([x for x in lines if "off this computer now" in x or "very last removal" in x], lines)
+                    gh.api = real  # GitHub answers again: the same command finishes what it began
+                    n = len(gh.writes)
+                    code, lines = run_uninstall(gh, host, repo=None, everything=True)
+                    self.assertEqual(code, M.EXIT_NEED, lines)
+                    self.assertEqual([b["title"] for m, p, b in gh.writes[n:] if p.endswith("/pulls")], ["Run these jobs where they ran before"])
+                    self.assertEqual(gh.blobs()[-1], CI_YML)
+                    self.assertFalse(os.path.exists(host.state_dir()))
+        with self.subTest("two repositories, the second refused: the first one's pull request is not opened twice"):
+            gh, world, host = remove_setup()
+            d = M.load_state(host)
+            d["moves"][REPO]["put_back_pr"] = 12
+            M.save_state(host, d)
+            gh.overrides[("GET", f"repos/{REPO}/pulls/12")] = (200, {"number": 12, "state": "open", "html_url": "https://github.com/x/y/pull/12"})
+            code, lines = run_uninstall(gh, host, repo=None, everything=True)
+            self.assertEqual((code, [p for m, p, b in gh.writes if p.endswith("/pulls")]), (M.EXIT_NEED, []), lines)
+            self.assertTrue([x for x in lines if "read and merge pull request #12 yourself" in x and "no second one is opened" in x], lines)
+        with self.subTest("the repository is gone, or not this login's to see: its lines are printed, never 'nothing to put back'"):
+            gh, world, host = remove_setup()
+            real = gh.api
+            gh.api = lambda m, p, b=None: (404, {"message": "Not Found"}) if p == f"repos/{REPO}" or "contents/" in p else real(m, p, b)
+            code, lines = run_uninstall(gh, host, repo=None, everything=True)
+            self.assertTrue([x for x in lines if x.startswith("warn GitHub does not show") and by_hand in x], lines)
+            self.assertFalse([x for x in lines if "no pull request is needed" in x], lines)
+            self.assertFalse(os.path.exists(host.state_dir()))
+        # R313, seen 2026-12-14 on a stock guest: GitHub answers 404 to EVERY call for a repository this login cannot see,
+        # the runners list too, so uninstall stopped at its first read and the lines were not said. Each runners read of
+        # uninstall (the first, the hold, the one before the delete, the read back) is answered 404 in turn.
+        for nth in (1, 2, 3, 4):
+            with self.subTest("404 to every call from the runners read on: the stop carries the lines, the record stays", nth=nth):
+                gh, world, host = remove_setup()
+                real, seen = gh.api, {"runners": 0, "gone": False}
+
+                def hidden(m, p, b=None, _real=real, _nth=nth, _seen=seen):
+                    if p.startswith(f"repos/{REPO}/actions/runners?"):
+                        _seen["runners"] += 1
+                        _seen["gone"] = _seen["gone"] or _seen["runners"] >= _nth
+                    if _seen["gone"] and p.startswith(f"repos/{REPO}"):
+                        return 404, {"message": "Not Found"}
+                    return _real(m, p, b)
+                gh.api = hidden
+                code, lines = run_uninstall(gh, host, repo=None, everything=True)
+                self.assertNotEqual(code, M.EXIT_OK, lines)
+                stops = [x for x in lines if x.startswith("stop ") and "runners (HTTP 404)" in x]
+                self.assertEqual(len(stops), 1, lines)
+                self.assertIn(by_hand, stops[0], lines)
+                self.assertFalse([x for x in lines if "no pull request is needed" in x], lines)
+                self.assertTrue(os.path.exists(host.state_dir()), lines)
+        with self.subTest("the person put the lines back by hand: the same command goes to its end"):
+            gh, world, host = remove_setup()
+            gh.files[".github/workflows/ci.yml"] = CI_YML
+            code, lines = run_uninstall(gh, host, repo=None, everything=True)
+            self.assertEqual(code, M.EXIT_OK, lines)
+            self.assertFalse(os.path.exists(host.state_dir()))
+
+    @waits_for_windows("R284")
     def test_G6_13_the_census_names_the_folder_the_skill_was_downloaded_into(self):
         # Seen 2026-11-23 (run J, row R117): the census said nothing of the clone, and the agent filled the silence
         # by offering to delete it. After `uninstall --all` the census names it: there and whose, gone, or not known.

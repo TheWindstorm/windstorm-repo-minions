@@ -6854,7 +6854,7 @@ def hold_runner(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, why:
     s, r = read_runner(gh, repo, mine["name"])
     if s != 200:
         rep.stop(f"GitHub could not be read for {repo}'s runners (HTTP {s}): nothing was held, nothing else was changed. "
-                 + github_next(s, repo, gh=gh))
+                 + github_next(s, repo, gh=gh) + (moved_lines_words(data, repo) if why == "removal" else ""))  # R313
         return None
     if r is None:
         rep.stop(f"GitHub does not list our runner {mine['name']} for {repo}: nothing to hold. {C0}status {repo}{C1} "
@@ -9700,14 +9700,14 @@ def gone_or_stop(host: Host, unit: str, rep: Report, again: str) -> bool:
     return False
 
 
-def remove_github_side(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report) -> bool:
+def remove_github_side(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, data: dict | None = None) -> bool:
     """G6.1, G6.6: the GitHub side goes first. The runner's own removal runs as the runner user, the removal token on
     standard input (INV2); never by entering the runner's home as the person. If it cannot run: GitHub's API deletes
     the runner. Either way, read back that GitHub no longer lists it."""
     s, r = read_runner(gh, repo, mine["name"])
     if s != 200:
         rep.stop(f"GitHub could not be read for {repo}'s runners (HTTP {s}): nothing on this computer is deleted yet. "
-                 + github_next(s, repo, gh=gh))
+                 + github_next(s, repo, gh=gh) + moved_lines_words(data or {}, repo))  # R313
         return False
     if r is None:
         rep.ok(f"GitHub no longer lists {mine['name']} for {repo}")
@@ -9738,7 +9738,7 @@ def remove_github_side(gh: GitHub, host: Host, repo: str, mine: dict, rep: Repor
         rep.stop((f"GitHub still lists {mine['name']} for {repo}: nothing on this computer is deleted yet. "
                   + github_next(0, repo, gh=gh)) if s == 200 else
                  f"GitHub could not be read back for {repo}'s runners (HTTP {s}): nothing on this computer is deleted "
-                 "yet. " + github_next(s, repo, gh=gh))
+                 "yet. " + github_next(s, repo, gh=gh) + moved_lines_words(data or {}, repo))  # R313
         return False
     rep.ok(f"GitHub no longer lists {mine['name']} for {repo} (" +
            ("the runner's own removal, as the runner user" if own else "removed through GitHub's API") + "), read back")
@@ -9885,7 +9885,7 @@ def remove_one(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, wait_
     s, listed = read_runner(gh, repo, mine["name"])
     if s != 200:
         rep.stop(f"GitHub could not be read for {repo}'s runners (HTTP {s}): nothing is changed. "
-                 + github_next(s, repo, gh=gh))
+                 + github_next(s, repo, gh=gh) + moved_lines_words(data, repo))  # R313
         return False
     if listed is not None:
         if hold_runner(gh, host, repo, data, rep, "removal") is None:
@@ -9924,7 +9924,7 @@ def remove_one(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, wait_
     # by this tool (R127); the GitHub side still goes before anything of its folders is deleted (G6.6).
     if not remove_service(host, {**mine, "unit": unit}, rep, again):  # the record itself is not changed here
         return False
-    if not remove_github_side(gh, host, repo, mine, rep):
+    if not remove_github_side(gh, host, repo, mine, rep, data):
         return False
     if not remove_folders(host, repo, mine, rep, for_setup=next_cmd.startswith("setup ")):
         return False
@@ -10291,18 +10291,46 @@ def restore_runs_on(text: str, job_id: str, original: str) -> str | None:
     return None
 
 
-def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> None:
-    """G6.2: one pull request that puts each moved runs-on back as it was before `move`. The tool never merges it."""
+def moved_lines_words(data: dict, repo: str) -> str:
+    """R313 (seen 2026-12-14 on a stock guest): a stop of uninstall that GitHub answered for this repository (404 to every
+    call, as for one this login cannot see) says the lines move took, from this tool's record, which stays."""
+    mv = (data.get("moves") or {}).get(repo)
+    if not mv:
+        return ""
+    return (f". The jobs move brought to this computer from {repo} are not put back yet and wait for a runner; this tool's "
+            f"record keeps each line as it was before move. If this login cannot be given {repo} again, put these lines "
+            f"back by hand on GitHub: {lines_before_move(mv)}")
+
+
+def lines_before_move(mv: dict) -> str:
+    """Each moved job's file, its name and its own line as it was before `move`, from this tool's record."""
+    return "; ".join(f"{path} job {j['id']}: " + (j["runs_on"].strip(BLANKS) if j.get("runs_on") else "its line was not recorded")
+                     for path, jobs in sorted((mv.get("files") or {}).items()) for j in jobs)
+
+
+def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> bool:
+    """G6.2: one pull request that puts each moved runs-on back as it was before `move`. The tool never merges it.
+    False: GitHub did not give or take what it needs, so the record, which alone names each line, must stay (R313)."""
     mv = (data.get("moves") or {}).get(repo)
     if not mv:
         rep.ok(f"no job of {repo} was moved by this tool: no pull request is needed")
-        return
+        return True
+    if mv.get("put_back_pr"):  # R313: an uninstall that stopped after it opened one opens no second
+        s, pr = gh.api("GET", f"repos/{repo}/pulls/{mv['put_back_pr']}")
+        if s == 200 and (pr or {}).get("state") == "open":
+            rep.need(f"read and merge pull request #{mv['put_back_pr']} yourself ({pr.get('html_url')}): it puts the moved jobs back "
+                     "where they ran before; until then they wait for a runner, and no second one is opened")
+            return True
     s, d = gh.api("GET", f"repos/{repo}")
+    if s == 404:  # R313: gone, or not this login's to see: an empty list of workflows would read as "nothing to put back"
+        rep.warn(f"GitHub does not show {repo} to this login (HTTP 404): it is gone, or this login may not see it, so no pull request "
+                 f"puts its moved jobs back. If it is still there, put these lines back by hand: {lines_before_move(mv)}")
+        return True
     base = (d or {}).get("default_branch") if s == 200 else mv.get("base")
     not_text: dict[str, str] = {}
     read = read_workflow_files(gh, repo, None, rep, not_text)
     if read is None:
-        return
+        return False
     files = dict(read)
     changed, back, unknown = {}, [], []
     for path, jobs in sorted((mv.get("files") or {}).items()):
@@ -10328,7 +10356,7 @@ def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> None
     if not changed:
         if not any(path in not_text for path in (mv.get("files") or {})):
             rep.ok(f"no workflow of {repo} still asks for our runner: no pull request is needed")
-        return
+        return True
     body = ("This pull request puts each `runs-on` line back as it was before Windstorm Repo Minions moved it, "
             "because its runner on your computer was removed. Nothing else changes. The tool that opened it never "
             "merges it: you do. Until you merge it, those jobs wait for a runner.\n\n## Put back\n" +
@@ -10340,11 +10368,12 @@ def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> None
     journal(host, "put-back pull request", repo)
     pr = open_move_pr(gh, host, repo, base, changed, body, rep, PUT_BACK_PR)
     if pr is None:
-        return
+        return False
     mv["put_back_pr"] = pr["number"]
     save_state(host, data)
     rep.need(f"read and merge pull request #{pr['number']} yourself ({pr['url']}): it puts {len(back)} job(s) back "
              "where they ran before; until then they wait for a runner")
+    return True
 
 
 def watch_off(host: Host, rep: Report) -> bool:
@@ -11434,8 +11463,14 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
     if everything:
         if not remove_shared(host, rep):
             return rep.code()
-        for rp in sorted(data.get("moves") or {}):
-            put_back(gh, host, rp, data, rep)
+        # R313: each repository is asked, then this tool's record and its copy go only if no line is left on them alone.
+        owed = [rp for rp in sorted(data.get("moves") or {}) if not put_back(gh, host, rp, data, rep)]
+        if owed:
+            rep.stop(f"the jobs of {', '.join(owed)} that move brought to this computer are not put back, and they wait for a runner that is "
+                     "gone. So this tool's record and its own copy stay: its record alone names each line as it was before move. Your next "
+                     "step: settle what the line above says, or put those lines back by hand on GitHub; then run the same command again. "
+                     "The lines: " + "; ".join(lines_before_move(data["moves"][rp]) for rp in owed))
+            return rep.code()
         journal_copy_removal(host)  # it asks as root, so a late step before it stops here and the record stays (R300)
         journal(host, "delete", f"{host.state_dir()} (the last step but the tool's copy)")
         if keep_journal_record(host, rep):  # G6.10: the journal is the person's record; not kept, not deleted
