@@ -6247,14 +6247,18 @@ real() {{
   [ -d "$1" ] && [ ! -L "$1" ] && top="$(cd -P -- "$FOLDER" 2>/dev/null && pwd -P)" && up="$(cd -P -- "${{1%/*}}" 2>/dev/null && pwd -P)" || return 1
   case "$up/${{1##*/}}" in "$top/_work/"?*) printf '%s\\n' "$up/${{1##*/}}" ;; *) return 1 ;; esac
 }}
-# the first mount in or at $1: another disk, or a folder from elsewhere, which is nothing of this job's
+# the first mount in or at $1: another disk, or a folder from elsewhere, which is nothing of this job's. Three answers: 0 and
+# its name; 1 = none, and the table was read to its end; 2 = the table could not be read, is empty or is cut, which is never
+# "none". A Mac has no such table: there each of these folders is said NOT emptied, and stays.
 mounted() {{
-  [ -r "$MOUNTS" ] || return 1
-  while read -r _ _ _ _ at _; do
+  table="$(cat -- "$MOUNTS" 2>/dev/null && echo end)" && [ "$table" != end ] || return 2
+  while read -r id _ _ _ at _; do
+    [ "$id$at" != end ] || return 1
+    [ -n "$at" ] || return 2
     case "$at" in *\\\\*) at="$(printf '%b' "${{at//\\\\/\\\\0}}")" ;; esac
     case "$at" in "$1"|"$1"/*) printf '%s\\n' "$at"; return 0 ;; esac
-  done < "$MOUNTS"
-  return 1
+  done <<< "$table"
+  return 2
 }}
 # reads $1. 0 = it is empty. Otherwise left says how many are there, counted to {LEFT_COUNT} and no further
 gone() {{
@@ -6290,9 +6294,12 @@ for what in ws temp acts; do
   if ! dir="$(real "$given")"; then
     echo "minions: NOT emptied: $name, $given: it is a link, or not inside this runner's own work folder, so nothing in it was touched"; continue
   fi
-  if on="$(mounted "$dir")"; then
-    echo "minions: NOT emptied: $name, $dir: another disk or folder is mounted there ($on), so nothing in it was touched"; continue
-  fi
+  on="$(mounted "$dir")"
+  case $? in
+    0) echo "minions: NOT emptied: $name, $dir: another disk or folder is mounted there ($on), so nothing in it was touched"; continue ;;
+    1) ;;
+    *) echo "minions: NOT emptied: $name, $dir: whether a disk or a folder is mounted there could not be read, so nothing in it was touched"; continue ;;
+  esac
   # the actions are downloaded before any hook runs, even for a job the start hook refuses (seen)
   [ "$what" = acts ] && gone "$dir" && continue
   empty "$dir"

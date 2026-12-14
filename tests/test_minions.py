@@ -5664,8 +5664,9 @@ class G5(unittest.TestCase):
             with open(os.path.join(outside, "keep.txt"), "w") as f:
                 f.write("mine")
             os.chmod(outside, 0o500)
+            table = "22 1 8:1 / / rw - ext4 /dev/x rw\n"  # nothing but the computer's own disk is mounted
             with open(mounts, "w") as f:
-                f.write("")
+                f.write(table)
             text = M.job_completed_script(folder, records=recs)
             self.assertEqual(text.count("MOUNTS=/proc/self/mountinfo\n"), 1)
             text = text.replace("MOUNTS=/proc/self/mountinfo\n", f"MOUNTS={shlex.quote(mounts)}\n")
@@ -5713,7 +5714,7 @@ class G5(unittest.TestCase):
             with self.subTest("a limit to the count"), mock.patch.object(M, "LEFT_COUNT", 3):
                 with open(os.path.join(stand, "find"), "w") as f:
                     f.write(f'#!/bin/sh\ncase "$*" in *-delete*) exit 1 ;; esac\nexec {shlex.quote(real)} "$@"\n')
-                short = M.job_completed_script(folder, records=recs).replace("/proc/self/mountinfo", "/nonexistent")
+                short = M.job_completed_script(folder, records=recs).replace("/proc/self/mountinfo", shlex.quote(mounts))
                 self.assertIn(f"{ws}: at least 3 files and folders are still there",
                               done(short, PATH=stand + os.pathsep + os.environ["PATH"]))
             done()
@@ -5736,15 +5737,49 @@ class G5(unittest.TestCase):
                         with open(os.path.join(ws, x), "w") as f:
                             f.write("x")
                     with open(mounts, "w") as f:
-                        f.write("22 1 0:21 / /proc rw - proc proc rw\n36 22 8:1 /x " + at.replace(" ", "\\040") + " rw - ext4 /dev/y rw\n")
+                        f.write(table + "36 22 8:1 /x " + at.replace(" ", "\\040") + " rw - ext4 /dev/y rw\n")
                     out = done()
                     self.assertIn(f"minions: NOT emptied: this job's work folder, {ws}: another disk or folder is mounted there ({at})", out)
                     self.assertNotIn(said[0], out)
                     self.assertEqual(sorted(os.listdir(ws)), ["a disk", "mine too"])
                     self.assertEqual(os.listdir(os.path.join(ws, "a disk")), ["photo"])
+            # A mount table that gave no table is not "nothing is mounted": nothing is deleted, and that is said. A Mac has no
+            # such table, and so it is always in the first case; the hook's own comment says it.
+            self.assertIn("A Mac has no such table: there each of these folders is said NOT emptied, and stays.", text)
+            row = "36 22 8:1 /x /mnt rw - ext4 /dev/y rw\n"
+            for what, words in (("no file", None), ("an empty file", ""), ("a line cut short", table + "36 22 8:1 /x\n"),
+                                ("a cut line in the middle", table + "36 22\n" + row), ("an empty line", table + "\n" + row),
+                                ("no end to the last line", table + row[:-1]), ("not for this user", table)):
+                with self.subTest(mounts=what):
+                    os.makedirs(os.path.join(ws, "a disk"), exist_ok=True)
+                    for x in ("a disk/photo", "mine too"):
+                        with open(os.path.join(ws, x), "w") as f:
+                            f.write("x")
+                    if os.path.exists(mounts):
+                        os.remove(mounts)
+                    if words is not None:
+                        with open(mounts, "w") as f:
+                            f.write(words)
+                    if what == "not for this user":  # a stand-in cat: an administrator reads a closed file too
+                        with open(os.path.join(stand, "cat"), "w") as f:
+                            f.write(f'#!/bin/sh\ncase "$*" in *{os.path.basename(mounts)}*) head -n 1 {shlex.quote(mounts)}; exit 1 ;; esac\n'
+                                    f'exec {shlex.quote(shutil.which("cat"))} "$@"\n')
+                        os.chmod(os.path.join(stand, "cat"), 0o755)
+                        os.remove(os.path.join(stand, "find"))
+                        out = done(PATH=stand + os.pathsep + os.environ["PATH"])
+                    else:
+                        out = done()
+                    for x in names:
+                        if os.path.isdir(x):
+                            self.assertIn(f"minions: NOT emptied: {names[x]}, {x}: whether a disk or a folder is mounted there could "
+                                          "not be read, so nothing in it was touched\n", out)
+                    for line in said:
+                        self.assertNotIn(line, out)
+                    self.assertEqual(sorted(os.listdir(ws)), ["a disk", "mine too"])
+                    self.assertEqual(os.listdir(os.path.join(ws, "a disk")), ["photo"])
             with open(mounts, "w") as f:
-                f.write("")
-            done()
+                f.write(table)
+            self.assertIn(said[0], done())
             # A job put a link in the place of each folder: not followed, and said.
             os.rename(ws, ws + "-was")
             os.symlink(outside, ws)
