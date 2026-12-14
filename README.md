@@ -179,15 +179,18 @@ the name of the catalog your plugin came from (`claude plugin list` shows it aft
 `claude plugin marketplace update CATALOG`, then `claude plugin update windstorm-repo-minions@CATALOG`; on Windows,
 where `claude` is not found, step 1 above says what to do, and what to do where the first one stops on Git. The newer
 version is used from the next start of Claude Code. The watch on your computer goes on with the copy that `setup` put
-there, until you run `setup` again: the line at the start of a session says so. A clone has no such commands: clone
-the newer release into a folder of its own.
+there, until you run `setup` again, and so does each runner with its two job hooks: run it once for each repository (a
+job may be running meanwhile). The line at the start of a session says so. A clone has no such commands: clone the newer
+release into a folder of its own.
 
 **Leaving.** After `uninstall --all`, nothing of this tool is left installed or running, except the system packages
 the runner's dependency script added or moved to another version while it ran, which uninstall names; your record
 of what it did is kept in one folder you own, and uninstall tells you where (`~/repo-minions-record`: every step
 it took and each
 job's start and end, plain text, nothing secret). `uninstall --all --delete-record` deletes that record too, once you
-type delete at your own terminal. If you remove the skill with Claude Code's own `plugin uninstall`, only the skill
+type delete at your own terminal. Where something stayed on this computer, the list of it, `left-behind.txt`, is left
+there for you to delete. What belongs to the runner's user goes, also a file you gave to it. Your own files stay, and uninstall
+names them. If you remove the skill with Claude Code's own `plugin uninstall`, only the skill
 leaves Claude Code: the runner, its service, the check and the limits stay and go on taking your repository's jobs.
 The one command that takes them off, on Linux, in your own terminal:
 `python3 -I /usr/local/lib/windstorm-repo-minions/minions.py uninstall --all`.

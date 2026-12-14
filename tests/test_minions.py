@@ -319,7 +319,10 @@ class FakeHost(M.Host):
     def run_in(self, argv, input, timeout=600):
         self.ran.append(tuple(argv))
         self.fed.append((tuple(argv), input))
-        return self.warned(argv, *self.answer_marked(argv, input))
+        rc, out = self.warned(argv, *self.answer_marked(argv, input))
+        if rc == 0 and list(argv[:3]) == ["sudo", "-n", "tee"] and argv[-1].startswith(M.HOOKS_ROOT + "/"):
+            self.files[argv[-1]] = input  # R306: a job hook is there, to be read again by a later setup
+        return rc, out
 
     def state_dir(self):
         return self._state
@@ -410,6 +413,8 @@ class FakeHost(M.Host):
         if rc == 0 and argv[:3] == ["sudo", "-n", "install"] and argv[-1] == M.TOOL_COPY:  # G4.10: the copy is there
             with open(argv[-2], encoding="utf-8") as f:
                 self.files[M.TOOL_COPY] = f.read()
+        if rc == 0 and list(argv[:4]) == ["sudo", "-n", "mv", "-f"] and argv[-2] in self.files:  # R306: one step
+            self.files[argv[-1]] = self.files.pop(argv[-2])
         return rc, out
 
     def read(self, path):
@@ -419,6 +424,8 @@ class FakeHost(M.Host):
         """R136 (item 4): (text, why it could not be read): a path in `unreadable` answers as a refused read does."""
         if path in getattr(self, "unreadable", ()):
             return None, f"[Errno 13] Permission denied: '{path}'"
+        if path == M.MOUNTS:  # R309: every Linux has the table; nothing is mounted under a runner's home here
+            return self.files.get(path, "30 1 0:5 / / rw - ext4 /dev/vda1 rw\n"), None
         return self.files.get(path), None
 
     def write_text(self, path, text):
@@ -475,8 +482,9 @@ class FakeHost(M.Host):
         return len(mine), sum(len(v.splitlines()) for v in mine)
 
     def delete_record(self):
-        for k in [k for k in self.files if k.startswith(self.record_dir() + "/")]:
-            del self.files[k]
+        for n in [n for n in self.record_names() if re.fullmatch(M.RECORD_NAMES, n)]:
+            del self.files[f"{self.record_dir()}/{n}"]
+        return self.record_names()
 
     def ask(self, prompt):
         self.asked = prompt
@@ -1650,7 +1658,7 @@ def setup_host(**kw):
         ("systemctl", "show", "minions.slice"): (0, "CPUQuotaPerSecUSec=4s\nMemoryMax=10066329600\n"),
         ("systemctl", "is-active", UNIT): (0, "active\n"),
         ("systemctl", "is-active", "minions-watch.timer"): (0, "active\n"),
-        ("sudo", "-n", "chown"): (0, ""),
+        ("sudo", "-n", "chown"): (0, ""), ("sudo", "-n", "mv", "-f", "-T", "--"): (0, ""),
         ("sudo", "-n", "-u", "minions-runner", "--", "sh", "-c", M.ENV_SH, "sh", f"{FOLDER}/.env"):
             (0, "minions-env: readable\n"),  # R206
         ("sudo", "-n", "-u", "minions-runner", "--", "cat", f"{FOLDER}/.env"): (0, "LANG=C.UTF-8\n"),
@@ -1783,6 +1791,27 @@ def fresh_seen(folder, value=None):
     return path
 
 
+def _end_lock(pid):
+    """The sleep lock a start hook left, by its own process group; nothing when the hook after the job ended it."""
+    try:
+        os.killpg(pid, 15)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _gone_soon(pid):
+    """True when that process has ended, or does within 5 seconds."""
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+            if _read(f"/proc/{pid}/stat").split()[2] == "Z":
+                return True
+        except (ProcessLookupError, FileNotFoundError):
+            return True
+        time.sleep(0.1)
+    return False
+
+
 def run_setup(gh, host, interactive=True):
     out = Out()
     code = M.setup(REPO, host=host, gh=gh, out=out, interactive=interactive)
@@ -1875,7 +1904,7 @@ class G2(unittest.TestCase):
                 for false in ("not 600", "not root's", "promise(s) not kept", "credential files are 600",
                               "job hooks are root's"):
                     self.assertFalse([x for x in lines if false in x], (false, lines))
-                self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertEqual(code, M.EXIT_OK, lines[-1])
                 self.assertTrue(lines[0].startswith("warn admin rights are not open here and no terminal can ask"))
                 self.assertEqual(lines[-1], "ok every promise of the install read back as kept, of those that could be read")
         # 3. admin rights open, but each stat run by sudo -n exits 1 with no words at all (unseen: a future sudo that
@@ -1925,7 +1954,7 @@ class G2(unittest.TestCase):
                 self.assertEqual(len(version), 1, lines)
                 self.assertIn("no terminal here can ask for it", version[0])
                 self.assertIn("run the same command again in your own terminal", version[0])
-                self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertEqual(code, M.EXIT_OK, lines[-1])
         # 2. sudo() in a command that asked for no password, with a terminal: the person's own step is sudo -v.
         for text in words:
             with self.subTest(world="a terminal, no password asked by this command", words=text.strip()):
@@ -2581,7 +2610,7 @@ class G2(unittest.TestCase):
                 self.assertFalse(M.load_state(host).get("runner_user_made"))
                 before = len([a for a in host.ran if a[:3] == USERADD])
                 code, lines = run_setup(again(sha), host)
-                self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertEqual(code, M.EXIT_OK, lines[-1])
                 self.assertTrue([x for x in lines if x.startswith("ok the user minions-runner is this tool's own: a setup "
                                                                   "began to make it at ")], lines)
                 self.assertEqual(len([a for a in host.ran if a[:3] == USERADD]), before, "made once")
@@ -2634,7 +2663,7 @@ class G2(unittest.TestCase):
             asked = [i for i, x in enumerate(lines) if x.startswith("need you: say whether the user minions-runner is")]
             self.assertEqual(len(asked), 1, lines)
             self.assertIn("at 2026-12-13T08:00:00Z", lines[asked[0]])
-            self.assertIn("sudo userdel -r minions-runner", lines[asked[0]])
+            self.assertIn("`sudo userdel minions-runner`. Its home, /home/minions-runner, then stays", lines[asked[0]])  # R309
             self.assertIn("ok census: the runner user: minions-runner (kept: whether this tool made it is not known, and you "
                           "were asked above)", lines)
 
@@ -4651,8 +4680,16 @@ def g5_host(runs=None, repos=(REPO,), worker=False):
         data["runners"][rp] = {"name": "minions-box-1", "folder": f"/home/minions-runner/runners/{o}-{n}",
                                "unit": f"actions.runner.{o}-{n}.minions-box-1.service",
                                "labels": ["minions", "minions-medium"]}
+        plant_hooks(host, rp)
     M.save_state(host, data)
     return host, clock
+
+
+def plant_hooks(host, rp):
+    """The two job hooks as this version's setup leaves them (R307)."""
+    folder = M.runner_folder(rp)
+    host.files[f"{M.hook_dir(rp)}/job-started.sh"] = M.job_started_script(folder, path="/usr/bin:/bin")
+    host.files[f"{M.hook_dir(rp)}/job-completed.sh"] = M.job_completed_script(folder, path="/usr/bin:/bin")
 
 
 def run_cmd(fn, *a, **kw):
@@ -5508,6 +5545,293 @@ class G5(unittest.TestCase):
         M.save_state(host, d)
         self.assertEqual(run_uninstall(gh, host)[0], M.EXIT_OK)
         self.assertNotIn("restart_hold", M.load_state(host))
+
+    @waits_for_windows("R284")
+    def test_G4_15_an_older_versions_job_hooks_are_said_and_the_one_step(self):
+        # R307, seen 2026-12-13: no version's setup wrote the job hooks anew, and no line said that they were an older one's.
+        host, clock = g5_host()
+        done = f"{M.hook_dir(REPO)}/job-completed.sh"
+        mine = M.load_state(host)["runners"][REPO]
+        with open(os.path.join(FIX, "job-completed-0.1.5.sh"), encoding="utf-8") as f:
+            old = f.read().replace("/home/minions-runner/runners/example-org-example-repo", FOLDER)
+        step = f"`setup {REPO}` puts this version's "
+        for was, unreadable, kind, words, said in (
+                (host.files[done], (), "ok", f"{REPO}: the job hooks here are this version's ({M.VERSION})", []),
+                (old, (), "warn", f"{REPO}: the job hooks here are an older version's (job-completed.sh), so what {M.VERSION} "
+                                  f"changed in them does not hold here yet: {step}in their place; a job may be running",
+                 [(3, f"the job hooks for {REPO} here are an older version's, and this skill is {M.VERSION}. Your next "
+                      f'step: say "minions setup {REPO}" here')]),
+                (old + "# mine\n", (), "warn", f"{REPO}: whether the job hooks here are this version's is not known: {done} is "
+                                               f"not as this tool wrote it. {step}there, or says why not",
+                 [(2, f"whether the job hooks for {REPO} are this version's is not known: {done} is not as this tool wrote "
+                      'it. Your next step: say "minions status" here')]),
+                (old, (done,), "warn", f"{done} could not be read (", [(2, f"{done} could not be read (")]),
+                (None, (), "warn", f"{done} is not there. {step}", [(2, f"{done} is not there. Your next step")])):
+            with self.subTest(words=words):
+                host.files[done] = was
+                if was is None:
+                    del host.files[done]
+                host.unreadable = unreadable
+                got, line = M.hooks_line(host, REPO, mine)
+                line = line.replace(M.C0, "`").replace(M.C1, "`")
+                self.assertEqual(got, kind)
+                self.assertIn(words, line)
+                found = M.session_hooks(host, REPO, mine)
+                self.assertEqual([k for k, _ in found], [k for k, _ in said])
+                for (_, a), (_, b) in zip(found, said):
+                    self.assertIn(b, a)
+                shown = "\n".join(run_cmd(M.status, REPO, host=host, gh=StatusGH())[1])
+                self.assertIn(f"{kind} {REPO}: " if kind == "ok" else kind, shown)
+                self.assertIn(words, shown)
+
+    @waits_for_windows("R284")
+    def test_G4_15_a_job_that_runs_while_its_hooks_are_replaced_ends_clean(self):
+        # R307: setup may run while a job does. The hooks are named by their path, so a job that began under the old start
+        # hook ends under the new one after it; a hook that is at work goes on as the old one, whole. Both run for real.
+        with tempfile.TemporaryDirectory(dir=TMP) as d:
+            folder, bindir = os.path.join(os.path.realpath(d), "r"), os.path.join(os.path.realpath(d), "bin")
+            ws, recs = os.path.join(folder, "_work", "repo", "repo"), os.path.join(folder, "records")
+            os.makedirs(recs)
+            os.mkdir(bindir)
+            with open(os.path.join(bindir, "systemd-inhibit"), "w", encoding="utf-8") as f:
+                f.write(FAKE_INHIBIT)
+            os.chmod(os.path.join(bindir, "systemd-inhibit"), 0o755)
+            path = f"{bindir}:/usr/bin:/bin"
+            seen = fresh_seen(folder)
+
+            def old(name):
+                with open(os.path.join(FIX, name), encoding="utf-8") as f:
+                    t = f.read().replace("/home/minions-runner/runners/example-org-example-repo", folder)
+                t = t.replace(M.seen_path(folder), seen).replace("/var/lib/windstorm-repo-minions/example-org-example-repo", recs)
+                t = t.replace("/var/lib/windstorm-repo-minions/seen/example-org-example-repo", seen)
+                return re.sub(r"(?m)^export PATH=.*$", f"export PATH={shlex.quote(path)}", t)
+            begin = {"old": old("job-started-0.1.5.sh"), "new": M.job_started_script(folder, recs, path, seen)}
+            end = {"old": old("job-completed-0.1.5.sh"), "new": M.job_completed_script(folder, recs, path)}
+            hooks = {x: os.path.join(folder, f"job-{x}.sh") for x in ("started", "completed")}
+            env = dict(no_event(), MINIONS_TEST_LOG=os.path.join(folder, "log"), GITHUB_WORKSPACE=ws, GITHUB_RUN_ID="5", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="j")
+
+            def put(which, text):
+                with open(hooks[which] + ".new", "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.replace(hooks[which] + ".new", hooks[which])  # as setup does: one step
+            for a, b in (("old", "new"), ("new", "old"), ("new", "new")):  # new then old: a short job between the two moves
+                with self.subTest(began=a, ended=b):
+                    put("started", begin[a])
+                    put("completed", end["old"])
+                    r = subprocess.run(["bash", hooks["started"]], env=env, capture_output=True, text=True, timeout=60)
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    with open(os.path.join(folder, "_minions", "inhibit.pid"), encoding="utf-8") as f:
+                        held = int(f.read())
+                    self.addCleanup(_end_lock, held)
+                    os.kill(held, 0)  # the sleep lock's program runs
+                    os.makedirs(os.path.join(ws, "left"))
+                    put("completed", end[b])
+                    r = subprocess.run(["bash", hooks["completed"]], env=env, capture_output=True, text=True, timeout=60)
+                    self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout)
+                    self.assertIn("minions: this job's work folder was emptied", r.stdout)
+                    self.assertEqual(os.listdir(ws), [])
+                    self.assertFalse(os.path.exists(os.path.join(folder, "_minions", "inhibit.pid")))
+                    self.assertTrue(_gone_soon(held), "the lock against sleep stayed after the job")
+            # An old hook at work, waiting for the watch, while both are replaced: it goes on as it was, and lets the job run.
+            fresh_seen(folder, str(int(time.time()) - 3600))
+            put("started", begin["old"])
+            p = started(self, ["bash", hooks["started"]], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            time.sleep(2)
+            put("started", "exit 9\n")
+            fresh_seen(folder)
+            out = p.communicate(timeout=60)[0]
+            self.assertEqual(p.returncode, 0, out)
+            self.assertIn("waiting up to", out)
+            with open(os.path.join(folder, "_minions", "inhibit.pid"), encoding="utf-8") as f:
+                _end_lock(int(f.read()))
+            with open(os.path.join(recs, "jobs.log"), encoding="utf-8") as f:
+                self.assertEqual([x.split()[0] for x in f.read().splitlines()], ["start", "end"] * 3 + ["start"])
+
+    @waits_for_windows("R284")
+    def test_G4_14_what_stays_after_a_job_is_said(self):
+        # R306, seen 2026-12-13: the hook said that the folder was emptied whatever its delete had done. A job that leaves a
+        # folder closed to its own owner (Go's module store does) left files behind, and the line said there were none.
+        with tempfile.TemporaryDirectory(dir=TMP) as d:
+            folder = os.path.join(os.path.realpath(d), "the runner's")
+            work, recs = os.path.join(folder, "_work"), os.path.join(folder, "records")
+            ws, temp, acts = os.path.join(work, "repo", "repo"), os.path.join(work, "_temp"), os.path.join(work, "_actions")
+            outside, mounts = os.path.join(folder, "mine"), os.path.join(folder, "mounts")
+            names = {ws: "this job's work folder", temp: "this job's temporary folder",
+                     acts: "the folder of the actions this job fetched"}
+            said = ("minions: this job's work folder was emptied\n", "minions: the actions this job fetched were deleted\n")
+            os.makedirs(recs)
+            os.mkdir(outside)
+            with open(os.path.join(outside, "keep.txt"), "w") as f:
+                f.write("mine")
+            os.chmod(outside, 0o500)
+            with open(mounts, "w") as f:
+                f.write("")
+            text = M.job_completed_script(folder, records=recs)
+            self.assertEqual(text.count("MOUNTS=/proc/self/mountinfo\n"), 1)
+            text = text.replace("MOUNTS=/proc/self/mountinfo\n", f"MOUNTS={shlex.quote(mounts)}\n")
+
+            def plant():
+                for top in (ws, temp, acts):
+                    os.makedirs(os.path.join(top, "closed", "deep", "deeper"), exist_ok=True)
+                    with open(os.path.join(top, "closed", "deep", "a\nname"), "w") as f:
+                        f.write("x")
+                    if not os.path.islink(os.path.join(top, "closed", "out")):
+                        os.symlink(outside, os.path.join(top, "closed", "out"))
+                    for x, mode in (("closed/deep/deeper", 0), ("closed/deep", 0), ("closed", 0o500)):
+                        os.chmod(os.path.join(top, x), mode)
+
+            def done(script=text, **env):
+                r = subprocess.run(["bash", "-c", script], env=dict(os.environ, **{"GITHUB_WORKSPACE": ws, **env}),
+                                   capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stderr)  # whatever stays, a green job stays green
+                self.assertEqual(r.stderr, "")
+                self.assertEqual(stat.S_IMODE(os.stat(outside).st_mode), 0o500)  # what a link names is not opened
+                self.assertEqual(os.listdir(outside), ["keep.txt"])
+                return r.stdout
+            plant()
+            out = done()
+            self.assertEqual([os.listdir(x) for x in (ws, temp, acts)], [[], [], []])  # the job's own folders, opened and gone
+            for line in said:
+                self.assertIn(line, out)
+            self.assertNotIn("NOT emptied", out)
+            # What the runner's user may not delete: a stand-in find that deletes nothing, then one that cannot read either.
+            real, stand = shutil.which("find"), os.path.join(folder, "bin")
+            os.mkdir(stand)
+            for refuses, words in (("*-delete*", "at least 5 files and folders are still there after this job"),
+                                   ("*-mindepth*", "what is still there after this job could not be read")):
+                with open(os.path.join(stand, "find"), "w") as f:
+                    f.write(f'#!/bin/sh\ncase "$*" in {refuses}) exit 1 ;; esac\nexec {shlex.quote(real)} "$@"\n')
+                os.chmod(os.path.join(stand, "find"), 0o755)
+                with self.subTest(refuses=refuses):
+                    plant()
+                    out = done(PATH=stand + os.pathsep + os.environ["PATH"])
+                    for line in said:
+                        self.assertNotIn(line, out)
+                    for where, what in names.items():
+                        self.assertIn(f"minions: NOT emptied: {what}, {where}: {words}. ", out)
+            # Counted up to the limit and no further.
+            with self.subTest("a limit to the count"), mock.patch.object(M, "LEFT_COUNT", 3):
+                with open(os.path.join(stand, "find"), "w") as f:
+                    f.write(f'#!/bin/sh\ncase "$*" in *-delete*) exit 1 ;; esac\nexec {shlex.quote(real)} "$@"\n')
+                short = M.job_completed_script(folder, records=recs).replace("/proc/self/mountinfo", "/nonexistent")
+                self.assertIn(f"{ws}: at least 3 files and folders are still there",
+                              done(short, PATH=stand + os.pathsep + os.environ["PATH"]))
+            done()
+            # A program of the job that is still running and writes there after the delete.
+            with self.subTest("still writing"):
+                os.makedirs(ws, exist_ok=True)
+                with subprocess.Popen(["bash", "-c", 'while :; do : > "$1/late"; sleep 0.1; done', "late", ws]) as busy:
+                    try:
+                        out = done()
+                    finally:
+                        busy.kill()
+                self.assertNotIn(said[0], out)
+                self.assertIn(f"minions: NOT emptied: this job's work folder, {ws}: at least 1 files and folders", out)
+                done()
+            # Another disk, or a folder from elsewhere, mounted in there: nothing is deleted on either side of it.
+            for at in (ws, os.path.join(ws, "a disk")):
+                with self.subTest(mounted=os.path.relpath(at, ws)):
+                    os.makedirs(os.path.join(ws, "a disk"), exist_ok=True)
+                    for x in ("a disk/photo", "mine too"):
+                        with open(os.path.join(ws, x), "w") as f:
+                            f.write("x")
+                    with open(mounts, "w") as f:
+                        f.write("22 1 0:21 / /proc rw - proc proc rw\n36 22 8:1 /x " + at.replace(" ", "\\040") + " rw - ext4 /dev/y rw\n")
+                    out = done()
+                    self.assertIn(f"minions: NOT emptied: this job's work folder, {ws}: another disk or folder is mounted there ({at})", out)
+                    self.assertNotIn(said[0], out)
+                    self.assertEqual(sorted(os.listdir(ws)), ["a disk", "mine too"])
+                    self.assertEqual(os.listdir(os.path.join(ws, "a disk")), ["photo"])
+            with open(mounts, "w") as f:
+                f.write("")
+            done()
+            # A job put a link in the place of each folder: not followed, and said.
+            os.rename(ws, ws + "-was")
+            os.symlink(outside, ws)
+            os.rmdir(acts)
+            os.symlink(outside, acts)
+            out = done()
+            for where in (ws, acts):
+                self.assertIn(f"minions: NOT emptied: {names[where]}, {where}: it is a link, or not inside this runner's own", out)
+            self.assertNotIn("was emptied", out)
+            for x in (folder, os.path.join(work, ".."), work):
+                with self.subTest(outside=x):
+                    self.assertIn(f"minions: NOT emptied: this job's work folder, {x}: it is a link, or not inside",
+                                  done(GITHUB_WORKSPACE=x))
+            self.assertNotIn(names[ws], done(GITHUB_WORKSPACE=os.path.join(work, "not there")))
+            os.chmod(outside, 0o700)
+
+    @waits_for_windows("R284")
+    def test_G4_15_setup_again_puts_this_versions_hooks_in_place(self):
+        # R307: up to 0.1.5 a setup on a computer that is set up left the job hooks as the first setup wrote them.
+        host, sha = setup_host()
+        fresh_look(host)
+        self.assertEqual(run_setup(setup_gh(sha), host)[0], M.EXIT_OK)
+        done, start = f"{M.hook_dir(REPO)}/job-completed.sh", f"{M.hook_dir(REPO)}/job-started.sh"
+        now = {x: host.files[x] for x in (done, start)}
+
+        def again():
+            n, f = len(host.ran), len(host.fed)
+            code, lines = run_setup(setup_gh(sha), host)
+            return code, lines, [a for a in host.ran[n:] if any(x.startswith(M.hook_dir(REPO)) for x in a)], host.fed[f:]
+        code, lines, ran, _ = again()  # this version's already: nothing is written, nothing said of them
+        self.assertEqual((code, ran), (M.EXIT_OK, []))
+        self.assertNotIn("the job hooks are this version's now", "\n".join(lines))
+        # Each released version's two hooks, as a computer set up by it holds them: known by their shape, without a record.
+        # Their texts are the versions' own (tests/fixtures), and no version between had another: 0.1.0 and 0.1.1 wrote the
+        # first start hook, 0.1.2 to 0.1.5 the second; all of them one completed hook.
+        shapes, start_is = set(), M.hook_shape(now[start], FOLDER)
+        for first, last in (("0.1.1", "0.1.5"), ("0.1.5", "0.1.5")):
+            for path, name in ((start, f"job-started-{first}.sh"), (done, f"job-completed-{last}.sh")):
+                with open(os.path.join(FIX, name), encoding="utf-8") as f:
+                    host.files[path] = f.read().replace("/home/minions-runner/runners/example-org-example-repo", FOLDER)
+                shapes.add(M.hook_shape(host.files[path], FOLDER))
+            data = M.load_state(host)
+            data["runners"][REPO].pop("hook_sums", None)  # as those versions left the record
+            M.save_state(host, data)
+            with self.subTest(hooks_of=first):
+                # the start hook's words have not changed since 0.1.2
+                older = ["job-completed.sh"] if M.hook_shape(host.files[start], FOLDER) == start_is else \
+                    ["job-started.sh", "job-completed.sh"]
+                self.assertEqual(M.hooks_read(host, REPO, data["runners"][REPO]), ("older", " and ".join(older)))
+                code, lines, _, _ = again()
+                self.assertEqual(code, M.EXIT_OK, lines[-1])
+                self.assertEqual({x: host.files[x] for x in (done, start)}, now)
+                self.assertIn("ok the job hooks are this version's now (job-started.sh, job-completed.sh): the next job that "
+                              "starts or ends runs them", lines)
+        self.assertEqual(shapes, M.RELEASED_HOOKS)
+        with open(os.path.join(FIX, "job-completed-0.1.5.sh"), encoding="utf-8") as f:
+            old = f.read().replace("/home/minions-runner/runners/example-org-example-repo", FOLDER)
+        self.assertIn(M.hook_shape(old, FOLDER), M.RELEASED_HOOKS)
+        for was in (old, None):  # None: the file is gone
+            with self.subTest(was=was and was[:20]):
+                if was is None:
+                    del host.files[done]
+                else:
+                    host.files[done] = was
+                code, lines, ran, fed = again()
+                self.assertEqual(code, M.EXIT_OK, lines[-1])
+                self.assertEqual({x: host.files[x] for x in (done, start)}, now)
+                self.assertIn("ok the job hooks are this version's now (job-completed.sh): the next job that starts or ends runs them", lines)
+                # beside the old one, root's, then moved over it in one step: never written into the file a job may be running
+                self.assertEqual([a[-1] for a, _ in fed if a[-1].startswith(M.hook_dir(REPO))], [done + ".new"])
+                self.assertEqual([a[2] for a in ran], ["tee", "chown", "chmod", "mv"])
+        # A text this tool wrote and recorded is replaced; a person's own is not, and neither is one that cannot be read.
+        host.files[done] = old + "# mine\n"
+        code, lines, ran, _ = again()
+        self.assertEqual((code, ran), (M.EXIT_STOP, []))
+        self.assertIn(f"{done} is not as this tool wrote it, so it was left as it is", lines[-1])
+        self.assertIn(f"sudo mv -n -T -- {done} {done}.kept-", lines[-1])
+        data = M.load_state(host)
+        data["runners"][REPO]["hook_sums"]["job-completed.sh"] = M.hook_shape(old + "# mine\n", FOLDER)
+        M.save_state(host, data)
+        code, lines, _, _ = again()
+        self.assertEqual(code, M.EXIT_OK, lines[-1])
+        self.assertEqual(host.files[done], now[done])
+        host.unreadable = (done,)
+        code, lines, ran, _ = again()
+        self.assertEqual((code, ran), (M.EXIT_STOP, []))
+        self.assertIn(f"could not read {done} ", lines[-1])
 
     @waits_for_windows("R284")
     def test_G4_3_below_the_floor_the_watch_holds_and_lifts_by_itself(self):
@@ -6495,6 +6819,196 @@ class G6(unittest.TestCase):
         self.assertIn("so whether it holds a login for github.com as plain text is not known", said[0])
 
     @waits_for_windows("R284")
+    def test_G6_53_what_is_mounted_in_the_runners_home_stops_uninstall_before_it_deletes(self):
+        # R309, seen 2026-12-13 on a stock Ubuntu 24.04.5 (steered): find -xdev goes into a mounted folder of the same disk, so
+        # uninstall deleted what a job had made there; `userdel -r`, a line this tool printed, emptied either kind of mount;
+        # and a mount table that could not be read was taken for an empty one. Both halves: nothing changed at the stop,
+        # and the same command goes through once the mount is away.
+        home, root = "/home/minions-runner", "30 1 0:5 / / rw - ext4 /dev/vda1 rw\n"
+        work, odd = f"{FOLDER}/_work/r/r", " (its name holds a character that does not print)"
+
+        def table(*at):
+            return root + "".join(f"{90 + i} 30 0:5 /srv/x {x} rw - ext4 /dev/vda1 rw\n" for i, x in enumerate(at))
+
+        def deletes(host, world):
+            return [a for a in host.ran if {"-delete", "userdel", "rmdir", "rm"} & set(a)] + [x for x in world.order if "stop" in x]
+        cases = {  # name: (mount points as the kernel writes them, the steps as printed, the last made first)
+            "a disk or a folder": ([f"{work}/m"], [f"`sudo umount {work}/m`"]),
+            "the work folder itself": ([f"{FOLDER}/_work"], [f"`sudo umount {FOLDER}/_work`"]),
+            "elsewhere in the home": ([f"{home}/cache"], [f"`sudo umount {home}/cache`"]),
+            "two, one in the other": ([f"{work}/a", f"{work}/a/b"], [f"`sudo umount {work}/a/b`", f"`sudo umount {work}/a`"]),
+            "a blank and a backslash": ([f"{work}/my\\040disk\\134x"], [f"`sudo umount '{work}/my disk\\x'`"]),
+            "a tab": ([f"{work}/a\\011b"], ["take away the mount at " + M.plain(f"{work}/a\tb")[0] + odd]),
+            "a line feed": ([f"{work}/a\\012b"], ["take away the mount at " + M.plain(f"{work}/a\nb")[0] + odd])}
+        for everything in (True, False):
+            for name, (at, steps) in cases.items():
+                with self.subTest(name, everything=everything):
+                    gh, world, host = remove_setup(moved=False)
+                    paths, rows = set(world.paths), dict(M.load_state(host)["runners"])
+                    host.files[M.MOUNTS] = table(*at)
+                    code, lines = run_uninstall(gh, host, repo=None if everything else REPO, everything=everything)
+                    self.assertEqual(code, M.EXIT_STOP, lines)
+                    self.assertTrue(lines[-1].startswith("stop a disk or a folder is mounted in what this command empties: "), lines)
+                    self.assertIn("so it deletes nothing there. Your next step: take it away first, which deletes nothing in it: "
+                                  + "; then ".join(steps) + "; then run the same command again", lines[-1])
+                    self.assertEqual(deletes(host, world), [], "nothing is deleted and nothing is stopped")
+                    self.assertFalse([a for a in host.ran if a[:1] == ("sudo",)], "stopped before any admin step")
+                    self.assertEqual((set(world.paths), world.user, world.active[UNIT]), (paths, True, "active"))
+                    self.assertEqual(M.load_state(host)["runners"], rows)
+                    self.assertIsNotNone(gh.runner, "still registered on GitHub")
+                    host.files[M.MOUNTS] = root  # the step taken
+                    code, lines = run_uninstall(gh, host, repo=None if everything else REPO, everything=everything)
+                    self.assertEqual(code, M.EXIT_OK, lines)
+                    self.assertNotIn(FOLDER, world.paths)
+                    self.assertFalse(world.user)
+        with self.subTest("a mount somewhere else is no stop"):
+            gh, world, host = remove_setup(moved=False)
+            host.files[M.MOUNTS] = table("/mnt/big", "/home/minions-runner-2/x", "/home/you/minions")
+            self.assertEqual(run_uninstall(gh, host)[0], M.EXIT_OK)
+        for name, text in (("not readable", None), ("not there", ""), ("no list of mounts", "what is this\n")):
+            with self.subTest("the third answer", table=name):
+                gh, world, host = remove_setup(moved=False)
+                host.files[M.MOUNTS] = text or ""
+                if text is None:
+                    host.unreadable = {M.MOUNTS}
+                code, lines = run_uninstall(gh, host, repo=None, everything=True)
+                self.assertEqual(code, M.EXIT_STOP, lines)
+                self.assertTrue(lines[-1].startswith("stop could not read whether a disk or a folder is mounted in what this "
+                                                     "command empties ("), lines)
+                self.assertEqual(deletes(host, world), [])
+                self.assertTrue(world.user and gh.runner)
+
+    @waits_for_windows("R284")
+    def test_G6_53_the_mounts_are_read_again_right_before_each_delete(self):
+        # R309: uninstall can wait long for a job to end, so what it read at its start is not what it deletes by.
+        home = "/home/minions-runner"
+        for what, at, when in (("the runner's folder", f"{FOLDER}/_work/r/r/m", lambda o: f"stop {UNIT}" in o),
+                               ("the home", f"{home}/cache", lambda o: "find -delete in /tmp" in o)):
+            with self.subTest(what):
+                gh, world, host = remove_setup(moved=False)
+                real = host.read_checked
+
+                def read(path, real=real, world=world, at=at, when=when):
+                    text, why = real(path)
+                    return (text + f"99 30 0:5 /srv/x {at} rw - ext4 /dev/vda1 rw\n", why) if (
+                        path == M.MOUNTS and when(world.order)) else (text, why)
+                host.read_checked = read
+                code, lines = run_uninstall(gh, host)
+                self.assertEqual(code, M.EXIT_STOP, lines)
+                said = next(x for x in lines if x.startswith("stop"))
+                self.assertIn(f"({at}), so nothing in it was deleted; taking it away deletes nothing: `sudo umount {at}`", said)
+                inside = FOLDER if FOLDER in at else home
+                self.assertFalse([a for a in host.ran if "-delete" in a and inside in a], "its delete is not started")
+                self.assertTrue(world.user)
+                host.read_checked = real  # the step taken: it finishes from here
+                self.assertEqual(run_uninstall(gh, host)[0], M.EXIT_OK)
+                self.assertFalse(world.user)
+        # a place any user can write: a mount there stops it only where something of the runner user's is in it
+        for name, got, code_ in (("its file is there", (0, "/tmp/kept/out\0"), M.EXIT_STOP), ("none of its", (1, ""), M.EXIT_OK),
+                                 ("not read", (2, "find: bad\n"), M.EXIT_STOP)):
+            with self.subTest("in /tmp", what=name):
+                gh, world, host = remove_setup(moved=False)
+                host.files[M.MOUNTS] = "30 1 0:5 / / rw - ext4 /dev/vda1 rw\n99 30 0:5 /srv/x /tmp/kept rw - ext4 /dev/vda1 rw\n"
+                answer = host._answer
+                host._answer = lambda argv, input=None, answer=answer, got=got: got if "-quit" in argv else answer(argv, input)
+                code, lines = run_uninstall(gh, host)
+                self.assertEqual(code, code_, lines)
+                if code_ == M.EXIT_STOP:
+                    self.assertNotIn(f"stop {UNIT}", world.order, "before anything is stopped")
+                    self.assertTrue(world.user and gh.runner)
+                    self.assertIn("`sudo umount /tmp/kept`" if got[0] == 0 else "could not read whether", lines[-1])
+        # root's own folder for a download that a cut setup left: setup and uninstall both delete it, so both look first
+        for name, row, unread, want in (("mounted", f"99 30 0:5 /srv/x {DEPS}/m rw - ext4 /dev/vda1 rw\n", set(), f"`sudo umount {DEPS}/m`"),
+                                        ("not read", "", {M.MOUNTS}, "could not read whether a disk or a folder is mounted in")):
+            for who in ("setup", "uninstall"):
+                with self.subTest("the download's folder", who=who, what=name):
+                    if who == "setup":
+                        host, sha = setup_host()
+                        fresh_look(host)
+                        run = lambda host=host, sha=sha: run_setup(setup_gh(sha), host)  # noqa: E731
+                    else:
+                        gh, world, host = remove_setup(moved=False)
+                        run = lambda gh=gh, host=host: run_uninstall(gh, host)  # noqa: E731
+                    M.save_state(host, dict(M.load_state(host), begun={"download": DEPS}))
+                    host.files[M.MOUNTS] = "30 1 0:5 / / rw - ext4 /dev/vda1 rw\n" + row
+                    host.unreadable = set(unread)
+                    if who == "uninstall" and unread:  # its own first look stops it already
+                        want = "could not read whether a disk or a folder is mounted in what this command empties"
+                    elif who == "uninstall":  # the runner user cannot enter root's folder, so the look in /tmp finds nothing there
+                        answer = host._answer
+                        host._answer = lambda argv, input=None, answer=answer: (1, "") if "-quit" in argv else answer(argv, input)
+                    code, lines = run()
+                    self.assertEqual(code, M.EXIT_STOP, lines)
+                    self.assertTrue([x for x in lines if want in x], lines)
+                    self.assertFalse([a for a in host.ran if "rm" in a and DEPS in a], "nothing of it is deleted")
+                    self.assertEqual(M.load_state(host)["begun"]["download"], DEPS, "and it is not forgotten")
+                    if who == "uninstall":
+                        self.assertTrue(world.user and gh.runner)
+
+    @waits_for_windows("R284")
+    def test_G6_53_no_printed_line_deletes_what_is_mounted_without_saying_so(self):
+        # R309: no line of this tool prints `userdel -r`; the line for a kept home names what is mounted, and the third answer.
+        with open(M.__file__, encoding="utf-8") as f:
+            self.assertNotIn("userdel -r {", f.read())
+        home, root = "/home/minions-runner", "30 1 0:5 / / rw - ext4 /dev/vda1 rw\n"
+        rm = "`sudo rm -rf --one-file-system /home/minions-runner`"
+        host = linux_host()
+        self.assertEqual("".join(M.kept_home_step(host)).replace(M.C0, "`").replace(M.C1, "`"), rm)
+        host.files[M.MOUNTS] = root + f"99 30 0:5 /srv/x {home}/a rw - ext4 /dev/vda1 rw\n"
+        said = M.kept_home_step(host).replace(M.C0, "`").replace(M.C1, "`")
+        self.assertEqual(said, f"first take away what is mounted inside it ({home}/a), since deleting this home also deletes what is in a "
+                               f"mounted folder of the same disk, and stops at another disk: `sudo umount {home}/a`; then {rm}")
+        host.unreadable = {M.MOUNTS}
+        said = M.kept_home_step(host).replace(M.C0, "`").replace(M.C1, "`")
+        self.assertTrue(said.startswith("first see that no disk and no folder is mounted inside it"), said)
+        self.assertNotIn("command below", said)  # those words name a command line that follows, one each
+        self.assertTrue(said.endswith(f"then {rm}"), said)
+
+    @waits_for_windows("R284")
+    def test_G6_53_the_line_that_deletes_a_kept_home_says_what_goes_with_it(self):
+        # R309: uninstall left the person's own files in the runner's home and said so; the line setup then gave deleted
+        # them, and did not say so. Both forms of the step, with and without a list that an uninstall wrote.
+        home = f"/home/{M.RUNNER_USER}"
+        for made, listed in ((True, True), (True, False), (False, False)):
+            with self.subTest(made=made, listed=listed):
+                host = linux_host()
+                if listed:
+                    host.files[f"{host.record_dir()}/left-behind.txt"] = (
+                        f"# 2026-12-14T00:15:09Z uninstall: what stayed, not made by this tool or its runner user\n"
+                        f"{home}: photos (a folder of person)\n")
+                said = M.kept_home_next(host, "run the same command again", made=made).replace(M.C0, "`").replace(M.C1, "`")
+                first = f"read the list {host.record_dir()}/left-behind.txt first; " if listed else ""
+                self.assertIn(f"our next step: {first}move out of that folder whatever you want to keep; then delete it, with "
+                              f"everything still in it: `sudo rm -rf --one-file-system {home}`", said)
+
+    @waits_for_windows("R284")
+    def test_G6_54_a_typed_delete_never_calls_the_tools_own_list_not_its_own(self):
+        # R310: the list of what stayed is this tool's, and it stays in the record folder after the typed word.
+        for theirs in ([], ["note.txt"]):
+            with self.subTest(theirs=theirs):
+                host, o = linux_host(), Out()
+                host.tty, host.answer = True, "delete"
+                for n in ["README.txt", "journal.log", "left-behind.txt", *theirs]:
+                    host.files[f"{host.record_dir()}/{n}"] = "x\n"
+                rep = M.Report(o)
+                M.delete_record_if_typed(host, rep)
+                self.assertEqual(host.record_names(), sorted(["left-behind.txt", *theirs]))
+                line = o.getvalue().splitlines()[-1]
+                self.assertIn("your record's files are deleted, as you typed; left in", line)
+                self.assertIn("left-behind.txt, this tool's list of what stayed on this computer at an uninstall", line)
+                for x in [x for x in line.split("; ") if "not written by this tool" in x]:
+                    self.assertNotIn("left-behind.txt", x)
+                self.assertEqual("not written by this tool: note.txt" in line, bool(theirs), line)
+                self.assertEqual(rep.stayed.get("record"), theirs or None)
+        # The last line of that uninstall: never the command that does not delete this file.
+        gh, world, host = remove_setup()
+        host.files[f"{host.record_dir()}/left-behind.txt"] = "# 2026-12-13T00:00:00Z uninstall: what stayed, not made by this tool or its runner user\n"
+        host.tty, host.answer, o = True, "delete", Out()
+        M.uninstall(None, everything=True, host=host, gh=gh, out=o, interactive=True, delete_record=True)
+        last = [x for x in o.getvalue().splitlines() if x.startswith("ok census: your record")][-1]
+        self.assertEqual(last, f"ok census: your record folder: {host.record_dir()}, kept: it holds {M.LIST_IS}")
+
+    @waits_for_windows("R284")
     def test_G6_17_the_last_uninstall_leaves_nothing_of_the_runner_user_alive_or_scheduled(self):
         # R130 (rule 28, the one-after-another hole): when the last runner goes, its user goes in this order: the
         # service stopped; no process of that user, read back; its crontab and at jobs off; linger off; its files in
@@ -7354,7 +7868,7 @@ class G6(unittest.TestCase):
                     read = ("the user minions-runner is not on this computer, the folder is, and this tool deletes in "
                             "a runner's home only as that user; ")
                     self.assertIn(read + "this tool made that user and it is no longer here", x)
-                    self.assertIn("Your next step: delete that folder first: `sudo rm", x)
+                    self.assertIn("Your next step: " + M.KEEP_FIRST + "`sudo rm", x)
                     self.assertNotIn("If you know", x)
                     self.assertNotIn("outside this tool", x)
                 if everything:
@@ -7372,8 +7886,8 @@ class G6(unittest.TestCase):
         code, lines = run_uninstall(gh, host, repo=None, everything=True)
         self.assertEqual(code, M.EXIT_OK, lines)
         x = next(x for x in lines if f"{home} stayed" in x)
-        self.assertIn(f"a disk is mounted inside it ({home}/mnt)", x)
-        self.assertLess(x.index("unmount it first"), x.index("`sudo rm -rf"))
+        self.assertIn(f"first take away what is mounted inside it ({home}/mnt)", x)  # R309: its words were true of a disk alone
+        self.assertLess(x.index(f"`sudo umount {home}/mnt`"), x.index("`sudo rm -rf"))
 
     @waits_for_windows("R284")
     def test_G6_19_a_foreign_thing_in_a_public_place_does_not_stop_a_leave(self):
@@ -7945,7 +8459,7 @@ class G6(unittest.TestCase):
         R, home, J = "minions-runner", f"/home/{M.RUNNER_USER}", "/tmp/job-lf"
         removed = "this tool made that user and removed it"
         no_longer = "this tool made that user and it is no longer here"
-        step = ("Your next step: delete that folder first: `sudo rm -rf --one-file-system /home/minions-runner`; then "
+        step = ("Your next step: " + M.KEEP_FIRST + "`sudo rm -rf --one-file-system /home/minions-runner`; then "
                 "run the same command again")
         lb = lambda h: f"{h.record_dir()}/left-behind.txt"
         public = lambda lines: [x for x in lines if x.startswith("ok census: in /tmp") or J in x]
@@ -8145,7 +8659,7 @@ class G6(unittest.TestCase):
                       "runner's home only as that user; this tool's record does not say it made a user of that name", x)
         self.assertNotIn("outside this tool", x)
         self.assertNotIn("Your next step: delete", x)
-        self.assertIn("If you know it is left from this tool's runner, your next step: delete that folder first: "
+        self.assertIn("If you know it is left from this tool's runner, your next step: " + M.KEEP_FIRST +
                       "`sudo rm -rf --one-file-system /home/minions-runner`; then run the same command again", x)
         self.assertIn("If it is something else of yours, move it away first; then run the same command again", x)
         self.assertLess(x.index("If you know"), x.index("If it is something else"))
@@ -8166,8 +8680,8 @@ class G6(unittest.TestCase):
             self.assertEqual(admin_steps(host), [], "nothing is touched, before any admin step")
             self.assertEqual(host.validated, 0, "no password asked")
             self.assertIn(f"the folder {home} is here", lines[-1])
-            self.assertIn("first: `sudo rm -rf --one-file-system /home/minions-runner`; then run the same command "
-                          "again", lines[-1])
+            self.assertIn(M.KEEP_FIRST + "`sudo rm -rf --one-file-system /home/minions-runner`; then run the same "
+                          "command again", lines[-1])
         del host.dirs[home]  # the step taken as printed
         self.assertEqual(run_setup(setup_gh(sha), host)[0], M.EXIT_OK)
 
@@ -9298,7 +9812,7 @@ class G6(unittest.TestCase):
             with self.subTest("the step is through", how=label):
                 host, gh = planted("setup", **kw)
                 _, code, lines, asked, _ = run_once("setup", host_gh=(host, gh))
-                self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertEqual(code, M.EXIT_OK, lines[-1])
                 self.assertTrue(asked)
                 self.assertNotIn("begun", M.load_state(host))
 
@@ -9335,7 +9849,7 @@ class G6(unittest.TestCase):
             with self.subTest("a record with no process: the step is through or never began", how=label):
                 host, gh = named_by_none("setup", **files)
                 _, code, lines, asked, _ = run_once("setup", host_gh=(host, gh))
-                self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertEqual(code, M.EXIT_OK, lines[-1])
                 self.assertTrue(asked)
                 self.assertNotIn("begun", M.load_state(host))
         for name in ("setup", "status", "uninstall --all"):
@@ -10003,7 +10517,10 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
         written = [(a, i) for a, i in host.fed if i] + [(p, v) for p, v in host.files.items()
                                                         if isinstance(v, str) and p != M.TOOL_COPY]  # not its source
         self.assertTrue(written)
+        count = "$(LC_ALL=C; export LC_ALL; find "  # R306: in a subshell of the hook's own, which only counts names
+        self.assertEqual(sum(text.count(count) for text in {t for _, t in written}), 1)
         for what, text in written:
+            text = text.replace(count, "$(find ")
             self.assertNotIn("LC_ALL", text, what)
             self.assertNotIn("LANGUAGE", text, what)
             self.assertNotIn("de_DE", text, what)
@@ -12060,7 +12577,8 @@ class P1a(unittest.TestCase):
         self.assertEqual(unlisted, set(), "a program run by name must be listed in PROGRAMS (resolved at setup)")
         # The hooks: every command they run is in HOOK_PROGRAMS, and they run with exactly those folders.
         builtins = {"if", "then", "else", "elif", "fi", "for", "do", "done", "case", "esac", "echo", "exit",
-                    "printf", "return", "export", "seen_ok", "in", "break", "while", "true", "false", "local"}
+                    "printf", "return", "export", "seen_ok", "in", "break", "while", "true", "false", "local",
+                    "cd", "pwd", "continue", "real", "mounted", "gone", "empty"}  # the last four: the hook's own functions
         for script in (M.job_started_script(FOLDER, path="/usr/bin:/bin"), M.job_completed_script(FOLDER, path="/usr/bin:/bin")):
             self.assertIn("\nexport PATH='/usr/bin:/bin'\n", script)
             words = set()
@@ -14887,7 +15405,7 @@ class G6Record(unittest.TestCase):
                 self.assertFalse([x for x in out.printed() if "could not read" in x], out.printed())
                 self.assertTrue([x for x in out.printed() if x.startswith(f"ok {OURS} for {REPO}: ")], out.printed())
                 code, lines = run_uninstall(gh, host, repo=None, everything=True)
-                self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertEqual(code, M.EXIT_OK, lines[-1])
                 self.assertIsNone(gh.runner)  # 0 runners on GitHub
                 o = world.order
                 for step in (f"stop {UNIT}", "userdel"):
@@ -15009,14 +15527,14 @@ class G6Record(unittest.TestCase):
             finally:
                 os.remove, os.rmdir = real_remove, real_rmdir
             if code != "cut":
-                self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertEqual(code, M.EXIT_OK, lines[-1])
                 break
             removed.append(at)
             with self.subTest(cut_at=at):
                 self.assertFalse(os.path.lexists(M.copy_path(host)) and not os.path.lexists(M.state_path(host)),
                                  (at, os.listdir(sd)))
                 code, lines = run_uninstall(gh, host, repo=None, everything=True)
-                self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertEqual(code, M.EXIT_OK, lines[-1])
                 self.assertFalse([x for x in lines if "is not there, but its second copy" in x], lines)
                 self.assertFalse(os.path.lexists(sd), lines)
                 self.assertIsNone(gh.runner)
@@ -16681,7 +17199,7 @@ class G2Env(unittest.TestCase):
                 host.runs[ENV_KEY] = (0, "minions-env: readable\n")
                 host.runs[CAT_ENV] = (0, PERSONS_ENV)
                 code, lines = run_setup(setup_gh(sha), host)
-                self.assertEqual(code, M.EXIT_OK, lines)
+                self.assertEqual(code, M.EXIT_OK, lines[-1])
                 env = next(x for a, x in host.fed if a[-1] == f"{FOLDER}/.env")
                 self.assertTrue(env.startswith(PERSONS_ENV), env)
                 self.assertEqual(env[len(PERSONS_ENV):].count("ACTIONS_RUNNER_HOOK_JOB_"), 2, env)
@@ -16890,7 +17408,8 @@ class G6Lost(unittest.TestCase):
                                 or f"setup {REPO}" in out.getvalue().splitlines(), out.getvalue())  # its step: setup
                 fresh_look(host)
                 code, lines = run_setup(setup_gh(sha), host)
-                step = "(sudo userdel -r minions-runner; none of its processes runs now); then run the same command again"
+                step = ("(sudo userdel minions-runner; none of its processes runs now; its home stays, with anything in it or "
+                        "mounted in it, and this tool then says the step for it); then run the same command again")  # R309
                 if kind == "none runs":
                     self.assertIn(step, lines[-1])  # read first: printed only when none of its processes runs
                 else:
@@ -17130,6 +17649,7 @@ class G5Voice(unittest.TestCase):
         host.clock = Clock(host, self.NOW)
         data = {"runners": {REPO: {"name": OURS, "folder": FOLDER, "unit": UNIT, "labels": ["minions"], **runner}},
                 "watch": {"time": "2026-12-13T11:58:00Z", "every_s": 300}}
+        plant_hooks(host, REPO)
         M.save_state(host, data)
         host.ran.clear()
         return host, data
