@@ -12,16 +12,17 @@ and reads each step's own output before the next one. Nothing in this list runs 
 
    It refuses a release line's tree without `--catalog`, and hands CATALOG to every test file; `test_G9_24` reads
    there that the tool's version, the changelog's top heading, the manifest and the catalog's entry name one
-   version. It makes a fresh clone of this repository with none of its tags, makes the annotated tag vX.Y.Z on COMMIT in
+   version. It makes a fresh clone of this repository with none of its tags, makes the lightweight tag vX.Y.Z on COMMIT in
    that clone only, and checks the tag out. It then runs every test file to its end, each in its own process, and
    then the gate (`tests/test_strand.py`). Go on only when its last line starts with `ok: the whole suite passed`.
    A line `STOP:` names what failed and the clone it kept to read. Nothing was tagged or pushed.
-2. **The annotated tag, by hand, pushed alone:**
+2. **The tag, lightweight, by hand, pushed alone:**
 
-       git tag -a vX.Y.Z -m "vX.Y.Z" COMMIT
+       git tag vX.Y.Z COMMIT
        git push origin vX.Y.Z
 
-   Read it back: `git ls-remote origin refs/tags/vX.Y.Z`, and the tag peels to COMMIT.
+   Read it back: `git ls-remote origin refs/tags/vX.Y.Z` names COMMIT itself. A lightweight tag, because git 2.49 and
+   later print "warning: ... is not a commit!" on a clone of an annotated tag (row R317).
 3. **The Agent Skills check:** `gh skill publish --dry-run` is the gate. `gh skill publish --tag vX.Y.Z` is not
    used: with gh 2.105.0 it refused a tag that already stood and exited 1 (seen 2026-11-26).
 4. **The release page,** made against the standing tag. FILE is this version's section of `CHANGELOG.md`, cut

@@ -1365,7 +1365,9 @@ def load_tests(loader, tests, pattern):
     @waits_for_windows("R288")
     def test_G9_19_the_suite_runs_with_the_tag_at_its_head_before_the_push(self):
         # Row R219 (the family's rule of 2026-11-26). The script runs on a scratch repository with a local tag, as it
-        # is and with a failing test planted; the release steps name it before the tag is pushed.
+        # is and with a failing test planted; the release steps name it before the tag is pushed. Row R317: the tag is
+        # lightweight, since git 2.49 and later warn "is not a commit!" on a clone of an annotated tag (the stand-in
+        # gate reads the tag's kind in the clone, and the steps make no annotated tag).
         script = os.path.join(ROOT, "scripts", "tag_head_suite.py")
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in ("GIT_CONFIG_GLOBAL",
                                                                                          "GIT_CONFIG_NOSYSTEM")}
@@ -1377,9 +1379,11 @@ def load_tests(loader, tests, pattern):
             # a stand-in gate: its own last line, as the real one writes it, after its run
             "test_strand.py": "import subprocess, sys, unittest\nclass G(unittest.TestCase):\n"
                               "    def test_tag_at_head(self):\n"
-                              "        out = subprocess.run(['git', 'describe', '--exact-match', 'HEAD'],"
+                              "        out = subprocess.run(['git', 'describe', '--tags', '--exact-match', 'HEAD'],"
                               " capture_output=True, text=True).stdout.strip()\n"
-                              "        self.assertEqual(out, 'v9.9.9')\n"
+                              "        kind = subprocess.run(['git', 'cat-file', '-t', 'v9.9.9'],"
+                              " capture_output=True, text=True).stdout.strip()\n"
+                              "        self.assertEqual((out, kind), ('v9.9.9', 'commit'))\n"
                               "if __name__ == '__main__':\n    r = unittest.main(exit=False).result\n"
                               "    print('gate: ' + ('passed' if r.wasSuccessful() else 'FAILED') + ': 1 test(s)')\n"
                               "    sys.exit(0 if r.wasSuccessful() else 1)\n"}
@@ -1394,7 +1398,7 @@ def load_tests(loader, tests, pattern):
             good = run("git", "rev-parse", "HEAD").stdout.strip()
             r = run(sys.executable, script, "v9.9.9", "--source", d)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            self.assertIn("annotated tag v9.9.9 made there only", r.stdout)
+            self.assertIn("lightweight tag v9.9.9 made there only", r.stdout)
             self.assertIn("ok tests/test_a.py: Ran 1 test in 0.", r.stdout)
             self.assertIn("ok the gate: gate: passed: 1 test(s)", r.stdout)
             self.assertTrue(r.stdout.rstrip().splitlines()[-1].startswith("ok: the whole suite passed with v9.9.9"))
@@ -1423,6 +1427,8 @@ def load_tests(loader, tests, pattern):
         steps = fread(os.path.join(ROOT, "docs", "release-steps.md"))
         self.assertIn("python3 scripts/tag_head_suite.py vX.Y.Z", steps)
         self.assertLess(steps.index("scripts/tag_head_suite.py"), steps.index("git push origin vX.Y.Z"))
+        self.assertIn("\n       git tag vX.Y.Z COMMIT\n", steps)  # R317: lightweight
+        self.assertNotIn("git tag -a", steps)
 
     def test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home(self):
         # R263: Apple's python3 3.9.6 keeps byte-code under the person's home in every run without -E or -I (seen

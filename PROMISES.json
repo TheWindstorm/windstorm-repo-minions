@@ -4348,6 +4348,20 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R317",
+   "seen": "2026-12-15, as read in git's source: from git 2.49.0, clone --branch on a tag calls lookup_commit_or_die() (commit.c), which warns \"... is not a commit!\" when the name points at a tag object and not at the commit itself, that is, for every annotated tag; up to 2.48.0 it called lookup_commit_reference(), with no warning. Seen once, local repo, on git 2.56.1: a clone --branch of an annotated tag printed \"warning: refs/tags/... is not a commit!\" and then git's detached-HEAD advice; of a lightweight tag, the advice only. This repository's release steps make an annotated tag, so with git 2.49 or later the README's clone line prints a warning that reads as a failure, though the clone is right (not run by us against this repository's own tags). Its kind is FALSE (the maintainer's ruling, 2026-12-15).",
+   "promise": "From 0.1.6, a version's tag is lightweight, so a clone of it prints no \"is not a commit!\" warning. The release steps make a lightweight tag, the script that runs the suite with the tag at its head makes one and stops on any other kind, and a test reads both.",
+   "codon": "G9.19",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G9_19_the_suite_runs_with_the_tag_at_its_head_before_the_push",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
