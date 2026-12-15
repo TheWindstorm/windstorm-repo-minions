@@ -4306,6 +4306,20 @@
    "issue": 569,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R314",
+   "seen": "2026-12-14, on a Windows machine of the skill's owner, on 0.1.5's README, read from a test lane's report: the README and the skill give the clone as one line, 'cd ~ && git clone --branch v0.1.5 ...', and the README says to run it in PowerShell on Windows. Windows PowerShell 5.1, the one a stock Windows has, refuses '&&', so nothing of the line runs. Its kind is FALSE (the maintainer's ruling, 2026-12-14). Seen again 2026-12-14 on a Windows 11 Pro lab laptop in Windows PowerShell 5.1, at a network logon, each line typed on the shell's standard input: the released line was refused whole (\"The token '&&' is not a valid statement separator in this version.\") and nothing of it ran; the two lines, 'cd ~' and then the clone, ran, the clone ending 0 at 0.1.5's commit. 0.1.5's release page says so as a Known line.",
+   "promise": "The README and the skill give the clone as two lines, 'cd ~' and then the clone, which Windows PowerShell 5.1 runs as written. A test holds that no line of the pages joins commands with '&&' but one for Debian and Ubuntu alone.",
+   "codon": "G8.64",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.1.6",
+   "test": "test_G8_64_no_line_the_pages_give_joins_two_commands_with_and_and",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 572,
+   "moved_why": "Moved into 0.1.6 by the maintainer's word, 2026-12-14: the released words are false on Windows, so they are cured in the next version; the rest of Windows waits for 0.2.0.",
+   "moved_by_person": "the maintainer"
   }
  ],
  "declined": []
