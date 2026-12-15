@@ -4344,7 +4344,7 @@
    "ship_in": "0.1.6",
    "test": "test_G8_29_on_windows_no_command_starts_a_program",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-15, walked on a Windows 11 Pro lab laptop (build 26300; the registry's product name says Windows 10), an ordinary account at an ssh logon, with Python 3.10.11 and 3.14.11 (the Python Software Foundation's signed builds). Programs named cmd.exe, gh.exe, whoami.exe, ver.exe and py.exe, each of which only writes down that it ran, were planted in the folder every command was run from. Every command of this version, and its session hook, with ComSpec as Windows set it, not set, and set to the bare name cmd.exe: 66 of 66 runs started none of them, and each command stopped with its own words. The same commands of 0.1.5 with ComSpec set to cmd.exe: its own platform read ran the planted cmd.exe in every one, 20 of 20 on the two Pythons (0.1.5 has no session command, and said so); as set and not set, none of 44. Two controls saw the plant: Command Prompt's own bare gh from that folder ran the planted gh.exe, and with ComSpec set to cmd.exe Python's own read of the Windows version ran the planted cmd.exe, on 3.10 and on 3.14 alike.",
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
