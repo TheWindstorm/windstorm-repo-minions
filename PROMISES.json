@@ -4334,6 +4334,20 @@
    "issue": 572,
    "moved_why": "Moved into 0.1.6 by the maintainer's word, 2026-12-14: the released words are false on Windows, so they are cured in the next version; the rest of Windows waits for 0.2.0.",
    "moved_by_person": "the maintainer"
+  },
+  {
+   "id": "R312",
+   "seen": "2026-12-15, walked on Windows 11 at an ssh logon on Python 3.10.11 and 3.14.11, and read in Python's own source (3.9 to 3.14): Python's own platform module is a road to a program. Its reads of the system (platform.system(), uname(), machine() and the rest) on Windows ask cmd.exe for the version (\"ver\"), on 3.13 and older each time, on 3.14 where its WMI read gives no answer, and Python's subprocess takes ComSpec only when it holds a whole path: set to a bare name, Windows looks for cmd.exe in the folder the command was typed in first, and that folder may be a repository somebody else wrote. 0.1.5 read platform.system() before its Windows stop, in every command and in the session hook, and a cmd.exe planted there ran, on both Pythons. Nothing else of 0.1.5 starts or looks for a program before the stop, and no standard module the tool imports reads platform as it loads (read on 3.10 and 3.14).",
+   "promise": "On Windows the tool reads that it is on Windows from sys.platform, which starts nothing, and never asks Python's platform module before it stops, every command and the session hook alike, so no program in the folder a command is typed in runs, whatever ComSpec holds. A test runs each command with its system read as Windows, every way Python has to start or look for a program refused, and platform's reads standing in as Windows's own (\"ver\" through the shell), once as Windows sets ComSpec and once set to a bare name beside a cmd.exe, and reads that none was used; a copy with 0.1.5's checks put back is seen to start one. A walk on Windows, on the oldest and the newest Python a person may have there, with ComSpec as Windows sets it, not set, and set to a bare name, and with cmd.exe, gh.exe, whoami.exe, ver.exe and py.exe planted in that folder, reads that none of them ran, and that with 0.1.5's code and ComSpec bare the planted cmd.exe did.",
+   "codon": "G8.29",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G8_29_on_windows_no_command_starts_a_program",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

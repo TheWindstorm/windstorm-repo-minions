@@ -61,6 +61,15 @@ def _read(*args, **kw):
         return f.read()
 
 
+def as_windows() -> str:
+    """R312: the lines that make a child Python read its system as Windows the way the tool reads it: sys.platform. The
+    modules the tool imports at its top are imported first, as they are on Linux (subprocess, for one, reads
+    sys.platform as it is imported); then sys.platform says win32. Python's own platform module is never asked."""
+    tree = ast.parse(_read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8"))
+    names = sorted({a.name for n in tree.body if isinstance(n, ast.Import) for a in n.names})
+    return "import " + ", ".join(names) + "\nsys.platform = 'win32'\n"
+
+
 def close_pipes(p):
     """R177: a child's pipes, closed once it has ended (Popen leaves them to the collector: a ResourceWarning)."""
     for f in (p.stdin, p.stdout, p.stderr):
@@ -11682,8 +11691,7 @@ class G8(unittest.TestCase):
             "        return None\n"
             "for m in ('fcntl', 'grp', 'pwd'):\n"
             "    sys.modules.pop(m, None)\n"
-            "sys.meta_path.insert(0, Hide())\n"
-            "platform.system = lambda: 'Windows'\n")
+            "sys.meta_path.insert(0, Hide())\n") + as_windows()
         code = hide + ("sys.path.insert(0, sys.argv[1])\n"
                        "import minions as M\n"
                        "print('main returned', M.main(sys.argv[2:]))\n")
@@ -11732,10 +11740,10 @@ class G8(unittest.TestCase):
         # The words come from one place, right after the umask (R134 keeps umask_floor() main()'s first call).
         src = _read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")
         body = src[src.index("\ndef main("):]
-        self.assertLess(body.index("umask_floor()"), body.index('platform.system() == "Windows"'))
+        self.assertLess(body.index("umask_floor()"), body.index('sys.platform == "win32"'))
         # R239's order (owner 2026-12-09): the Windows stop before the Python version check, so on Windows a Python
         # below the floor still says what is not there yet on Windows.
-        self.assertLess(body.index('platform.system() == "Windows"'), body.index("sys.version_info < PYTHON_FLOOR"))
+        self.assertLess(body.index('sys.platform == "win32"'), body.index("sys.version_info < PYTHON_FLOOR"))
         # CI holds this test, R258's (G7_23) and the version line (-h) on a stock Windows, each by its name, with the oldest Python a
         # person may still have there and the newest, on a leg that must pass (owner 2026-12-09); the whole suite runs
         # there too, as an inventory that never makes the run red, named for what it is.
@@ -11816,6 +11824,127 @@ class G8(unittest.TestCase):
                 self.assertEqual(real.count(old), 1, name)  # each plant changes one place, the one named
                 got = faults(real.replace(old, new))
                 self.assertTrue(any(want in g for g in got), (name, got))
+
+    def test_G8_29_on_windows_no_command_starts_a_program(self):
+        # R312: Windows would look for a program typed by its bare name in the folder the command was typed in before its
+        # own folders, and that folder may be a repository somebody else wrote. This version starts no program there at
+        # all: every command stops at the Windows stop (R239), and the session hook says nothing, before a program is
+        # started or looked for. A real child, its system read as Windows and fcntl, grp and pwd hidden as G8.29 does,
+        # runs each command; every way Python has to start a program, or look for one, is replaced by one that writes
+        # its name down and refuses. The names written down are read at the child's end. Python's own platform module
+        # is a road too: on Windows it reads the version by starting cmd.exe ("ver"), found by ComSpec, so a ComSpec the
+        # person set to a bare name runs a cmd.exe in that folder (seen 2026-12-15 on Windows 11, Python 3.10 each time,
+        # 3.14 when its WMI read gave no answer, at an ssh logon). Here each of its reads is stood in for by one that
+        # starts "ver" through the shell as Python on Windows does; the real one is walked on a Windows computer. The
+        # tool asks it nothing before its stop (it reads sys.platform), and a copy with 0.1.5's checks put back is seen.
+        import argparse
+        hide = (
+            "import importlib.abc, platform, sys\n"
+            "class Hide(importlib.abc.MetaPathFinder):\n"
+            "    def find_spec(self, name, path=None, target=None):\n"
+            "        if name in ('fcntl', 'grp', 'pwd'):\n"
+            "            raise ModuleNotFoundError(f\"No module named '{name}'\", name=name)\n"
+            "        return None\n"
+            "for m in ('fcntl', 'grp', 'pwd'):\n"
+            "    sys.modules.pop(m, None)\n"
+            "sys.meta_path.insert(0, Hide())\n") + as_windows()
+        trap = (
+            "import atexit, json, os, shutil, subprocess\n"
+            "STARTED, WHERE = [], os.environ['R312_STARTED']\n"
+            "def _no(what):\n"
+            "    def no(*a, **k):\n"
+            "        STARTED.append(what)\n"
+            "        raise OSError(1, 'no program may start here: ' + what)\n"
+            "    return no\n"
+            "class _Popen:\n"
+            "    def __init__(self, *a, **k):\n"
+            "        _no('subprocess.Popen')()\n"
+            "subprocess.Popen = _Popen\n"
+            "shutil.which = _no('shutil.which')\n"
+            "for n in ('system', 'popen', 'posix_spawn', 'posix_spawnp', 'startfile', 'fork', 'forkpty', 'execv', 'execve',\n"
+            "          'execvp', 'execvpe', 'execl', 'execle', 'execlp', 'execlpe', 'spawnv', 'spawnve', 'spawnvp', 'spawnvpe',\n"
+            "          'spawnl', 'spawnle', 'spawnlp', 'spawnlpe'):\n"
+            "    if hasattr(os, n):\n"
+            "        setattr(os, n, _no('os.' + n))\n"
+            "for mod, n in (('_posixsubprocess', 'fork_exec'), ('_winapi', 'CreateProcess')):\n"
+            "    try:\n"
+            "        setattr(__import__(mod), n, _no(mod + '.' + n))\n"
+            "    except ImportError:\n"
+            "        pass\n"
+            "def _said():\n"
+            "    with open(WHERE, 'w', encoding='utf-8') as f:\n"
+            "        json.dump(STARTED, f)\n"
+            "atexit.register(_said)\n"
+            "import platform\n"
+            "def _windows_read(*a, **k):\n"  # as Python on Windows reads its version: "ver", through the shell
+            "    try:\n"
+            "        subprocess.check_output('ver', shell=True, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+            "    except OSError:\n"
+            "        pass\n"
+            "    return 'Windows'\n"
+            "for n in ('system', 'uname', 'machine', 'release', 'version', 'platform', 'node', 'processor', 'architecture',\n"
+            "          'win32_ver', 'win32_edition', 'win32_is_iot'):\n"
+            "    setattr(platform, n, _windows_read)\n")
+        commands = [["look", REPO], ["setup", REPO], ["move", REPO], ["status"], ["watch"], ["resume", REPO],
+                    ["drain", "--restart"], ["doctor"], ["restore"], ["uninstall", "--all"], ["session"]]
+        subs = next(a for a in M.parser()._actions if isinstance(a, argparse._SubParsersAction))
+        self.assertEqual(sorted(c[0] for c in commands), sorted(subs.choices), "every command is tried")
+
+        def run(code, scripts, argv, bare=False):
+            home = tempfile.mkdtemp(dir=TMP)
+            where = os.path.join(tempfile.mkdtemp(dir=TMP), "started.json")
+            env = dict(os.environ, HOME=home, USERPROFILE=home, TEMP=home, TMP=home, TMPDIR=home, APPDATA=home,
+                       LOCALAPPDATA=home, CLAUDE_PLUGIN_DATA=os.path.join(home, "d"), R312_STARTED=where)
+            here = None
+            if bare:  # ComSpec set to a bare name, and a cmd.exe in the folder the command is typed in (its name only,
+                here = tempfile.mkdtemp(dir=TMP)  # here; the walk on a Windows computer plants one that runs)
+                open(os.path.join(here, "cmd.exe"), "wb").close()
+                env["ComSpec"] = "cmd.exe"
+            p = subprocess.run([sys.executable, "-I", "-c", code, scripts, *argv], capture_output=True, timeout=60,
+                               stdin=subprocess.DEVNULL, env=env, cwd=here)
+            with open(where, encoding="utf-8") as f:
+                return p, json.load(f), os.listdir(home)
+        main_road = hide + trap + "sys.path.insert(0, sys.argv[1])\nimport minions as M\nprint('main returned', M.main(sys.argv[2:]))\n"
+        for argv, bare in itertools.product(commands, (False, True)):
+            with self.subTest(argv=argv, comspec_bare=bare):
+                p, started, made = run(main_road, os.path.join(ROOT, "scripts"), argv, bare)
+                want = M.EXIT_OK if argv == ["session"] else M.EXIT_STOP
+                self.assertEqual(started, [], "a program was started or looked for")
+                self.assertEqual((p.returncode, p.stderr, (p.stdout.decode().splitlines() or [""])[-1]),
+                                 (0, b"", f"main returned {want}"))
+                self.assertEqual(made, [], "nothing made")
+        # The trap sees a start: each road by which a program starts, and one start planted in a copy of the tool
+        # right before the Windows stop.
+        for what, line in (("subprocess.Popen", "subprocess.run(['gh', '--version'])"),
+                           ("shutil.which", "shutil.which('gh')"), ("os.system", "os.system('gh --version')")):
+            with self.subTest(trap=what):
+                p, started, _ = run(trap + "try:\n    " + line + "\nexcept OSError:\n    pass\n", ROOT, [])
+                self.assertEqual((p.returncode, started), (0, [what]), p.stderr)
+        src = _read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")
+        stop = '    if sys.platform == "win32":  # R239'
+        self.assertEqual(src.count(stop), 1)
+        planted = tempfile.mkdtemp(dir=TMP)
+        with open(os.path.join(planted, "minions.py"), "w", encoding="utf-8") as f:
+            f.write(src.replace(stop, "    host.run(['gh', '--version'])\n" + stop))
+        p, started, _ = run(main_road, planted, ["status"])
+        self.assertEqual(started[:1], ["subprocess.Popen"], p.stdout)  # then not_started() looks it up: also seen
+        # 0.1.5's own checks put back (platform.system(), before the stop and in the session hook): with ComSpec bare,
+        # every command starts "ver" through the shell, which on Windows runs the cmd.exe in that folder.
+        old = src
+        for cure, was in (('    if sys.platform != "win32":  # R312', '    if platform.system() != "Windows":  # R312'),
+                          ('    if sys.platform == "win32" or no_person(', '    if platform.system() == "Windows" or no_person('),
+                          (stop, '    if platform.system() == "Windows":  # R239')):
+            self.assertEqual(old.count(cure), 1, cure)
+            old = old.replace(cure, was)
+        self.assertNotIn('sys.platform ==', old)
+        self.assertNotIn('sys.platform !=', old)
+        before = tempfile.mkdtemp(dir=TMP)
+        with open(os.path.join(before, "minions.py"), "w", encoding="utf-8") as f:
+            f.write(old)
+        for argv in commands:
+            with self.subTest(argv=argv, code="0.1.5's checks"):
+                p, started, _ = run(main_road, before, argv, bare=True)
+                self.assertIn("subprocess.Popen", started, p.stdout)
 
     @waits_for_windows("R284")
     def test_G8_5_no_system_call_waits_on_a_pager(self):
@@ -12031,7 +12160,7 @@ class P1a(unittest.TestCase):
             def reconfigure(self, **kw):
                 raise TypeError("this stream keeps its own encoding")
 
-        windows = mock.patch.object(M.platform, "system", return_value="Windows")
+        windows = mock.patch.object(M.sys, "platform", "win32")
         # On Windows both streams are changed, and the name comes through as UTF-8; what cannot be written (a lone
         # surrogate) is replaced, never raised.
         (out_raw, out), (err_raw, err) = stream(), stream()
@@ -12056,7 +12185,7 @@ class P1a(unittest.TestCase):
                 self.assertEqual(b.parts, [])
         # Elsewhere nothing is changed.
         (_, out), (_, err) = stream(), stream()
-        with mock.patch.object(M.platform, "system", return_value="Linux"), \
+        with mock.patch.object(M.sys, "platform", "linux"), \
                 mock.patch.object(M.sys, "stdout", out), mock.patch.object(M.sys, "stderr", err):
             M.streams_utf8()
         self.assertEqual((out.encoding, err.encoding), ("cp1252", "cp1252"))
@@ -12075,7 +12204,7 @@ class P1a(unittest.TestCase):
         # Its place: right after standard input is set, before the Windows stop and the version check.
         src = _read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")
         body = src[src.index("\ndef main("):]
-        marks = ("umask_floor()", "stdin_forgiving()", "streams_utf8()", 'platform.system() == "Windows"',
+        marks = ("umask_floor()", "stdin_forgiving()", "streams_utf8()", 'sys.platform == "win32"',
                  "sys.version_info < PYTHON_FLOOR")
         # A red names its own reason: a missing call is said as missing, never as Python's "substring not found".
         self.assertIn("streams_utf8()", body, "streams_utf8() is not called in main() before the Windows stop")
@@ -12090,7 +12219,7 @@ class P1a(unittest.TestCase):
         # so only the Windows job's PASSED line counts for Windows.
         code = ("import io, platform, sys\n"
                 + ("" if os.name == "nt" else
-                   "platform.system = lambda: 'Windows'\n"
+                   as_windows() +
                    "sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='cp1252', errors='strict', "
                    "line_buffering=True)\n"
                    "sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='cp1252', errors='strict', "
@@ -18032,7 +18161,7 @@ class G5Voice(unittest.TestCase):
                 self.assertEqual(json.loads(r.stdout or "null"), said if speaks else None)
 
     def test_G5_31_on_windows_the_hook_says_nothing_and_does_not_fail(self):
-        with mock.patch.object(M.platform, "system", return_value="Windows"):
+        with mock.patch.object(M.sys, "platform", "win32"):
             self.assertEqual(M.main(["session"], host=linux_host(), out=(out := Out())), M.EXIT_OK)
         self.assertEqual(out.getvalue(), "")
 

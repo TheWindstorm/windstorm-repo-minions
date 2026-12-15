@@ -11847,7 +11847,7 @@ def streams_utf8() -> None:
     Python version check (R95), so the floor's own words pass through it: getattr and a try, the grammar of the
     oldest Python the floor check reads. A stream with no way to be changed so (one a caller replaced) is left as it
     is, and nothing raises. Elsewhere nothing is changed."""
-    if platform.system() != "Windows":
+    if sys.platform != "win32":  # R312: never platform.system() before the Windows stop (see main())
         return
     for stream in (sys.stdout, sys.stderr):
         change = getattr(stream, "reconfigure", None)
@@ -12081,7 +12081,7 @@ def no_person(env) -> bool:
 def session_start(host: Host, out, given=None) -> int:
     """G5.31: run by the plugin's hook. Always ends 0 and prints one JSON object or nothing: an error of this
     command is said as "could not read", never as a failed hook and never as silence."""
-    if platform.system() == "Windows" or no_person(host.environ()):  # R239: this version sets nothing up on Windows
+    if sys.platform == "win32" or no_person(host.environ()):  # R239: this version sets nothing up on Windows; R312
         return EXIT_OK
     lock, done = threading.Lock(), []
 
@@ -12137,7 +12137,11 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
     streams_utf8()  # R258: next, before any line, so the lines below come through whole on Windows too
     if a.cmd == "session":  # R291: the plugin's hook; it says nothing where this version sets nothing up
         return session_start(host, out)
-    if platform.system() == "Windows":  # R239: before anything of this computer is read or made
+    # R312: on Windows, platform.system() itself may start a program: Python reads the Windows version by running cmd.exe
+    # ("ver"), found by ComSpec, and a ComSpec set to a bare name is looked for in the folder the command was typed in
+    # first (seen 2026-12-15 on Windows 11, Python 3.10 and 3.14). So every check on a road that runs on Windows reads
+    # sys.platform, which starts nothing; platform.system() stays only on the Linux and Mac roads after this stop.
+    if sys.platform == "win32":  # R239: before anything of this computer is read or made
         say_lines(WINDOWS_NOT_YET, out)
         return EXIT_STOP
     host.own_step = ""  # R233: no step of this command yet
