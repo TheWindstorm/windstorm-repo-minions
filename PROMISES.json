@@ -4362,6 +4362,20 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R315",
+   "seen": "2026-12-14, read in the README of the Windows build: the lines given for Windows start Python by the bare name py, and a Command Prompt form was given beside them. In PowerShell a bare name is not looked for in the current folder (Microsoft's documentation of command precedence: \"PowerShell doesn't run executable commands, including PowerShell scripts and native commands, unless the command is located in a path listed in the `$Env:PATH` environment variable.\"); in the Command Prompt it is, first (Microsoft's documentation of the path command: \"The current directory is always searched before the directories specified in the command path.\"), so a py.exe in a folder somebody else wrote runs in place of Python. Not tried by us. Its kind is RUNS (the maintainer's ruling, 2026-12-15).",
+   "promise": "On Windows every line the README and the skill give that starts py comes after `cd ~` in the same step, and the README says to type them in PowerShell, in the home folder, and why. No Command Prompt form is given; a person in the Command Prompt is told to open PowerShell. A test holds that no such line stands without it.",
+   "codon": "G8.65",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.1.6",
+   "test": "test_G8_65_on_windows_every_py_line_the_pages_give_follows_cd_home",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": null,
+   "moved_why": "Moved into 0.1.6 by the maintainer's word, 2026-12-15: the released README and skill give these lines a Command Prompt form, so they are cured in the next version; the rest of Windows waits for 0.2.0.",
+   "moved_by_person": "the maintainer"
   }
  ],
  "declined": []
