@@ -22,8 +22,9 @@ place of Python. These lines are for PowerShell. In
 Command Prompt, open PowerShell before typing them (type powershell and press Enter). A `python3` line typed on Windows,
 with its file missing or with no file at all, can make Python's install manager
 install a Python by itself (seen on Windows 11). `py` leads because python.org's installer, with its defaults, puts
-`py` on the path and leaves `python` off it, and there `python` and `python3` reach the Microsoft Store's stand-in,
-which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop);
+`py` on the path and leaves `python` off it; there `python` and `python3` either reach the Microsoft Store's stand-in,
+which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop), or are not recognized at all
+(seen at another Windows 11 desktop), and either way the next step is the same, the `py -3 -I` line;
 `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path. Where Python is not installed,
 the line never reaches the tool: with the Python install manager (python.org's download for Windows today) and no
 Python installed through it, it stops with "No runtimes are installed" (seen on Windows 11 over ssh), and where there

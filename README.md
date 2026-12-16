@@ -110,8 +110,9 @@ Python just to run the line. Type these lines in PowerShell, as given: each star
 place of Python. These lines are for PowerShell. In Command Prompt, open PowerShell first (type
 powershell and press Enter). A `python3` line typed on Windows, with its file missing or with no file at all, can make Python's
 install manager install a Python by itself (seen on Windows 11). `py` comes first because python.org's installer, with
-its defaults ("Install Now"), puts `py` on the path and leaves `python` off it, and there `python` and `python3` reach
-the Microsoft Store's stand-in, which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop).
+its defaults ("Install Now"), puts `py` on the path and leaves `python` off it. There `python` and `python3` either reach
+the Microsoft Store's stand-in, which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop), or
+are not recognized at all (seen at another Windows 11 desktop); either way the next step is the same: the `py -3 -I` line.
 Only for a Python that is on the path, use `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` instead. Where Python
 is not installed, the line never reaches the tool. With the Python install manager, python.org's download for Windows
 today, and no Python installed through it, it stops with "No runtimes are installed. Try running "py install default"

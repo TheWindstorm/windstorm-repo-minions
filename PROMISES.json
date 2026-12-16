@@ -4376,6 +4376,18 @@
    "issue": null,
    "moved_why": "Moved into 0.1.6 by the maintainer's word, 2026-12-15: the released README and skill give these lines a Command Prompt form, so they are cured in the next version; the rest of Windows waits for 0.2.0.",
    "moved_by_person": "the maintainer"
+  },
+  {
+   "id": "R330",
+   "seen": "2026-12-16, at a Windows 11 Pro desktop logon, after python.org's 3.14.11 installer with Install Now: python and python3 were not recognized, in PowerShell and in the Command Prompt, at the desktop and over ssh, with no Microsoft Store stand-in there. The README and the skill of 0.1.5 say that there python and python3 reach the Microsoft Store's stand-in, which was seen at another Windows 11 desktop: true where it was seen, and read as what always happens. Its kind is FALSE (the maintainer's ruling, 2026-12-16).",
+   "promise": "Where the README and the skill say why py leads on Windows, they say that python and python3 either reach the Microsoft Store's stand-in, which prints \"Python was not found\", or are not recognized at all, each as seen and where, and that the next step is the same either way: the py -3 -I line. A test holds both pages to it.",
+   "codon": "G8.75",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G8_75_python_off_the_path_is_said_as_both_ways_it_was_seen",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": null
   }
  ],
  "declined": []

@@ -561,8 +561,10 @@ class Skill(unittest.TestCase):
                      "in place of `-h`. The `$env:` part keeps Python's install manager from installing a Python just to "
                      "run the line.",
                      "`py` comes first because python.org's installer, with its defaults (\"Install Now\"), puts `py` on "
-                     "the path and leaves `python` off it, and there `python` and `python3` reach the Microsoft Store's "
-                     "stand-in, which prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop). Only "
+                     "the path and leaves `python` off it. There `python` and `python3` either reach the Microsoft Store's "
+                     "stand-in, which prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop), or "
+                     "are not recognized at all (seen at another Windows 11 desktop); either way the next step is the same: "
+                     "the `py -3 -I` line. Only "
                      "for a Python that is on the path, use `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` "
                      "instead.",
                      "Where Python is not installed, the line never reaches the tool. With the Python install manager, "
@@ -592,8 +594,10 @@ class Skill(unittest.TestCase):
                      "PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I`), so that Python's install manager installs no "
                      "Python just to run it.",
                      "`py` leads because python.org's installer, with its defaults, puts `py` on the path and leaves "
-                     "`python` off it, and there `python` and `python3` reach the Microsoft Store's stand-in, which "
-                     "prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop); "
+                     "`python` off it; there `python` and `python3` either reach the Microsoft Store's stand-in, which "
+                     "prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop), or are not "
+                     "recognized at all (seen at another Windows 11 desktop), and either way the next step is the same, "
+                     "the `py -3 -I` line; "
                      "`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path.",
                      "Where Python is not installed, the line never reaches the tool: with the Python install manager "
                      "(python.org's download for Windows today) and no Python installed through it, it stops with \"No "
@@ -684,6 +688,25 @@ class Skill(unittest.TestCase):
         self.assertEqual(["py -3 -I a.py", "py install default",
                           "$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I b.py", "py -3 -I c.py; cd ~",
                           "cd C:\\x; py -3 -I d.py", "pyw g.pyw"], py_lines_away_from_home(planted))
+
+    def test_G8_75_python_off_the_path_is_said_as_both_ways_it_was_seen(self):
+        # Row R330: after python.org's installer with its defaults, python and python3 reached the Microsoft Store's
+        # stand-in at one Windows 11 desktop and were not recognized at another (2026-12-16). Both pages say each, as
+        # seen and where, and that the next step is the same; neither says one of them as what always happens.
+        either = ("`python` and `python3` either reach the Microsoft Store's stand-in, which prints \"Python was not "
+                  "found\" and runs nothing (seen at a Windows 11 desktop), or are not recognized at all (seen at another "
+                  "Windows 11 desktop)")
+        same = {"README.md": "; either way the next step is the same: the `py -3 -I` line.",
+                "SKILL.md": ", and either way the next step is the same, the `py -3 -I` line;"}
+        always = "and there `python` and `python3` reach the Microsoft Store's stand-in"
+        for name, text in (("README.md", flat(fread(os.path.join(ROOT, "README.md")))), ("SKILL.md", flat(fread(SKILL)))):
+            self.assertIn(either + same[name], text, name)
+            self.assertNotIn(always, text, name)
+        # its control: the sentence as 0.1.5 gave it says one way only, and is found by the same reads
+        old = ("puts `py` on the path and leaves `python` off it, " + always + ", which prints \"Python was not found\" "
+               "and runs nothing (seen at a Windows 11 desktop).")
+        self.assertIn(always, old)
+        self.assertNotIn(either, old)
 
     def test_G8_42_the_readme_says_what_to_do_where_claude_is_not_found_on_windows(self):
         # Row R290: on Windows 11 Claude Code's native installer (2.1.346, seen three times by others of this family)
