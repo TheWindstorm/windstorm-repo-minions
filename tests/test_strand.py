@@ -1512,6 +1512,66 @@ def load_tests(loader, tests, pattern):
                     self.assertEqual(f.read(), b"planted, not byte-code")
                 self.assertEqual(os.stat(planted).st_mtime_ns, stamp)
 
+    def test_G9_35_the_tests_start_gits_own_bash_found_from_git_never_by_a_search(self):
+        # R288: on Windows a bare "bash" is found in Windows' own folders before the PATH, and where WSL is there its
+        # bash.exe in System32 starts Linux. The tests take the bash of the git they use, from that git's folder; MinGit
+        # has none, and then there is none, whatever a search would find. Made folders stand in for each Git.
+        def made(root, *files):
+            for f in files:
+                os.makedirs(os.path.join(root, os.path.dirname(f)), exist_ok=True)
+                open(os.path.join(root, f), "w", encoding="utf-8").close()
+            return root
+        with tempfile.TemporaryDirectory() as d:
+            win = made(os.path.join(d, "Windows"), "System32/bash.exe", "System32/git.exe")  # WSL's launcher, found first
+            full = made(os.path.join(d, "Git"), "cmd/git.exe", "bin/bash.exe", "usr/bin/bash.exe", "mingw64/bin/git.exe")
+            usr = made(os.path.join(d, "GitUsr"), "mingw64/bin/git.exe", "usr/bin/bash.exe")
+            mingit = made(os.path.join(d, "MinGit"), "cmd/git.exe", "mingw64/bin/git.exe", "usr/bin/sh.exe")
+            under = made(os.path.join(win, "Git"), "cmd/git.exe", "bin/bash.exe")
+            real = os.path.realpath
+            path = os.pathsep.join([os.path.join(win, "System32"), os.path.join(mingit, "cmd")])
+            cases = (("Git for Windows, its cmd folder", os.path.join(full, "cmd", "git.exe"), real(os.path.join(full, "bin", "bash.exe"))),
+                     ("Git for Windows, its mingw64 folder", os.path.join(full, "mingw64", "bin", "git.exe"), real(os.path.join(full, "bin", "bash.exe"))),
+                     ("a Git with usr\\bin\\bash only", os.path.join(usr, "mingw64", "bin", "git.exe"), real(os.path.join(usr, "usr", "bin", "bash.exe"))),
+                     ("MinGit, WSL's bash first on the PATH", os.path.join(mingit, "cmd", "git.exe"), None),
+                     ("a git in Windows' own folder", os.path.join(win, "System32", "git.exe"), None),
+                     ("a Git under Windows' own folder", os.path.join(under, "cmd", "git.exe"), None))
+            for what, git, want in cases:
+                with self.subTest(what), mock.patch.dict(os.environ, {"PATH": path}):
+                    self.assertEqual(windows_waits.git_bash(git, "nt", win), want)
+            with mock.patch.object(windows_waits.shutil, "which", lambda name: None):
+                self.assertIsNone(windows_waits.git_bash(None, "nt", win), "no git: no bash")
+            with mock.patch.object(windows_waits.shutil, "which", lambda name: {"git": os.path.join(mingit, "cmd", "git.exe"),
+                                                                                "bash": os.path.join(win, "System32", "bash.exe")}[name]):
+                self.assertIsNone(windows_waits.git_bash(None, "nt", win), "a search's bash is never the answer")
+                with mock.patch.object(windows_waits.os, "name", "nt"), mock.patch.dict(os.environ, {"SystemRoot": win}):
+                    with self.assertRaises(AssertionError) as e:
+                        windows_waits.bash_here()
+                    self.assertIn("no bash of Git's own here", str(e.exception))
+        self.assertEqual(windows_waits.git_bash(system="posix"), shutil.which("bash"))
+        # and no test file starts a bare "bash": read in every .py file of the tests folder, a call to a starter
+        # (run, Popen, call, check_call, check_output, started) whose program is the word "bash", given alone
+        # (run("bash", ...)) or as the first item of a list or tuple (run(["bash", ...]), started(self, ["bash", ...])).
+        starters = {"run", "Popen", "call", "check_call", "check_output", "started"}
+
+        def bare(node):
+            if isinstance(node, ast.Constant):
+                return node.value == "bash"
+            return isinstance(node, (ast.List, ast.Tuple)) and bool(node.elts) and bare(node.elts[0])
+        read, found = [], []
+        for name in sorted(os.listdir(TESTS)):
+            if not name.endswith(".py"):
+                continue
+            read.append(name)
+            for call in ast.walk(ast.parse(fread(os.path.join(TESTS, name)), name)):
+                if not isinstance(call, ast.Call):
+                    continue
+                callee = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
+                if callee in starters and any(bare(a) if isinstance(a, (ast.List, ast.Tuple)) else i == 0 and bare(a)
+                                              for i, a in enumerate(call.args)):
+                    found.append(f"{name} line {call.lineno}: {callee}")
+        self.assertIn("test_minions.py", read, "the read reaches every test file")
+        self.assertEqual(found, [], "a bare bash start; take it from windows_waits.bash_here()")
+
     def test_G9_36_a_test_skipped_on_windows_names_the_open_row_it_waits_for(self):
         # Row R289: 272 of 369 tests failed on GitHub's Windows image and no row held one. Each now carries the mark
         # waits_for_windows(row). Here every mark of every test file is read against PROMISES.json and against the
@@ -2146,7 +2206,7 @@ def release_place(readme, tags):
         for tag in tags or []:
             run("git", "push", "-q", origin, f"refs/tags/{tag}")
         run("git", "remote", "add", "origin", origin if tags is not None else os.path.join(d, "gone.git"))
-        return run("bash", "-c", script)
+        return run(windows_waits.bash_here(), "-c", script)
 
 
 RELEASE_MAIN = {  # main's files in the made repository of test_G9_21 (row R223)
@@ -2213,7 +2273,7 @@ def release_line(changes, branch="release-0.1.1", base="", origin=True, chmod=No
         if rename:
             run("git", "mv", *rename)
         run("git", "add", "-A"); run("git", "commit", "-qm", "labels")
-        return run("bash", "-c", script)
+        return run(windows_waits.bash_here(), "-c", script)
 
 
 @atexit.register

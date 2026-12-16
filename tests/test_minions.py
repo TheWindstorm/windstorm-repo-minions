@@ -38,7 +38,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
-from windows_waits import ONLY, only_on_windows, waits_for_windows  # noqa: E402  R289: the one mark of a test that waits for Windows support
+from windows_waits import ONLY, bash_here, only_on_windows, waits_for_windows  # noqa: E402  R289: the one mark of a test that waits for Windows support
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -83,7 +83,7 @@ ASIDE = re.compile(r"never deleted: `((?:mv -n -T --|ren|Rename-Item) [^`]+)`") 
 def typed(step, shell=SHELLS[0]):
     """One printed command, run as a person's shell runs the line they paste; its exit code."""
     if shell == "bash":
-        return subprocess.run(["bash", "-c", step]).returncode
+        return subprocess.run([bash_here(), "-c", step]).returncode
     system = os.path.join(os.environ["SystemRoot"], "System32")
     with tempfile.TemporaryDirectory(dir=TMP) as d:
         if shell == "cmd":
@@ -4578,7 +4578,7 @@ class G4(unittest.TestCase):
                 os.makedirs(os.path.join(acts, "someone", "an-action", "v1"), exist_ok=True)
                 open(os.path.join(acts, "someone", "an-action", "v1.completed"), "w", encoding="utf-8").close()
                 env = dict(os.environ, GITHUB_WORKSPACE=ws)
-                r = subprocess.run(["bash", script], env=env, capture_output=True, text=True, timeout=30, encoding="utf-8")
+                r = subprocess.run([bash_here(), script], env=env, capture_output=True, text=True, timeout=30, encoding="utf-8")
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(os.listdir(ws), [])
                 self.assertTrue(os.path.exists(outside))
@@ -4587,7 +4587,7 @@ class G4(unittest.TestCase):
                 self.assertIn("minions: the actions this job fetched were deleted", r.stdout)
             # A workspace outside the runner's work folder, or one that climbs out of it, is never touched.
             for bad in (folder, os.path.join(folder, "_work", "..")):
-                r = subprocess.run(["bash", script], env=dict(os.environ, GITHUB_WORKSPACE=bad), capture_output=True,
+                r = subprocess.run([bash_here(), script], env=dict(os.environ, GITHUB_WORKSPACE=bad), capture_output=True,
                                    text=True, timeout=30, encoding="utf-8")
                 self.assertTrue(os.path.exists(outside))
         # Under the floor: setup sets nothing up, and resume does not release a held runner.
@@ -4626,7 +4626,7 @@ class G4(unittest.TestCase):
             env = self._hooks_for_real(folder, log)
             pid = None
             try:
-                r = subprocess.run(["bash", os.path.join(folder, "start.sh")], env=env, capture_output=True,
+                r = subprocess.run([bash_here(), os.path.join(folder, "start.sh")], env=env, capture_output=True,
                                    text=True, timeout=30, encoding="utf-8")
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertIn("will not fall asleep by itself", r.stdout)
@@ -4642,7 +4642,7 @@ class G4(unittest.TestCase):
                 with open(f"/proc/{pid}/environ", "rb") as f:
                     self.assertNotIn(b"RUNNER_TRACKING_ID=", f.read())  # its own, ended by our hook
                 self.assertEqual(os.getpgid(pid), pid)  # its own process group, so the hook ends all of it
-                r = subprocess.run(["bash", os.path.join(folder, "done.sh")], env=env, capture_output=True,
+                r = subprocess.run([bash_here(), os.path.join(folder, "done.sh")], env=env, capture_output=True,
                                    text=True, timeout=30, encoding="utf-8")
                 self.assertEqual(r.returncode, 0, r.stderr)
                 for _ in range(50):
@@ -4680,7 +4680,7 @@ class G4(unittest.TestCase):
             pids = []
             try:
                 for _ in range(2):
-                    r = subprocess.run(["bash", os.path.join(folder, "start.sh")], env=env, capture_output=True,
+                    r = subprocess.run([bash_here(), os.path.join(folder, "start.sh")], env=env, capture_output=True,
                                        text=True, timeout=30, encoding="utf-8")
                     self.assertEqual(r.returncode, 0, r.stderr)
                     with open(pidfile, encoding="utf-8") as f:
@@ -6002,7 +6002,7 @@ class G5(unittest.TestCase):
                 with self.subTest(began=a, ended=b):
                     put("started", begin[a])
                     put("completed", end["old"])
-                    r = subprocess.run(["bash", hooks["started"]], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
+                    r = subprocess.run([bash_here(), hooks["started"]], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
                     self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                     with open(os.path.join(folder, "_minions", "inhibit.pid"), encoding="utf-8") as f:
                         held = int(f.read())
@@ -6010,7 +6010,7 @@ class G5(unittest.TestCase):
                     os.kill(held, 0)  # the sleep lock's program runs
                     os.makedirs(os.path.join(ws, "left"))
                     put("completed", end[b])
-                    r = subprocess.run(["bash", hooks["completed"]], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
+                    r = subprocess.run([bash_here(), hooks["completed"]], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
                     self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout)
                     self.assertIn("minions: this job's work folder was emptied", r.stdout)
                     self.assertEqual(os.listdir(ws), [])
@@ -6019,7 +6019,7 @@ class G5(unittest.TestCase):
             # An old hook at work, waiting for the watch, while both are replaced: it goes on as it was, and lets the job run.
             fresh_seen(folder, str(int(time.time()) - 3600))
             put("started", begin["old"])
-            p = started(self, ["bash", hooks["started"]], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            p = started(self, [bash_here(), hooks["started"]], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             time.sleep(2)
             put("started", "exit 9\n")
             fresh_seen(folder)
@@ -6066,7 +6066,7 @@ class G5(unittest.TestCase):
                         os.chmod(os.path.join(top, x), mode)
 
             def done(script=text, **env):
-                r = subprocess.run(["bash", "-c", script], env=dict(os.environ, **{"GITHUB_WORKSPACE": ws, **env}),
+                r = subprocess.run([bash_here(), "-c", script], env=dict(os.environ, **{"GITHUB_WORKSPACE": ws, **env}),
                                    capture_output=True, text=True, encoding="utf-8", timeout=60)
                 self.assertEqual(r.returncode, 0, r.stderr)  # whatever stays, a green job stays green
                 self.assertEqual(r.stderr, "")
@@ -6105,7 +6105,7 @@ class G5(unittest.TestCase):
             # A program of the job that is still running and writes there after the delete.
             with self.subTest("still writing"):
                 os.makedirs(ws, exist_ok=True)
-                with subprocess.Popen(["bash", "-c", 'while :; do : > "$1/late"; sleep 0.1; done', "late", ws]) as busy:
+                with subprocess.Popen([bash_here(), "-c", 'while :; do : > "$1/late"; sleep 0.1; done', "late", ws]) as busy:
                     try:
                         out = done()
                     finally:
@@ -6668,7 +6668,7 @@ class G5(unittest.TestCase):
                                  ("e.sh", M.job_completed_script)):
                     with open(os.path.join(d, name), "w", encoding="utf-8") as f:
                         f.write(fn(os.path.join(d, "runner"), recs).replace("command -v systemd-inhibit", "false"))
-                    r = subprocess.run(["bash", os.path.join(d, name)], env=env, capture_output=True, text=True, timeout=30,
+                    r = subprocess.run([bash_here(), os.path.join(d, name)], env=env, capture_output=True, text=True, timeout=30,
                                        encoding="utf-8")
                     self.assertEqual(r.returncode, 0, r.stderr)
             with open(os.path.join(recs, "jobs.log"), encoding="utf-8") as f:
@@ -12227,7 +12227,7 @@ def hook_run(folder, seen_value, wait_s=0, event=None):
         env["GITHUB_EVENT_PATH"] = os.path.join(folder, "event.json")
         with open(env["GITHUB_EVENT_PATH"], "w", encoding="utf-8") as f:
             json.dump(event, f)
-    r = subprocess.run(["bash", path], env=env, capture_output=True, text=True, timeout=60, encoding="utf-8")
+    r = subprocess.run([bash_here(), path], env=env, capture_output=True, text=True, timeout=60, encoding="utf-8")
     HOOKS.append((test_of_stack(), (r.stdout + r.stderr).split("\n")))  # rule 31 (v): read by ZRule31
     return r.returncode, r.stdout + r.stderr
 
@@ -14824,7 +14824,7 @@ class P1a(unittest.TestCase):
             text = M.job_started_script(folder, seen=seen, hold_wait_s=20).replace("command -v systemd-inhibit", "false")
             with open(os.path.join(folder, "s.sh"), "w", encoding="utf-8") as f:
                 f.write(text)
-            p = started(self, ["bash", os.path.join(folder, "s.sh")], env=dict(no_event(), PATH=machine_guard.path("/usr/bin:/bin")),
+            p = started(self, [bash_here(), os.path.join(folder, "s.sh")], env=dict(no_event(), PATH=machine_guard.path("/usr/bin:/bin")),
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
             time.sleep(2)
             fresh_seen(folder)
