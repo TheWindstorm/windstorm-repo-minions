@@ -7733,6 +7733,12 @@ def held_lines_on_windows(host: Host, data: dict) -> list[tuple[str, str]]:
     return out + runner_folder_lines(host, data)
 
 
+def version_lacks(words: str) -> tuple[str, str]:
+    """G8.76 (row R331): what this version does not do is said in one form, warn, never "ok": "ok" marks only what was read and
+    found right (the maintainer's ruling, 2026-12-16)."""
+    return "warn", f"this version does not {words}"
+
+
 def runner_folder_lines(host: Host, data: dict) -> list[tuple[str, str]]:
     """G8.76 (row R331): status reads who may open the runner's folder and the login file in it where this terminal has the
     rights; where it has not, or that could not be read, the line says it did not read them and why, and is never "ok"."""
@@ -9674,7 +9680,7 @@ def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn
         if not windows:
             rest.extend(name_cut_jobs(gh, host, rp, mine, data, rerun))
         else:
-            rest.append(("ok", "this version does not read on Windows whether a restart or a sleep cut a job: GitHub shows such a job as failed"))
+            rest.append(version_lacks("read on Windows whether a restart or a sleep cut a job: GitHub shows such a job as failed"))
             if rerun is not None:
                 first.append(("stop", f"on Windows this version runs no job again: job {rerun} was not run again. On the run's page on GitHub, "
                                       "Re-run jobs does it"))

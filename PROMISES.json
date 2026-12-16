@@ -4604,7 +4604,7 @@
   {
    "id": "R331",
    "seen": "2026-12-16, on a Windows 11 lab laptop, in this skill's own walk, in a terminal with administrator rights: status said \"ok not read here, as it needs administrator rights: the runner's folder and the login file in it\". In that terminal the reason was false, and \"ok\" sat on a thing that was not read. It was one set line: status on Windows never read them, whatever the terminal's rights. No released version carries it (v0.1.5 has no such line). Its kind is FALSE (the maintainer's ruling, 2026-12-16).",
-   "promise": "On Windows, status reads who may open the runner's folder and the login file in it where its terminal has administrator rights, and says what it read. Where the terminal has no administrator rights, or that, or the account's own number, could not be read, the line says that it did not read them and why, and that status in a terminal with administrator rights reads them. It never gives a reason that is not the one, and it is never marked \"ok\".",
+   "promise": "On Windows, status reads who may open the runner's folder and the login file in it where its terminal has administrator rights, and says what it read. Where the terminal has no administrator rights, or that, or the account's own number, could not be read, the line says that it did not read them and why, and that status in a terminal with administrator rights reads them. It never gives a reason that is not the one, and it is never marked \"ok\". Each line of what this version does not do, such as that it does not read on Windows whether a restart or a sleep cut a job, is said in one form, warn, never \"ok\": \"ok\" marks only what was read and found right.",
    "codon": "G8.76",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",

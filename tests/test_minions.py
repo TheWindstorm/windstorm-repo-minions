@@ -13333,7 +13333,7 @@ class P1a(unittest.TestCase):
         w, gh = ready()
         code, said = status(w, gh)
         self.assertEqual(code, M.EXIT_OK, said)
-        self.assertFalse([x for x in said.splitlines() if not x.startswith("ok ")], said)
+        self.assertFalse([x for x in said.splitlines() if not x.startswith(("ok ", "warn this version does not "))], said)  # G8.76
         for words in ("minions-box-1 for " + REPO + ": idle", "service active, no job process", "the last job GitHub handed this runner started",
                       "('build' of " + REPO + ")", "Windows reads its task switched on", "the watch runs this version of the tool",
                       "are as setup made them", "does not read on Windows whether a restart or a sleep cut a job"):
@@ -13423,7 +13423,7 @@ class P1a(unittest.TestCase):
                 times = {"waits": (afresh, 3), "left_by_uninstall": ("goes on where it stopped", 2), "on_battery": ("lifts the hold by itself", 2)}
                 x, n = times.get(getattr(change, "__name__", ""), ("", 0))  # the queue's line and the job's own each name the step
                 self.assertTrue(not x or said.count(x) == n, said)
-                self.assertTrue([x for x in said.splitlines() if x.startswith(("warn ", "stop "))], said)
+                self.assertTrue([x for x in said.splitlines() if x.startswith(("warn ", "stop ")) and not x.startswith("warn this version does not ")], said)
                 self.assertIsNone(no_such.search(said), said)
         with self.subTest("a job run again"):
             w, gh = ready()
@@ -14784,6 +14784,18 @@ class P1a(unittest.TestCase):
             self.assertIn("warn not read: the runner's folder and the login file in it, as the number of your account could not be read "
                           "(whoami answered code 1). Status in a terminal with administrator rights reads them", said)
             self.assertEqual(read_folder(w, folder), [], said)
+        with self.subTest("every line of what this version does not do: one form, never ok"):
+            lacks = ["this version does not read on Windows whether a restart or a sleep cut a job: GitHub shows such a job as failed"]
+            w, gh, folder = ready()
+            code, said = status(w, gh)
+            for x in lacks:
+                self.assertIn("warn " + x, said.splitlines())
+            self.assertEqual([x for x in said.splitlines() if "this version does not" in x and not x.startswith("warn ")], [], said)
+            with open(M.__file__, encoding="utf-8") as f:
+                src = f.read()
+            self.assertEqual(re.findall(r'(?:\("ok",\s*|rep\.ok\()f?"this version does not', src), [], "no ok mark on it in the tool")
+            self.assertEqual(sorted("this version does not " + x for x in re.findall(r'version_lacks\(f?"([^"]*)"', src)), sorted(lacks),
+                             "the list above is every such line")
         with self.subTest("read, and not as setup made it"):
             w, gh, folder = ready(list=os.path.basename(M.windows_places(WinComputer(), REPO)["runner"]))
             code, said = status(w, gh)
