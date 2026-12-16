@@ -2082,9 +2082,26 @@ class WinComputer(FakeHost):
             return 0, "".join(f"{k}={self.odd.get(k, 'Undefined')}\r\n" for k in M.PS_SCOPES)
         if argv[0] == "icacls.exe":
             if "/grant:r" in argv:
+                # R327: as Windows 11 answered (seen 2026-12-16): icacls looks each number up before it grants, and the account of
+                # a service has its name only once that service is there
+                there = M.service_sid(self.svc["StartName"].split("\\", 1)[1]) if self.svc else None
+                for x in argv[4:]:
+                    m = re.fullmatch(r"\*(S-1-5-80-[0-9-]+):.*", x)
+                    if m and m[1] != there:
+                        self.steps.append("unmapped " + os.path.basename(argv[1]))
+                        return 1332, f"Successfully processed 0 files; Failed processing 1 files\r\n*{m[1]}: No mapping between account names and security IDs was done.\r\n"
                 if self.gone_wrong("list of " + os.path.basename(argv[1])):
                     return 5, ""
                 self.lists[argv[1]] = {m[1]: m[2] for m in (re.fullmatch(r"\*(S-[0-9-]+):\(OI\)\(CI\)(\w+)", x) for x in argv[4:])}
+            return 0, ""
+        if "SetSecurityDescriptorSddlForm" in text:  # R327: a folder's list set whole by its SDDL, with no name looked up
+            quoted = [x.replace("''", "'") for x in re.findall(r"'((?:[^']|'')*)'", text)]
+            sddl = next(x for x in quoted if x.startswith("O:"))
+            folder = re.search(r"Set-Acl -LiteralPath '((?:[^']|'')*)'", text)[1].replace("''", "'")
+            if self.gone_wrong("list of " + os.path.basename(folder)):
+                return 1, "Set-Acl : Attempted to perform an unauthorized operation.\r\n"
+            how = {M.RIGHTS_ALL: "F", M.RIGHTS_CHANGE: "M", M.RIGHTS_READ: "RX"}
+            self.lists[folder] = {sid: how[r] for r, sid in re.findall(r"\(A;OICI;(\w+);;;(S-[0-9-]+)\)", sddl)}
             return 0, ""
         if "Get-Acl" in text:
             paths = [x.replace("''", "'") for x in re.findall(r"'((?:[^']|'')*)'", text.split("foreach", 1)[-1])]
@@ -14376,6 +14393,33 @@ class P1a(unittest.TestCase):
             with self.subTest(readme=words):
                 self.assertIn(words, limits)
 
+    def test_G8_73_a_folder_list_names_the_service_before_the_service_is_there(self):
+        # R327: the lists of records, seen and the runner's own folder name the service's own account, and setup makes them
+        # before the service. Windows looks a number up only where it is told the account by icacls; the stand-in answers so.
+        w = WinComputer()
+        root = os.path.join(w.drive, "windstorm-repo-minions")
+        service = M.service_name(REPO, "minions-box-1")
+        code, said = win_setup(w)
+        self.assertEqual(code, M.EXIT_OK, said)
+        self.assertNotIn("No mapping", said)
+        self.assertEqual([s for s in w.steps if s.startswith("unmapped ")], [])
+        made = w.steps.index("service create")
+        self.assertTrue(all(w.steps.index("list of " + x) < made for x in ("records", "seen", REPO.replace("/", "-"))), w.steps)
+        sid = M.service_sid(service)
+        self.assertEqual({k: v.get(sid) for k, v in w.lists.items() if sid in v},
+                         {os.path.join(root, "records"): "M", os.path.join(root, "seen"): "RX", os.path.join(root, REPO.replace("/", "-")): "M"})
+        # A setup cut between the lists and the service: uninstall takes away lists that name a service never made
+        w = WinComputer(**{"service create": "refused"})
+        root = os.path.join(w.drive, "windstorm-repo-minions")  # this computer's own
+        code, said = win_setup(w)
+        self.assertEqual(code, M.EXIT_STOP, said)
+        self.assertNotIn("No mapping", said)
+        self.assertIsNone(w.svc)
+        self.assertTrue(all(sid in w.lists[os.path.join(root, x)] for x in ("records", "seen")), w.lists)  # named, never made
+        code, said = win_uninstall(w, win_github(w))
+        self.assertEqual(code, M.EXIT_OK, said)
+        self.assertFalse(os.path.lexists(root), said)
+
     def test_G8_52_setup_on_windows_makes_everything_in_order_and_notes_each_thing_before_it_is_there(self):
         # Joined from its parts. Every folder has its list before anything is in it, the hooks stand before the runner is
         # registered, the service starts after that, and a cut at any step leaves nothing that the record does not name.
@@ -14621,15 +14665,15 @@ class P1a(unittest.TestCase):
                 ("the runner may give rights away", good.replace("0x1301bf", "FA"), "not ours alone"),
                 ("not into folders below", good.replace(f"A;OICI;0x1301bf;;;{me}", f"A;;0x1301bf;;;{me}"), "not ours alone"),
                 ("no list at all", "O:BAG:BAD:NO_ACCESS_CONTROL", "unread"), ("nothing said", "", "unread"), ("cut short", good[:-4], "unread"),
-                ("something came in", good, "not ours alone"), ("made a link", good, "not ours alone"), ("icacls refused", good, "unread"), ("the read failed", good, "unread")):
+                ("something came in", good, "not ours alone"), ("made a link", good, "not ours alone"), ("the list refused", good, "unread"), ("the read failed", good, "unread")):
             with self.subTest(label):
                 folder, ran = os.path.join(tempfile.mkdtemp(dir=TMP), "it's ours"), []
 
                 def run(argv, **k):
                     ran.append(argv)
-                    if argv[0] == "icacls.exe":
+                    if "SetSecurityDescriptorSddlForm" in argv[-1]:  # R327: set whole, by number, nothing looked up by name
                         self.assertEqual(os.listdir(folder), [])
-                        return (5, "") if label == "icacls refused" else (0, "")
+                        return (1, "Set-Acl : Attempted to perform an unauthorized operation.\r\n") if label == "the list refused" else (0, "")
                     if label == "something came in":
                         os.mkdir(os.path.join(folder, "x"))
                     if label == "made a link":
@@ -14639,7 +14683,9 @@ class P1a(unittest.TestCase):
                 got = M.own_folder(host, folder, {me: M.CHANGE})
                 self.assertEqual(got[0], want, got)
                 self.assertEqual(got[1] == "", want == "made")
-                self.assertIn("it''s ours'", ran[-1][-1]) if label != "icacls refused" else None
+                self.assertIn("it''s ours'", ran[-1][-1])
+                self.assertIn(f"'O:BAD:PAI(A;OICI;FA;;;{M.SID_SYSTEM})(A;OICI;FA;;;{M.SID_ADMINS})(A;OICI;0x1301bf;;;{me})', 'Owner, Access'", ran[0][-1])
+                self.assertFalse([a for a in ran if a[0] == "icacls.exe"])
                 again = len(ran)
                 self.assertEqual(M.own_folder(host, folder, {me: M.CHANGE})[0], "there")  # never taken over, whatever it is
                 self.assertEqual(len(ran), again)

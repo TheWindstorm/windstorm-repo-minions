@@ -6470,7 +6470,7 @@ PROGRAMS = {
 DARWIN_ONLY = {"launchctl", "pmset", "diskutil", "sw_vers", "sysctl", "netstat"}  # macOS; resolved there, later
 # The programs the two job hooks run (as the runner user, which cannot enter your home folder).
 WINDOWS_PROGRAMS = {  # each started by its whole path from Windows' own folders (G8.51)
-    "powershell.exe": "every read of Windows, and the watch's task", "sc.exe": "the runner's service", "icacls.exe": "a folder's access list",
+    "powershell.exe": "every read of Windows, each folder's access list, and the watch's task", "sc.exe": "the runner's service",
     "powercfg.exe": "when this computer goes to sleep by itself",
     "whoami.exe": "your account's number and whether this terminal has administrator rights"}
 HOOK_PROGRAMS = ("awk", "date", "cat", "dirname", "mkdir", "chmod", "env", "setsid", "systemd-inhibit", "sleep",
@@ -7070,11 +7070,16 @@ def own_folder(host: Host, folder: str, may: dict, shell: str = "powershell.exe"
         return "there", f"{folder} is there already, and this tool's record does not name it, so it was not touched"
     except OSError as e:
         return "unread", f"{folder} could not be made ({e.strerror or e})"
-    grants = [f"*{sid}:(OI)(CI){how}" for sid, how in ((SID_SYSTEM, "F"), (SID_ADMINS, "F"), *((x, y[0]) for x, y in may.items()))]
-    for words in (["/inheritance:r", "/grant:r", *grants], ["/setowner", f"*{SID_ADMINS}"]):
-        rc, out = host.run(["icacls.exe", folder, *words])
-        if rc != 0:
-            return "unread", f"the access list of {folder} could not be set ({code_words('icacls', rc, out, last_line(out)[:160])})"
+    # R327: written whole by account number, as Windows keeps it (SDDL): owner, cut off from the folders above, each entry; no
+    # number is looked up by name, so the runner service's own account, there only once its service is made, is named before.
+    # Its group is left as Windows gave it (seen 2026-12-16: the same as icacls left it).
+    sddl = "O:BAD:PAI" + "".join(f"(A;OICI;{how};;;{sid})" for sid, how in ((SID_SYSTEM, RIGHTS_ALL), (SID_ADMINS, RIGHTS_ALL),
+                                                                          *((x, y[1]) for x, y in may.items())))
+    rc, out = host.run([shell, "-NoProfile", "-NonInteractive", "-Command",
+                        f"$ErrorActionPreference = 'Stop'; $a = Get-Acl -LiteralPath {ps_quote(folder)}; "
+                        f"$a.SetSecurityDescriptorSddlForm({ps_quote(sddl)}, 'Owner, Access'); Set-Acl -LiteralPath {ps_quote(folder)} -AclObject $a"])
+    if rc != 0:
+        return "unread", f"the access list of {folder} could not be set ({powershell_why(rc, out)})"
     kind, why = access_now(host, folder, may, shell)
     if kind != "as set":
         return kind, why
