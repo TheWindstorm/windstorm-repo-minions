@@ -2730,8 +2730,12 @@ def windows_survey(host: Host, rep: Report, repo: str | None = None) -> dict:
     got, why = host.windows_now()
     s["os"] = got.get("system") or "Windows"
     s["mem"], s["mem_avail"] = got.get("memory") or (None, None)
-    rep.ok(f"{s['os']}, {s['machine']}, {plural(s['cores'], 'core') if s['cores'] else 'cores not read'}, "
-           f"{gb(s['mem']) if s['mem'] else 'memory not read'}" + (f", {gb(s['mem_avail'])} available" if s["mem_avail"] else ""))
+    # G8.76 (row R331): "ok" for what was read, and what was not on a warn line of its own
+    rep.ok(", ".join([s["os"], s["machine"]] + ([plural(s["cores"], "core")] if s["cores"] else [])
+                     + ([gb(s["mem"]) + (f", {gb(s['mem_avail'])} available" if s["mem_avail"] else "")] if s["mem"] else [])))
+    unread = [x for x, got in (("cores", s["cores"]), ("memory", s["mem"])) if not got]
+    if unread:
+        rep.warn(f"not read: {', '.join(unread)}")
     if not_walked_here(s["os"]):
         rep.warn(not_walked_here(s["os"]))
     drive = os.path.dirname(windows_places(host, "")["root"])
@@ -7908,8 +7912,9 @@ def doctor_on_windows(repo: str | None, host: Host, gh: GitHub, rep: Report) -> 
         rep.warn(f"the tool's own folder was not read: {words}. Nothing was changed. Your next step: {step}, then run "
                  "doctor again" + (f". Not read: {', '.join(others)}" if others else ""))
     else:
-        rep.ok("everything that was read is as setup made it" + (f". Not read: {', '.join(parts)}" if parts else "")
-               + f". Nothing was changed. {C0}status{C1} says when the watch last read GitHub")
+        rep.ok(f"everything that was read is as setup made it. Nothing was changed. {C0}status{C1} says when the watch last read GitHub")
+        if parts:  # G8.76 (row R331): what was not read is never on the "ok" line
+            rep.warn(f"not read: {', '.join(parts)}")
     return rep.code()
 
 

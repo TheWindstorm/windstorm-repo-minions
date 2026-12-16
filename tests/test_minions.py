@@ -13528,7 +13528,7 @@ class P1a(unittest.TestCase):
         _, lines, w = look_at(now={}, powercfg=(1, ""), power=(255, 255), MachinePolicy="?", **{
             "now unread": {k: "OSError: no answer" for k in WIN_NOW}})
         said = "\n".join(lines)
-        for line in ("ok Windows, AMD64, 8 cores, memory not read",
+        for line in ("ok Windows, AMD64, 8 cores", "warn not read: memory",  # G8.76
                      "warn setup was tried on Windows 11 alone, and which Windows this is was not read", "warn whether this computer is a laptop: not read",
                      "warn network: not read (OSError: no answer)", "warn sleep on mains power: not read",
                      "warn which ports are open to the network could not be read (OSError: no answer)",
@@ -13793,9 +13793,12 @@ class P1a(unittest.TestCase):
                 code, text = doctor(w, gh)
                 last = text.splitlines()[-1]
                 self.assertEqual((code, "could not be read" in text or "was not read" in text), (M.EXIT_OK, True), text)
-                self.assertIn("Not read: ", last)
-                self.assertIn(words, last.split("Not read: ")[1])
-                if what == "who may open the folders":  # the maintainer's ruling 12-15: the tool's folder unread is the last line's
+                if what != "who may open the folders":  # G8.76: ok for what was read, then what was not on a warn line
+                    self.assertTrue(text.splitlines()[-2].startswith("ok everything that was read is as setup made it"), text)
+                    self.assertTrue(last.startswith("warn not read: ") and words in last, last)
+                if what == "who may open the folders":
+                    self.assertIn("Not read: ", last)
+                    self.assertIn(words, last.split("Not read: ")[1])  # the maintainer's ruling 12-15: the tool's folder unread is the last line's
                     self.assertTrue(last.startswith(f"warn the tool's own folder was not read: who may open {places['tool']} "
                                                     "could not be read ("), last)
                     self.assertIn("Nothing was changed. Your next step: settle what that says, then run doctor again. Not "
@@ -13808,7 +13811,7 @@ class P1a(unittest.TestCase):
                     f.write("not read by an ordinary account")
                 code, text = doctor(w, gh)
                 self.assertEqual(code, M.EXIT_OK, text)
-                self.assertIn("Not read: the runner's folder, its login file and its settings file", text.splitlines()[-1])
+                self.assertTrue(text.splitlines()[-1].startswith("warn not read: the runner's folder, its login file and its settings file"), text)
                 self.assertNotIn("login file can be opened", text)
         with self.subTest("held by drain, its service stopped by the person"):
             w, gh, places = ready()
@@ -14796,6 +14799,23 @@ class P1a(unittest.TestCase):
             self.assertEqual(re.findall(r'(?:\("ok",\s*|rep\.ok\()f?"this version does not', src), [], "no ok mark on it in the tool")
             self.assertEqual(sorted("this version does not " + x for x in re.findall(r'version_lacks\(f?"([^"]*)"', src)), sorted(lacks),
                              "the list above is every such line")
+        with self.subTest("doctor's last lines: ok for what was read, warn for what was not"):
+            w, gh, folder = ready(**{"service unread": True})
+            out = Out()
+            self.assertEqual(M.doctor(None, host=w, gh=gh, out=out, interactive=False), M.EXIT_OK, out.getvalue())
+            lines = out.getvalue().splitlines()
+            self.assertEqual([x for x in lines if x.startswith("ok ") and "not read" in x.lower()], [], lines)
+            self.assertTrue(lines[-2].startswith("ok everything that was read is as setup made it. Nothing was changed."), lines)
+            self.assertTrue(lines[-1].startswith(f"warn not read: {REPO} service or task"), lines)
+        with self.subTest("the survey on Windows: ok for what was read, warn for what was not"):
+            w = WinComputer()
+            w.odd, w.cpu_count = {"now": {}, "now unread": {k: "OSError: no answer" for k in WIN_NOW}}, lambda: None
+            out = Out()
+            M.windows_survey(w, M.Report(out))
+            lines = out.getvalue().splitlines()
+            self.assertEqual([x for x in lines if x.startswith("ok ") and "not read" in x], [], lines)
+            self.assertIn("ok Windows, AMD64", lines, lines)
+            self.assertIn("warn not read: cores, memory", lines, lines)
         with self.subTest("read, and not as setup made it"):
             w, gh, folder = ready(list=os.path.basename(M.windows_places(WinComputer(), REPO)["runner"]))
             code, said = status(w, gh)
