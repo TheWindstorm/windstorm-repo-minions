@@ -4090,7 +4090,7 @@
    "ship_in": "0.1.5",
    "test": "test_G8_42_the_readme_says_what_to_do_where_claude_is_not_found_on_windows",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-16, at a Remote Desktop logon on a stock Windows 11 Pro lab seat, in this skill's own walk: Claude Code's native installer 2.1.348 put claude.exe in .local\\bin in the person's own folder, said that this folder is not in the PATH, named the steps to add it and to restart the terminal, and did not add it (the account's user PATH, read after, held no such folder). The README's words say the same in every step a person would act on. test_G8_42 by name ended ok in CI at the v0.1.5 tag's head fca0e41 (run 49144042782, job 151175406727, Python 3.10). Not seen: claude typed by its bare name after that install (the walk ran it by its full path).",
    "issue": 543,
    "moved_why": "",
    "moved_by_person": ""
