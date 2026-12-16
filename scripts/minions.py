@@ -6575,6 +6575,7 @@ def journal_kept_already(host: Host, text: str) -> int:
         kept = host.read_private(os.path.join(host.record_dir(), "journal.log")).decode("utf-8", errors="replace")
     except OSError:
         return 0
+    kept = kept.replace("\r\n", "\n").replace("\r", "\n")  # R328: line ends read as the journal's own text is (Windows writes CR LF)
     k = len(text)
     while k > 0:
         if kept.endswith(text[:k]):

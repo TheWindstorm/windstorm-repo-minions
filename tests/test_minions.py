@@ -7843,6 +7843,37 @@ class G6(unittest.TestCase):
             self.assertIn(REPO, M.load_state(h)["runners"])
             self.assertEqual(M.watch(host=h, gh=StatusGH(), out=Out()), M.EXIT_OK, form)
 
+    def test_G6_56_on_windows_too_a_cut_after_the_journal_is_kept_does_not_add_it_twice(self):
+        # Row R328, seen 2026-12-16 on a Windows 11 virtual machine: the journal and the person's record are written as text,
+        # which Windows ends with a carriage return and a line feed; the record's journal was read back as its bytes, so after
+        # a cut it never matched and the first run's steps were added again (196 bytes for 118). The stand-in writes as Windows.
+        def as_windows(real):
+            def text(file, mode="r", *a, **k):
+                if "b" not in mode and len(a) < 4 and k.get("newline") is None and any(c in mode for c in "wax+"):
+                    k["newline"] = "\r\n"
+                return real(file, mode, *a, **k)
+            return text
+        d = tempfile.mkdtemp(dir=TMP)
+        self.addCleanup(shutil.rmtree, d)  # its journals end lines as Windows does; the check of every journal line reads them
+        with mock.patch.object(M.Host, "home", lambda self: d), mock.patch.object(M, "open", as_windows(open), create=True), \
+                mock.patch.object(M.os, "fdopen", as_windows(os.fdopen)):
+            h, rep = M.Host(), M.Report(io.StringIO())
+            M.journal(h, "step-a", "first run")
+            M.journal(h, "step-b", "first run")
+            self.assertTrue(M.keep_journal_record(h, rep))
+            M.journal(h, "step-c", "second run")  # the cut: journal.log was not deleted, and the next run goes on
+            self.assertTrue(M.keep_journal_record(h, rep))
+            places = os.path.join(h.state_dir(), "journal.log"), os.path.join(h.record_dir(), "journal.log")
+        self.assertTrue(all(x.startswith(d + os.sep) for x in places), places)
+        with open(places[0], "rb") as f:
+            state = f.read()
+        with open(places[1], "rb") as f:
+            kept = f.read()
+        self.assertEqual((state.count(b"\r\n"), state.count(b"\n")), (3, 3), state)  # written as Windows writes it
+        self.assertEqual([kept.count(x) for x in (b" step-a ", b" step-b ", b" step-c ")], [1, 1, 1], kept)
+        self.assertEqual(kept, state, "once: nothing doubled, nothing lost")
+        self.assertEqual(rep.lines, [])
+
     def test_G6_40_a_cut_after_the_journal_is_kept_does_not_add_it_twice(self):
         # Row R212, seen 2026-11-26 in a stand-in trial: a cut after the journal was added to the person's record
         # and before journal.log was deleted made the next uninstall --all add it again (59 lines for 34).

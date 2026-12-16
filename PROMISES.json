@@ -4574,6 +4574,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "R328",
+   "seen": "2026-12-16, on a Windows 11 virtual machine, this version's own journal and the step that adds it to the person's record, run twice with a cut between (the journal added to the record, journal.log not deleted, the next run's step written, then added again): the record's journal held the first run's two steps twice, 196 bytes and 5 lines for the journal's own 118 bytes and 3 lines. Both files are written as text, which Windows ends with a carriage return and a line feed; what the record already held was read back as its bytes, so it never matched. The same run on Linux kept each step once. Its kind is LOSES (the maintainer's ruling, 2026-12-16).",
+   "promise": "On Windows too, the journal goes into the person's record once, after a cut too: what the record already ends with is read with its line ends as the journal's own are read, so nothing is doubled and nothing lost. A test writes both files as Windows does, runs the real journal and its addition to the record twice with a cut between, and reads the record's bytes.",
+   "codon": "G6.56",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G6_56_on_windows_too_a_cut_after_the_journal_is_kept_does_not_add_it_twice",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "R311",
    "seen": "2026-12-13, read in this version's code: where this plugin is installed, nothing of it is set up and no Python 3 runs, the start of a Claude Code session said nothing, because the plugin's one hook looked for this tool's record and stopped there. The person heard nothing of why the plugin does nothing. 2026-12-15: the two facts by which the hook tells that no person is there, CLAUDE_CODE_SESSION_ATTENDED and CLAUDE_CODE_ENTRYPOINT, are not named in Claude Code's documentation. 2026-12-15, seen in Claude Code 2.1.348 on a stock Ubuntu 24.04 with no login, the plugin installed from a catalog of the family's form: in print mode both of its hooks got ATTENDED 0 and ENTRYPOINT sdk-cli and said nothing, in three places where one would speak for a person (a record that cannot be read; python3 kept from running; no python3 on the path, the last two steered); the same hook lines run by hand without the two facts each spoke. Its kind: not one that holds a release (it loses nothing, starts nothing unasked, and says nothing false); a new line, not a fault. The maintainer's ruling 2026-12-15.",
    "promise": "Where this plugin is installed, nothing of it is set up and no Python 3 is found that it can run, the start of a session (a new one or one resumed, not after a compaction, a clear or a fork) shows one line that names the plugin, what is missing and the one step, words to say in the session; the same line the family's other plugins use. It ends 0, starts no installer and prints nothing red: on Windows Python's install manager is told to install nothing, and on a Mac whose only `python3` is Apple's stand-in, that stand-in is not started, since it opens an install window. Where a Python is found, where a record or the watch is there (G5.31 speaks then), and where no person is there, by what Claude Code itself gives the hook, it says nothing. Where Claude Code gives the hook neither fact, a person is taken to be there: the cost is that one line where nobody is, never more, and never a step that acts; a test holds it for both of the plugin's hooks.",
