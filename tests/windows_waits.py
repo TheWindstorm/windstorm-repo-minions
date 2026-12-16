@@ -13,6 +13,27 @@ def waits_for_windows(row: str):
     return unittest.skipIf(os.name == "nt", f"not on Windows until {UNTIL}: row {row}")
 
 
+ELEVATED = "an elevated token passes this deny; not read here"  # a planted refusal this token is not held by
+
+
+def admins_live():
+    """True where the Administrators group is live in this process's own token (an elevated one). False off Windows, and
+    where the group is there only to deny (a terminal without those rights, or runas /trustlevel:0x20000), which a list
+    of the groups or the token's level alone would still call an administrator's."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    sid, size = ctypes.create_string_buffer(68), wintypes.DWORD(68)
+    if not advapi.CreateWellKnownSid(26, None, sid, ctypes.byref(size)):  # 26: WinBuiltinAdministratorsSid
+        raise ctypes.WinError(ctypes.get_last_error())
+    member = wintypes.BOOL()
+    if not advapi.CheckTokenMembership(None, sid, ctypes.byref(member)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return bool(member.value)
+
+
 ONLY = "only on Windows: "  # a test of Windows' own behavior; elsewhere "not run here", never a pass and never missing
 
 

@@ -38,7 +38,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
-from windows_waits import ONLY, bash_here, only_on_windows, waits_for_windows  # noqa: E402  R289: the one mark of a test that waits for Windows support
+from windows_waits import ELEVATED, ONLY, admins_live, bash_here, only_on_windows, waits_for_windows  # noqa: E402  R289: the one mark of a test that waits for Windows support
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -137,6 +137,10 @@ def no_new_in(folder):
     except OSError as e:
         words = e.strerror
     else:
+        if os.name == "nt":
+            _icacls(folder, "/remove:d", "*S-1-1-0")
+            if admins_live():
+                raise unittest.SkipTest(f"{ELEVATED}: a folder was made in {folder} past the deny")
         raise AssertionError(f"a folder was made in {folder}")
     return words, lambda: _icacls(folder, "/remove:d", "*S-1-1-0") if os.name == "nt" else os.chmod(folder, 0o700)
 
@@ -15063,11 +15067,13 @@ class P1a(unittest.TestCase):
             with self.subTest(shell=shell, case="a folder that cannot be read"):
                 subprocess.run(["icacls", work, "/deny", "*S-1-1-0:(RD,DC)"], capture_output=True, check=True, timeout=60)
                 try:
-                    try:  # an account whose backup right is on (an admin over ssh) reads past a deny: nothing is read then
+                    try:  # a planted deny may not hold for this account (seen with an elevated token): nothing is read then
                         os.listdir(work)
                     except PermissionError:
                         pass
                     else:
+                        if admins_live():
+                            self.skipTest(f"{ELEVATED}: this account reads {work} past it")
                         raise AssertionError(f"the planted refusal did not hold: this account reads {work} past a deny")
                     out = run(shell, plant=False)
                 finally:
@@ -19715,22 +19721,23 @@ class G6Lock(unittest.TestCase):
         out = Out()
         self.assertEqual(M.watch(host=host, gh=StatusGH(), out=out), M.EXIT_OK, out.getvalue())
         self.assertIn(REPO, M.load_state(host)["runners"])
-        bare = tempfile.mkdtemp(dir=TMP, prefix="lock-home-")  # a home this tool cannot write in
-        refused, again = no_new_in(bare)
-        self.addCleanup(again)
+        with self.subTest("a home this tool cannot write in"):
+            bare = tempfile.mkdtemp(dir=TMP, prefix="lock-home-")
+            refused, again = no_new_in(bare)
+            self.addCleanup(again)
 
-        @M.record_guard
-        def drain(host=None, out=None):
-            return M.EXIT_OK
+            @M.record_guard
+            def drain(host=None, out=None):
+                return M.EXIT_OK
 
-        hb = FakeHost()
-        hb._state = os.path.join(bare, ".minions")
-        out = Out()
-        self.assertEqual(drain(host=hb, out=out), M.EXIT_STOP)
-        self.assertIn(f"(its folder cannot be made: {refused})", out.getvalue())
-        self.assertIn(f"Your next step: make {bare} a folder you can write to (this tool makes .minions in it, as "
-                      "you), then run the same command again", out.getvalue())
-        self.assertNotIn("mv -n", out.getvalue())
+            hb = FakeHost()
+            hb._state = os.path.join(bare, ".minions")
+            out = Out()
+            self.assertEqual(drain(host=hb, out=out), M.EXIT_STOP)
+            self.assertIn(f"(its folder cannot be made: {refused})", out.getvalue())
+            self.assertIn(f"Your next step: make {bare} a folder you can write to (this tool makes .minions in it, as "
+                          "you), then run the same command again", out.getvalue())
+            self.assertNotIn("mv -n", out.getvalue())
 
     def test_G6_36_restore_with_the_record_gone_and_a_copy_there_that_cannot_be_read_stops_as_the_watch_does(self):
         # R205: the record gone and a copy that IS there but
