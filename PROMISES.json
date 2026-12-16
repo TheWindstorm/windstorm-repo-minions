@@ -4372,7 +4372,7 @@
    "ship_in": "0.1.6",
    "test": "test_G8_65_on_windows_every_py_line_the_pages_give_follows_cd_home",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-16, seen once, on a stock Windows 11 Pro lab seat (build 26300), an ordinary account at a network (ssh) logon, read clean before and after, at 3d5b63e. Steered: a py.cmd planted by the walk stood in for a py placed in the folder; it only prints that it ran, and it did so for each of the three argument sets the lines give, before any line was typed. Started in the planted folder: in PowerShell the three py lines the pages give, each after cd ~, said py is not recognized, and the plant did not run; a bare py there said the same. In the Command Prompt a bare py ran the plant, so the danger is real on that seat; the pages' lines ran nothing there, because a \";\" does not split a line in the Command Prompt: each line is one cd whose path is the rest of the line, that cd fails, and py never starts. In the Command Prompt in an empty folder py is not recognized, so no py was on the path. Not seen: a real py.exe planted, a real py on the seat (row R280's walk), and the skill's Git Bash form.",
    "issue": null,
    "moved_why": "Moved into 0.1.6 by the maintainer's word, 2026-12-15: the released README and skill give these lines a Command Prompt form, so they are cured in the next version; the rest of Windows waits for 0.2.0.",
    "moved_by_person": "the maintainer"
