@@ -34,6 +34,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import textwrap
@@ -183,7 +184,7 @@ def names_that_ran(tests_dir: str = TESTS) -> set:
                     stopped.ends(group)
                     code = group.wait(name, FILE_LIMIT)
                 finally:
-                    group.close()
+                    group.close(name)
             if not os.path.exists(out):
                 raise AssertionError(f"{name} ended before its run finished (exit {code}, no outcome written): "
                                      "an early end is never a pass (R169)")
@@ -272,10 +273,34 @@ class OwnGroup:
             with contextlib.suppress(ProcessLookupError):  # it ended in this moment
                 end_group(self.proc.pid)
 
-    def close(self):
+    EMPTY_LIMIT = 60  # seconds
+
+    def emptied(self) -> str:
+        """Windows: "none" once no process of the job is left, else what was read last by EMPTY_LIMIT: "some" still
+        running, or "unread" (an answer not read is never taken as none). Windows ends a job's processes one by one after
+        the call that ends them returns, and until each has ended it holds its files: the output file could not be
+        deleted then (its error 32, seen on Windows 11 in the whole run, 2026-12-16)."""
+        import ctypes
+        info, end = job_accounting(), time.monotonic() + self.EMPTY_LIMIT
+        while True:
+            ok = self.k.QueryInformationJobObject(self.job, 1, ctypes.byref(info), ctypes.sizeof(info), None)
+            if ok and info.ActiveProcesses == 0:
+                return "none"
+            last = "some" if ok else "unread"
+            if time.monotonic() >= end:
+                return last
+            time.sleep(0.05)
+
+    def close(self, name: str = "the test file"):
         if self.job:
+            self.k.TerminateJobObject(self.job, 1)  # what the head left running ends here, as closing the job would end it
+            left = self.emptied()
             self.k.CloseHandle(self.job)
             self.job = None
+            if left != "none":
+                raise AssertionError(f"{name}: " + ("processes of its job were still running" if left == "some" else
+                                                    "whether every process of its job had ended could not be read")
+                                     + f" {self.EMPTY_LIMIT} seconds after the job was ended (R249): nothing of it counts")
         elif self.proc.returncode is None:
             self.end()
             with contextlib.suppress(subprocess.TimeoutExpired):
@@ -350,6 +375,18 @@ class GateStopped:
             self.do(self.came, None)
 
 
+def job_accounting():
+    """R249: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, whose ActiveProcesses says how many processes of a job are left."""
+    import ctypes
+
+    class Accounting(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_int64) for n in ("TotalUserTime", "TotalKernelTime", "ThisPeriodTotalUserTime",
+                                                  "ThisPeriodTotalKernelTime")] + \
+                   [(n, ctypes.c_uint32) for n in ("TotalPageFaultCount", "TotalProcesses", "ActiveProcesses",
+                                                   "TotalTerminatedProcesses")]
+    return Accounting()
+
+
 def _windows_job_calls():
     """R249: the Windows calls a Job Object needs, typed, and its extended limit structure."""
     import ctypes
@@ -372,6 +409,8 @@ def _windows_job_calls():
                     ("PeakJobMemoryUsed", ctypes.c_size_t)]
 
     k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.QueryInformationJobObject.restype = wintypes.BOOL
+    k.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
     k.CreateJobObjectW.restype = wintypes.HANDLE
     k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
     k.SetInformationJobObject.restype = wintypes.BOOL
@@ -1249,6 +1288,51 @@ def load_tests(loader, tests, pattern):
                 with self.assertRaises(type(other)):
                     OwnGroup([sys.executable, "-c", "pass"], subprocess.DEVNULL)
 
+    def test_G9_26_the_gate_takes_a_job_for_ended_only_once_windows_reads_it_empty(self):
+        # On Windows 11 (2026-12-16, the whole run) the processes of an ended job still held the test file's output
+        # file, so its folder could not be deleted (error 32) and that error took the place of the gate's words. Close
+        # now waits until Windows reads the job empty; an answer not read is never taken as none, and at the limit the
+        # gate says which it was. Windows' calls are stood in, so the wait itself is held on every system.
+        class Job:
+            def __init__(self, answers):
+                self.answers, self.calls = list(answers), []
+
+            def QueryInformationJobObject(self, job, kind, ref, size, nothing):
+                self.calls.append(("read", job, kind))
+                left = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+                if left is None:
+                    return 0
+                ref._obj.ActiveProcesses = left
+                return 1
+
+            def TerminateJobObject(self, job, code):
+                self.calls.append(("end", job))
+                return 1
+
+            def CloseHandle(self, job):
+                self.calls.append(("close", job))
+                return 1
+        for answers, said in (([2, 1, 0], None), ([None], "whether every process of its job had ended could not be read"),
+                              ([None, 3, None], "whether every process of its job had ended could not be read"),
+                              ([1], "processes of its job were still running"), ([None, 1], "processes of its job were still running")):
+            with self.subTest(answers=answers):
+                group = OwnGroup.__new__(OwnGroup)
+                group.job, group.k, group.proc = 7, Job(answers), None
+                with mock.patch.object(OwnGroup, "EMPTY_LIMIT", 0.3):
+                    if said is None:
+                        group.close("test_probe.py")
+                    else:
+                        with self.assertRaises(AssertionError) as e:
+                            group.close("test_probe.py")
+                        self.assertEqual(str(e.exception), f"test_probe.py: {said} 0.3 seconds after the job was ended (R249): "
+                                                           "nothing of it counts")
+                calls = group.k.calls
+                self.assertEqual((calls[0], calls[-1], group.job), (("end", 7), ("close", 7), None), calls)
+                reads = [c for c in calls if c[0] == "read"]
+                self.assertTrue(reads and all(c == ("read", 7, 1) for c in reads), calls)
+                if said is None:
+                    self.assertEqual(len(reads), 3, "read until the job is empty, and no longer")
+
     @unittest.skipIf(os.name == "nt", "Windows ends a test file's Job Object when the gate ends (G9.26)")
     def test_G9_32_a_gate_stopped_by_hand_or_by_its_own_error_leaves_nothing_of_its_test_file(self):
         # R283 (2026-12-12): since R249 each test file is at the head of a session of its own, so a Ctrl-C in the gate's
@@ -1453,7 +1537,15 @@ def load_tests(loader, tests, pattern):
             self.assertEqual(run("git", "tag", "--list").stdout, "v0.0.1\n", "a stop tags nothing here either")
             kept = re.search(r"outside the clone (\S+), which is kept", stop[0]).group(1)
             self.assertTrue(os.path.isdir(kept), kept)
-            shutil.rmtree(kept)
+            unlink = os.unlink
+
+            def as_on_windows(path, *, dir_fd=None):  # Windows refuses to delete a read-only file (its error 5)
+                if not os.stat(path, dir_fd=dir_fd, follow_symlinks=False).st_mode & stat.S_IWUSR:
+                    raise PermissionError(13, "Access is denied", path)
+                return unlink(path, dir_fd=dir_fd)
+            with mock.patch.object(os, "unlink", as_on_windows):  # git writes its objects read-only (the rig 2026-12-16)
+                rmtree_whole(kept)
+            self.assertFalse(os.path.lexists(kept), "the kept clone is taken away whole")
             # the commit named is the one tagged: the good commit still passes from behind the planted one
             r = run(sys.executable, script, "v9.9.9", good, "--source", d)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -2275,6 +2367,18 @@ def release_line(changes, branch="release-0.1.1", base="", origin=True, chmod=No
         run("git", "add", "-A"); run("git", "commit", "-qm", "labels")
         return run(windows_waits.bash_here(), "-c", script)
 
+
+
+def rmtree_whole(path):
+    """A tree taken away whole on Windows too: Windows refuses to delete a read-only file (its error 5), and git writes its
+    objects read-only. Such a file is made writable and deleted once more; any other refusal is raised as it came."""
+    def again(func, name, exc):
+        e = exc if isinstance(exc, BaseException) else exc[1]  # onexc gives the exception, onerror (before 3.12) its info
+        if not isinstance(e, PermissionError) or func not in (os.unlink, os.remove):
+            raise e
+        os.chmod(name, stat.S_IREAD | stat.S_IWRITE)
+        func(name)
+    shutil.rmtree(path, **({"onexc": again} if sys.version_info >= (3, 12) else {"onerror": again}))
 
 @atexit.register
 def _say_what_did_not_run():

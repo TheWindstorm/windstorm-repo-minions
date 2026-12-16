@@ -493,6 +493,16 @@ class Disk(dict):
             self[k] = v
 
 
+class SudoOnWindows(BaseException):
+    """No road of the tool on Windows starts sudo: there sudo.exe is Windows' own, and through it a bare bash is WSL's (the
+    maintainer's ruling 2026-12-16). A BaseException, so no handler of the tool can take it for an answer."""
+
+
+def no_sudo_on_windows(host, argv):
+    if host.system() == "Windows" and list(argv[:1]) == ["sudo"]:
+        raise SudoOnWindows(" ".join(map(str, argv))[:200])
+
+
 class FakeHost(M.Host):
     def __init__(self, system="Linux", files=None, runs=None, which=None, uid=1000,
                  groups=("users",), dirs=None, links=None, page="", free=(100 * 1024 ** 3, 500 * 1024 ** 3)):
@@ -528,6 +538,7 @@ class FakeHost(M.Host):
         return 1, ""
 
     def run_in(self, argv, input, timeout=600):
+        no_sudo_on_windows(self, argv)
         self.ran.append(tuple(argv))
         self.fed.append((tuple(argv), input))
         rc, out = self.warned(argv, *self.answer_marked(argv, input))
@@ -619,6 +630,7 @@ class FakeHost(M.Host):
         return rc, M.Out(stdout, stderr)
 
     def run(self, argv, timeout=20):
+        no_sudo_on_windows(self, argv)
         self.ran.append(tuple(argv))
         rc, out = self.warned(argv, *self.answer_marked(argv))
         if rc == 0 and argv[:3] == ["sudo", "-n", "install"] and argv[-1] == M.TOOL_COPY:  # G4.10: the copy is there
@@ -2056,6 +2068,7 @@ class WinComputer(FakeHost):
         return f"O:BAG:BAD:{'P' if folder == path else ''}AI{rows}"
 
     def run(self, argv, timeout=20):
+        no_sudo_on_windows(self, argv)
         if argv[0] in ("gh", "git"):
             return super().run(argv, timeout)
         text = argv[-1]
@@ -5988,7 +6001,7 @@ class G5(unittest.TestCase):
                     t = f.read().replace("/home/minions-runner/runners/example-org-example-repo", folder)
                 t = t.replace(M.seen_path(folder), seen).replace("/var/lib/windstorm-repo-minions/example-org-example-repo", recs)
                 t = t.replace("/var/lib/windstorm-repo-minions/seen/example-org-example-repo", seen)
-                return re.sub(r"(?m)^export PATH=.*$", f"export PATH={shlex.quote(path)}", t)
+                return re.sub(r"(?m)^export PATH=.*$", lambda m: f"export PATH={shlex.quote(path)}", t)  # a function: a path's \U is no escape
             begin = {"old": old("job-started-0.1.5.sh"), "new": M.job_started_script(folder, recs, path, seen)}
             end = {"old": old("job-completed-0.1.5.sh"), "new": M.job_completed_script(folder, recs, path)}
             hooks = {x: os.path.join(folder, f"job-{x}.sh") for x in ("started", "completed")}
@@ -10885,7 +10898,8 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                  "PATH": "/usr/bin:/bin"}
         host = M.Host()
         with mock.patch.dict(os.environ, shell, clear=True), mock.patch.object(M.subprocess, "run", fake_run), \
-                mock.patch.object(M.sys, "platform", "linux"):
+                mock.patch.object(M.sys, "platform", "linux"), mock.patch.object(M, "system_name", lambda: "Linux"):
+            # the system's name planted with the platform: Windows' Python has no os.uname to read it from
             self.assertEqual(M.runner_user_state(host)[0], "absent")  # setup's first step reads it
             self.assertEqual(M.pids_list_or_none(host), [])  # uninstall with the user gone: none
             user["line"] = "minions-runner:x:998:998::/home/minions-runner:/bin/bash\n"
@@ -14592,6 +14606,18 @@ class P1a(unittest.TestCase):
                 os.environ.pop(name, None)
                 os.environ.update({name: kept} if kept else {})
 
+    def test_G8_51_no_road_on_windows_starts_sudo(self):
+        # Measured 2026-12-16 over the whole suite: no call of sudo() or as_runner() on a Windows host. The stand-in
+        # Windows now refuses sudo for every test that plays it, with an exception no handler of the tool takes for an
+        # answer; here that refusal is seen to fire, by each road an admin step has, on each stand-in of Windows.
+        for host in (WinComputer(), FakeHost(system="Windows")):
+            for road, call in (("sudo", lambda: M.sudo(host, ["true", "x"])), ("as_runner", lambda: M.as_runner(host, ["sh", "-c", "x"])),
+                               ("sudo with input", lambda: M.sudo(host, ["tee", "x"], input="y"))):
+                with self.subTest(host=type(host).__name__, road=road), self.assertRaises(SudoOnWindows):
+                    call()
+        linux = FakeHost()
+        self.assertIsInstance(M.sudo(linux, ["true", "x"]), tuple, "on Linux the stand-in answers sudo as before")
+
     def test_G8_51_no_platform_read_starts_a_program(self):
         # R318: Python's own platform module is a road to a program. On Windows its reads of the system ask cmd.exe for
         # the version (on 3.13 and older each time, on 3.14 when WMI gives no answer), and a ComSpec set to a bare name
@@ -14635,9 +14661,33 @@ class P1a(unittest.TestCase):
             stack.enter_context(mock.patch.object(subprocess, "Popen", mark("subprocess.Popen")))
             for env, want in (({"PROCESSOR_ARCHITEW6432": "ARM64", "PROCESSOR_ARCHITECTURE": "AMD64"}, "ARM64"),
                               ({"PROCESSOR_ARCHITECTURE": "AMD64"}, "AMD64"), ({}, "")):
-                with self.subTest(env=env), mock.patch.dict(os.environ, env, clear=True):
+                # no registry to read: planted, since a real Windows has one and it answers first (as on a seat)
+                with self.subTest(env=env), mock.patch.dict(os.environ, env, clear=True), \
+                        mock.patch.dict(sys.modules, {"winreg": None}):
                     self.assertEqual(M.machine_name(), want)
                     self.assertEqual(M.Host().machine(), want)
+            # the registry first: the computer's own kind, ARM64 under an x64 Python too; an empty or unreadable one
+            # leaves the process's own words
+            process = {"PROCESSOR_ARCHITEW6432": "", "PROCESSOR_ARCHITECTURE": "AMD64"}
+            for said, want in (("ARM64", "ARM64"), ("AMD64", "AMD64"), ("", "AMD64"), (OSError(2, "not there"), "AMD64")):
+                class Key:
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *a):
+                        return False
+
+                def query(key, name, said=said):
+                    if isinstance(said, OSError):
+                        raise said
+                    return (said, 1)
+                class registry:  # winreg's three names the tool reads
+                    HKEY_LOCAL_MACHINE = object()
+                    OpenKey = staticmethod(lambda *a: Key())
+                    QueryValueEx = staticmethod(query)
+                with self.subTest(registry=str(said)), mock.patch.dict(os.environ, process, clear=True), \
+                        mock.patch.dict(sys.modules, {"winreg": registry}):
+                    self.assertEqual(M.machine_name(), want)
             self.assertEqual((M.system_name(), M.Host().system()), ("Windows", "Windows"))
             self.assertTrue(M.Host().hostname())
             self.assertEqual(M.c_language({"LANG": "de_DE.UTF-8"})["LC_ALL"], "C.UTF-8")
@@ -14740,6 +14790,12 @@ class P1a(unittest.TestCase):
                     return (1, "") if label == "the read failed" else (0, sddl + "\r\n")
                 host = argparse.Namespace(run=run, listdir_or_none=M.Host().listdir_or_none)
                 got = M.own_folder(host, folder, {me: M.CHANGE})
+                if label == "made a link":  # read here by Python itself: Windows 11 will not follow a link an ordinary
+                    try:                    # account made, and then the answer is "not read" with its words (R324)
+                        os.path.realpath(folder)
+                    except OSError as e:
+                        want = "unread"
+                        self.assertIn(e.strerror or str(e), got[1])
                 self.assertEqual(got[0], want, got)
                 self.assertEqual(got[1] == "", want == "made")
                 self.assertIn("it''s ours'", ran[-1][-1])
