@@ -20729,8 +20729,8 @@ class G5Voice(unittest.TestCase):
                     self.assertEqual(run(reader, **case), (want, started))
 
     def test_G5_37_with_claude_codes_facts_gone_the_cost_is_one_line(self):
-        # Whether a person is there is read from two facts Claude Code's documentation does not name, not yet seen as this
-        # plugin's hooks get them. Where a version gives neither, each of the plugin's hooks takes a person to be there: what that costs
+        # Whether a person is there is read from two facts Claude Code's documentation does not name, seen reaching both
+        # hooks in Claude Code 2.1.348's print mode. Where a version gives neither, each of the plugin's hooks takes a person to be there: what that costs
         # is its one line where nobody is, never more. No second line, nothing for the model, no decision, nothing made
         # and no program started, by every reader this system has.
         with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:

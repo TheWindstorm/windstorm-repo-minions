@@ -271,7 +271,7 @@ The one command that takes them off, on Linux, in your own terminal:
   has had, in the folder Claude Code gives this plugin for its data. It needs the plugin: the skill taken from a clone
   has no such line. It says nothing in a session with no
   person in it (Claude Code's print mode, its SDK): it tells by two facts that Claude Code's documentation does not name,
-  and these are not yet seen reaching this plugin's hooks. Where Claude Code does not give them, it takes a person to be there:
+  seen reaching both of this plugin's hooks in Claude Code 2.1.348's print mode. Where Claude Code does not give them, it takes a person to be there:
   it may then say its one line where nobody is, and no more than that line. On a computer where nobody
   opens Claude Code, the refused job, red on GitHub, is the one voice.
 - A login without GitHub's workflow permission: look says your login may not change workflow files, so a workflow
