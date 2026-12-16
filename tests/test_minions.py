@@ -20728,6 +20728,51 @@ class G5Voice(unittest.TestCase):
                 with self.subTest(reader=reader[0], case=name):
                     self.assertEqual(run(reader, **case), (want, started))
 
+    def test_G5_37_with_claude_codes_facts_gone_the_cost_is_one_line(self):
+        # Whether a person is there is read from two facts Claude Code 2.1.348 gave a hook, which its documentation does
+        # not name. Where a version gives neither, each of the plugin's hooks takes a person to be there: what that costs
+        # is its one line where nobody is, never more. No second line, nothing for the model, no decision, nothing made
+        # and no program started, by every reader this system has.
+        with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
+            groups = json.load(f)["hooks"]["SessionStart"]
+        self.assertEqual(len(groups), 2)
+        acts = ("git", "gh", "sudo", "systemctl", "curl", "wget", "pip", "pip3", "winget", "uv")  # no Python: it is not there
+        powershell = [[x, "-NoProfile", "-NonInteractive", "-Command"] for x in (
+            (os.path.join(os.environ["SystemRoot"], "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),) if os.name == "nt" else
+            (shutil.which("pwsh"),)) if x]
+        shells = [] if os.name == "nt" else [[shutil.which(x), "-c"] for x in ("sh", "bash", "dash", "zsh", "ksh") if shutil.which(x)]
+        self.assertTrue(powershell + shells)
+        for index, record in ((0, True), (1, False)):  # each hook where it has something to say
+            line = groups[index]["hooks"][0]["command"]
+            for reader in powershell + shells:
+                with self.subTest(hook=index, reader=reader[0]):
+                    base = tempfile.mkdtemp(dir=TMP)
+                    home, bin_ = os.path.join(base, "home"), os.path.join(base, "bin")
+                    os.makedirs(os.path.join(home, ".minions") if record else home), os.mkdir(bin_)
+                    if record:
+                        open(os.path.join(home, ".minions", "minions.json"), "w", encoding="utf-8").close()
+                    calls = os.path.join(base, "calls")
+                    if os.name != "nt":
+                        for name, does in (("uname", "echo Linux"), *((x, f'echo {x} >> "{calls}"; exit 1') for x in acts)):
+                            with open(os.path.join(bin_, name), "w", encoding="utf-8") as f:
+                                f.write(f"#!/bin/sh\n{does}\n")
+                            os.chmod(os.path.join(bin_, name), 0o755)
+                    ours = os.path.join(home, ".minions")  # PowerShell keeps folders of its own in a home it starts in
+                    before = sorted(os.walk(ours))
+                    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") and os.name == "nt"}
+                    r = subprocess.run([*reader, line], input='{"source": "startup"}', capture_output=True, text=True,
+                                       encoding="utf-8", timeout=60, env={**env, "PATH": bin_ + os.pathsep + machine_guard.BIN,
+                                                                          "HOME": home, "USERPROFILE": home, "CLAUDE_PLUGIN_ROOT": ROOT})
+                    self.assertEqual((r.returncode, r.stderr), (0, ""))
+                    lines = r.stdout.splitlines()
+                    self.assertEqual(len(lines), 1, r.stdout)  # it speaks here, and once
+                    said = json.loads(lines[0])
+                    self.assertEqual(list(said), ["systemMessage"])  # for the person alone: nothing for the model, no decision
+                    self.assertTrue(said["systemMessage"].startswith("Repo Minions: "), said)
+                    self.assertNotIn("\n", said["systemMessage"])
+                    self.assertEqual((sorted(os.walk(ours)), os.path.exists(ours)), (before, record))  # nothing of ours made
+                    self.assertEqual((file_bytes(calls) or b"").decode(), "")  # no program started that could act
+
     def test_G5_31_on_windows_the_hook_says_nothing_where_nothing_is_set_up(self):
         with mock.patch.object(sys, "stdin", io.StringIO("{}")):  # never this run's own: a read that waits there ends the run
             self.assertEqual(M.main(["session"], host=FakeHost(system="Windows"), out=(out := Out())), M.EXIT_OK)
