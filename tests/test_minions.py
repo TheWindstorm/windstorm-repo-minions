@@ -155,7 +155,7 @@ def plant_link(target, path, folder=False):
 
 @contextlib.contextmanager
 def walled(link):
-    """Rows 448: `link` as Windows 11 (build 26300, seen 2026-12-15 with Python 3.10 and 3.14) treats a junction or a folder
+    """Rows R324 and R325: `link` as Windows 11 (build 26300, seen 2026-12-15 with Python 3.10 and 3.14) treats a junction or a folder
     link that an ordinary account made: the link itself reads by lstat and can be taken away as the name it is; stat, listdir
     and realpath of it, and every read below it, raise OSError 22 with winerror 448; open() there raises 22 with no number."""
     link = os.path.normcase(os.path.abspath(link))
@@ -6159,7 +6159,7 @@ class G5(unittest.TestCase):
                     self.assertIn(f"minions: NOT emptied: this job's work folder, {x}: it is a link, or not inside",
                                   done(GITHUB_WORKSPACE=x))
             self.assertNotIn(names[ws], done(GITHUB_WORKSPACE=os.path.join(work, "not there")))
-            # Row 448-1: a folder that could not be read is said, never passed by as not there
+            # Row R324: a folder that could not be read is said, never passed by as not there
             closed = os.path.dirname(ws)
             os.chmod(closed, 0)
             try:
@@ -12521,7 +12521,7 @@ class P1a(unittest.TestCase):
                                    (r"C:\Program Files\Python313\python.exe",
                                     r'& "C:\Program Files\Python313\python.exe"', " (in PowerShell)"),
                                    (r"C:\a$b\python.exe", r"& 'C:\a$b\python.exe'", " (in PowerShell)"),
-                                   ("", M.PY_WINDOWS, " (in PowerShell)")):  # one that cannot name itself (448-3)
+                                   ("", M.PY_WINDOWS, " (in PowerShell)")):  # one that cannot name itself (row R326)
             with self.subTest(python=python), mock.patch.object(os, "name", "nt"), \
                     mock.patch.object(sys, "executable", python):
                 self.assertEqual(M.render(f"type {M.cmd(line)} now"), [f"type the command below{only} now", word + rest])
@@ -12531,8 +12531,8 @@ class P1a(unittest.TestCase):
         with mock.patch.object(os, "name", "posix"):
             self.assertEqual(M.render(M.cmd(line))[1], line)
 
-    def test_G8_448C_where_python_gives_no_path_a_printed_line_is_the_readmes_windows_line(self):
-        # Row 448-3: where Python gives no path for itself, a bare "py -3 -I" typed in the Command Prompt is looked for
+    def test_G8_72_where_python_gives_no_path_a_printed_line_is_the_readmes_windows_line(self):
+        # Row R326: where Python gives no path for itself, a bare "py -3 -I" typed in the Command Prompt is looked for
         # in the folder it is typed in first. Every printed Windows line then takes the README's own form, and says
         # "(in PowerShell)", where that form alone is right.
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
@@ -13777,8 +13777,8 @@ class P1a(unittest.TestCase):
                 else:
                     self.fail("the record names nothing: " + text)
 
-    def test_G8_448A_where_the_tool_cannot_read_a_path_it_never_says_not_there(self):
-        # Row 448-1: Windows 11 (seen 2026-12-15, Python 3.10 and 3.14) refuses a read through a link an ordinary account
+    def test_G8_70_where_the_tool_cannot_read_a_path_it_never_says_not_there(self):
+        # Row R324: Windows 11 (seen 2026-12-15, Python 3.10 and 3.14) refuses a read through a link an ordinary account
         # made, with an error that is not "not found" (open: with no Windows number at all), while exists, isfile and
         # isdir answer False. Each place says what it could not read, never that it is not there, none, or a link.
         wall = "The path cannot be traversed because it contains an untrusted mount point"
@@ -13850,7 +13850,7 @@ class P1a(unittest.TestCase):
             self.assertIn(f"warn census: this tool's state folder ({fake.state_dir()}): not read ({wall})", out.getvalue())
             self.assertNotIn("this tool's state folder: none", out.getvalue())
 
-    def test_G8_448B_a_check_that_cannot_read_is_said_and_never_skipped(self):
+    def test_G8_71_a_check_that_cannot_read_is_said_and_never_skipped(self):
         # Windows 11 refuses every read through a link an ordinary account made, with an error that is not "not found", and
         # Python's exists answers False there. Each place below met such a folder of setup's and went on as if nothing were
         # there; each has to stop, or keep and name it, and say what Windows said.
@@ -13875,7 +13875,7 @@ class P1a(unittest.TestCase):
             with walled(places["tool"]):
                 code = M.doctor(None, host=w, gh=gh, out=out, interactive=False)
             text = out.getvalue()
-            # row 448-1: the folder is said as not read, never as a link; doctor names all it could not read, as for any
+            # row R324: the folder is said as not read, never as a link; doctor names all it could not read, as for any
             # read that fails (it stopped on the false words "is a link" before)
             self.assertEqual(code, M.EXIT_OK, text)
             self.assertIn(f"{places['tool']} could not be read (The path cannot be traversed because it contains an "
@@ -14644,7 +14644,7 @@ class P1a(unittest.TestCase):
                 self.assertEqual(M.own_folder(host, folder, {me: M.CHANGE})[0], "there")  # never taken over, whatever it is
                 self.assertEqual(len(ran), again)
         # Windows 11 (build 26300, seen 2026-12-13) refuses to follow a link that an ordinary account made: the read fails, and
-        # that folder is never one of ours and never emptied; it is said as not read, never as a link (row 448-1: the same
+        # that folder is never one of ours and never emptied; it is said as not read, never as a link (row R324: the same
         # answer comes for a plain folder below such a link).
         refused = OSError(22, "contains an untrusted mount point")
         refused.winerror = 448  # the number Windows gives it; the suite's own guard reads it too

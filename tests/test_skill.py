@@ -154,7 +154,7 @@ class Skill(unittest.TestCase):
             self.assertIn(f"| {kind} |", lines)
         for code in ("| 0 |", "| 1 |", "| 2 |", "| 3 |", "| 4 |", "| 64 |", "| 130 |"):
             self.assertIn(code, lines)
-        # the maintainer's ruling 12-15 (row 448-1): exit 0 is doctor's way for every read that failed, said where codes are named
+        # the maintainer's ruling 12-15 (row R324): exit 0 is doctor's way for every read that failed, said where codes are named
         self.assertIn('Exit 0 is not "all well": a read that failed is a `warn` line, never a `stop`, and doctor names each '
                       'such read under "Not read" in its last line', lines)
 

@@ -331,7 +331,7 @@ def python_here(command: str) -> str:
     """One printed command as this system's person can type it. On Windows a python3 line may reach nothing, or make
     Python's install manager install a Python by itself (R281), so a line of this tool names the Python that runs it
     now, by its own path. A path that needs quotes is run with &, which is PowerShell's alone. Where Python gives no
-    path for itself, the line takes the README's own Windows form, PowerShell's alone too (row 448-3): a bare py typed
+    path for itself, the line takes the README's own Windows form, PowerShell's alone too (row R326): a bare py typed
     in the Command Prompt is looked for in the folder it is typed in first."""
     if os.name != "nt" or not command.startswith("python3 -I "):
         return command
@@ -1403,7 +1403,7 @@ class Host:
         return path
 
     def record_names(self) -> list[str] | None:
-        """The names in the person's record; [] when it is not there; None when it could not be read (row 448-1)."""
+        """The names in the person's record; [] when it is not there; None when it could not be read (row R324)."""
         try:
             return os.listdir(self.record_dir())
         except (FileNotFoundError, NotADirectoryError):
@@ -1419,7 +1419,7 @@ class Host:
     def record_count(self) -> tuple[int, int] | None:
         """(files, lines) in the record; (0, 0) when there is none; None when it could not be read (rule 6)."""
         d = self.record_dir()
-        try:  # row 448-1: never (0, 0) for a folder that could not be read
+        try:  # row R324: never (0, 0) for a folder that could not be read
             os.lstat(d)
         except (FileNotFoundError, NotADirectoryError):
             return 0, 0
@@ -4260,7 +4260,7 @@ def record_only() -> str:
     there = there_or_why(_WROTE["look"], follow=True)[0] if _WROTE["look"] else False
     if there:  # look writes it as it ends wherever it is there (R165)
         keeps.append("is to keep that this look stopped, so setup asks for a new look")
-    elif there is None:  # row 448-1: words only; look says it as it ends
+    elif there is None:  # row R324: words only; look says it as it ends
         keeps.append("could not be read, so whether it keeps that this look stopped is not known")
     folder = _WROTE["place"] or os.path.dirname(_WROTE["look"])
     return f" but this tool's own record in {folder}, which {' and '.join(keeps)}" if keeps else ""
@@ -4371,7 +4371,7 @@ def record_guard(fn=None, *, read: bool = True):
         _ASKED.update(answers={}, last=None, quiet=None, admin=None)
         _WROTE.update(place="", look="")  # R274: each command's own
         since = journal_size(host) if fn.__name__ != "watch" else None  # R208 (o, 3): what this hold made skipped
-        if fn.__name__ == "watch" and read and there_or_why(state_path(host))[0] is False:  # row 448-1
+        if fn.__name__ == "watch" and read and there_or_why(state_path(host))[0] is False:  # row R324
             _GUARD["depth"] -= 1
             return watch_no_record(host, real)
         try:
@@ -4600,7 +4600,7 @@ def journal(host: Host, step: str, detail: str = "") -> None:
 
 def record_look(host: Host, repo: str, rep: Report, s: dict | None) -> None:
     there, unread = there_or_why(state_path(host), follow=True)
-    if there is None:  # row 448-1: said, never kept silently or not at all
+    if there is None:  # row R324: said, never kept silently or not at all
         rep.warn(f"this look is not kept: this tool's record, {state_path(host)}, could not be read ({unread})")
         return
     if (rep.stopped or rep.blocked) and not there:
@@ -5438,7 +5438,7 @@ def lost_words(host: Host, found: dict) -> str:
                 f"here, {path}, does not name. Not read: {'; '.join(found['unread'])}. So nothing is said to be "
                 f"here or not, this command changed nothing here{record_only()} and asked GitHub nothing. "
                 + settle_first())
-    there, unread = there_or_why(path)  # row 448-1: never "not there" for what was not read
+    there, unread = there_or_why(path)  # row R324: never "not there" for what was not read
     rec = (f"this tool's record here, {path}, could not be read ({unread})" if there is None else
            f"this tool's record here, {path}, is not there" if not there else
            f"this tool's record here, {path}, does not name {'it' if len(things) == 1 else 'them'}")
@@ -6617,7 +6617,7 @@ def delete_record_if_typed(host: Host, rep: Report) -> None:
     if host.record_count() == (0, 0):
         rep.ok(f"no record of yours to delete ({d} is not there)")
         return
-    if host.record_count() is None:  # row 448-1: never asked to delete what could not be read
+    if host.record_count() is None:  # row R324: never asked to delete what could not be read
         rep.warn(f"your record ({d}) could not be read, so nothing of it was deleted and you were not asked; when it "
                  "reads again, run the same command again")
         return
@@ -7014,10 +7014,10 @@ def read_access(text: str) -> tuple[str, bool, list[tuple[str, str, str, str]]] 
 
 
 def there_or_why(path: str, follow: bool = False) -> tuple[bool | None, str]:
-    """Row 448-2: whether a name is there, read by the name itself, a link not followed: (True, ""); (False, "") where it is
+    """Row R325: whether a name is there, read by the name itself, a link not followed: (True, ""); (False, "") where it is
     not there; (None, what the system said) where it could not be read. Python's lexists answers False for both of the last
     two, and Windows 11 (seen 2026-12-15) refuses a read through a link an ordinary account made with an error that is not
-    "not found". With `follow`, read as os.path.exists reads it, through a link (row 448-1)."""
+    "not found". With `follow`, read as os.path.exists reads it, through a link (row R324)."""
     try:
         (os.stat if follow else os.lstat)(path)
         return True, ""
@@ -7031,7 +7031,7 @@ def itself_or_why(folder: str) -> tuple[bool, str]:
     """G8.46: whether a folder on Windows is where its name says, and not a link to another place: (True, ""), a link
     (False, ""), or one that could not be read (False, what the system said). Windows 11 (build 26300, seen 2026-12-13
     and 2026-12-15) will not let this run follow a link an ordinary account made ("contains an untrusted mount point"),
-    and that answer comes for a plain folder below such a link too: never "a link" for what was not read (row 448-1);
+    and that answer comes for a plain folder below such a link too: never "a link" for what was not read (row R324);
     never itself either, so each caller's stop stays."""
     try:
         return os.path.realpath(folder) == os.path.join(os.path.realpath(os.path.dirname(folder)), os.path.basename(folder)), ""
@@ -7805,7 +7805,7 @@ def doctor_on_windows(repo: str | None, host: Host, gh: GitHub, rep: Report) -> 
         files = [os.path.join(places["tool"], "minions.py"), *windows_hooks(places).values()]
         seen = [(x, *there_or_why(x)) for x in files] if person else []
         unread = [f"{x} could not be read ({why})" for x, there, why in seen if there is None]
-        if unread:  # row 448-2: a check that cannot be done is said, never skipped
+        if unread:  # row R325: a check that cannot be done is said, never skipped
             said("the tool's files", "unread", "who may open the tool's own files could not be checked: " + "; ".join(unread))
         elif person and all(there for _, there, _ in seen):
             why = files_access(host, files, may["tool"])
@@ -7851,7 +7851,7 @@ def doctor_on_windows(repo: str | None, host: Host, gh: GitHub, rep: Report) -> 
     if broken:
         rep.stop(f"{len(set(broken))} thing(s) not as setup made them: {', '.join(dict.fromkeys(broken))}. Nothing was changed: take the step each line above "
                  "names, then run doctor again" + (f". Not read: {', '.join(parts)}" if parts else ""))
-    elif tool_unread:  # row 448-1: exit 0 as for any read that failed, and the last line says what was not read
+    elif tool_unread:  # row R324: exit 0 as for any read that failed, and the last line says what was not read
         folder, words, itself = tool_unread[0]
         others = [x for x in parts if not x.endswith(f" folder {folder}")]
         step = f"make {folder} a plain folder this account can read again" if itself else "settle what that says"
@@ -7931,7 +7931,7 @@ def clear_windows_folder(host: Host, top: str, known, owner: str) -> list[str]:
             path, name = os.path.join(folder, n), f"{rel}/{n}" if rel else n
             try:
                 st = os.lstat(path)
-            except OSError as e:  # row 448-2: a name that could not be read is kept, and said as not read
+            except OSError as e:  # row R325: a name that could not be read is kept, and said as not read
                 kept.append(f"{path} (not read: {e.strerror or e})")
                 continue
             try:
@@ -7959,7 +7959,7 @@ def clear_windows_folder(host: Host, top: str, known, owner: str) -> list[str]:
                 kept.append(f"{path} ({e.strerror or e})")
         return kept
     there, why = there_or_why(top)
-    if there is None:  # row 448-2: never "gone" for what was not read: kept, and named
+    if there is None:  # row R325: never "gone" for what was not read: kept, and named
         return [f"{top} (not read: {why})"]
     if not there:
         return []
@@ -8002,7 +8002,7 @@ def windows_jobs_record(host: Host, records: str) -> str:
     there, so the file is opened as the name it is and never through a link."""
     path = os.path.join(records, "jobs.log")
     there, why = there_or_why(path)
-    if there is None:  # row 448-2: the record is not copied, and that is a stop, said with why and with the step
+    if there is None:  # row R325: the record is not copied, and that is a stop, said with why and with the step
         return (f"the jobs' record {path} could not be read ({why}), so it was not copied for you and nothing of {records} was "
                 f"deleted. Your next step: make {records} a plain folder this account can read again, then run the same command again")
     if not there:
@@ -8263,7 +8263,7 @@ for what in ws temp acts; do
     temp) given="$FOLDER/_work/_temp"; name="this job's temporary folder" ;;
     acts) given="$FOLDER/_work/_actions"; name="the folder of the actions this job fetched" ;;
   esac
-  # row 448-1: one not there is passed by; one that could not be read is said, never passed by. Not there: the nearest
+  # row R324: one not there is passed by; one that could not be read is said, never passed by. Not there: the nearest
   # name above it that is there can be entered (or it is there itself, and is no folder)
   if [ ! -d "$given" ]; then
     up="$given"; while [ -n "$up" ] && [ ! -e "$up" ] && [ ! -L "$up" ]; do up="${{up%/*}}"; done
@@ -12644,7 +12644,7 @@ def copy_gone_step(src: dict) -> str:
     installed copy's own line, said as what to try if that copy is still there."""
     if src.get("clone"):
         return f"{C0}python3 -I {shell_word(os.path.join(src['clone'], 'scripts', 'minions.py'))} uninstall --all{C1}"
-    try:  # which copy runs now is a decision: read on the disk, and never guessed where it could not be (row 448-1)
+    try:  # which copy runs now is a decision: read on the disk, and never guessed where it could not be (row R324)
         here, unread = os.path.realpath(__file__), ""
     except OSError as e:
         here, unread = "", f"which copy of this tool runs now could not be read ({e.strerror or e}), so it is not named; "
@@ -13359,7 +13359,7 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
     # R222: an earlier entry for the public places is not said again: root reads nothing in a place every user
     # writes, so no run can say from the list alone that it stays
     line("folders", folders, "" if everything else f"kept; {C0}uninstall --all{C1} takes them", mark)
-    if isinstance(state_left, str):  # row 448-1: what was not read is said so, never "none" left
+    if isinstance(state_left, str):  # row R324: what was not read is said so, never "none" left
         rep.warn(f"census: this tool's state folder ({host.state_dir()}): not read ({state_left})")
     elif state_left is not None:
         foreign, aside = rep.stayed.get("state"), rep.stayed.get("aside")
@@ -13627,7 +13627,7 @@ ASIDE_WHY = ("set aside by restore: a record of this tool's that could not be re
 
 def aside_files(host: Host) -> list[str] | None:
     """R205: what restore set aside in the state folder, by its exact name format; None when the folder could not be
-    read (row 448-1: never "none set aside" for what was not read)."""
+    read (row R324: never "none set aside" for what was not read)."""
     try:
         return sorted(n for n in os.listdir(host.state_dir()) if RECORD_ASIDE.fullmatch(n))
     except (FileNotFoundError, NotADirectoryError):
@@ -13865,7 +13865,7 @@ def persons_own_eyes(host: Host, rep: Report, lines: list[str], interactive: boo
 
 def tool_path() -> str:
     """The path of this running copy of the tool, for a command the person types (G7.15), as it was given: read from
-    no disk (row 448-1), so a folder on the way that Windows will not follow never stops the line before it is said."""
+    no disk (row R324), so a folder on the way that Windows will not follow never stops the line before it is said."""
     return os.path.abspath(__file__)
 
 
