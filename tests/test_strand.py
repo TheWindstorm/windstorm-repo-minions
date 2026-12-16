@@ -36,6 +36,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import time
 import unittest
 from unittest import mock
@@ -190,6 +191,8 @@ def names_that_ran(tests_dir: str = TESTS) -> set:
         ran |= set(got["passed"])
         for test, why in got["skipped"]:  # an honest skip is "not run here", never a pass
             NOT_RUN_HERE.append(f"{name}: {test} ({why})")
+            if os.name != "nt" and why.startswith(windows_waits.ONLY):
+                WINDOWS_ONLY_HERE.add(test)  # a test of Windows' own behavior: set aside here, still not a pass
         LEFT_OPEN.extend(f"{name}: {x}" for x in got.get("left_open", []))  # R177
         for test, where, text, cut in got.get("failed", []):  # R226: why a test of that file did not pass, kept
             FAILED_THERE.setdefault(test, []).append(f"{name}: {where} did not pass; the last {cut} characters of "
@@ -432,7 +435,7 @@ def group_left(pgid: int) -> tuple:
     be read" (no ps, its failure, a line that is no process, or a list without this very process), which is never none.
     A process that ended and waits to be reaped is not left."""
     try:
-        r = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,stat="], capture_output=True, text=True, timeout=30)
+        r = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,stat="], capture_output=True, text=True, timeout=30, encoding="utf-8")
         rows = [(int(pid), int(group), stat) for pid, group, stat in (x.split() for x in r.stdout.splitlines())]
     except (OSError, ValueError, subprocess.SubprocessError):
         return "could not be read", []
@@ -484,7 +487,7 @@ class Passed(unittest.TestResult):
         self.passed.append(test._testMethodName)
 res = Passed()
 TAIL = 6000  # R226: one fixed count, from the end of each message
-with open(os.devnull, "w") as dn, contextlib.redirect_stdout(dn), contextlib.redirect_stderr(dn), \
+with open(os.devnull, "w", encoding="utf-8") as dn, contextlib.redirect_stdout(dn), contextlib.redirect_stderr(dn), \
         warnings.catch_warnings(record=True) as seen:  # R177: every file a test leaves open is named
     warnings.simplefilter("always", ResourceWarning)
     suite.run(res)
@@ -494,13 +497,14 @@ def who(t):  # a subtest's failure is its test's; an error outside any test keep
     case = getattr(t, "test_case", t)
     return getattr(case, "_testMethodName", None) or str(t)
 failed = [[who(t), str(t), text[-TAIL:], TAIL] for t, text in res.failures + res.errors]  # R226
-with open(out, "w") as f:
+with open(out, "w", encoding="utf-8") as f:
     json.dump({"passed": res.passed, "skipped": [[t._testMethodName, w] for t, w in res.skipped],
                "run": res.testsRun, "left_open": left_open, "failed": failed}, f)
 """
 
 
 NOT_RUN_HERE: list = []
+WINDOWS_ONLY_HERE: set = set()  # tests skipped off Windows by the mark only_on_windows, by name
 NOT_COUNTED: list = []  # R249: files none of whose tests counted, each with why
 FILE_LIMIT = 1800  # R249: seconds one other test file may run in the gate before every process it started is stopped
 FAILED_THERE: dict = {}  # R226: test name -> what each other file's own run said of it when it failed or errored
@@ -887,7 +891,7 @@ class Strand(unittest.TestCase):
         plan = plan_text()
         named = set(re.findall(r"`(test_[A-Za-z0-9_]+)`", plan))
         real = {t for t in all_test_names() if re.match(r"test_(?:G|INV)[0-9]", t)}
-        missing = named - ran_here()
+        missing = named - ran_here() - WINDOWS_ONLY_HERE
         self.assertEqual(missing, set(), "the plan names tests that were not collected or did not pass"
                          + why_not_passed(missing))
         self.assertEqual(real - named, set(), "tests with no codon in the plan")
@@ -940,6 +944,12 @@ class Strand(unittest.TestCase):
             "    @unittest.skip('a planted skip')\n"
             "    def test_probe_skipped(self):\n"
             "        pass\n\n"
+            "    @unittest.skip('only on Windows: a planted one')\n"
+            "    def test_probe_windows_only(self):\n"
+            "        pass\n\n"
+            "    @unittest.skip('Windows only: other words')\n"
+            "    def test_probe_windows_other_words(self):\n"
+            "        pass\n\n"
             "    def test_probe_fails(self):\n"
             "        self.fail('no')\n\n"
             "    def test_probe_shadowed(self):\n"
@@ -953,13 +963,18 @@ class Strand(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "test_probe.py"), "w", encoding="utf-8") as f:
                 f.write(probe)
-            before = len(NOT_RUN_HERE)
+            before, aside = len(NOT_RUN_HERE), set(WINDOWS_ONLY_HERE)
             ran = names_that_ran(d)
             twice = defined_twice(os.path.join(d, "test_probe.py"))
         self.assertEqual(ran, {"test_probe_reached", "test_probe_shadowed"})
         self.assertEqual(twice, ["test_probe_shadowed"])
         self.assertTrue(any("test_probe_skipped (a planted skip)" in x for x in NOT_RUN_HERE[before:]), NOT_RUN_HERE)
+        # a Windows-only skip is set aside off Windows by its mark's first words alone, and is still "not run here"
+        self.assertTrue(any("test_probe_windows_only (only on Windows: a planted one)" in x for x in NOT_RUN_HERE[before:]))
+        want = {"test_probe_windows_only"} if os.name != "nt" else set()
+        self.assertEqual(WINDOWS_ONLY_HERE - aside, want)
         del NOT_RUN_HERE[before:]
+        WINDOWS_ONLY_HERE.intersection_update(aside)
 
     def test_G9_6_b_why_a_test_did_not_pass_reaches_the_gates_message(self):
         """R226 (seen once, 2026-11-28, in this repository's own CI on one of four Python versions): in the gate's run
@@ -1010,8 +1025,8 @@ class Strand(unittest.TestCase):
         leaky = ("import os, unittest\n\n"
                  "class T(unittest.TestCase):\n"
                  "    def test_probe_leaves_it_open(self):\n"
-                 "        self.assertTrue(open(os.devnull).read() == '')\n")
-        closed = leaky.replace("open(os.devnull).read() == ''", "True")
+                 "        self.assertTrue(open(os.devnull, encoding='utf-8').read() == '')\n")
+        closed = leaky.replace("open(os.devnull, encoding='utf-8').read() == ''", "True")
         for text, want in ((leaky, 1), (closed, 0)):
             with tempfile.TemporaryDirectory() as d:
                 with open(os.path.join(d, "test_probe.py"), "w", encoding="utf-8") as f:
@@ -1024,7 +1039,6 @@ class Strand(unittest.TestCase):
             if want:
                 self.assertIn("test_probe.py: unclosed file", got[0])
 
-    @waits_for_windows("R284")
     def test_G9_30_a_test_that_fails_part_way_leaves_nothing_open(self):
         # R270 (2026-12-10, a Mac): four lock tests stopped on an assert before they ended their child, and a socket's
         # bind raised before its close, so G9_15 named what they left. Here a real test of each such kind is stopped
@@ -1062,7 +1076,7 @@ def load_tests(loader, tests, pattern):
              '[(T.subprocess, "Popen", Child), (T, "lock_result", stop)]', "2 children open"),
             ("P1a", "test_G5_15_the_job_hook_refuses_a_job_without_a_fresh_private_read",
              '[(T.subprocess, "Popen", Child), (T, "time", like(T.time, sleep=stop))]', "1 children open"),
-            ("G6Lock", "test_G6_36_what_stands_at_the_lend_s_path_is_a_stop_or_a_clean_take_over_never_followed",
+            ("G6Lock", "test_G6_50_the_socket_an_older_version_left_for_its_pass_is_taken_away",
              '[(T, "socket", like(T.socket, socket=Socket))]', "1 socket open"))
         for case, name, patches, held in kinds:
             with self.subTest(name), tempfile.TemporaryDirectory() as d:
@@ -1103,7 +1117,7 @@ def load_tests(loader, tests, pattern):
             planted = os.path.join(d, "planted.py")
             with open(planted, "w", encoding="utf-8") as f:
                 f.write("import os, sys, time\n"
-                        "with open(sys.argv[1], 'w') as f:\n"
+                        "with open(sys.argv[1], 'w', encoding='utf-8') as f:\n"
                         "    f.write(str(os.getpid()))\n"
                         "time.sleep(300)\n")
             with open(os.path.join(tests, "test_probe.py"), "w", encoding="utf-8") as f:
@@ -1174,6 +1188,31 @@ def load_tests(loader, tests, pattern):
             del NOT_COUNTED[before:]
 
     @unittest.skipIf(os.name == "nt", "Windows starts a test file in a Job Object, not a new session (G9.26)")
+    def test_G9_33_every_text_a_test_opens_names_its_encoding(self):
+        # Row R285, seen in CI 2026-12-12: 6 tests read the tool's own file with no encoding named, and Python on
+        # Windows read it in the computer's code page. Every text of the test files is opened as UTF-8 by name.
+        for planted, want in (
+                ("o~pen('x')", 1), ("o~pen('x', 'w')", 1), ("o~pen('x', mode='a')", 1), ("io.o~pen('x')", 1),
+                ("os.f~dopen(3, 'w')", 1),
+                ("p.o~pen()", 1), ("pathlib.Path(x).o~pen('w')", 1), ("p.r~ead_text()", 1), ("p.w~rite_text('x')", 1),
+                ("tempfile.N~amedTemporaryFile('w')", 1),
+                ("subprocess.r~un(a, text=True)", 1), ("subprocess.P~open(a, universal_newlines=True)", 1),
+                ("o~pen('x', encoding='cp1252')", 1), ("o~pen('x', encoding=None)", 1), ("run = \"o~pen('x').read()\"", 1),
+                ("o~pen('x', 'rb')", 0), ("o~pen('x', 'wb' if a else 'ab')", 0), ("o~pen('x', encoding='utf-8')", 0),
+                ("os.o~pen('x', os.O_RDONLY)", 0), ("tarfile.o~pen('x')", 0), ("p.o~pen('rb')", 0),
+                ("tempfile.N~amedTemporaryFile()", 0),
+                ("subprocess.r~un(a, capture_output=True)", 0), ("subprocess.r~un(a, text=True, encoding='utf-8')", 0),
+                ("run = \"o~pen('x', encoding='utf-8').read()\"", 0), ("say = 'the words o~pen(x stay words'", 0)):
+            planted = planted.replace("~", "")  # so this file's own planted lines are not read as programs held here
+            with self.subTest(planted=planted):
+                self.assertEqual(len(texts_without_utf8(planted)), want, texts_without_utf8(planted))
+        files = sorted(n for n in os.listdir(os.path.join(ROOT, "tests")) if n.endswith(".py"))
+        self.assertIn("test_minions.py", files)
+        for name in files:
+            with self.subTest(file=name):
+                with open(os.path.join(ROOT, "tests", name), encoding="utf-8") as f:
+                    self.assertEqual(texts_without_utf8(f.read()), [])
+
     def test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_never_counts(self):
         # R282 (2026-12-12): G9.26's refusal is planted above OwnGroup, so it could not see that on Linux and macOS a
         # refused new session left OwnGroup as a bare PermissionError. Here the start itself is refused, so OwnGroup's
@@ -1351,7 +1390,7 @@ def load_tests(loader, tests, pattern):
                  True)):
             with self.subTest(narrowed=spec):
                 r = subprocess.run([sys.executable, __file__, spec], cwd=ROOT, capture_output=True, text=True,
-                                   timeout=120)
+                                   timeout=120, encoding="utf-8")
                 said = (r.stdout + r.stderr)[-3000:]
                 self.assertEqual(r.returncode, rc, said)
                 self.assertEqual(r.stdout.splitlines()[-1:], [tail], said)
@@ -1378,13 +1417,13 @@ def load_tests(loader, tests, pattern):
             "test_strand.py": "import subprocess, sys, unittest\nclass G(unittest.TestCase):\n"
                               "    def test_tag_at_head(self):\n"
                               "        out = subprocess.run(['git', 'describe', '--exact-match', 'HEAD'],"
-                              " capture_output=True, text=True).stdout.strip()\n"
+                              " capture_output=True, text=True, encoding='utf-8').stdout.strip()\n"
                               "        self.assertEqual(out, 'v9.9.9')\n"
                               "if __name__ == '__main__':\n    r = unittest.main(exit=False).result\n"
                               "    print('gate: ' + ('passed' if r.wasSuccessful() else 'FAILED') + ': 1 test(s)')\n"
                               "    sys.exit(0 if r.wasSuccessful() else 1)\n"}
         with tempfile.TemporaryDirectory() as d:
-            run = lambda *a: subprocess.run(a, cwd=d, env=env, capture_output=True, text=True)
+            run = lambda *a: subprocess.run(a, cwd=d, env=env, capture_output=True, text=True, encoding="utf-8")
             os.mkdir(os.path.join(d, "tests"))
             for name, body in files.items():
                 with open(os.path.join(d, "tests", name), "w", encoding="utf-8") as f:
@@ -1458,7 +1497,7 @@ def load_tests(loader, tests, pattern):
             before = files()
             r = subprocess.run([sys.executable, "-X", f"pycache_prefix={prefix}", os.path.join(TESTS, "test_strand.py"),
                                 "Strand.test_G9_6_b_why_a_test_did_not_pass_reaches_the_gates_message"],
-                               cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+                               cwd=ROOT, env=env, capture_output=True, text=True, timeout=120, encoding="utf-8")
             said = (r.stdout + r.stderr)[-3000:]
             with self.subTest("the gate's run ends passed"):
                 self.assertEqual(r.returncode, 0, said)
@@ -1576,6 +1615,45 @@ def windows_wait_faults(files: dict, rows: dict, planned: str) -> list:
     return out
 
 
+def texts_without_utf8(source: str, where: str = "") -> list:
+    """Row R285: each call in the source that reads or writes text and does not name UTF-8, by its line: open, a text
+    file made by tempfile or os.fdopen, a Path's read_text and write_text, and a child program read as text. A program
+    a test holds as a text of its own is read the same way, its lines counted within it."""
+    out = []
+    for c in ast.walk(ast.parse(source)):
+        if isinstance(c, ast.Constant) and isinstance(c.value, str) and re.search(
+                r"\b(open|fdopen|read_text|write_text|NamedTemporaryFile|TemporaryFile|run|Popen|check_output)\(", c.value):
+            try:
+                out += texts_without_utf8(textwrap.dedent(c.value), f"{where}{c.lineno}, a program held there, line ")
+            except (SyntaxError, ValueError, RecursionError):
+                pass  # words, or a piece of a program
+        if not isinstance(c, ast.Call):
+            continue
+        f, kw = c.func, {k.arg: k.value for k in c.keywords}
+        of = f.value.id if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) else ""
+        name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+        mode = kw.get("mode") or (c.args[1] if len(c.args) > 1 else None)
+        if name == "open" and of in ("os", "tarfile", "zipfile", "gzip"):
+            continue  # no text
+        if name == "open" and isinstance(f, ast.Attribute) and of != "io":  # a Path's: its mode comes first
+            mode = kw.get("mode") or (c.args[0] if c.args else None)
+        if name in ("NamedTemporaryFile", "TemporaryFile"):
+            mode = kw.get("mode") or (c.args[0] if c.args else ast.Constant("w+b"))
+        if name in ("open", "fdopen", "NamedTemporaryFile", "TemporaryFile"):
+            if any("b" in m.value for m in ast.walk(mode or ast.Constant("r"))
+                   if isinstance(m, ast.Constant) and isinstance(m.value, str)):
+                continue
+        elif name in ("run", "Popen", "check_output"):
+            if not any(isinstance(kw.get(k), ast.Constant) and kw[k].value for k in ("text", "universal_newlines")):
+                continue
+        elif name not in ("read_text", "write_text"):
+            continue
+        named = kw.get("encoding")
+        if not (isinstance(named, ast.Constant) and str(named.value).lower() in ("utf-8", "utf-8-sig", "ascii")):
+            out.append(f"{where}{c.lineno}: {name}")
+    return out
+
+
 class Hygiene(unittest.TestCase):
     """Public-repository rules that a machine can check."""
 
@@ -1682,9 +1760,9 @@ class Hygiene(unittest.TestCase):
             ("the tool as the README runs it", '"$py" -I scripts/minions.py look example-org/example-repo > "$floor" 2>&1'
                                                ' || rc=$?'),
             ("its exit 2", '[ "$rc" = 2 ] || {'),
-            ("its one line", "grep -qxF \"stop this version sets up Linux with systemd only; macOS comes in a later version. "
+            ("its one line", "grep -qxF \"stop this version sets up Linux with systemd, and Windows 11; macOS comes in a later version. "
                              "It set up nothing on this computer. Nothing was changed. What you need: a computer you own, "
-                             "running Linux with systemd\" \"$floor\" || {"),
+                             "running Linux with systemd, or Windows 11\" \"$floor\" || {"),
             ("nothing beside it", "[ \"$(grep -c '' \"$floor\")\" = 1 ] || {"),
             ("the gate", '"$py" tests/test_strand.py -v 2>&1 | tee "$log"'),
             ("the tests not run here set aside", "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)"),
@@ -2060,7 +2138,7 @@ def release_place(readme, tags):
     with tempfile.TemporaryDirectory() as d:
         with open(os.path.join(d, "README.md"), "w", encoding="utf-8") as f:
             f.write(readme)
-        run = lambda *a: subprocess.run(a, cwd=d, env=env, capture_output=True, text=True)
+        run = lambda *a: subprocess.run(a, cwd=d, env=env, capture_output=True, text=True, encoding="utf-8")
         run("git", "init", "-q"); run("git", "add", "."); run("git", "commit", "-qm", "r")
         run("git", "tag", "v0.1.0")
         origin = os.path.join(d, "origin.git")
@@ -2107,7 +2185,7 @@ def release_line(changes, branch="release-0.1.1", base="", origin=True, chmod=No
     with tempfile.TemporaryDirectory() as d:
         work = os.path.join(d, "work")
         os.makedirs(work)
-        run = lambda *a: subprocess.run(a, cwd=work, env=env, capture_output=True, text=True)
+        run = lambda *a: subprocess.run(a, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8")
 
         def put(files):
             for rel, body_text in files.items():

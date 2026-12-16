@@ -144,6 +144,27 @@ jobs:
               done
               echo "ok README on $BRANCH carries install lines pinned to released tags: $(echo $tags)" ;;
           esac
+  # Row R297: an older copy of the tool, run by hand while a setup hands its lock over, with the released tools
+  # themselves, each by its release's own commit. In the jobs above a stand-in takes their place.
+  older-tool:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          set -o pipefail
+          for one in "0.1.4 887ed61f0250454b9d0dbffaa5f13fd68e088939" "0.1.5 fca0e41046297ef428615e6b297fc0b373026c88"; do
+            read -r version commit <<<"$one"
+            old="$RUNNER_TEMP/minions-$version.py"; log="$RUNNER_TEMP/older-$version.log"
+            [ "$(git rev-parse "v$version^{commit}")" = "$commit" ] || { echo "::error::the tag v$version does not name $commit"; exit 1; }
+            git show "$commit:scripts/minions.py" > "$old"
+            grep -qxF "VERSION = \"$version\"" "$old" || { echo "::error::that file is not the tool of $version"; exit 1; }
+            MINIONS_OLD_TOOL="$old" python3 tests/test_minions.py -v -k test_G6_50_ 2>&1 | tee "$log" || exit 1
+            ran=$(grep -cE '^test_G6_50_[A-Za-z0-9_]+ \(.*\) \.\.\. ok$' "$log" || true)
+            [ "$ran" = 7 ] || { echo "::error::$ran of row R297's 7 tests ended in ok with the tool of $version"; exit 1; }
+          done
   skill-spec:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -233,7 +254,7 @@ jobs:
           "$py" -I scripts/minions.py look example-org/example-repo > "$floor" 2>&1 || rc=$?
           cat "$floor"
           [ "$rc" = 2 ] || { echo "::error::the tool on $py $ver exited $rc, not 2, its stop on a Mac"; exit 1; }
-          grep -qxF "stop this version sets up Linux with systemd only; macOS comes in a later version. It set up nothing on this computer. Nothing was changed. What you need: a computer you own, running Linux with systemd" "$floor" || { echo "::error::the tool on $py $ver did not say row R299's one line"; exit 1; }
+          grep -qxF "stop this version sets up Linux with systemd, and Windows 11; macOS comes in a later version. It set up nothing on this computer. Nothing was changed. What you need: a computer you own, running Linux with systemd, or Windows 11" "$floor" || { echo "::error::the tool on $py $ver did not say row R299's one line"; exit 1; }
           [ "$(grep -c '' "$floor")" = 1 ] || { echo "::error::the tool on $py $ver said more than its one line"; exit 1; }
           log="$RUNNER_TEMP/test_strand.py.log"
           "$py" tests/test_strand.py -v 2>&1 | tee "$log" || echo "the gate on $py $ver ended red; read below what is checked here"
@@ -279,7 +300,7 @@ jobs:
           python -c "import os, platform, sys, tempfile; print(sys.executable, sys.version.split()[0], platform.platform(), os.name, tempfile.gettempdir())"
           # Each test by its name: green only with its own line ending in "ok", and its file's "Ran 1 test" and "OK"
           # (a Windows Python ends a line with a carriage return; it is taken off before the lines are read).
-          for spec in "tests/test_minions.py G8.test_G8_29_on_windows_every_command_says_what_is_not_there_yet" \
+          for spec in "tests/test_minions.py G8.test_G8_29_on_windows_every_command_starts_and_stops_in_the_tools_own_words" \
                       "tests/test_minions.py P1a.test_G7_23_on_windows_a_name_outside_the_code_page_comes_through_a_pipe_whole" \
                       "tests/test_strand.py Strand.test_G9_26_the_gates_limit_stops_every_process_a_test_file_started" \
                       "tests/test_skill.py Skill.test_G8_32_the_readme_says_how_to_report_a_problem"; do

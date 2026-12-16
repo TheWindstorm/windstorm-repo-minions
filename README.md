@@ -54,7 +54,7 @@ not the file.
 The tool the skill runs is `scripts/minions.py`. It uses only Python's standard library and the GitHub CLI.
 
 **What you need**
-- A computer you own, running Linux with systemd. macOS comes in a later version.
+- A computer you own, running Linux with systemd, or Windows 11. macOS comes in a later version.
 - Python 3.10 or newer, `git`, and the GitHub CLI (`gh`). Ubuntu 22.04 or newer and Debian 12 or newer have a
   Python that is new enough; with an older one the tool stops on its first command, before any step.
 - A **private** repository. This version serves one repository per computer.
@@ -101,23 +101,24 @@ The tool the skill runs is `scripts/minions.py`. It uses only Python's standard 
 
 Or do it by hand, on Linux: clone the repository into your home folder as in step 1 above and run
 `python3 -I windstorm-repo-minions/scripts/minions.py look OWNER/NAME`, then `setup`, then `move`, as `SKILL.md`
-describes. On Windows, this version stops and says so, before it does anything: Windows is planned for 0.2.0. To see
-the version, run it in PowerShell as
-`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-repo-minions\scripts\minions.py -h`, and that message
-with `look OWNER/NAME` in place of `-h` (in the Command Prompt, the line `set PYTHON_MANAGER_AUTOMATIC_INSTALL=0`
-first, then the same line from `py`): the first part keeps Python's install manager from installing a Python just to
-run the line. A `python3` line typed on Windows, with its file missing or with no file at all, can make Python's
+describes. On Windows every command of the tool runs too. Run it there in PowerShell as
+`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-repo-minions\scripts\minions.py look OWNER/NAME`,
+then the others in the same form; `-h` prints the version. The `$env:` part keeps Python's install manager from
+installing a Python just to run the line. Type these lines in PowerShell, as given: each starts with `cd ~`, because the Command Prompt looks for
+`py` in the folder it is in before anywhere else, so in a folder somebody else wrote it could start their program in
+place of Python. These lines are for PowerShell. In Command Prompt, open PowerShell first (type powershell and press
+Enter). A `python3` line typed on Windows, with its file missing or with no file at all, can make Python's
 install manager install a Python by itself (seen on Windows 11). `py` comes first because python.org's installer, with
 its defaults ("Install Now"), puts `py` on the path and leaves `python` off it, and there `python` and `python3` reach
 the Microsoft Store's stand-in, which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop).
-Only for a Python that is on the path, use `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` instead. Where Python
+Only for a Python that is on the path, use `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` instead. Where Python
 is not installed, the line never reaches the tool. With the Python install manager, python.org's download for Windows
 today, and no Python installed through it, it stops with "No runtimes are installed. Try running "py install default"
 first." (seen on Windows 11 over ssh). Where there is no `py` at all, PowerShell says "The term 'py' is not recognized
 as the name of a cmdlet, function, script file, or operable program." and the Command Prompt says "'py' is not
 recognized as an internal or external command, operable program or batch file." (seen on Windows 11 over ssh). If
-`py -3 -I` prints any of these, install the Python install manager from python.org, run `py install default` in your
-own terminal, then run the line again.
+`py -3 -I` prints any of these, install the Python install manager from python.org, run `cd ~; py install default` in
+PowerShell, then run the line again.
 
 **Why private only.** On a public repository, a stranger's pull request could run code on your computer, as GitHub's
 own documentation warns. The tool refuses a public repository. If one is made public later, the check takes the
@@ -240,12 +241,23 @@ The one command that takes them off, on Linux, in your own terminal:
 - A login with gh's default scopes (ours adds `workflow`).
 - The keyring lines above were seen on Ubuntu's server image with the desktop added, logged in at its login
   screen; a computer installed from Ubuntu's desktop installer: not seen.
-- Other Linux distributions, macOS, Windows, other agents. Of this project's own tests, those that hold what this
-  version does on Windows (its help and version, the stop of every command, its output in UTF-8) run on GitHub's
+- Other Linux distributions, macOS, other agents.
+- `setup`, `move`, `status`, `watch`, `drain`, `resume` and `uninstall` on a real Windows: so far they were walked on the tests' stand-in computer
+  alone. What `look` reads there was read on Windows 10 and 11 laptops. Of this project's own tests, those that hold what
+  this version does on Windows (its help and version, the stop of every command, its output in UTF-8) run on GitHub's
   `windows-2025` image, and each test that waits for Windows support is skipped there by its name, with the row of
   [`PROMISES.json`](PROMISES.json) it waits for, and counts as not run, never as passed.
 
 **Known limits.**
+- On Windows this version sets no processor or memory limit and does not hold off sleep while a job runs; `setup` says
+  both before you agree. It serves one repository per computer there too, and setup was tried on Windows 11 alone:
+  Windows 10 was not tried yet. Its watch runs while you are signed in: a job that comes before that, after a restart
+  say, waits about 6 minutes and then fails on GitHub; it is never run unwatched. This tool never asks for your Windows
+  password and keeps none: the service's account has no password, and the watch's task runs with your own sign-in. A Windows runner carries the label `minions-windows` where a Linux one
+  carries `minions`, so neither takes a job meant for the other.
+  `drain` and `resume` need no administrator rights there; stopping and starting the runner's service does, and they print
+  that line for you to type. Windows may not count a start after Shut down as a restart (by Microsoft's documentation, not
+  tried by us), so a hold made by `drain --restart` lifts by itself after Restart only.
 - Status reads the watch's timer at the moment you run it, and gives the time of the watch's last heartbeat beside it.
   A timer that is stopped or switched off is said then, with the way back (`sudo systemctl start minions-watch.timer`,
   or `setup` again). Before you run `status`, the line at the start of a Claude Code session tells you of it (the next
@@ -257,7 +269,7 @@ The one command that takes them off, on Linux, in your own terminal:
   when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. It
   reads that computer only: it asks GitHub nothing and uses no login. The one thing it keeps is which line each session
   has had, in the folder Claude Code gives this plugin for its data. It needs the plugin: the skill taken from a clone
-  has no such line. It says nothing on Windows, where this version sets nothing up, and nothing in a session with no
+  has no such line. It says nothing in a session with no
   person in it (Claude Code's print mode, its SDK). On a computer where nobody
   opens Claude Code, the refused job, red on GitHub, is the one voice.
 - A login without GitHub's workflow permission: look says your login may not change workflow files, so a workflow
@@ -327,12 +339,12 @@ Open an issue on this repository: https://github.com/TheWindstorm/windstorm-repo
 
 - what was run, as typed, and what it printed, whole, with its exit code;
 - the system and its version (for example Ubuntu 24.04.5) and the Python (on Linux, `python3 --version`; on
-  Windows, in PowerShell, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version`, so that Python's install manager
+  Windows, in PowerShell, `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version`, so that Python's install manager
   installs nothing just to answer);
 - the Claude Code version (`claude --version`; on Windows, where `claude` is not found, step 1 above says what to
   do) and this tool's version: the line `Windstorm Repo Minions` that,
   on Linux, `python3 -I windstorm-repo-minions/scripts/minions.py -h` prints (on Windows, in PowerShell,
-  `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-repo-minions\scripts\minions.py -h`).
+  `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-repo-minions\scripts\minions.py -h`).
 
 An issue is public: leave out keys, paths to keys, and private names of people, computers or repositories (write
 OWNER/NAME for a repository you would rather not name).

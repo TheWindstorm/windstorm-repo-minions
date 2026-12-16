@@ -12,21 +12,22 @@ user of their own with no admin rights, inside processor and memory limits, and 
 
 The whole tool is one script: `scripts/minions.py`, two levels above this skill's base directory
 (`../../scripts/minions.py` from there). It uses only the Python standard library and the GitHub CLI (`gh`). On Linux,
-run it with `python3 -I`. On Windows, this version stops and says so, before it does anything: Windows is planned for
-0.2.0. To see that message or the version, run it there, in PowerShell, with
-`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I` in place of `python3 -I` (in the Command Prompt, a line
-`set PYTHON_MANAGER_AUTOMATIC_INSTALL=0` before it; in Git Bash, which Claude Code's Bash tool runs there,
-`export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I`), so that Python's install manager installs no Python just to run
-it. A `python3` line typed on Windows, with its file missing or with no file at all, can make Python's install manager
+run it with `python3 -I`. On Windows every command of the tool runs too. Run it there, in PowerShell, with
+`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I` in place of `python3 -I`, and the script by its full path
+(in Git Bash, which Claude Code's Bash tool runs there, `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I`),
+so that Python's install manager installs no Python just to run it. Type these lines in PowerShell, as given: each starts with `cd ~`, because the Command Prompt looks for
+`py` in the folder it is in before anywhere else, so in a folder somebody else wrote it could start their program in
+place of Python. These lines are for PowerShell. In Command Prompt, open PowerShell before typing them (type powershell
+and press Enter). A `python3` line typed on Windows, with its file missing or with no file at all, can make Python's install manager
 install a Python by itself (seen on Windows 11). `py` leads because python.org's installer, with its defaults, puts
 `py` on the path and leaves `python` off it, and there `python` and `python3` reach the Microsoft Store's stand-in,
 which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop);
-`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path. Where Python is not installed,
+`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path. Where Python is not installed,
 the line never reaches the tool: with the Python install manager (python.org's download for Windows today) and no
 Python installed through it, it stops with "No runtimes are installed" (seen on Windows 11 over ssh), and where there
 is no `py` at all, PowerShell and the Command Prompt say "'py' is not recognized" (seen on Windows 11 over ssh). If
 `py -3 -I` prints any of these, installing Python is the person's step: the install manager from python.org, then
-`py install default` in their own terminal; then run the line again. If the file is not there, this skill was installed
+`cd ~; py install default` in their own PowerShell; then run the line again. If the file is not there, this skill was installed
 without its plugin: read step 0 under "Before setup", then get it with
 `cd ~` and then `git clone --branch v0.1.5 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
 person's home folder. If `git` is not installed (a stock Debian has none), installing it is the person's step, like any `need you`:
@@ -92,6 +93,10 @@ The exit code is the worst line's:
 | 64 | the command was typed wrong |
 | 130 | the person interrupted it; the journal says which step it was on |
 
+Exit 0 is not "all well": a read that failed is a `warn` line, never a `stop`, and doctor names each such read under
+"Not read" in its last line (or, where the tool's own folder was not read, says so there, with the next step). Read the
+lines, not the exit code alone.
+
 ## Waiting
 
 `waiting` is not done. Never tell the person it worked while the last line is `waiting`.
@@ -111,6 +116,12 @@ run it. If you cannot do what a line says, or the command fails, tell the person
 find another route (a download instead of the named install, another package source, another login, another
 folder).
 
+- **Installing Python.** When the person says "install Python for Repo Minions" (the line at a session's start names
+  those words where it found no Python 3 it can run), check with the line above for this system, then name the step;
+  you never run it. Windows: the Python install manager from https://www.python.org/downloads/windows/, then
+  `cd ~; py install default` in their own PowerShell. macOS: the installer from https://www.python.org/downloads/macos/.
+  Debian, Ubuntu: `sudo apt update && sudo apt install python3`. Then ask them to start a new session: a running one
+  can keep the list of places it looks in from before the install.
 - **Logging in to GitHub.** If look says `need you: log in to GitHub`, ask the person to run `gh auth login` in
   their own terminal. The tool acts only as the login gh saved for github.com; a token or host exported in the
   shell (`GH_TOKEN`, `GH_HOST`) is named and not used, because the watch runs without that shell. Never export one

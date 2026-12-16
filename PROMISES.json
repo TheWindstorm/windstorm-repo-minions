@@ -201,12 +201,12 @@
    "codon": "G5.8",
    "owner": "maintainer",
    "first_ship_in": "0.2.0",
-   "ship_in": "0.2.0",
+   "ship_in": "0.3.0",
    "test": "",
    "proven": "",
    "issue": 20,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved by the maintainer's reviewer on 2026-12-15: 0.2.0 and 0.2.1 are Windows only",
+   "moved_by_person": "the maintainer's reviewer"
   },
   {
    "id": "R15",
@@ -243,12 +243,12 @@
    "codon": "G1.6",
    "owner": "maintainer",
    "first_ship_in": "0.1.0",
-   "ship_in": "0.2.0",
+   "ship_in": "0.3.0",
    "test": "test_G1_6_look_surveys_the_computer",
    "proven": "",
    "issue": 23,
-   "moved_why": "Moved to 0.2.0 by the owner's word, 2026-11-23: nothing of status's half is built and no codon carries it (G1.6 is look's survey); it helps a person understand a slow job but guards nothing. What 0.1.0 shows: look reads memory available and swap in use, and warns when swap in use is over 512 MB; status names a job killed by this computer's memory limit, never as the person's test failing, and warns when a job waits.",
-   "moved_by_person": ""
+   "moved_why": "Moved to 0.2.0 by the owner's word, 2026-11-23: nothing of status's half is built and no codon carries it (G1.6 is look's survey); it helps a person understand a slow job but guards nothing. What 0.1.0 shows: look reads memory available and swap in use, and warns when swap in use is over 512 MB; status names a job killed by this computer's memory limit, never as the person's test failing, and warns when a job waits.; moved by the maintainer's reviewer on 2026-12-15: 0.2.0 and 0.2.1 are Windows only",
+   "moved_by_person": "the maintainer's reviewer"
   },
   {
    "id": "R18",
@@ -314,12 +314,12 @@
    "codon": "G12.1",
    "owner": "maintainer",
    "first_ship_in": "0.2.0",
-   "ship_in": "0.2.0",
+   "ship_in": "0.3.0",
    "test": "",
    "proven": "",
    "issue": 28,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved by the maintainer's reviewer on 2026-12-15: 0.2.0 and 0.2.1 are Windows only",
+   "moved_by_person": "the maintainer's reviewer"
   },
   {
    "id": "R23",
@@ -847,12 +847,12 @@
    "codon": "G5.15",
    "owner": "maintainer",
    "first_ship_in": "0.2.0",
-   "ship_in": "0.2.0",
+   "ship_in": "0.3.0",
    "test": "",
    "proven": "",
    "issue": 97,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved by the maintainer's reviewer on 2026-12-15: 0.2.0 and 0.2.1 are Windows only",
+   "moved_by_person": "the maintainer's reviewer"
   },
   {
    "id": "R61",
@@ -987,12 +987,12 @@
    "codon": "G3.5",
    "owner": "maintainer",
    "first_ship_in": "0.2.0",
-   "ship_in": "0.2.0",
+   "ship_in": "0.3.0",
    "test": "",
    "proven": "",
    "issue": 124,
-   "moved_why": "Split from R7 by the owner's word, 2026-11-23: G3.5 is due in 0.2.0. Meanwhile 0.1.0's status warns first when a job waits for a runner that is offline or held (G5.1, R67), and look names each job that asks for a runner that is not ours.",
-   "moved_by_person": ""
+   "moved_why": "Split from R7 by the owner's word, 2026-11-23: G3.5 is due in 0.2.0. Meanwhile 0.1.0's status warns first when a job waits for a runner that is offline or held (G5.1, R67), and look names each job that asks for a runner that is not ours.; moved by the maintainer's reviewer on 2026-12-15: 0.2.0 and 0.2.1 are Windows only",
+   "moved_by_person": "the maintainer's reviewer"
   },
   {
    "id": "R71",
@@ -1918,12 +1918,12 @@
    "codon": "G12.5",
    "owner": "maintainer",
    "first_ship_in": "0.2.0",
-   "ship_in": "0.2.0",
+   "ship_in": "0.3.0",
    "test": "",
    "proven": "",
    "issue": 330,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved by the maintainer's reviewer on 2026-12-15: 0.2.0 and 0.2.1 are Windows only",
+   "moved_by_person": "the maintainer's reviewer"
   },
   {
    "id": "R138",
@@ -2278,13 +2278,13 @@
    "promise": "A way to serve one repository with a login that reaches only that repository, offered first at the stop, with what it can and cannot do said in the same plain words as the stop today.",
    "codon": "G1.21",
    "first_ship_in": "0.2.0",
-   "ship_in": "0.2.0",
+   "ship_in": "0.3.0",
    "test": "",
    "owner": "maintainer",
    "proven": "",
    "issue": 350,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved by the maintainer's reviewer on 2026-12-15: 0.2.0 and 0.2.1 are Windows only",
+   "moved_by_person": "the maintainer's reviewer"
   },
   {
    "id": "R163",
@@ -2929,7 +2929,7 @@
   {
    "id": "R208",
    "seen": "2026-11-26, by the maintainer: two of this tool's own processes could change its record at the same time (no lock; one temporary name per file; each wrote back the whole copy it had read earlier), so a change one had saved could be written over by the other's older copy, and the record or its copy could be left unreadable. An entry lost from the record is a runner, its registration and its user left behind while uninstall says there is nothing of ours. Seen in a stand-in trial with two processes writing in a tight loop, not on a real machine. 2026-11-26, on a stock Linux guest walking the release head: every real setup stopped at the runner's download with \"Bad file descriptor\", because the bounded download set its read's timeout on the socket the HTTP library had closed once the answer's declared length was read whole; the stand-in download had not shown it. The loop now ends where the answer is closed, before any timeout is set; held against a real local server, with a declared length and without one.",
-   "promise": "This tool's own processes, in one home on one computer, change its record and its copy one at a time, and nothing a finished command or watch pass saved is undone by another's older copy: a command that changes the record holds one lock (minions.lock in the tool's folder; the kernel holds it, and nothing is read from the file) from its first read to its end, and each write goes through a temporary name of its own. No wait for a person is inside the hold: at setup's and uninstall's Enter, at sudo's password and at uninstall's typed word, and while a command waits for a running job to end, the lock is let go; after the answer the command takes the lock again and runs from its first line, so it decides on the record as it reads then, never on a copy from before the wait. The lock has three answers: taken; held by another; could not be asked, where the command stops before any change, names the file and why, and prints one step that sets that path aside under a dated name. A command run by hand that finds it held waits up to 60 seconds, says after 3 seconds what it waits for, then stops having changed nothing, naming the holder's process id and command (never its arguments), with one step. The watch never waits: a pass that finds the lock held is skipped and its journal line says so; after three skipped passes in a row it ends failed and says why, and status says when its last whole pass ran and how many were skipped since. status never waits, and saves nothing while another holds the record. No program the tool starts holds the lock. A command that waited while uninstall removed the tool's folder makes nothing. The watch pass that setup starts and waits for is handed setup's own lock, only that pass of this same account, and is never skipped; a pass ends within 4 minutes. A temporary name a writer killed part-way left is taken away by the next command that takes the lock. A command whose hold made the watch skip a pass says so at its end, with what that meant for jobs; the next pass after the hold reads again by itself. The watch never takes its record, or the folder of its record and lock, for a fresh home when it is not there: it makes nothing and says so at each pass, and where the record's copy reads, restore puts it back. The runner's download ends within 20 minutes and one read's wait of a minute, on a line that trickles too. A download that ends, with its declared length or without one, ends well and is kept whole. A holder is named only when its own descriptor of this lock file holds the lock, never a process that only has the file open. status --rerun asks GitHub nothing while another holds the record: it stops, names the holder, says the job was not run again, and gives the same command again. Not held: another program, a hand edit (R205's stop holds those), and one home shared by two computers.",
+   "promise": "This tool's own processes, in one home on one computer, change its record and its copy one at a time, and nothing a finished command or watch pass saved is undone by another's older copy: a command that changes the record holds one lock (minions.lock in the tool's folder; the kernel holds it, and nothing is read from the file) from its first read to its end, and each write goes through a temporary name of its own. No wait for a person is inside the hold: at setup's and uninstall's Enter, at sudo's password and at uninstall's typed word, and while a command waits for a running job to end, the lock is let go; after the answer the command takes the lock again and runs from its first line, so it decides on the record as it reads then, never on a copy from before the wait. The lock has three answers: taken; held by another; could not be asked, where the command stops before any change, names the file and why, and prints one step that sets that path aside under a dated name. A command run by hand that finds it held waits up to 60 seconds, says after 3 seconds what it waits for, then stops having changed nothing, naming the holder's process id and command (never its arguments), with one step. The watch never waits: a pass that finds the lock held is skipped and its journal line says so; after three skipped passes in a row it ends failed and says why, and status says when its last whole pass ran and how many were skipped since. status never waits, and saves nothing while another holds the record. No program the tool starts holds the lock. A command that waited while uninstall removed the tool's folder makes nothing. For the watch pass that setup starts and waits for, setup lets the lock go and keeps its turn (row R297), so no other command of this version runs in between and none makes that pass skip; a pass ends within 4 minutes. A temporary name a writer killed part-way left is taken away by the next command that takes the lock. A command whose hold made the watch skip a pass says so at its end, with what that meant for jobs; the next pass after the hold reads again by itself. The watch never takes its record, or the folder of its record and lock, for a fresh home when it is not there: it makes nothing and says so at each pass, and where the record's copy reads, restore puts it back. The runner's download ends within 20 minutes and one read's wait of a minute, on a line that trickles too. A download that ends, with its declared length or without one, ends well and is kept whole. A holder is named only when its own descriptor of this lock file holds the lock, never a process that only has the file open. status --rerun asks GitHub nothing while another holds the record: it stops, names the holder, says the job was not run again, and gives the same command again. Not held: another program, a hand edit (R205's stop holds those), and one home shared by two computers.",
    "codon": "G6.36",
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
@@ -3373,7 +3373,7 @@
    "codon": "G8.29",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "test_G8_29_on_windows_every_command_says_what_is_not_there_yet",
+   "test": "test_G8_29_on_windows_every_command_starts_and_stops_in_the_tools_own_words",
    "owner": "maintainer",
    "proven": "2026-12-10, CI run 48443202389 at 897e835: test_G8_29 by name ended ok in both must-pass windows-promise legs, on GitHub's stock Windows image windows-2025-vs2026, version 20261207.335.1 with CPython 3.9.13 (below the tool's floor) and version 20261129.326.1 with CPython 3.14.10; a native Windows Python (setup-python's build), not WSL. Seen on a stock image, not on a person's Windows.",
    "filed": "",
@@ -4000,11 +4000,11 @@
   {
    "id": "R284",
    "seen": "2026-12-12, in this repository's CI (main 31f3560, the Windows inventory job: GitHub's windows-2025 image, Python 3.13.17): the whole suite there is 369 tests, 93 passed, 4 skipped, 272 failed, and no row held any of those 272. 238 of them end in one error: Python on Windows has no os.O_NOFOLLOW, the flag with which the tool opens a file and never a link to one. It stands in four places of scripts/minions.py: keeping a private copy, reading it back, opening the lock file and lending the state folder to a child. What stands behind that error in the 238 tests is not known until those places have a Windows form. No command of the tool reaches them on Windows today: every one stops first (row R239).",
-   "promise": "At each of the four places a planted link is refused and never opened, on Linux and on macOS as today and on Windows too; where Windows has no way to refuse a link without opening it, the tool stops there in its own words and never quietly opens it. Each place has a test that plants a link and reads the refusal. Until then each of the 238 tests is skipped on Windows by its name, with this row in the reason, and is counted as not run, never as passed.",
+   "promise": "At each of the four places (the fourth, lending the state folder, went with row R297's hand-over; opening minions.turn is the fourth since) a planted link is refused and never opened, on Linux and on macOS as today and on Windows too; where Windows has no way to refuse a link without opening it, the tool stops there in its own words and never quietly opens it. Each place has a test that plants a link and reads the refusal. Until then each of the 238 tests is skipped on Windows by its name, with this row in the reason, and is counted as not run, never as passed.",
    "codon": "G6.49",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
-   "test": "",
+   "test": "test_G6_49_a_planted_link_is_refused_at_each_of_the_four_places_on_windows_too",
    "owner": "maintainer",
    "proven": "",
    "issue": 537,
@@ -4018,7 +4018,7 @@
    "codon": "G9.33",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
-   "test": "",
+   "test": "test_G9_33_every_text_a_test_opens_names_its_encoding",
    "owner": "maintainer",
    "proven": "",
    "issue": 538,
@@ -4055,8 +4055,8 @@
   },
   {
    "id": "R288",
-   "seen": "2026-12-12, in this repository's CI (main 31f3560, the Windows inventory job: GitHub's windows-2025 image, Python 3.13.17): the whole suite there is 369 tests, 93 passed, 4 skipped, 272 failed, and no row held any of those 272. 24 of them fail one by one, as read in that run's log. 5 expect a later line of a command that on Windows stops first (row R239). 4 run bash by its name, which there reaches the stand-in of Windows' own Linux layer, with no Linux in it, and 1 reads what the whole suite printed and finds that stand-in's words. 3 expect a path or an answer in Linux's form. 2 plant a program whose name has no ending Windows runs. 2 need Linux's own list of locks. 2 of the guard's tests read a child run that itself fails there. 1 cannot delete a read-only file of git's, and 1 reads a stop line whose cause was not read to its end. The last 3 are the gate's own readers, which ask of each row whether its test passed: they stay red while any named test does not run there.",
-   "promise": "Each of these 24 tests holds on Windows what it holds on Linux, or says by its name what Windows does instead. Until then each is skipped there by its name, with this row in the reason. While the gate's three readers are skipped, the gate on Windows ends in FAILED and says that no row was asked: it never says passed there.",
+   "seen": "2026-12-12, in this repository's CI (main 31f3560, the Windows inventory job: GitHub's windows-2025 image, Python 3.13.17): the whole suite there is 369 tests, 93 passed, 4 skipped, 272 failed, and no row held any of those 272. 24 of them fail one by one, as read in that run's log. 5 expect a later line of a command that on Windows stops first (row R239). 4 run bash by its name, which there reaches the stand-in of Windows' own Linux layer, with no Linux in it, and 1 reads what the whole suite printed and finds that stand-in's words. 3 expect a path or an answer in Linux's form. 2 plant a program whose name has no ending Windows runs. 2 need Linux's own list of locks. 2 of the guard's tests read a child run that itself fails there. 1 cannot delete a read-only file of git's, and 1 reads a stop line whose cause was not read to its end. The last 3 are the gate's own readers, which ask of each row whether its test passed: they stay red while any named test does not run there. Two more joined on 2026-12-13, seen on a real Windows 11 laptop at the commit that built row R285: with their text read as UTF-8, G2.16's test stops because Windows does not give back the umask it was handed, and G8.15's because the tool's stop for Windows (row R239) comes before its stop for an old Python.",
+   "promise": "Each of these 26 tests holds on Windows what it holds on Linux, or says by its name what Windows does instead. Until then each is skipped there by its name, with this row in the reason. While the gate's three readers are skipped, the gate on Windows ends in FAILED and says that no row was asked: it never says passed there.",
    "codon": "G9.35",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
@@ -4182,6 +4182,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "R297",
+   "seen": "2026-12-12, on a Windows 11 laptop, and on Linux with the road taken away: of the 238 tests of row R284 that met Windows' missing link flag, 67 stopped at one later place: setup hands its lock to the watch pass it starts over a socket that only Linux has (a lock sent as an open file, a path through /proc, the peer read from its control group). Read in the code, not seen: macOS has no such road either. A known after-effect of the new road, seen 2026-12-13 with v0.1.4's own file: its uninstall --all, run later on a home the new version set up, leaves the empty file minions.turn and says it was not written by this tool.",
+   "promise": "The hand-over is the same on every system: two files in the tool's folder, each a lock the system holds and lets go when its process ends, never a lock read from whether a file is there. minions.turn is held by a command from its start to its end; minions.lock by whoever may write the record. A command takes the turn, then the lock; the watch's own pass takes the lock alone. For the pass it starts and waits for, setup lets the lock go, keeps the turn, writes nothing, takes the lock back and reads the record again. No other command of this version runs in between; a watch started by hand meanwhile is skipped. The holder of either file killed lets the next command in with no step by hand. A copy of v0.1.4 or older knows the lock only: run by hand in those seconds it can run between setup's steps; what it wrote stays, and where it took the runner or the folder away, setup stops, says so with the one next step, and makes nothing more. How the watch proves on Windows and on macOS that it is its service's own pass is not built: it comes with their services.",
+   "codon": "G6.50",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G6_50_the_pass_a_command_starts_gets_the_lock_and_no_other_command_gets_in_between",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 551,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "R298",
    "seen": "2026-12-13, on a stock Ubuntu 24.04.5 virtual machine, steered (a planted computer with no runner and no login, the watch's timer held off so that its last heartbeat was 4 minutes old at a pass every minute, then a restart). 9 seconds after the start status said first, as a stop, \"the watch is not running, so the job hook here refuses each job before its first step\", and ended 2, while further down the same answer the watch's timer reads active and enabled. 204 seconds after the start, with nothing done by a person, the same answer said \"the watch ran 0 min ago\". Read in the code: the watch's first pass comes 2 minutes after a start, and status judges by the last heartbeat's age alone, so a computer that was off for more than 15 minutes gets these words until that pass. A job that lands then is not refused either: the job hook waits up to 6 minutes for a fresh read. The job hook's wait and its refusal: read in the code, not seen. The same line is in v0.1.4. Its kind is FALSE (the maintainer's ruling, 2026-12-13). With the cure, the same day on the same kind of machine, steered: right after a restart status said, as ok, that the computer had just started and when the watch's first pass comes, and ended 0; no line at the session's start; about 200 seconds later the watch had run.",
    "promise": "In the first minutes after the computer starts, while the watch's first pass is still to come, status does not say that the watch is not running. It says when the computer started, that the first pass comes about 2 minutes after a start, when the last one was, and that a job that lands before it waits for it. No step is asked of the person. A watch that is stopped is still called stopped, first and as a stop: its timer off or not read, its first pass overdue, or the time of the start not read. The line at the start of a session (row R291) goes by the same rule.",
@@ -4248,6 +4262,20 @@
    "owner": "maintainer",
    "proven": "",
    "issue": 560,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R303",
+   "seen": "2026-12-13, on a Windows 11 laptop, a standard account, an unreleased build: a save of the record ended in \"Access is denied\" when the new file was to take the old one's place, though nothing of the tool had that file open. Steered there the same day with the cure: another program held the record open for one second while it was saved, and the save went through. No released version runs on Windows.",
+   "promise": "On Windows a save of the record that the system refuses with its error 5 or 32, at the moment the new file takes its place, is tried again for up to 5 seconds; a file marked read-only, any other error and every other system get one try. Still refused, the command stops: the record (or its second copy) could not be saved, by path and the system's own words, never naming a cause; the steps this run had begun by then; one next step. The next run goes on from what it finds and takes nothing that the stopped run made for someone else's.",
+   "codon": "G6.51",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G6_51_a_save_refused_to_the_end_says_what_was_begun_and_the_next_run_goes_on",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 563,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -4334,6 +4362,90 @@
    "issue": 572,
    "moved_why": "Moved into 0.1.6 by the maintainer's word, 2026-12-14: the released words are false on Windows, so they are cured in the next version; the rest of Windows waits for 0.2.0.",
    "moved_by_person": "the maintainer"
+  },
+  {
+   "id": "R304",
+   "seen": "2026-12-12, on a Windows 11 lab laptop, in the Windows build of this tool, not released: a command that waited there for this tool's lock was told only of 'another process, which this tool could not name'. Windows gives no list of who holds a lock, as Linux does in /proc/locks. Read there 2026-12-13, seven checks of seven: a process that writes its number and the time it began into the locked file can be named by them while it runs, and one that ended cannot be taken for it. Its kind is REPORT (the maintainer's ruling, 2026-12-15).",
+   "promise": "On Windows the command that holds this tool's lock names itself in that file, from its second byte on: its number, the time it began, its name. A command that waits or stops says that name only while that very process runs; a note left by one that ended, one cut short, or a number given out again names nobody, and the words are then 'another process, which this tool could not name'. Nothing is decided by the note: held or free is the system's own answer.",
+   "codon": "G6.52",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G6_52_on_windows_the_holder_names_itself_and_a_note_left_behind_names_nobody",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 574,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R305",
+   "seen": "2026-12-13, on a Windows 11 lab laptop in Windows PowerShell 5.1, with planted scripts started by the argument text GitHub's runner uses (read in its source, v2.339.0), no real runner: a script in which a command failed (a path that is not there) went on and ended 0; a script whose last line ran a program that ended 5 ended 0; 'exit 1' and a throw ended 1. A runner takes 0 as leave to run the job. No released version has a Windows hook. Its kind is RUNS (the maintainer's ruling, 2026-12-15): the hook is what keeps a job of a repository that is no longer private off the person's computer.",
+   "promise": "On Windows the job hook lets a job run only by its own last word: it ends 0 in one place, reached only after it read that the watch found the repository private in the last 15 minutes. A command of the hook that fails, a record of the watch that is missing, held or cannot be read, an answer that is neither yes nor no, or a hook that is cut short: the job is refused. Where the hook came to its end, its line says why. As on Linux, GitHub's own record of the event that cannot be read or names no repository decides nothing; the watch's record does.",
+   "codon": "G5.35",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G5_35_on_windows_the_job_hook_refuses_by_its_own_last_word",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 575,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R308",
+   "seen": "2026-12-13, on a Windows 11 Pro lab laptop, in Windows PowerShell 5.1 and PowerShell 7.7.1, the hook started by hand by an ordinary user, not by GitHub's runner and not as the service's account, with stock Microsoft Defender only: the test's cases held in both. Read in GitHub's runner (v2.339.0): the programs a job left running are ended after this hook, not before it, so a file one of them holds open is still held when the hook runs. Not run on Windows 10. Its kind is FALSE (the maintainer's ruling, 2026-12-15). Its test, test_G5_36_on_windows_what_stays_after_a_job_is_said, runs on Windows alone, and no CI has seen it pass: this row names it the day GitHub's Windows job runs the gate whole (row R288).",
+   "promise": "On Windows, as on Linux (row R306), the hook after a job says that the job's work folder was emptied, and that the actions it fetched were deleted, only after it read the folder empty, twice, a second apart. Read-only files and paths longer than 260 letters go with the rest; a link goes as a link. A folder that is a link itself, or lies outside this runner's own work folder, is not touched. Whatever stays, the job's log says which folder was not emptied, where, at least how much is there or that it could not be read, and what to do. The hook ends 0 in each case.",
+   "codon": "G5.36",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 576,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R316",
+   "seen": "2026-12-15, from the maintainer's reviewer's ruling on 0.2.0's date: each thing that version leaves out on Windows is said by the tool before the person agrees, and in the README's Windows part, and a test reads those lines. Read in the code of the Windows build the same day: no processor or memory limit, no hold on sleep, one repository per computer and the watch that runs only while the person is signed in were said before Enter; that Windows 10 was not tried was said only on a Windows other than 11; that this tool never asks for the Windows password was said nowhere; the README said neither, nor one repository per computer for Windows, nor that a job before sign-in is never run unwatched. Its kind is FALSE (the maintainer's ruling, 2026-12-15).",
+   "promise": "On Windows, before the person presses Enter, setup says what this version leaves out: no processor or memory limit, no hold on sleep, one repository per computer, and that setup was tried on Windows 11 alone, Windows 10 not yet; that its watch runs while the person is signed in, and a job that comes before that is refused, never run unwatched; and that this tool never asks for the Windows password and keeps none. The README's Windows limits say the same. A test reads both.",
+   "codon": "G8.66",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G8_66_what_this_version_leaves_out_on_windows_is_said_before_enter_and_in_the_readme",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 577,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R315",
+   "seen": "2026-12-14, read in the README of the Windows build: the lines given for Windows start Python by the bare name py, and a Command Prompt form was given beside them. In PowerShell a bare name is not looked for in the current folder (Microsoft's documentation of command precedence: \"PowerShell doesn't run executable commands, including PowerShell scripts and native commands, unless the command is located in a path listed in the `$Env:PATH` environment variable.\"); in the Command Prompt it is, first (Microsoft's documentation of the path command: \"The current directory is always searched before the directories specified in the command path.\"), so a py.exe in a folder somebody else wrote runs in place of Python. Not tried by us. Its kind is RUNS (the maintainer's ruling, 2026-12-15).",
+   "promise": "On Windows every line the README and the skill give that starts py comes after `cd ~` in the same step, and the README says to type them in PowerShell, in the home folder, and why. No Command Prompt form is given; a person in the Command Prompt is told to open PowerShell. A test holds that no such line stands without it.",
+   "codon": "G8.65",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G8_65_on_windows_every_py_line_the_pages_give_follows_cd_home",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R318",
+   "seen": "2026-12-15, read in this version's code and in Python's own source (3.9 to 3.14), after 0.1.5's own read was walked on Windows 11 (row R312): Python's own platform module is a road to a program. Its reads of the system (platform.system(), machine(), node(), uname() and the rest) on Windows ask cmd.exe for the version, on 3.13 and older each time, on 3.14 where its WMI read gives no answer, and with ComSpec set to a bare name Windows looks for cmd.exe in the folder the command was typed in first. This version runs on Windows past the stop 0.1.5 had, and asked platform there at every turn: in the stream set-up before any other step, in the language every program is started in, for the system's name at 46 places, for the processor's kind when the runner is downloaded, and for the computer's name the runner is given.",
+   "promise": "The tool never asks Python's platform module: no script of the plugin imports it, and no hook names it. It reads the system's name from sys.platform (else the kernel's own, by os.uname), the processor's kind from os.uname or, on Windows, from the computer's own setting in the registry, else the process's own words, and the computer's name from os.uname or, on Windows, socket.gethostname(), each the words platform itself gives, and none starts a program. A test reads every script and the hooks for any way in to platform, is seen to find each way planted, compares the three reads with platform's own on the computer it runs on, and, read as Windows with every read of platform and every start of a program refused and written down, reads that none was used.",
+   "codon": "G8.51",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G8_51_no_platform_read_starts_a_program",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

@@ -26,8 +26,8 @@ import getpass
 import hashlib
 import html
 import json
+import ntpath
 import os
-import platform
 import re
 import secrets
 import shlex
@@ -40,6 +40,7 @@ import tempfile
 import threading
 import time
 import unicodedata
+import urllib.parse
 import urllib.request
 
 try:  # R239: Unix only; on Windows main() stops every command first, in its own words
@@ -48,6 +49,10 @@ try:  # R239: Unix only; on Windows main() stops every command first, in its own
     import pwd
 except ImportError:
     fcntl = grp = pwd = None
+try:
+    import msvcrt  # Windows only
+except ImportError:
+    msvcrt = None
 
 VERSION = "0.1.5"
 
@@ -75,7 +80,7 @@ LIMITS_WORDS = "with the number of processors and the percent of memory in place
 
 def repo_word(repo: str | None) -> str:
     """R193: the repository as one shell word in a printed step, or the plain placeholder when it is not known."""
-    return shlex.quote(repo) if repo else PLACEHOLDER
+    return shell_word(repo) if repo else PLACEHOLDER
 
 
 def placed(repo: str | None) -> str:
@@ -247,6 +252,20 @@ def odd(text: str) -> bool:
     return any(unicodedata.category(c) in ODD_CATEGORIES for c in text)
 
 
+def shell_word(text: str) -> str:
+    """R175: one word of a command line as the person's own shell takes it whole. On Windows that is PowerShell or cmd,
+    read on a Windows 11 laptop 2026-12-13 (11 kinds of folder name): a plain path needs no quotes, its backslashes
+    included; double quotes are right in both for a space and most signs; only single quotes keep $, a backtick and %
+    as they stand, and those are PowerShell's alone."""
+    if os.name != "nt":
+        return shlex.quote(text)
+    if re.fullmatch(r"[A-Za-z0-9_.:/\\=-]+", text):
+        return text
+    if not re.search(r'[$`%"]', text):
+        return f'"{text}"'
+    return "'" + text.replace("'", "''") + "'"
+
+
 def cmd(command: str) -> str:
     """Rule 31 (B): a command the person is to type, marked; render() prints it alone on the line after its sentence."""
     return f"{C0}{command}{C1}"
@@ -305,13 +324,33 @@ def yaml_lines(text: str, keepends: bool = False) -> list[str]:
     return got if keepends else [re.sub(r"(?:\r\n|\r|\n)\Z", "", x) for x in got]
 
 
+PY_WINDOWS = "cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3"  # the README's Windows line, before its -I
+
+
+def python_here(command: str) -> str:
+    """One printed command as this system's person can type it. On Windows a python3 line may reach nothing, or make
+    Python's install manager install a Python by itself (R281), so a line of this tool names the Python that runs it
+    now, by its own path. A path that needs quotes is run with &, which is PowerShell's alone. Where Python gives no
+    path for itself, the line takes the README's own Windows form, PowerShell's alone too (row 448-3): a bare py typed
+    in the Command Prompt is looked for in the folder it is typed in first."""
+    if os.name != "nt" or not command.startswith("python3 -I "):
+        return command
+    word = shell_word(sys.executable) if sys.executable else PY_WINDOWS
+    return ("& " if word[0] in "'\"" else "") + word + command[len("python3"):]
+
+
 def render(text: str) -> list[str]:
     """Rule 31: one printed sentence, then each command it names on a line of its own, in the order named. The
-    sentence names each where it stood: "the command below", or "the first command below", "the second ..."."""
-    commands = [c for c in _COMMAND.findall(text) if not odd(c)]  # rule 31 (vi): never one whose value is changed
+    sentence names each where it stood: "the command below", or "the first command below", "the second ...". One that
+    holds shell_word's single quotes, runs a quoted path with &, or sets $env: as the README's Windows line does, is
+    right in PowerShell alone, so there the sentence says "(in PowerShell)"."""
+    # rule 31 (vi): never one whose value is changed
+    commands = [python_here(c) for c in _COMMAND.findall(text) if not odd(c)]
     n = len(commands)
-    names = iter(["the command below"] if n == 1 else
-                 [f"the {_ORDINAL[i] if i < len(_ORDINAL) else str(i + 1) + 'th'} command below" for i in range(n)])
+    names = iter([("the command below" if n == 1 else
+                   f"the {_ORDINAL[i] if i < len(_ORDINAL) else str(i + 1) + 'th'} command below")
+                  + (" (in PowerShell)" if os.name == "nt" and re.search(r"^& |^cd ~; \$env:|(^|\s)'", c) else "")
+                  for i, c in enumerate(commands)])
     sentence, changed = plain(_COMMAND.sub(lambda m: NOT_TYPABLE.format(m.group(1)) if odd(m.group(1))
                                            else next(names), text))
     if changed:
@@ -335,6 +374,25 @@ def _marks_moved(x, src: tuple[str, str], dst: tuple[str, str]):
     if isinstance(x, list):
         return [_marks_moved(v, src, dst) for v in x]
     return x
+
+
+REPLACE_WAIT_S = 5
+
+
+def put_in_place(tmp: str, target: str) -> None:
+    """A file written whole takes its name. Windows refuses that ("Access is denied", seen 2026-12-13 on a Windows 11
+    laptop) while any other program has the old file open, if only for a moment: a virus scan, or this tool's own
+    status reading the record. So there it is tried again for up to REPLACE_WAIT_S, after Windows' errors 5 and 32
+    alone; a file marked read-only, which no wait changes, and every other system get the one try."""
+    end = time.monotonic() + REPLACE_WAIT_S
+    while True:
+        try:
+            return os.replace(tmp, target)
+        except PermissionError as e:
+            if os.name != "nt" or getattr(e, "winerror", None) not in (5, 32) or not os.access(target, os.W_OK) \
+                    or time.monotonic() >= end:
+                raise
+        time.sleep(0.05)
 
 
 def quiet_stream(out) -> None:
@@ -495,12 +553,57 @@ class Report:
 
 def gh_config_dir(env, home: str) -> str:
     """R144: where gh keeps its saved login, by gh's own order: GH_CONFIG_DIR, then XDG_CONFIG_HOME/gh, then
-    ~/.config/gh."""
+    on Windows AppData's "GitHub CLI", then ~/.config/gh (`gh help environment`)."""
     if env.get("GH_CONFIG_DIR"):
         return env["GH_CONFIG_DIR"]
     if env.get("XDG_CONFIG_HOME"):
         return os.path.join(env["XDG_CONFIG_HOME"], "gh")
+    if os.name == "nt" and (env.get("APPDATA") or env.get("AppData")):
+        return os.path.join(env.get("APPDATA") or env["AppData"], "GitHub CLI")
     return os.path.join(home, ".config", "gh")
+
+
+def system_name() -> str:
+    """R318 (Python's own platform module is a road to a program): on Windows its reads of the system
+    (system(), machine(), node(), uname() and the rest) ask cmd.exe for the version, on 3.13 and older each time, on
+    3.14 when its WMI read gives no answer, and a ComSpec set to a bare name finds cmd.exe in the folder the command
+    was typed in (walked 2026-12-15). So the tool never imports platform: the names it needs are read here, where
+    nothing is started. The same words platform.system() gives: "Windows", "Darwin", else the kernel's own name."""
+    if sys.platform == "win32":
+        return "Windows"
+    if sys.platform == "darwin":
+        return "Darwin"
+    return os.uname().sysname
+
+
+def machine_name() -> str:
+    """R318: the computer's processor kind, as platform.machine() names it, with no program started. Elsewhere the
+    kernel's own word (os.uname, as platform reads it there). On Windows, the computer's own kind from the registry
+    (the system's PROCESSOR_ARCHITECTURE, as 3.14's WMI read gives it: ARM64 under an x64 Python too), else the
+    process's own words (PROCESSOR_ARCHITEW6432, then PROCESSOR_ARCHITECTURE: platform's last way); "" if none."""
+    if sys.platform != "win32":
+        return os.uname().machine
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment") as k:
+            kind = str(winreg.QueryValueEx(k, "PROCESSOR_ARCHITECTURE")[0]).strip()
+        if kind:
+            return kind
+    except (ImportError, OSError):
+        pass
+    return os.environ.get("PROCESSOR_ARCHITEW6432", "") or os.environ.get("PROCESSOR_ARCHITECTURE", "")
+
+
+def node_name() -> str:
+    """R318: this computer's network name, as platform.node() reads it, with no program started: the kernel's own
+    (os.uname) where there is one, else (Windows) socket.gethostname(), which is platform's own way there."""
+    if hasattr(os, "uname"):
+        return os.uname().nodename
+    try:
+        return socket.gethostname()
+    except OSError:
+        return ""
 
 
 def c_language(env) -> dict:
@@ -511,7 +614,7 @@ def c_language(env) -> dict:
     Rule 30 (A NAME IS READ WHOLE, (3)): always "C.UTF-8", never plain "C". On macOS that name may not be there (seen:
     macOS 13.7.8 falls to plain C, ASCII, with no error), so on a Mac no call is moved: its answers are read by exit
     codes and fields (i), and a Mac phrase on the list says "not seen in another language"."""
-    if platform.system() == "Darwin":
+    if sys.platform == "darwin":  # R318: never Python's platform module
         return dict(env)
     out = {k: v for k, v in env.items() if k != "LANGUAGE"}
     out["LC_ALL"] = "C.UTF-8"
@@ -733,7 +836,8 @@ def not_started(e: OSError, argv: list[str], env) -> "Out":
     o = Out("", str(e))
     name = str(argv[0]) if argv else ""
     path = (env if env is not None else os.environ).get("PATH")
-    o.found = (shutil.which(name, path=path) or "") if name and os.sep not in name else (
+    look = (lambda n: whole_path(n, windows_folders(), path or "")) if os.name == "nt" else (lambda n: shutil.which(n, path=path))
+    o.found = (look(name) or "") if name and os.sep not in name else (
         name if name and os.path.exists(name) else "")
     return o
 
@@ -765,6 +869,41 @@ def admin_cwd(argv: list[str]) -> dict:
     return {"cwd": "/"} if argv[:1] == ["sudo"] else {}
 
 
+def open_no_link(path: str, flags: int) -> int:
+    """R284: a file opened by its own name and never through a link there: a planted link is refused (ELOOP), its
+    target never opened. A file made here is its owner's alone (600). Linux and macOS: O_NOFOLLOW. Windows has no such
+    flag: there the name itself is opened, not what it points at (FILE_FLAG_OPEN_REPARSE_POINT), then read for what it
+    is; any name that points elsewhere (a link, a junction, a file kept in a cloud) is closed again and refused."""
+    if os.name != "nt":
+        return os.open(path, flags | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                              wintypes.DWORD, wintypes.HANDLE]
+    k.CreateFileW.restype = wintypes.HANDLE
+    k.GetFileInformationByHandleEx.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    how = flags & (os.O_RDONLY | os.O_WRONLY | os.O_RDWR)
+    access = {os.O_RDONLY: 0x80000000, os.O_WRONLY: 0x40000000, os.O_RDWR: 0xC0000000}[how] | 0x80  # and its attributes
+    make = 1 if flags & os.O_CREAT else 3  # CREATE_NEW (never over a name that is there, a link's too), OPEN_EXISTING
+    h = k.CreateFileW(path, access, 7, None, make, 0x00200000 | 0x02000000, None)  # the name itself; a folder's too
+    if h in (None, wintypes.HANDLE(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        tag = (wintypes.DWORD * 2)()  # FILE_ATTRIBUTE_TAG_INFO: its attributes, and what kind of pointer it is
+        if not k.GetFileInformationByHandleEx(h, 9, tag, ctypes.sizeof(tag)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if tag[0] & 0x400:
+            raise OSError(errno.ELOOP, "a link, not a file", path)
+        if tag[0] & 0x10:
+            raise IsADirectoryError(errno.EISDIR, "a folder, not a file", path)
+        return msvcrt.open_osfhandle(h, how | os.O_BINARY)  # the descriptor owns the handle from here
+    except OSError:
+        k.CloseHandle(h)
+        raise
+
+
 # R300: one admin step at a time, and none is ever ended by this tool. "now": the step at work, as the record holds it from
 # before it starts (its words and the moment; then sudo's process and what tells that process from a later one of the same
 # number); "late": the step of this run that outlived its limit, after which this run starts no other; "earlier": one that a
@@ -794,6 +933,55 @@ def own_group() -> dict:
     which is this tool's, so neither reaches the step, not even a program that asks for those signals itself. Seen
     2026-12-13 on a stock Ubuntu 24.04.5 guest with real sudo: without this, each of the two cut the step partway."""
     return {"process_group": 0} if sys.version_info >= (3, 11) else {"preexec_fn": os.setpgrp}
+
+
+def no_window() -> dict:
+    """G8.48: on Windows, a program this tool starts to read its answer gets no window. The watch's task has none of its own,
+    so without this a black window would open and close on the person's screen for each program it asks, every five minutes."""
+    return {"creationflags": 0x08000000} if os.name == "nt" else {}  # CREATE_NO_WINDOW
+
+
+def windows_folders() -> list[str]:
+    """Windows' own program folders, from its own answer and no setting of the person's; [] on every other system."""
+    if os.name != "nt":
+        return []
+    import ctypes
+    buf = ctypes.create_unicode_buffer(300)
+    if not ctypes.windll.kernel32.GetSystemDirectoryW(buf, len(buf)):
+        return []
+    return [buf.value, ntpath.join(buf.value, "WindowsPowerShell", "v1.0"), ntpath.dirname(buf.value)]
+
+
+def whole_path(name: str, first: list[str], path: str, there=os.path.isfile, join=ntpath.join) -> str | None:
+    """G8.51: the whole path of a program on Windows: Windows' own folders, then the PATH's in their order, and only an .exe.
+    Windows itself would look in the folder the command was typed in before its own, and that folder may be a repository
+    somebody else wrote: a whoami.exe in it would run with the person's rights, at setup an administrator's. So a PATH entry
+    that is empty or not a whole path (it means that folder too) is passed over."""
+    file = name if name.lower().endswith(".exe") else name + ".exe"
+    for d in [*first, *(x.strip('"') for x in path.split(";"))]:
+        if re.match(r"[A-Za-z]:[\\/]|\\\\[^\\/]", d) and there(join(d, file)):
+            return join(d, file)
+    return None
+
+
+def program(argv: list[str], env=None) -> list[str]:
+    """G8.51: the same words with the program's whole path on Windows; as they are on every other system. One that is not
+    there keeps a whole path of Windows' own folder, so that starting it fails and nothing else is looked for."""
+    if os.name != "nt" or not argv or re.search(r"[\\/:]", argv[0]):
+        return argv
+    first = windows_folders()
+    found = whole_path(argv[0], first, (env if env is not None else os.environ).get("PATH") or "")
+    return [found or ntpath.join(first[0] if first else "C:\\Windows\\System32", argv[0]), *argv[1:]]
+
+
+NOT_FROM_HERE = "NoDefaultCurrentDirectoryInExePath"
+
+
+def never_from_here(env, system: str = os.name) -> None:
+    """G8.51: on Windows this run, and through it each program it starts, is told not to look for programs in the folder it
+    stands in: a program of ours that starts another by its bare name would look there. Whole paths do not need it."""
+    if system == "nt":
+        env[NOT_FROM_HERE] = "1"
 
 
 def started_at(host: "Host", pid: int) -> tuple[str, bool]:
@@ -951,6 +1139,8 @@ class Host:
     read_by = None  # R291: (the monotonic second all reads must end by, the most seconds one may take), or no such end
 
     def which(self, name: str) -> str | None:
+        if os.name == "nt":  # G8.51: never from the folder this command was typed in
+            return whole_path(name, windows_folders(), os.environ.get("PATH") or "")
         return shutil.which(name)
 
     def environ(self):
@@ -978,8 +1168,8 @@ class Host:
                 return 127, Out("", "not asked: the time for these reads was over")
             timeout = min(timeout, self.read_by[1])
         try:
-            p = subprocess.run(argv, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env,
-                               **admin_cwd(argv))
+            p = subprocess.run(program(argv), capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env,
+                               **admin_cwd(argv), **no_window())
             return p.returncode, answer_of(p)
         except subprocess.TimeoutExpired as e:  # R254
             return 127, ran_out(e, timeout)
@@ -1027,7 +1217,7 @@ class Host:
         """R160: one read only, with this run's own environment unchanged (the person's shell, its session bus too):
         where gh keeps a login the tool's own gh cannot read. Never a call whose answer the tool acts on."""
         try:
-            p = subprocess.run(argv, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
+            p = subprocess.run(program(argv), capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL, **no_window())
             return p.returncode, answer_of(p)
         except subprocess.TimeoutExpired as e:  # R254
             return 127, ran_out(e, timeout)
@@ -1042,8 +1232,8 @@ class Host:
         if admin_step(argv):  # R300
             return self.admin(argv, input, timeout, env)
         try:
-            p = subprocess.run(argv, input=None if input is None else input.encode("utf-8", "surrogateescape"),
-                               capture_output=True, timeout=timeout, env=env, **admin_cwd(argv))
+            p = subprocess.run(program(argv), input=None if input is None else input.encode("utf-8", "surrogateescape"),
+                               capture_output=True, timeout=timeout, env=env, **admin_cwd(argv), **no_window())
             return p.returncode, answer_of(p)
         except subprocess.TimeoutExpired as e:  # R254
             return 127, ran_out(e, timeout)
@@ -1051,6 +1241,47 @@ class Host:
             return 127, not_started(e, argv, env)
         except subprocess.SubprocessError as e:
             return 127, Out("", str(e))
+
+    def owner_of(self, path: str) -> str:
+        """G8.53: the account number that owns a file on Windows, read from the name itself and never through a link; "" where
+        it could not be read, which is never anyone's."""
+        if os.name != "nt":
+            return ""
+        import ctypes
+        from ctypes import wintypes
+        k, a = ctypes.WinDLL("kernel32"), ctypes.WinDLL("advapi32")
+        k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        k.CreateFileW.restype = wintypes.HANDLE
+        k.CloseHandle.argtypes, k.LocalFree.argtypes = [wintypes.HANDLE], [wintypes.LPVOID]
+        p = ctypes.POINTER(wintypes.LPVOID)
+        a.GetSecurityInfo.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.DWORD, p, p, p, p, p]
+        a.ConvertSidToStringSidW.argtypes = [wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR)]
+        h = k.CreateFileW(path, 0x20000, 7, None, 3, 0x00200000 | 0x02000000, None)  # its rights alone; the name itself
+        if h in (None, wintypes.HANDLE(-1).value):
+            return ""
+        sid, held, text = wintypes.LPVOID(), wintypes.LPVOID(), wintypes.LPWSTR()
+        try:
+            if a.GetSecurityInfo(h, 1, 1, ctypes.byref(sid), None, None, None, ctypes.byref(held)) != 0:
+                return ""
+            if not a.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+                return ""
+            return text.value or ""
+        finally:
+            k.CloseHandle(h)
+            k.LocalFree(held)
+            k.LocalFree(ctypes.cast(text, wintypes.LPVOID))
+
+    def run_env(self, argv: list[str], env: dict, cwd: str, timeout: int = 600) -> tuple[int, str]:
+        """G8.52: a program with an environment built by name and a folder to start in (the runner's own configuration on
+        Windows, where no shell stands between that could read a secret from standard input into it)."""
+        try:
+            p = subprocess.run(program(argv), capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env, cwd=cwd,
+                               **no_window())
+            return p.returncode, answer_of(p)
+        except subprocess.TimeoutExpired as e:  # R254
+            return 127, ran_out(e, timeout)
+        except OSError as e:  # R261
+            return 127, not_started(e, argv, env)
 
     def read(self, path: str) -> str | None:
         try:
@@ -1075,7 +1306,7 @@ class Host:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)
         os.chmod(tmp, 0o644)
-        os.replace(tmp, path)
+        put_in_place(tmp, path)
 
     def listdir(self, path: str) -> list[str]:
         try:
@@ -1107,10 +1338,10 @@ class Host:
             return None
 
     def system(self) -> str:
-        return platform.system()
+        return system_name()
 
     def machine(self) -> str:
-        return platform.machine()
+        return machine_name()
 
     def cpu_count(self) -> int | None:
         return os.cpu_count()
@@ -1141,7 +1372,7 @@ class Host:
             return None
 
     def hostname(self) -> str:
-        return platform.node().split(".")[0] or "computer"
+        return node_name().split(".")[0] or "computer"
 
     def state_dir(self) -> str:
         return os.path.join(self.home(), ".minions")
@@ -1161,7 +1392,7 @@ class Host:
         written over (FileExistsError when the name is taken), never through a link. Returns its path."""
         os.makedirs(self.record_dir(), mode=0o700, exist_ok=True)
         path = os.path.join(self.record_dir(), name)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        fd = open_no_link(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
         try:
             view = memoryview(data)
             while view:
@@ -1171,22 +1402,29 @@ class Host:
             os.close(fd)
         return path
 
-    def record_names(self) -> list[str]:
+    def record_names(self) -> list[str] | None:
+        """The names in the person's record; [] when it is not there; None when it could not be read (row 448-1)."""
         try:
             return os.listdir(self.record_dir())
-        except OSError:
+        except (FileNotFoundError, NotADirectoryError):
             return []
+        except OSError:
+            return None
 
     def read_private(self, path: str) -> bytes:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fd = open_no_link(path, os.O_RDONLY)
         with os.fdopen(fd, "rb") as f:
             return f.read()
 
     def record_count(self) -> tuple[int, int] | None:
         """(files, lines) in the record; (0, 0) when there is none; None when it could not be read (rule 6)."""
         d = self.record_dir()
-        if not os.path.lexists(d):
+        try:  # row 448-1: never (0, 0) for a folder that could not be read
+            os.lstat(d)
+        except (FileNotFoundError, NotADirectoryError):
             return 0, 0
+        except OSError:
+            return None
         try:
             files = [os.path.join(d, x) for x in sorted(os.listdir(d))]
             lines = 0
@@ -1247,6 +1485,97 @@ class Host:
         except OSError:
             return None
 
+    def power_now(self) -> tuple[int, int] | None:
+        """G8.54: Windows' two bytes on power, whether outside power is on and what the battery is; None where not read."""
+        import ctypes
+        buf = (ctypes.c_ubyte * 12)()
+        return (buf[0], buf[1]) if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(buf)) else None
+
+    def windows_now(self) -> tuple[dict, dict]:
+        """G8.58: what look reads of a Windows computer, and why for each part that was not read. Through Windows' own calls and its
+        registry, which any account may read: a PowerShell question for the same is refused over ssh to an account with no
+        administrator rights, after about 5 seconds each (seen 2026-12-13 on Windows 10 and 11). Nothing is written or sent."""
+        import ctypes
+        import winreg
+        dll = {n: ctypes.WinDLL(n) for n in ("kernel32", "powrprof", "iphlpapi")}
+        got, why = {}, {}
+
+        def system():
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") as k:
+                v = {n: str(winreg.QueryValueEx(k, n)[0]) for n in ("ProductName", "CurrentBuild")}
+            # Windows 11 still calls itself Windows 10 there (seen); its builds begin at 22000
+            name = v["ProductName"].replace("Windows 10", "Windows 11") if int(v["CurrentBuild"]) >= 22000 else v["ProductName"]
+            return f"{name} (build {v['CurrentBuild']})"
+
+        def memory():
+            b = (ctypes.c_ulonglong * 8)(64)  # its size and the share in use, then bytes: in all, free, and what is not read here
+            if not dll["kernel32"].GlobalMemoryStatusEx(ctypes.byref(b)):
+                raise OSError("no answer")
+            return b[1], b[2]
+
+        def lid():
+            b = (ctypes.c_ubyte * 128)()
+            if not dll["powrprof"].GetPwrCapabilities(ctypes.byref(b)):
+                raise OSError("no answer")
+            return bool(b[2])
+
+        def network():  # the kind of the adapter this computer's way out goes through, from its own table: nothing is sent
+            n, row = ctypes.c_ulong(), (ctypes.c_ulong * 215)()
+            rc = dll["iphlpapi"].GetBestInterface(ctypes.c_ulong(0x01010101), ctypes.byref(n))
+            row[128] = n.value
+            rc = rc or dll["iphlpapi"].GetIfEntry(ctypes.byref(row))
+            if rc:
+                raise OSError(f"code {rc}")
+            return int(row[129])
+
+        def programs():
+            class Entry(ctypes.Structure):
+                _fields_ = [("size", ctypes.c_ulong), ("_a", ctypes.c_ulong), ("pid", ctypes.c_ulong), ("_b", ctypes.c_size_t),
+                            ("_c", ctypes.c_ulong * 5), ("name", ctypes.c_wchar * 260)]
+            k = dll["kernel32"]
+            k.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+            h, e, names = ctypes.c_void_p(k.CreateToolhelp32Snapshot(2, 0)), Entry(), {}
+            e.size = ctypes.sizeof(Entry)
+            more = k.Process32FirstW(h, ctypes.byref(e))
+            while more:
+                names[e.pid] = e.name.lower()
+                more = k.Process32NextW(h, ctypes.byref(e))
+            k.CloseHandle(h)
+            return names
+
+        def ports():
+            names, found = programs(), set()
+            for family, wide, at, port, pid in ((2, 6, 1, 2, 5), (23, 14, 0, 5, 13)):
+                size, buf, rc = ctypes.c_ulong(0), None, 122
+                for _ in range(5):  # 122: the list grew since it was measured
+                    rc = dll["iphlpapi"].GetExtendedTcpTable(buf, ctypes.byref(size), 0, family, 3, 0)
+                    if rc != 122:
+                        break
+                    buf = (ctypes.c_ulong * (size.value // 4 + 64))()
+                    size = ctypes.c_ulong(ctypes.sizeof(buf))
+                if rc or buf is None:
+                    raise OSError(f"code {rc}")
+                for i in range(buf[0]):
+                    row = buf[1 + i * wide:1 + (i + 1) * wide]
+                    here = bytes(ctypes.string_at(ctypes.byref(buf, 4 * (1 + i * wide + at)), 4 if family == 2 else 16))
+                    if here[:1] == b"\x7f" and family == 2 or here in (bytes(15) + b"\x01",) or here[:13] == bytes(10) + b"\xff\xff\x7f":
+                        continue  # this computer itself
+                    found.add(((row[port] & 255) << 8 | row[port] >> 8 & 255, names.get(row[pid], "")))
+            return sorted(found)
+
+        def runners():
+            out = []
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services") as k:
+                for i in range(winreg.QueryInfoKey(k)[0]):
+                    out.append(winreg.EnumKey(k, i))
+            return sorted(x for x in out if x.lower().startswith("actions.runner."))
+        for read in (system, memory, lid, network, ports, runners):
+            try:
+                got[read.__name__] = read()
+            except Exception as e:  # noqa: BLE001 -- each part answers for itself; what is not read is said so
+                why[read.__name__] = f"{type(e).__name__}: {e}"
+        return got, why
+
     def dev_of(self, path: str) -> tuple[int, int] | None:
         try:
             st = os.stat(path)
@@ -1271,8 +1600,23 @@ class Host:
     def slept_s(self) -> float | None:
         """R83: seconds this computer has been suspended since boot (boot time minus monotonic time, the clock the
         watch's timer counts by); None where it cannot be read."""
+        if os.name == "nt":  # G8.55: the milliseconds since the start, less the time Windows counted awake
+            import ctypes
+            awake, k = ctypes.c_ulonglong(), ctypes.windll.kernel32
+            k.GetTickCount64.restype = ctypes.c_ulonglong
+            return max(0.0, k.GetTickCount64() / 1e3 - awake.value / 1e7) if k.QueryUnbiasedInterruptTime(ctypes.byref(awake)) else None
         try:
             return max(0.0, time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC))
+        except (AttributeError, OSError):
+            return None
+
+    def started_at(self) -> dt.datetime | None:
+        """G8.60: when this Windows started, from the milliseconds it counts since then; None where it cannot be read."""
+        try:
+            import ctypes
+            k = ctypes.windll.kernel32
+            k.GetTickCount64.restype = ctypes.c_ulonglong
+            return self.now() - dt.timedelta(milliseconds=k.GetTickCount64())
         except (AttributeError, OSError):
             return None
 
@@ -1362,8 +1706,8 @@ class GitHub:
                else gh_environ(os.environ, gh_config_dir(os.environ, os.path.expanduser("~"))))
         self.late = 0  # R261: this call's own answer, whatever an earlier call got
         try:
-            p = subprocess.run(argv, input=stdin, capture_output=True, text=True, errors="surrogateescape", timeout=60,
-                               env=env)
+            p = subprocess.run(program(argv), input=stdin, capture_output=True, text=True, errors="surrogateescape", timeout=60,
+                               env=env, **no_window())
             raw = p.stdout
         except subprocess.TimeoutExpired:  # R261: gh gave no answer in time: said as that, never as could not be run
             self.late = 60
@@ -1518,6 +1862,15 @@ PRINTED_COMMANDS = {
         "stop printed a name still free, and that line as printed ended 0, the made file untouched. The same, on a "
         "stock Ubuntu 22.04.5 virtual machine (coreutils 8.32): mv ended 0 in silence and moved nothing, the next "
         "stop's line as printed ended 0",
+    "ren {} {}":  # the same step on Windows
+        "2026-12-13, a Windows 11 laptop, a standard account, steered (a folder planted at the lock's path in a home whose "
+        "path holds a space): the tool's stop printed the line, and it was run as printed from a script file, not typed, "
+        "in PowerShell 5.1 and in cmd: exit 0 in both, the folder kept whole under the dated name; with that name made to "
+        "exist first, nothing was moved, over it or into it",
+    "Rename-Item -LiteralPath {} -NewName {}":
+        "2026-12-13, the same laptop and steering, the home's path holding [1] and $x: run as printed from a script file in "
+        "PowerShell 5.1: exit 0, the folder kept under the dated name; cmd has no such command, and the sentence says "
+        "(in PowerShell)",
     "sudo userdel {}":  # R301, R309: a runner user this tool only knows as begun; its home is left, never with -r
         "2026-12-13, a stock Ubuntu 24.04.5 virtual machine, steered (a user of that name made by hand, another disk and two "
         "folders of the same disk mounted in its home): typed as printed, the password not asked (a sudo rule of the "
@@ -1572,7 +1925,7 @@ GH_ONLY = ("This skill reaches GitHub only through the GitHub CLI and its own lo
 def check_github_cli(host: Host, rep: Report, repo: str | None = None) -> bool:
     """G1.10: the first check. Without the GitHub CLI and a login, nothing else runs."""
     if not host.which("gh"):
-        key = "Darwin" if host.system() == "Darwin" else os_release_id(host)
+        key = os_release_id(host) if host.system() == "Linux" else host.system()
         cmd = INSTALL_GH.get(key)
         rep.need((f"install the GitHub CLI: {C0}{cmd}{C1}. " if cmd else
                   "install the GitHub CLI: it is not installed here, and without it nothing of this skill runs. This "
@@ -1844,13 +2197,34 @@ def check_gh_road(host: Host, rep: Report, repo: str | None = None) -> bool:
 ADMIN_GROUPS = {"Linux": ("sudo", "admin", "wheel"), "Darwin": ("admin",)}
 
 
+def admin_on_windows(host: Host, rep: Report) -> bool:
+    """G8.58: is this account an administrator's, by the number of the group, also in a terminal without those rights, where Windows
+    lists the group all the same. Setup itself reads the terminal's own rights."""
+    rc, out = host.run(["whoami.exe", "/groups", "/fo", "csv", "/nh"])
+    numbers = set(re.findall(r'"(S-1-[0-9-]+)"', str(out)))
+    if rc != 0 or not numbers:
+        rep.stop(f"whether this account is an administrator's could not be read ({code_words('whoami', rc, out, last_line(out)[:160])}). "
+                 f"Nothing was touched{record_only()}. " + settle_first())
+        return False
+    if SID_ADMINS in numbers:
+        rep.ok("you are an administrator of this computer; setup needs a terminal with those rights, once")
+        return True
+    rep.need("this needs an administrator of this computer: the runner's service and its account need those rights once: run it "
+             "as an account that is an administrator, or ask this computer's administrator")
+    rep.stop(f"not touched anything{record_only()}: this account is not an administrator's. Run it as one that is, or ask this "
+             "computer's administrator")
+    return False
+
+
 def check_admin(host: Host, rep: Report) -> bool:
     """G1.11: the person can become admin on this computer, or `look` stops before anything is touched (but for what
     the stop names, R274)."""
+    system = host.system()
+    if system == "Windows":
+        return admin_on_windows(host, rep)
     if host.uid() == 0:
         rep.ok("running as the computer's admin (root)")
         return True
-    system = host.system()
     groups = set(host.groups())
     wanted = ADMIN_GROUPS.get(system, ())
     if groups.intersection(wanted):
@@ -2327,8 +2701,78 @@ def gb(n: int | float) -> str:
     return f"{n / 1024 ** 3:.1f} GB"
 
 
+WIN_PORTS = {**{22: "remote login"}, **{n: "Windows' own services" for n in (135, 139, 445, 3389, 5040, 5357, 5985, 5986, 7680, 47001)}}
+WIN_OWN = ("lsass.exe", "services.exe", "spoolsv.exe", "svchost.exe", "wininit.exe")  # Windows' own programs, on the ports it hands out itself
+
+
+WIN_LAPTOP = "a laptop takes jobs only while it is awake, on the network and on mains power; this version has no way to change that on Windows"
+
+
+def windows_idle_sleep(host: Host) -> int | None:
+    """G8.58: after how many seconds without use this computer sleeps on mains power; 0 never; None not read. powercfg's words are in
+    Windows' own language, so its two last numbers are read: mains power, then battery."""
+    rc, out = host.run(["powercfg.exe", "/query", "SCHEME_CURRENT", "SUB_SLEEP", "STANDBYIDLE"])
+    found = re.findall(r"(?m)0x([0-9a-fA-F]{8})[ \t\r]*$", out) if rc == 0 else []
+    return int(found[-2], 16) if len(found) >= 2 else None
+
+
+def not_walked_here(system: str) -> str:
+    """G8.52, G8.58: what is said where this Windows is not the one setup was walked on, or was not read; "" on that one."""
+    if system.startswith("Windows 11"):
+        return ""
+    return "setup was tried on Windows 11 alone, and " + (
+        "which Windows this is was not read" if system == "Windows" else f"whether it works on {system} is not known")
+
+
+def windows_survey(host: Host, rep: Report, repo: str | None = None) -> dict:
+    """G8.58: what kind of computer this is, on Windows. What was not read is said so, never guessed."""
+    s = {"system": "Windows", "machine": host.machine(), "cores": host.cpu_count()}
+    got, why = host.windows_now()
+    s["os"] = got.get("system") or "Windows"
+    s["mem"], s["mem_avail"] = got.get("memory") or (None, None)
+    rep.ok(f"{s['os']}, {s['machine']}, {plural(s['cores'], 'core') if s['cores'] else 'cores not read'}, "
+           f"{gb(s['mem']) if s['mem'] else 'memory not read'}" + (f", {gb(s['mem_avail'])} available" if s["mem_avail"] else ""))
+    if not_walked_here(s["os"]):
+        rep.warn(not_walked_here(s["os"]))
+    drive = os.path.dirname(windows_places(host, "")["root"])
+    free = host.disk_free(drive)
+    if free:
+        s["free"] = free[0]
+        rep.ok(f"disk for the work folders: {drive}, {gb(free[0])} free of {gb(free[1])}")
+    else:
+        rep.warn(f"disk for the work folders: {drive}, free space not read")
+    _, flag = host.power_now() or (255, 255)
+    s["battery"] = None if flag == 255 else not flag & 128
+    s["lid"] = got.get("lid")
+    if s["battery"] or s["lid"]:
+        rep.warn(("this computer has a battery: " if s["battery"] else "this computer has a lid: ") + WIN_LAPTOP)
+    elif s["battery"] is None or s["lid"] is None:
+        rep.warn("whether this computer is a laptop: not read")
+    else:
+        rep.ok("no battery and no lid: not a laptop")
+    s["wifi_only"] = None if "network" not in got else got["network"] == 71  # Windows' number for a Wi-Fi adapter; 6 is a cable's
+    (rep.ok if s["wifi_only"] is False else rep.warn)(
+        f"network: not read ({why.get('network')})" if s["wifi_only"] is None else
+        "on Wi-Fi: a job can be lost when the link drops" if s["wifi_only"] else "network: not Wi-Fi")
+    idle = windows_idle_sleep(host)
+    (rep.ok if idle == 0 else rep.warn)("sleep on mains power: " + (
+        "not read" if idle is None else "off (never sleeps by itself)" if idle == 0 else
+        f"after {idle // 60 or 1} min without use, also while a job runs"))
+    setting, who = script_setting(host, "pwsh.exe" if host.which("pwsh.exe") else "powershell.exe")
+    if setting == "blocked":
+        rep.warn(f"script files are blocked here by {who}, and GitHub's runner starts every step of a job as one: setup stops while that is so. "
+                 "It is not this tool's to change")
+    elif setting == "unread":
+        rep.warn(f"whether Windows lets script files run here could not be read ({who}): setup asks again, and stops if it cannot tell")
+    else:
+        rep.ok("script files: " + ("allowed here" if setting == "runs" else SCRIPTS_BEFORE_SETUP))
+    return s
+
+
 def survey(host: Host, rep: Report, repo: str | None = None) -> dict:
     """G1.6: what kind of computer this is. Each part that cannot be read says "not read", never a guess."""
+    if host.system() == "Windows":
+        return windows_survey(host, rep, repo)
     s = {"system": host.system(), "machine": host.machine(), "cores": host.cpu_count()}
     if s["system"] == "Linux":
         osr = host.read("/etc/os-release") or ""
@@ -2480,6 +2924,9 @@ def sleep_delay_words(seconds: int | None) -> str:
 def power_source(host: Host) -> str | None:
     """G11.2: "battery" when this computer has a battery and no outside power is online, "mains" when outside power
     is online or there is no battery, None when it could not be read (not Linux)."""
+    if host.system() == "Windows":
+        line, flag = host.power_now() or (255, 255)  # G8.54: Windows' own words: 0 no outside power, 1 outside power, 255 not known
+        return "mains" if line == 1 or (flag != 255 and flag & 128) else "battery" if line == 0 else None
     if host.system() != "Linux":
         return None
     battery, outside = False, False
@@ -2584,6 +3031,15 @@ def what_lives_here(host: Host, rep: Report, show_names: bool = False, repo: str
                 m = re.match(r"tcp\S*\s+\d+\s+\d+\s+(\S+)\.(\d+)\s+\S+\s+LISTEN", line)
                 if m and not m.group(1).startswith(("127.", "::1")):
                     out["ports"].add(int(m.group(2)))
+    upkeep_ports = UPKEEP_PORTS
+    if host.system() == "Windows":  # G8.58
+        got, why = host.windows_now()
+        held = got.get("ports") or []
+        out["ports"] = {n for n, _ in held}
+        theirs = {n for n, who in held if n not in WIN_PORTS and not (n >= 49152 and who in WIN_OWN)}
+        upkeep_ports = {n: WIN_PORTS.get(n, "Windows' own services") for n in out["ports"] - theirs}
+        if "ports" not in got:
+            out["ports_late"] = f"which ports are open to the network could not be read ({why['ports']})"
     for tool in ("docker", "podman"):
         if host.which(tool):
             rc, text = host.run([tool, "ps", "--format", "{{.Names}}"])
@@ -2632,14 +3088,22 @@ def what_lives_here(host: Host, rep: Report, show_names: bool = False, repo: str
                                                          "so they were not read")))  # "": nothing was counted
         elif rc == 0:
             out["runners"] = [words_of(x)[-1] for x in lines_of(text) if "actions.runner." in x]
+    elif host.system() == "Windows":
+        if "runners" not in got:
+            out["runners_unread"].append(("", f"Windows' list of services could not be read ({why['runners']})"))
+        names = got.get("runners") or []
+        out["ours"] = [x for x in names if x in ours]
+        out["others_runners"] = len(names) - len(out["ours"])  # as whom each runs is not asked; a service runs as its own account
     ports = sorted(out["ports"])
     # R75: the computer's own upkeep (remote login and the like) is normal on every Linux machine: an ok line that
     # says what it is, so an agent does not turn it into a question for the person; any other port stays a warn.
-    upkeep = [p for p in ports if p in UPKEEP_PORTS]
-    other = [p for p in ports if p not in UPKEEP_PORTS]
+    upkeep = [p for p in ports if p in upkeep_ports]
+    other = [p for p in ports if p not in upkeep_ports]
     if upkeep:
         rep.ok(f"{plural(len(upkeep), 'port')} open to the network for this computer's own upkeep: "
-               + ", ".join(f"{p} ({UPKEEP_PORTS[p]})" for p in upkeep)
+               + (", ".join(f"{p} ({upkeep_ports[p]})" for p in upkeep) if upkeep_ports is UPKEEP_PORTS else "; ".join(
+                   f"{what}: {', '.join(str(p) for p in upkeep if upkeep_ports[p] == what)}"
+                   for what in sorted({upkeep_ports[p] for p in upkeep}, reverse=True)))
                + "; normal on most computers, not counted as something live")
     if other:
         rep.warn(f"{plural(len(other), 'port')} open to the network here: {', '.join(map(str, other[:20]))}"
@@ -2675,7 +3139,7 @@ def what_lives_here(host: Host, rep: Report, show_names: bool = False, repo: str
                  "service here may not be counted")
     # R72: any port open to the network counts, but the computer's own upkeep (remote login, name service, address
     # and time service, local name discovery); a container counts too.
-    live = [p for p in ports if p not in UPKEEP_PORTS]
+    live = [p for p in ports if p not in upkeep_ports]
     what = ([f"port(s) open to the network: {', '.join(map(str, live[:10]))}{' ...' if len(live) > 10 else ''}"]
             if live else [])
     if out["containers"] or out["shared_containers"]:
@@ -2882,6 +3346,9 @@ def judge_job(job: dict, system: str) -> tuple[str, str]:
             return "stay", f"asks for GitHub's {hosted}; this computer is {system}, so it stays on GitHub"
         kind = "warn" if job["sudo"] or job["container"] or job["services"] else "ok"
         return kind, f"on GitHub's {hosted} now; can move here" + ("; " + "; ".join(needs) if needs else "")
+    other = next((k for k, v in OUR_LABELS.items() if v in labels and k != system), None)
+    if other and all(x.startswith("minions") for x in labels):  # G8.61: this tool's own, for the other kind of computer
+        return "stay", f"asks for this tool's runner on a {other} computer ({', '.join(ro)}); this computer is {system}"
     return "warn", f"{NOT_OURS} ({', '.join(ro)})"
 
 
@@ -3042,6 +3509,15 @@ RECORD_OBJECTS = ("runners", "setting_up", "moves", "looks", "watch", "gh", "beg
 RECORD_ENTRIES = ("runners", "setting_up", "moves", "looks")
 
 
+class RecordNotSaved(OSError):
+    """R303: the record, or its second copy, was written whole beside its place and the system refused to put it there.
+    What stood there before stands."""
+
+    def __init__(self, path: str, why: str):
+        super().__init__(f"{path}: {why}")
+        self.path, self.why = path, why
+
+
 class RecordUnread(Exception):
     """R205 (three answers: read, not there, could not be read): the record is there and could not be read. Nothing decides on it, nothing writes over
     it: the command that meets it stops (record_guard), naming the file and where its read stopped."""
@@ -3141,7 +3617,7 @@ def save_state(host: Host, data: dict) -> None:
         fd, why = lock_open(host)
         if fd is None:
             raise OSError(f"{lock_path(host)}: {why}")
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        lock_wait(fd)
         _LOCK["fd"] = fd
         try:
             return save_state(host, data)
@@ -3163,7 +3639,10 @@ def save_state(host: Host, data: dict) -> None:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(stored, f, indent=1, sort_keys=True)
             os.chmod(tmp, 0o600)
-            os.replace(tmp, target)
+            try:
+                put_in_place(tmp, target)
+            except PermissionError as e:
+                raise RecordNotSaved(target, e.strerror or type(e).__name__) from e
         except BaseException:
             try:
                 os.unlink(tmp)
@@ -3248,49 +3727,62 @@ def record_stop(host: Host, out, path: str, why: str, command: str, begun: bool)
     return rep.code()
 
 
+def record_unsaved_words(host: Host, e: RecordNotSaved) -> str:
+    """R303: a save that was refused. What refused it is not known (a program that has the file open, a file marked
+    read-only, a right that is missing all answer the same), so none is named as the cause. What this run had begun by
+    then is its own journal's, each step written there before it ran: the next run goes on from what it finds."""
+    what = "this tool's record" if e.path == state_path(host) else "the second copy of this tool's record"
+    steps = getattr(host, "own_steps", [])
+    done = (f"By then this run had begun {len(steps)} step(s), and what they made stands: {'; '.join(steps)}" if steps else
+            "By then this run had begun no step of its own")
+    return (f"{what}, {e.path}, could not be saved: the system refused to put the new one in its place ({e.why}). What "
+            f"stood there before stands. {done}. Your next step: see that this file is not marked read-only and that you "
+            "may write it, then run the same command again: it goes on from what it finds")
+
+
 _GUARD = {"depth": 0}
 # R208: one lock per home. A command that changes the record holds it from its first read to its end (record_guard);
-# nothing stands in the lock file and nothing is decided by it: the kernel holds the lock (flock) and says who holds it
+# nothing is decided by what stands in the lock file (on Windows a note of who holds it, note_write): the kernel holds the lock and lets it go when its
+# process ends. R297: two such files. `turn` is one command at a time, from its start to its end; `lock` is who may
+# write the record. A command takes turn, then lock. The watch's own pass takes lock alone, so a command that waits
+# for a pass it started lets lock go, keeps turn, writes nothing, and takes lock back (lock_hand, lock_back). v0.1.4
+# and before know `lock` only: one of those run by hand in that moment can run between, and nothing is lost by it.
 LOCK_NAME = "minions.lock"
-LEND_NAME = "minions.lend"  # R208: the holder's socket while it starts a watch pass
-LEND_ACCEPT_S = 1.0  # the lender's listener looks this often whether its pass has ended
-LEND_CONNECT_S = 5  # the watch's ask of a lend: a lender that does not answer within this is "could not be asked"
-_LEND = {"sock": None, "thread": None, "took": False, "end": None}
+TURN_NAME = "minions.turn"
+LEND_NAME = "minions.lend"  # a socket v0.1.4 and before made there for such a pass: taken away when one is left
 LOCK_WAIT_S = 60  # a command run by hand waits this long for another of this tool's commands to end
 LOCK_SAY_AFTER_S = 3  # and says what it waits for after this long
 LOCK_POLL_S = 0.25
 LOCK_LIST_READS, LOCK_LIST_S = 5, 0.5  # R229: reads of the kernel's list of locks before "could not name" is said
-_LOCK = {"fd": None, "lent": False, "readonly": False, "held_by": "", "made": ()}
+_LOCK = {"fd": None, "turn": None, "handed": False, "readonly": False, "held_by": "", "made": (), "made_dir": False, "dir": ""}
 
 
 def lock_path(host: Host) -> str:
     return os.path.join(host.state_dir(), LOCK_NAME)
 
 
-def lend_path(host: Host) -> str:
-    return os.path.join(host.state_dir(), LEND_NAME)
-
-
 def lock_mine() -> bool:
-    return _LOCK["fd"] is not None
+    return _LOCK["fd"] is not None and not _LOCK["handed"]
 
 
-def lock_open(host: Host) -> tuple[int | None, str | None]:
+def lock_open(host: Host, name: str = LOCK_NAME) -> tuple[int | None, str | None]:
     """R208: the lock file, opened once and never followed: (fd, None), or (None, why the lock could not be asked).
     The same fd is held while waiting, so a home removed meanwhile is never made again by the waiter."""
-    path = lock_path(host)
-    made_dir = not os.path.isdir(host.state_dir())
+    _LOCK["dir"] = host.state_dir()
+    path = os.path.join(_LOCK["dir"], name)
+    made_dir = not os.path.isdir(_LOCK["dir"])
     try:
         ensure_state_dir(host)
     except OSError as e:
         return None, f"its folder cannot be made: {e.strerror or type(e).__name__}"
-    flags = os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
+    flags = os.O_RDWR | getattr(os, "O_NONBLOCK", 0)
     try:
         try:
-            fd = os.open(path, flags | os.O_CREAT | os.O_EXCL, 0o600)
-            _LOCK["made"] = (path, host.state_dir() if made_dir else "")  # taken away again if nothing else is made
+            fd = open_no_link(path, flags | os.O_CREAT | os.O_EXCL)
+            _LOCK["made"] += (name,)  # taken away again if nothing else is made
+            _LOCK["made_dir"] = _LOCK["made_dir"] or made_dir
         except FileExistsError:
-            fd = os.open(path, flags)
+            fd = open_no_link(path, flags)
     except OSError as e:
         return None, ("a link, not a file" if e.errno == errno.ELOOP else "a folder, not a file"
                       if e.errno == errno.EISDIR else f"cannot be opened: {e.strerror or type(e).__name__}")
@@ -3303,12 +3795,38 @@ def lock_open(host: Host) -> tuple[int | None, str | None]:
 def lock_try(fd: int) -> tuple[str, str]:
     """R208: three answers: ("taken", ""), ("held", ""), ("unasked", why)."""
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if fcntl is None:  # Windows: the file's first byte, held until the file is closed or the process ends
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return "taken", ""
-    except BlockingIOError:
+    except (BlockingIOError, PermissionError) if fcntl is None else BlockingIOError:
         return "held", ""
     except OSError as e:
         return "unasked", f"the lock could not be asked: {e.strerror or type(e).__name__}"
+
+
+def lock_let(fd: int) -> None:
+    """The lock let go with its file still open, so that the same file is asked again."""
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return
+    os.lseek(fd, 0, os.SEEK_SET)
+    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
+def lock_wait(fd: int) -> None:
+    """The lock taken, however long it takes."""
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return
+    answer, why = lock_try(fd)
+    while answer == "held":
+        time.sleep(LOCK_POLL_S)
+        answer, why = lock_try(fd)
+    if answer == "unasked":
+        raise OSError(errno.ENOLCK, why)
 
 
 def lock_same(fd: int, path: str) -> bool:
@@ -3320,6 +3838,51 @@ def lock_same(fd: int, path: str) -> bool:
     return (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
 
 
+def process_start(pid: int) -> int | None:
+    """Windows: the time that process began, as the system keeps it, while it runs; None when it has ended or could not
+    be asked. Its number alone names nobody: Windows gives a number out again."""
+    import ctypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype = ctypes.c_void_p
+    h = ctypes.c_void_p(k.OpenProcess(0x1000, False, pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return None
+    try:
+        code, times = ctypes.c_ulong(), [ctypes.c_uint64() for _ in range(4)]
+        if not (k.GetExitCodeProcess(h, ctypes.byref(code)) and k.GetProcessTimes(h, *map(ctypes.byref, times))):
+            return None
+        return times[0].value if code.value == 259 else None  # STILL_ACTIVE
+    finally:
+        k.CloseHandle(h)
+
+
+def note_write(fd: int, command: str) -> None:
+    """Windows gives no list of who holds a lock, so a command that holds one says so in that file, from its second byte
+    on (the first is the lock's): its number, the time it began, its name. Nothing is decided by it: held or free is the
+    system's own answer, and the note only names. "" takes it out again, before the lock is let go."""
+    if fcntl is not None:
+        return
+    try:
+        text = f"{os.getpid()} {process_start(os.getpid())} {command}\n".encode() if command else b""
+        os.lseek(fd, 1, os.SEEK_SET)
+        os.write(fd, text)
+        os.ftruncate(fd, 1 + len(text))
+    except OSError:
+        pass
+
+
+def note_read(fd: int) -> tuple[int | None, str]:
+    """The holder that the note names, only while that very process still runs: one that was ended left its note."""
+    try:
+        os.lseek(fd, 1, os.SEEK_SET)
+        m = re.fullmatch(rb"([0-9]{1,10}) ([0-9]{1,20}) ([a-z-]{1,40})\n", os.read(fd, 200))
+        if m and process_start(int(m[1])) == int(m[2]):
+            return int(m[1]), m[3].decode() if m[3].decode() in COMMANDS else ""
+    except OSError:
+        pass
+    return None, ""
+
+
 def lock_holder(fd: int) -> tuple[int | None, str]:
     """R208: who holds the lock, as the kernel says: a FLOCK line of /proc/locks on this file's inode number, kept only
     when that process's own descriptor of this very file holds it (its /proc/PID/fd read by stat: device and inode
@@ -3328,7 +3891,9 @@ def lock_holder(fd: int) -> tuple[int | None, str]:
     (None, "") when it cannot be named. The name is only said, and counted: a command says at its end how many passes
     its hold made the watch skip by the passes that named it (my_hold_skipped). R229: the list, read while
     other locks come and go, can miss a lock that is held; it is read again, LOCK_LIST_READS times at most
-    and not after LOCK_LIST_S seconds."""
+    and not after LOCK_LIST_S seconds. Windows keeps no such list: there the holder's own note names it (note_read)."""
+    if fcntl is None:
+        return note_read(fd)
     pid, end = None, time.monotonic() + LOCK_LIST_S
     try:
         st = os.fstat(fd)
@@ -3383,183 +3948,74 @@ def holder_words(fd: int) -> str:
 
 
 def lock_free() -> None:
-    """R208: the lock let go. A lock file this command made, in a folder that holds nothing else at its end, is taken
-    away first, still held (and the folder, when this command made it): a stop before the first write leaves nothing
-    on a fresh home. A command waiting on it then finds the file gone and starts over (lock_take)."""
-    fd, made = _LOCK["fd"], _LOCK["made"]
-    if fd is not None:
-        if made and not _LOCK["lent"] and lock_same(fd, made[0]):
-            try:
-                if os.listdir(os.path.dirname(made[0])) == [LOCK_NAME]:
-                    os.unlink(made[0])
-                    if made[1]:
-                        os.rmdir(made[1])
-            except OSError:
-                pass
-        # Only closed, never unlocked: a lock handed over (the lend) is one lock held at both ends, free only when
-        # both have closed it, so neither end's close frees the other's hold
-        os.close(fd)
-    _LOCK.update(fd=None, lent=False, readonly=False, held_by="", made=())
+    """R208: the lock let go. The lock files this command made, in a folder that holds nothing else at its end, are
+    taken away first, still held (and the folder, when this command made it): a stop before the first write leaves
+    nothing on a fresh home. A command waiting on one then finds the file gone and starts over (lock_take)."""
+    held = {LOCK_NAME: _LOCK["fd"] if lock_mine() else None, TURN_NAME: _LOCK["turn"]}
+    if _LOCK["handed"] or (_LOCK["made"] and all(held[n] is not None for n in _LOCK["made"])):
+        d = _LOCK["dir"]  # R297: handed at the end: an older copy's uninstall, which does not know turn, left it alone there
+        try:
+            names = os.listdir(d)
+            if names and all(held.get(n) is not None and lock_same(held[n], os.path.join(d, n)) for n in names):
+                for n in sorted(names):  # lock, then turn: a command waiting at turn meets both gone
+                    os.unlink(os.path.join(d, n))
+                if _LOCK["made_dir"] or _LOCK["handed"]:
+                    os.rmdir(d)
+        except OSError:
+            pass
+    for fd in (_LOCK["fd"] if lock_mine() else None, _LOCK["turn"]):
+        if fd is not None:
+            note_write(fd, "")
+    for fd in (_LOCK["fd"], _LOCK["turn"]):
+        if fd is not None:
+            os.close(fd)
+    _LOCK.update(fd=None, turn=None, handed=False, readonly=False, held_by="", made=(), made_dir=False)
 
 
-def lend_at(host: Host) -> tuple[int, str]:
-    """R208: a socket's path is bound by at most 107 bytes; the lend is reached through the
-    state folder opened by itself (/proc/self/fd/N/minions.lend), so a home of any length binds and connects."""
-    d = os.open(host.state_dir(), os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW)
-    return d, f"/proc/self/fd/{d}/{LEND_NAME}"
-
-
-def lend_peer_ok(pid: int) -> bool:
-    """R208: the one who asks is the pass this command started: a process of the watch's own
-    service (its control group, as the kernel says) running this tool's watch."""
+def own_watch_pass() -> bool:
+    """R297: this process is a pass of the watch's own service, as the kernel names its control group. Only that pass
+    takes the lock without the turn; a watch started by hand takes both, as any command does, and never waits."""
     try:
-        with open(f"/proc/{pid}/cgroup", encoding="utf-8", errors="replace") as f:
-            groups = [line.rstrip("\n").split(":", 2)[-1] for line in f]
-        with open(f"/proc/{pid}/cmdline", "rb") as f:
-            argv = [w.decode("utf-8", "replace") for w in f.read().split(b"\0")]
+        with open("/proc/self/cgroup", encoding="utf-8", errors="replace") as f:
+            return any(line.rstrip("\n").endswith(f"/{WATCH_UNIT}.service") for line in f)
     except OSError:
         return False
-    return any(g.endswith(f"/{WATCH_UNIT}.service") for g in groups) and "watch" in argv[1:]
 
 
-def lend_pass(host: Host) -> str:
-    """R208: the watch pass this command starts and
-    waits for runs under its lock. The holder listens on a socket of its own, minions.lend in the state folder
-    (closed to others, mode 700; the socket made 600 from its first moment), and hands its own lock to the one
-    pass that asks and is the watch's own service, of this same account (SCM_RIGHTS: the pass then holds the same
-    lock, so the lock is free only when both have closed it; a lender killed while the pass writes frees nothing).
-    The lender writes nothing while the pass runs: it waits in `systemctl start` and then reads that the pass has
-    ended (install_watch). Any other who asks gets nothing, and the journal says so. No process id and no
-    /proc/locks are needed. What stands at the path: nothing, made; a socket (a lend a killed lender left: stale,
-    since this command holds the lock), taken away and made again; a file, a folder or a link, never followed or
-    taken: the stop names it. Returns why the lend could not be made ("" when it was)."""
-    if _LOCK["fd"] is None or _LOCK["lent"]:
+def lock_hand(host: Host) -> None:
+    """R297: the watch pass this command starts and waits for writes the record itself, so this command lets the lock
+    go for it and keeps its turn: no other command of this version starts meanwhile. From here to lock_back this
+    command writes nothing in the record (lock_mine says no, and save_state refuses)."""
+    if lock_mine():
+        note_write(_LOCK["fd"], "")
+        lock_let(_LOCK["fd"])
+        _LOCK["handed"] = True
+
+
+LOCK_GONE = "its folder was removed"
+
+
+def lock_back(host: Host) -> str:
+    """R297: the lock taken back after that pass ended, on the very file let go: "" when it is this command's again,
+    else why not. Nothing is made here: a file or a folder that went meanwhile stays gone."""
+    if not _LOCK["handed"]:
         return ""
-    path = lend_path(host)
-    try:
-        st = os.lstat(path)
-        if not stat.S_ISSOCK(st.st_mode):
-            return ("a link, not a socket of this tool's" if stat.S_ISLNK(st.st_mode) else "a folder, not a socket "
-                    "of this tool's" if stat.S_ISDIR(st.st_mode) else "a file, not a socket of this tool's")
-        os.unlink(path)  # stale: a lend stands only while its lender holds the lock, and this command holds it
-    except FileNotFoundError:
-        pass
-    except OSError as e:
-        return f"cannot be read: {e.strerror or type(e).__name__}"
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
-    old = os.umask(0o177)
-    d = None
-    try:
-        d, at = lend_at(host)
-        sock.bind(at)
-        sock.listen(4)
-    except OSError as e:
-        sock.close()
-        return f"cannot be made: {e.strerror or type(e).__name__}"
-    finally:
-        os.umask(old)
-        if d is not None:
-            os.close(d)
-    sock.settimeout(LEND_ACCEPT_S)
-    end = threading.Event()
-    _LEND.update(sock=sock, took=False, end=end)
-
-    def serve() -> None:
-        while not end.is_set():
-            try:
-                conn, _ = sock.accept()
-            except socket.timeout:
-                continue
-            except OSError:
-                return
-            with conn:
-                try:
-                    pid, uid = peer_of(conn)
-                    if uid != os.getuid() or not lend_peer_ok(pid):
-                        journal(host, "lend-refused", f"process {pid} of user id {uid} asked for this tool's lock, "
-                                "and it is not the watch's pass this command started: it got nothing")
-                        continue
-                    socket.send_fds(conn, [b"L"], [_LOCK["fd"]])
-                    _LEND["took"] = True
-                    return  # one pass takes it
-                except OSError:
-                    continue
-
-    t = threading.Thread(target=serve, daemon=True)
-    _LEND["thread"] = t
-    t.start()
+    fd = _LOCK["fd"]
+    answer, why = lock_try(fd)
+    for _ in range(int(LOCK_WAIT_S / LOCK_POLL_S)):
+        if answer != "held":
+            break
+        host.sleep(LOCK_POLL_S)
+        answer, why = lock_try(fd)
+    if answer == "held":
+        return f"it is held by {holder_words(fd)}, which did not end within {LOCK_WAIT_S} seconds"
+    if answer == "unasked":
+        return why
+    if not lock_same(fd, lock_path(host)):
+        lock_let(fd)
+        return LOCK_GONE
+    _LOCK["handed"] = False
     return ""
-
-
-def peer_of(conn: socket.socket) -> tuple[int, int]:
-    cred = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)  # struct ucred: pid, uid, gid
-    return int.from_bytes(cred[0:4], sys.byteorder), int.from_bytes(cred[4:8], sys.byteorder)
-
-
-def lend_back(host: Host) -> bool:
-    """The lend taken back after the pass this command started ended: True when a pass took it."""
-    sock, t, end = _LEND["sock"], _LEND["thread"], _LEND["end"]
-    if sock is None:
-        return False
-    end.set()
-    if t is not None:
-        t.join(LEND_ACCEPT_S * 3)
-    sock.close()
-    lend_clear(lend_path(host))
-    took = _LEND["took"]
-    _LEND.update(sock=None, thread=None, took=False, end=None)
-    return took
-
-
-def lend_clear(path: str) -> None:
-    """A lend at its path is taken away only when it is a socket (this tool's own kind); anything else stays."""
-    try:
-        if stat.S_ISSOCK(os.lstat(path).st_mode):
-            os.unlink(path)
-    except OSError:
-        pass
-
-
-def lend_take(host: Host, fd: int) -> tuple[str, str]:
-    """R208: the watch asks for a lend while the lock is held. Three answers: ("taken", ""), the
-    lock is now this pass's too; ("none", why), no lend stands or no one listens (a lend a killed lender left);
-    ("unasked", why). The lock handed over is checked to be the very file this pass opened (n)."""
-    path = lend_path(host)
-    try:
-        st = os.lstat(path)
-    except FileNotFoundError:
-        return "none", ""
-    except OSError as e:
-        return "unasked", f"the lend could not be read: {e.strerror or type(e).__name__}"
-    if not stat.S_ISSOCK(st.st_mode):
-        return "unasked", f"{path} is not a socket of this tool's"
-    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
-    c.settimeout(LEND_CONNECT_S)
-    d = None
-    try:
-        d, at = lend_at(host)
-        c.connect(at)
-        _, fds, _, _ = socket.recv_fds(c, 8, 1, socket.MSG_CMSG_CLOEXEC)
-    except (ConnectionRefusedError, FileNotFoundError):
-        return "none", "a lend left by a command that has ended"
-    except OSError as e:
-        return "unasked", f"the lend could not be asked: {e.strerror or type(e).__name__}"
-    finally:
-        c.close()
-        if d is not None:
-            os.close(d)
-    if not fds:
-        return "none", "the lend was not handed to this pass"
-    lfd = fds[0]
-    for extra in fds[1:]:
-        os.close(extra)
-    os.set_inheritable(lfd, False)
-    a, b = os.fstat(lfd), os.fstat(fd)
-    if (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino) or not lock_same(lfd, lock_path(host)):
-        os.close(lfd)
-        return "unasked", "the lock handed over is not this home's lock file"
-    _LOCK.update(fd=lfd, lent=True)
-    return "taken", ""
 
 
 def held_passes(host: Host) -> int:
@@ -3630,14 +4086,13 @@ def last_whole_pass(host: Host) -> str:
     return str(((d or {}).get("watch") or {}).get("time") or "") or "none yet"
 
 
-def watch_held(host: Host, out, fd: int, lend_why: str = "") -> int:
+def watch_held(host: Host, out, fd: int) -> int:
     """R208: the watch never waits. This pass is skipped, and its journal line says so; a
     watch with no whole pass for SEEN_PASSES passes in a row ends failed and says why, as a blind pass does."""
     who = holder_words(fd)
     rep = Report(out)
     try:
-        journal(host, "watch-held", f"this pass skipped: {who} holds this tool's record"
-                + (f"; its lend could not be asked ({lend_why})" if lend_why else ""))
+        journal(host, "watch-held", f"this pass skipped: {who} holds this tool's record")
     except OSError:
         pass
     n = held_passes(host)
@@ -3655,59 +4110,62 @@ def watch_held(host: Host, out, fd: int, lend_why: str = "") -> int:
 
 
 def lock_take(host: Host, out, command: str, again: int = 0) -> int | None:
-    """R208: None when this command may go on (the lock is its own, lent to this watch pass, or status reads on
-    and saves nothing); otherwise the exit code of a command that changed nothing."""
-    path = lock_path(host)
-    _LOCK["made"] = ()
-    fd, why = lock_open(host)
-    if fd is None:
-        return lock_unasked(out, path, why)
-    answer, why = lock_try(fd)
-    if answer == "held" and command == "watch":
-        lent, why = lend_take(host, fd)
-        if lent == "taken":
-            os.close(fd)
-            return None
-        try:
-            return watch_held(host, out, fd, why if lent == "unasked" else "")
-        finally:
-            os.close(fd)
-    if answer == "held" and command == "status":  # Never waits; its one save, none
-        _LOCK.update(readonly=True, held_by=holder_words(fd))
-        os.close(fd)
-        return None
-    waited, holder = False, ""
-    for i in range(int(LOCK_WAIT_S / LOCK_POLL_S)):
-        if answer != "held":
-            break
-        holder = lock_holder(fd)[1] or holder
-        if i == int(LOCK_SAY_AFTER_S / LOCK_POLL_S):
-            say_lines(f"waiting this tool's record is held by {holder_words(fd)}: this command waits up to "
-                      f"{LOCK_WAIT_S} seconds for it to end, and changes nothing until then", out)
-        waited = True
-        host.sleep(LOCK_POLL_S)
-        answer, why = lock_try(fd)
+    """R208: None when this command may go on (the lock is its own, or status reads on and saves nothing); otherwise
+    the exit code of a command that changed nothing. R297: the turn first, then the lock, one bound for both waits."""
+    _LOCK.update(made=(), made_dir=False)
     rep = Report(out)
-    if answer == "held":
-        rep.stop(f"this tool's record is held by {holder_words(fd)}, which did not end within {LOCK_WAIT_S} seconds: "
-                 "nothing was changed here. Your next step: let that command end, or end it in the terminal where it "
-                 "runs, then run the same command again")
-        os.close(fd)
-        return rep.code()
-    if answer == "unasked":
-        os.close(fd)
-        return lock_unasked(out, path, why)
-    if not lock_same(fd, path):
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        os.close(fd)
-        if waited and holder not in ("", "uninstall") and again < 3:
-            # the holder made nothing and took its own new lock file away as it ended: start over
-            return lock_take(host, out, command, again + 1)
-        rep.stop(f"this tool's folder, {host.state_dir()}, was removed " + ("while this command waited for it "
-                 "(uninstall removes it)" if waited else "as this command began") + ": nothing was made or changed "
-                 "here. Your next step, if you want this tool here again: run the same command again")
-        return rep.code()
-    _LOCK["fd"] = fd
+    waits, waited, holder = iter(range(int(LOCK_WAIT_S / LOCK_POLL_S))), False, ""
+    for name, key in ((TURN_NAME, "turn"), (LOCK_NAME, "fd")):
+        if name == TURN_NAME and command == "watch" and own_watch_pass():
+            continue
+        path = os.path.join(host.state_dir(), name)
+        fd, why = lock_open(host, name)
+        if fd is None:
+            return lock_unasked(out, path, why)
+        answer, why = lock_try(fd)
+        if answer == "held" and command == "watch":
+            try:
+                return watch_held(host, out, fd)
+            finally:
+                os.close(fd)
+        if answer == "held" and command == "status":  # Never waits; its one save, none
+            by = holder_words(fd)
+            os.close(fd)
+            lock_free()
+            _LOCK.update(readonly=True, held_by=by)
+            return None
+        while answer == "held":
+            i = next(waits, None)
+            if i is None:
+                break
+            holder = lock_holder(fd)[1] or holder
+            if i == int(LOCK_SAY_AFTER_S / LOCK_POLL_S):
+                say_lines(f"waiting this tool's record is held by {holder_words(fd)}: this command waits up to "
+                          f"{LOCK_WAIT_S} seconds for it to end, and changes nothing until then", out)
+            waited = True
+            host.sleep(LOCK_POLL_S)
+            answer, why = lock_try(fd)
+        if answer == "held":
+            rep.stop(f"this tool's record is held by {holder_words(fd)}, which did not end within {LOCK_WAIT_S} "
+                     "seconds: nothing was changed here. Your next step: let that command end, or end it in the "
+                     "terminal where it runs, then run the same command again")
+            os.close(fd)
+            return rep.code()
+        if answer == "unasked":
+            os.close(fd)
+            return lock_unasked(out, path, why)
+        if not lock_same(fd, path):
+            os.close(fd)  # closed is let go
+            if waited and holder not in ("", "uninstall") and again < 3:
+                # the holder made nothing and took its own new lock files away as it ended: start over
+                lock_free()
+                return lock_take(host, out, command, again + 1)
+            rep.stop(f"this tool's folder, {host.state_dir()}, was removed " + ("while this command waited for it "
+                     "(uninstall removes it)" if waited else "as this command began") + ": nothing was made or changed "
+                     "here. Your next step, if you want this tool here again: run the same command again")
+            return rep.code()
+        _LOCK[key] = fd
+        note_write(fd, command)
     lock_leftovers(host)
     return None
 
@@ -3715,7 +4173,7 @@ def lock_take(host: Host, out, command: str, again: int = 0) -> int | None:
 def lock_leftovers(host: Host) -> None:
     """R208: what a writer killed part-way leaves, taken away by the next command that takes
     the lock, since no writer can be at work while it holds it: a temporary name of the record or its copy (never read
-    as the record), and a lend's socket. Only those exact names, only a plain file or a socket, never followed."""
+    as the record), and the socket v0.1.4 and before made for a pass. Only those exact names, only a plain file or a socket, never followed."""
     d = host.state_dir()
     try:
         names = os.listdir(d)
@@ -3739,7 +4197,9 @@ def aside_step(path: str) -> str:
     """R208: the step that sets a path of this tool's folder aside under a dated name, never deleted:
     a name free when printed; -T: never moved INTO a folder that stands at that name; -n: never over one that
     appeared since (coreutils 9.2 on: it then says so and ends nonzero; before 9.2 it skips silently, and this
-    tool's stop comes again with a new name). R200: a path no printed line may carry gets words only."""
+    tool's stop comes again with a new name). R200: a path no printed line may carry gets words only.
+    Windows has no mv: ren takes a new name and no path, in PowerShell and in cmd alike, and refuses a name that is
+    taken, a folder's too. PowerShell's ren reads [ and ] as a pattern, so a path that holds one gets Rename-Item."""
     kept = f"{path}.kept-{stamp_now()}"
     n = 1
     while os.path.lexists(kept):
@@ -3748,7 +4208,13 @@ def aside_step(path: str) -> str:
     if no_command_word(path):
         return (f"set {path} aside by hand under a dated name such as {os.path.basename(kept)}, never deleted (its "
                 "path holds a character no printed command of this tool carries)")
-    here, there = shlex.quote(path), shlex.quote(kept)
+    here, there, name = shell_word(path), shell_word(kept), os.path.basename(kept)
+    if os.name == "nt":
+        step = cmd(f"ren {here} {name}")
+        if re.search(r"[\[\]$`%]", path):
+            here = "'" + path.replace("'", "''") + "'"
+            step = cmd(f"Rename-Item -LiteralPath {here} -NewName {name}")
+        return f"sets that path aside under a dated name, never deleted: {step}"
     return f"sets that path aside under a dated name, never deleted: {cmd(f'mv -n -T -- {here} {there}')}"
 
 
@@ -3791,8 +4257,11 @@ def record_only() -> str:
     is written before the stop ("now keeps"); look's mark is written after it, as look ends, so it is said as to come
     ("is to keep"), never as done."""
     keeps = ["now keeps where gh saves its login"] if _WROTE["place"] else []
-    if _WROTE["look"] and os.path.exists(_WROTE["look"]):  # look writes it as it ends wherever it is there (R165)
+    there = there_or_why(_WROTE["look"], follow=True)[0] if _WROTE["look"] else False
+    if there:  # look writes it as it ends wherever it is there (R165)
         keeps.append("is to keep that this look stopped, so setup asks for a new look")
+    elif there is None:  # row 448-1: words only; look says it as it ends
+        keeps.append("could not be read, so whether it keeps that this look stopped is not known")
     folder = _WROTE["place"] or os.path.dirname(_WROTE["look"])
     return f" but this tool's own record in {folder}, which {' and '.join(keeps)}" if keeps else ""
 
@@ -3902,7 +4371,7 @@ def record_guard(fn=None, *, read: bool = True):
         _ASKED.update(answers={}, last=None, quiet=None, admin=None)
         _WROTE.update(place="", look="")  # R274: each command's own
         since = journal_size(host) if fn.__name__ != "watch" else None  # R208 (o, 3): what this hold made skipped
-        if fn.__name__ == "watch" and read and not os.path.lexists(state_path(host)):
+        if fn.__name__ == "watch" and read and there_or_why(state_path(host))[0] is False:  # row 448-1
             _GUARD["depth"] -= 1
             return watch_no_record(host, real)
         try:
@@ -3940,6 +4409,10 @@ def record_guard(fn=None, *, read: bool = True):
                     _ASKED["quiet"] = kw["out"] = Quiet(real)  # R208 (k): the next round, afresh
                 except RecordUnread as e:
                     return record_stop(host, real, e.path, e.why, fn.__name__, begun=True)
+                except RecordNotSaved as e:
+                    rep = Report(real)
+                    rep.stop(record_unsaved_words(host, e))
+                    return rep.code()
                 except UnlockedSave:
                     rep = Report(real)
                     rep.stop(f"this tool's {fn.__name__} was about to write its record without holding its lock, which "
@@ -4006,8 +4479,8 @@ def watch_no_record(host: Host, out) -> int:
     return rep.code()
 
 
-NOT_SET_UP_HERE = ("this version sets up Linux with systemd only; macOS comes in a later version. It set up nothing on "
-                   "this computer. Nothing was changed. What you need: a computer you own, running Linux with systemd")
+NOT_SET_UP_HERE = ("this version sets up Linux with systemd, and Windows 11; macOS comes in a later version. It set up nothing on "
+                   "this computer. Nothing was changed. What you need: a computer you own, running Linux with systemd, or Windows 11")
 
 
 def not_set_up_stop(host: Host, out) -> int | None:
@@ -4015,6 +4488,8 @@ def not_set_up_stop(host: Host, out) -> int | None:
     made: no program run, no lock, no line in the journal. None where the command goes on. On a Linux whose PATH holds no
     systemctl, what this tool did set up there (its record or that record's copy says so, or cannot be read; or the copy
     of the tool is there) keeps the command's own road: "set up nothing" would not be true."""
+    if host.system() == "Windows":  # G8.59: there main() stops the commands that are not there yet, each by its name
+        return None
     if host.system() == "Linux":
         if host.which("systemctl") or host.there(TOOL_COPY) is not False:
             return None
@@ -4120,10 +4595,15 @@ def journal(host: Host, step: str, detail: str = "") -> None:
         f.write(f"{host.now().strftime('%Y-%m-%dT%H:%M:%SZ')} {line}".rstrip(BLANKS) + (" " + SHOWN_CHANGED if changed
                                                                                    else "") + "\n")
     host.own_step = line.rstrip(BLANKS)  # R233: this process's own last step; the watch's go into the same file
+    host.own_steps = [*getattr(host, "own_steps", ()), host.own_step]  # R303: and all of them, in their order
 
 
 def record_look(host: Host, repo: str, rep: Report, s: dict | None) -> None:
-    if (rep.stopped or rep.blocked) and not os.path.exists(state_path(host)):
+    there, unread = there_or_why(state_path(host), follow=True)
+    if there is None:  # row 448-1: said, never kept silently or not at all
+        rep.warn(f"this look is not kept: this tool's record, {state_path(host)}, could not be read ({unread})")
+        return
+    if (rep.stopped or rep.blocked) and not there:
         return  # R160: a look cut short (a stop, or a step of the person's that nothing may pass) on a computer that
         # never held the record makes none; setup then asks for a look, as it does when none was run
     data = load_state(host)
@@ -4168,9 +4648,18 @@ def size_label(survey_: dict) -> str:
     return "minions-small"
 
 
+# G8.61: GitHub gives a job to any runner that carries every label it asks for, so a Windows computer and a Linux one of the same
+# repository never carry the same word: a job says by its label alone which of the two it runs on.
+OUR_LABELS = {"Linux": "minions", "Windows": "minions-windows"}
+
+
+def our_label(system: str | None) -> str:
+    return OUR_LABELS.get(system or "", "minions")
+
+
 def runner_labels(survey_: dict) -> list[str]:
     """G2.7, G2.11: only ours. Never `self-hosted`, an OS or an architecture label."""
-    return ["minions", size_label(survey_)]
+    return [our_label(survey_.get("system")), size_label(survey_)]
 
 
 DEFAULT_MEMORY_PCT = 60  # G4.2: interim fixed defaults until measured values exist (memory high 10 points lower)
@@ -4268,8 +4757,9 @@ def dropin_text(folder: str = "") -> str:
 RECORD_NAMES = r"README\.txt|journal\.log|jobs-[A-Za-z0-9_.-]+\.log|kept-env-[A-Za-z0-9_.-]+"  # R209: kept .env files
 # R195: the runner archive, by GitHub's own file name for Linux and for a Mac. One pattern: the download takes only
 # a name of this form into this tool's folder, and a leave deletes by the same form what a cut download left.
-RUNNER_ARCHIVE = r"actions-runner-(?:linux|osx)-[a-z0-9]+-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz"
-STATE_NAMES = (r"minions(\.copy)?\.json(\.tmp(-\d+-[0-9a-f]{8})?)?|minions\.(lock|lend)|journal\.log|"  # R205, R208
+RUNNER_ARCHIVE = (r"actions-runner-(?:(?:linux|osx)-[a-z0-9]+-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz|"
+                  r"win-[a-z0-9]+-[0-9]+\.[0-9]+\.[0-9]+\.zip)")  # G8.50: and Windows'
+STATE_NAMES = (r"minions(\.copy)?\.json(\.tmp(-\d+-[0-9a-f]{8})?)?|minions\.(lock|turn|lend)|journal\.log|"  # R205, R208, R297
                + RUNNER_ARCHIVE)
 
 
@@ -4283,9 +4773,9 @@ def delete_ours(folder: str, names: str) -> list[str]:
     except OSError:
         return [folder]
     left = []
-    # R205: the tool's second copy goes first and the lock last, so a cut between two removals never leaves the copy
+    # R205: the tool's second copy goes first and the lock files last, so a cut between two removals never leaves the copy
     # there with the record gone (that home is never read as fresh); by this order, not by how the names sort.
-    for n in sorted(entries, key=lambda n: (n != RECORD_COPY, n == "minions.lock", n)):
+    for n in sorted(entries, key=lambda n: (n != RECORD_COPY, n in (LOCK_NAME, TURN_NAME), n)):
         p = os.path.join(folder, n)
         if re.fullmatch(names, n) and os.path.isfile(p) and not os.path.islink(p):
             try:
@@ -4475,8 +4965,8 @@ def check_beside_live(survey_: dict, repo: str, yes: bool, rep: Report) -> bool:
     lead = ("whether this computer serves something live could not be read whole" if what.startswith(LIVE_UNREAD)
             else "this computer serves something live")  # R266
     if yes:
-        rep.ok(f"{lead} ({what}); you said yes to jobs beside it, and they get only the "
-               "limits below")
+        rep.ok(f"{lead} ({what}); you said yes to jobs beside it, and "
+               + ("this version sets no limit for them" if survey_.get("system") == "Windows" else "they get only the limits below"))
         return True
     rep.need(f"{lead} ({what}), and a job here would share its processors, memory and "
              f"disk. {nothing_changed()}. Choose another computer, or, if you want jobs here anyway, say yes in words: "
@@ -4948,7 +5438,9 @@ def lost_words(host: Host, found: dict) -> str:
                 f"here, {path}, does not name. Not read: {'; '.join(found['unread'])}. So nothing is said to be "
                 f"here or not, this command changed nothing here{record_only()} and asked GitHub nothing. "
                 + settle_first())
-    rec = (f"this tool's record here, {path}, is not there" if not os.path.lexists(path) else
+    there, unread = there_or_why(path)  # row 448-1: never "not there" for what was not read
+    rec = (f"this tool's record here, {path}, could not be read ({unread})" if there is None else
+           f"this tool's record here, {path}, is not there" if not there else
            f"this tool's record here, {path}, does not name {'it' if len(things) == 1 else 'them'}")
     words = (f"this computer holds what carries this tool's own names, and {rec}: {'; '.join(things)}"
              + (f". Also of this tool's names here: {', '.join(found['more'])}" if found["more"] else "")
@@ -5045,6 +5537,12 @@ def lost_stop(host: Host, rep: Report, data: dict | None = None, alone: bool = F
     """R210: True when it stopped (what carries this tool's names here and its record does not name). A command that
     would send the person to setup stops on a runner service of this tool's form, or on the runner user with more of
     this tool's names beside it; setup (alone=True) stops on the runner user alone too, as it cannot take that user."""
+    if host.system() == "Windows":
+        there, why = left_on_windows(host)
+        if there or why:
+            rep.stop(f"{' and '.join(there)} is here, and this tool's record names no setup on this computer. Your next step: look at what it is; "
+                     "if you do not need it, remove it" if there else f"whether {why}. Run the same command again")
+        return bool(there or why)
     found = lost_setup(host, load_state(host) if data is None else data)
     if found and not alone and not (found["units"] or found["more"] or found["unread"]):
         found = None  # the runner user alone: setup says what was read of it, and its step
@@ -5198,7 +5696,7 @@ def check_persons_home(host: Host, rep: Report) -> bool:
 def runner_release(gh: GitHub, repo: str, host: Host, rep: Report) -> dict | None:
     """G2.3: the runner for this OS and architecture, and its checksum from two places that must agree."""
     arch = ARCH.get(host.machine().lower())
-    system = {"Linux": "linux", "Darwin": "osx"}.get(host.system())
+    system = {"Linux": "linux", "Darwin": "osx", "Windows": "win"}.get(host.system())
     s, d = gh.api("GET", f"repos/{repo}/actions/runners/downloads")
     pick = [x for x in (d if s == 200 and isinstance(d, list) else []) if x.get("os") == system
             and x.get("architecture") == arch]
@@ -5212,7 +5710,7 @@ def runner_release(gh: GitHub, repo: str, host: Host, rep: Report) -> dict | Non
     rel = pick[0]
     # R195: the whole name is the archive's form (it is joined to this tool's folder), and its version is read from it
     name = rel.get("filename") if isinstance(rel.get("filename"), str) else ""
-    m = re.search(r"-(\d+\.\d+\.\d+)\.tar\.gz$", name) if re.fullmatch(RUNNER_ARCHIVE, name) else None
+    m = re.search(r"-(\d+\.\d+\.\d+)\.(?:tar\.gz|zip)$", name) if re.fullmatch(RUNNER_ARCHIVE, name) else None
     if not m or not re.fullmatch(r"[0-9a-f]{64}", rel.get("sha256_checksum") or ""):
         rep.stop("GitHub's runner download list is not in the shape this tool knows: nothing was downloaded. Run the same command again later; if it stops here again, do not go on: open an issue on this tool's repository with this line")
         return None
@@ -5727,6 +6225,12 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
         rep.stop(f"not a repository name: {repo!r} (write owner/name)")
         return rep.code()
+    if host.system() == "Windows":  # G8.59
+        if limits:
+            rep.stop(f"{WIN_NO_LIMIT.split('. ')[0]}, so --limits can hold nothing here. {nothing_changed()}. Your next step: run "
+                     f"{C0}setup {repo}{C1} without it if that is well with you")
+            return rep.code()
+        return setup_on_windows(repo, host, gh, rep, interactive, beside_live)
     entry = check_fresh_look(host, repo, rep)
     if entry is None:
         return rep.code()
@@ -5768,7 +6272,7 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
         interactive = host.isatty()
     flags = (f" --limits {limits[0]},{limits[1]}" if limits else "") + (" --beside-live-too" if beside_live else "")
     if not persons_own_eyes(host, rep, setup_lines(repo, survey_, lim), interactive,
-                            f"{C0}python3 -I {shlex.quote(tool_path())} setup {repo}{flags}{C1}"):
+                            f"{C0}python3 -I {shell_word(tool_path())} setup {repo}{flags}{C1}"):
         return rep.code()
     if not ask_admin_once(host, rep, interactive):
         return rep.code()
@@ -5965,6 +6469,10 @@ PROGRAMS = {
 }
 DARWIN_ONLY = {"launchctl", "pmset", "diskutil", "sw_vers", "sysctl", "netstat"}  # macOS; resolved there, later
 # The programs the two job hooks run (as the runner user, which cannot enter your home folder).
+WINDOWS_PROGRAMS = {  # each started by its whole path from Windows' own folders (G8.51)
+    "powershell.exe": "every read of Windows, and the watch's task", "sc.exe": "the runner's service", "icacls.exe": "a folder's access list",
+    "powercfg.exe": "when this computer goes to sleep by itself",
+    "whoami.exe": "your account's number and whether this terminal has administrator rights"}
 HOOK_PROGRAMS = ("awk", "date", "cat", "dirname", "mkdir", "chmod", "env", "setsid", "systemd-inhibit", "sleep",
                  "pgrep", "seq", "kill", "rm", "find", "df", "tail", "head", "wc", "tr", "python3")
 MEMORY_EVENTS = f"/sys/fs/cgroup/{SLICE}/memory.events"  # its oom_kill count: a kill by OUR memory limit
@@ -6061,7 +6569,7 @@ def journal_kept_already(host: Host, text: str) -> int:
     """R212: how much of this journal already ends the person's record, in whole lines from its start: a run cut
     after the journal was added and before journal.log was deleted added it then, and this run's own steps come
     after it. 0 when the record holds no journal or it cannot be read: then the whole is added, nothing lost."""
-    if "journal.log" not in host.record_names():
+    if "journal.log" not in (host.record_names() or []):
         return 0
     try:
         kept = host.read_private(os.path.join(host.record_dir(), "journal.log")).decode("utf-8", errors="replace")
@@ -6100,7 +6608,7 @@ def keep_journal_record(host: Host, rep: Report) -> bool:
 
 def kept_envs(host: Host) -> list[str]:
     """R209: the runner settings files kept in the person's record, by their exact name format."""
-    return sorted(n for n in host.record_names() if n.startswith(KEPT_ENV) and re.fullmatch(RECORD_NAMES, n))
+    return sorted(n for n in host.record_names() or [] if n.startswith(KEPT_ENV) and re.fullmatch(RECORD_NAMES, n))
 
 
 def delete_record_if_typed(host: Host, rep: Report) -> None:
@@ -6108,6 +6616,10 @@ def delete_record_if_typed(host: Host, rep: Report) -> None:
     d = host.record_dir()
     if host.record_count() == (0, 0):
         rep.ok(f"no record of yours to delete ({d} is not there)")
+        return
+    if host.record_count() is None:  # row 448-1: never asked to delete what could not be read
+        rep.warn(f"your record ({d}) could not be read, so nothing of it was deleted and you were not asked; when it "
+                 "reads again, run the same command again")
         return
     if not host.isatty():
         rep.need(f"deleting your record ({d}) is your own choice, typed at your own terminal: run the same command "
@@ -6225,6 +6737,1467 @@ exit 0
 """
 
 
+# R305 (G5.35): the job-start hook's form on Windows. GitHub's runner starts it as `pwsh` or `powershell -command ". 'PATH'"`
+# (read in its source, v2.339.0) and takes exit 0 as leave to run the job. In PowerShell a command that fails lets the
+# script go on, and a script that comes to its end ends 0; so this one says yes in one place only, and no everywhere else.
+# One pair of braces holds the whole of it: a file cut short does not parse, and that ends 1. It starts no program.
+JOB_STARTED_PS1 = r"""if ($true) {
+# Windstorm Repo Minions, job started (G5.15, G5.35). Written by setup; only administrators may change it.
+# It refuses the job unless the watch read this repository private in the last @MINUTES@ minutes. A job that
+# already ran here can have switched this hook off; the watch is the gate.
+$ErrorActionPreference = 'Stop'
+$let = $false
+$kind = 'stale'
+$why = 'this computer''s guard did not come to its end'
+$records = @RECORDS@
+function Say([string]$line) { [Console]::Out.WriteLine($line) }
+function Note([string]$what) {
+  try {
+    $run = $env:GITHUB_RUN_ID; if (-not $run) { $run = '?' }
+    $try = $env:GITHUB_RUN_ATTEMPT; if (-not $try) { $try = '?' }
+    $job = $env:GITHUB_JOB; if (-not $job) { $job = '?' }
+    $at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    [IO.File]::AppendAllText((Join-Path $records 'jobs.log'), "$what $at $run $try ? $job`n", (New-Object Text.UTF8Encoding $false))
+  } catch { Say ('minions: this job could not be written down on this computer: ' + $_.Exception.Message) }
+}
+function Seen {
+  # what the watch last wrote: 'public', its time, or '' when it is not there or could not be read; $script:unread says why
+  $script:unread = ''
+  try {
+    $f = New-Object IO.FileStream(@SEEN@, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try { $text = (New-Object IO.StreamReader($f)).ReadToEnd() } finally { $f.Dispose() }
+    return $text.Trim()
+  } catch { $script:unread = $_.Exception.GetBaseException().Message; return '' }
+}
+function Fresh([string]$v) {
+  if ($v -notmatch '\A[0-9]{1,12}\z') { return $false }
+  $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+  return (([long]$v -le ($now + 60)) -and (($now - [long]$v) -le @FRESH@))  # a time in the future is not fresh
+}
+function Event {
+  # GitHub's own record of the event that started this job: 'public', 'private', or 'none' when it cannot be read or names
+  # no repository: then the watch's record alone decides.
+  try {
+    $r = ([IO.File]::ReadAllText($env:GITHUB_EVENT_PATH) | ConvertFrom-Json).repository
+    if (($r.private -is [bool] -and -not $r.private) -or ($r.visibility -eq 'public')) { return 'public' }
+    if ($r.private -is [bool] -and $r.private) { return 'private' }
+  } catch { }
+  return 'none'
+}
+Note 'start'
+try {
+  $event_says = Event
+  $v = Seen
+  if ($event_says -ne 'public' -and $v -ne 'public' -and -not (Fresh $v)) {
+    Say 'minions: the watch has not read this repository private in the last @MINUTES@ minutes; waiting up to @WAITMIN@ minutes for it to'
+    $until = [DateTime]::UtcNow.AddSeconds(@WAIT@)
+    while ([DateTime]::UtcNow -lt $until) { Start-Sleep -Seconds @STEP@; $v = Seen; if ($v -eq 'public' -or (Fresh $v)) { break } }
+  }
+  if ($event_says -eq 'public') {
+    $kind = 'public'; $why = 'GitHub''s own record of this event says the repository is not private'
+  } elseif ($v -eq 'public') {
+    $kind = 'public'; $why = 'the repository is no longer private'
+  } elseif (-not (Fresh $v)) {
+    $why = 'the watch on that computer has not read the repository private in the last @MINUTES@ minutes, so it may not be private now'
+    if ($script:unread) { $why = "what the watch on that computer last read could not be read ($($script:unread)), so the repository may not be private now" }
+  } else {
+    $let = $true
+  }
+} catch {
+  $let = $false
+  $why = "this computer's guard failed ($($_.Exception.GetBaseException().Message)), so whether the repository is private was not read"
+}
+if ($let -eq $true) {
+  Say 'minions: this computer may fall asleep by itself during this job'
+  exit 0
+}
+Note "refused-$kind"
+Say ("::error::Windstorm Repo Minions refused this job before any of its steps: $why. On that computer, status says why and what to do." -replace "[`r`n]+", ' ')
+exit 1
+}
+"""
+
+
+# R308 (G5.36): the job-completed hook's form on Windows. It ends 0 whatever it meets, so a job's own result is not changed
+# by it, and says that a folder was emptied only after it read the folder empty, twice, a second apart. The delete is
+# Windows' own `rd /s /q` on a whole folder, found in the system's folder and not by a path a job can set: it takes long
+# paths and files marked read-only, and a link goes as a link. No name that a job chose stands on its command line.
+JOB_COMPLETED_PS1 = r"""try {
+# Windstorm Repo Minions, job completed (G4.3, G4.4, G5.36). Written by setup; only administrators may change it.
+$ErrorActionPreference = 'Stop'
+$folder = @FOLDER@
+$records = @RECORDS@
+function Say([string]$line) { [Console]::Out.WriteLine(($line -replace "[`r`n]+", ' ')) }
+try {
+  $run = $env:GITHUB_RUN_ID; if (-not $run) { $run = '?' }
+  $try = $env:GITHUB_RUN_ATTEMPT; if (-not $try) { $try = '?' }
+  $job = $env:GITHUB_JOB; if (-not $job) { $job = '?' }
+  $at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+  [IO.File]::AppendAllText((Join-Path $records 'jobs.log'), "end $at $run $try ? $job`n", (New-Object Text.UTF8Encoding $false))
+} catch { Say ('minions: the end of this job could not be written down on this computer: ' + $_.Exception.Message) }
+function Is-Link([string]$path) { return [bool]([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) }
+function Real([string]$path) {
+  # the folder by its whole path, only when it is inside this runner's _work and no part of it below the runner is a link
+  if (-not $path) { return '' }
+  $top = [IO.Path]::GetFullPath($folder).TrimEnd('\')
+  $full = [IO.Path]::GetFullPath($path).TrimEnd('\')
+  if (-not $full.StartsWith("$top\_work\", [StringComparison]::OrdinalIgnoreCase)) { return '' }
+  $part = $top
+  foreach ($name in $full.Substring($top.Length + 1).Split('\')) {
+    if ($name -notmatch '\A[A-Za-z0-9._-]+\z') { return '' }
+    $part = "$part\$name"
+    if (Is-Link $part) { return '' }
+  }
+  return $full
+}
+function Left([string]$path) {
+  # how many files and folders are in it, counted to @LEFT@ and no further; a link is counted and not entered.
+  # $script:unread says why when a part of it could not be read.
+  $script:unread = ''
+  $count = 0
+  $todo = New-Object 'Collections.Generic.Stack[string]'
+  $todo.Push($path)
+  while ($todo.Count) {
+    $here = $todo.Pop()
+    try {
+      foreach ($one in [IO.Directory]::EnumerateFileSystemEntries($here)) {
+        $count++
+        if ($count -ge @LEFT@) { return $count }
+        $kind = [IO.File]::GetAttributes($one)
+        if (($kind -band [IO.FileAttributes]::Directory) -and -not ($kind -band [IO.FileAttributes]::ReparsePoint)) { $todo.Push($one) }
+      }
+    } catch { $script:unread = $_.Exception.GetBaseException().Message }
+  }
+  return $count
+}
+function Gone([string]$path) { $script:left = Left $path; return (($script:left -eq 0) -and -not $script:unread) }
+function Empty([string]$path) {
+  # a program that holds a file for a moment, as a virus scanner does, is waited for: three times, a second apart
+  foreach ($time in 1, 2, 3) {
+    # set for this run, and cmd.exe gets it from here: the list of $start cannot be read where one name stands in it twice
+    $env:MINIONS_EMPTY = "\\?\$path"
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = [Environment]::GetFolderPath('System') + '\cmd.exe'
+    $start.Arguments = '/d /v:on /c rd /s /q "!MINIONS_EMPTY!"'
+    $start.WorkingDirectory = $folder
+    $start.UseShellExecute = $false
+    $start.RedirectStandardError = $true  # one line for each file that stays: the count below says it in one
+    $p = [Diagnostics.Process]::Start($start)
+    $null = $p.StandardError.ReadToEnd()
+    $p.WaitForExit()
+    if (-not [IO.Directory]::Exists($path)) { $null = [IO.Directory]::CreateDirectory($path) }
+    if (Gone $path) { return }
+    Start-Sleep -Seconds 1
+  }
+}
+$did = @()
+foreach ($what in @($env:GITHUB_WORKSPACE, 'this job''s work folder', 'this job''s work folder was emptied'),
+                  @("$folder\_work\_temp", 'this job''s temporary folder', ''),
+                  @("$folder\_work\_actions", 'the folder of the actions this job fetched', 'the actions this job fetched were deleted')) {
+  $given, $name, $words = $what
+  try {
+    if (-not $given) { continue }
+    try { $dir = Real $given } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }  # none there
+    if (-not $dir) {
+      Say "minions: NOT emptied: $name, ${given}: it is a link, or not inside this runner's own work folder, so nothing in it was touched"
+      continue
+    }
+    if ($name -like '*actions*' -and (Gone $dir)) { continue }
+    Empty $dir
+    $did += , @($dir, $name, $words)
+  } catch { Say "minions: NOT emptied: $name, ${given}: $($_.Exception.GetBaseException().Message)" }
+}
+if ($did.Count) { Start-Sleep -Seconds 1 }  # read once more a moment later: a program of this job may still write there
+foreach ($what in $did) {
+  $dir, $name, $words = $what
+  if (Gone $dir) { if ($words) { Say "minions: $words" }; continue }
+  $n = "at least $($script:left) files and folders are still there after this job"
+  if ($script:left -eq 0) { $n = "what is still there after this job could not be read ($($script:unread))" }
+  Say "minions: NOT emptied: $name, ${dir}: $n. A program that still runs may hold them open or write there; the next job can meet what is left. On that computer, delete it when that program has ended, or after a restart"
+}
+$free = (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($folder))).AvailableFreeSpace
+if ($free -lt @FLOOR@) { Say 'minions: less than @FLOORGB@ GB free for the work folders: run drain before the disk fills' }
+} catch { [Console]::Out.WriteLine('minions: what this computer does after a job did not come to its end: ' + $_.Exception.GetBaseException().Message) }
+exit 0
+"""
+
+
+def ps_quote(text: str) -> str:
+    """One literal text in PowerShell: in single quotes, where nothing is replaced; PowerShell takes the four curly single
+    quotes for the straight one, so each of the five is doubled."""
+    return "'" + re.sub("(['‘’‚‛])", r"\1\1", text) + "'"
+
+
+def job_started_ps1(records: str, seen: str, every_s: int = 300, hold_wait_s: int = HOLD_WAIT_S) -> bytes:
+    """G5.35: the job-start hook for Windows, as the bytes of its file: UTF-8 with a mark at its start, without which
+    Windows' own PowerShell 5.1 reads a folder's name in the computer's code page."""
+    fresh_s = SEEN_PASSES * every_s
+    fill = {"RECORDS": ps_quote(records), "SEEN": ps_quote(seen), "FRESH": str(fresh_s), "MINUTES": str(fresh_s // 60),
+            "WAIT": str(hold_wait_s), "WAITMIN": str(hold_wait_s // 60), "STEP": str(max(1, min(10, hold_wait_s // 2)))}
+    return ps1_file(JOB_STARTED_PS1, fill)
+
+
+def job_completed_ps1(folder: str, records: str) -> bytes:
+    """G5.36: the job-completed hook for Windows, as the bytes of its file."""
+    return ps1_file(JOB_COMPLETED_PS1, {"FOLDER": ps_quote(folder), "RECORDS": ps_quote(records), "LEFT": str(LEFT_COUNT),
+                                        "FLOOR": str(DISK_FLOOR), "FLOORGB": str(DISK_FLOOR // 1024 ** 3)})
+
+
+def ps1_file(text: str, fill: dict[str, str]) -> bytes:
+    return b"\xef\xbb\xbf" + re.sub(r"@([A-Z]+)@", lambda m: fill[m[1]], text).replace("\n", "\r\n").encode("utf-8")
+
+
+def named_answers(out: str) -> dict[str, str]:
+    """The NAME=VALUE lines of a PowerShell question. Windows ends each line with a carriage return too (seen 2026-12-13 on a
+    laptop: without this, "tasks=0" was no answer)."""
+    return dict(x.rstrip("\r").split("=", 1) for x in lines_of(out) if "=" in x)
+
+
+def powershell_why(rc: int, out: str) -> str:
+    """Why a PowerShell question or step failed, in its own words: the message, which it prints first and can break over some
+    lines, not the place in the script that follows it. Its last line is no reason: it is empty (seen 2026-12-13 on a laptop:
+    a refused task was said with no reason) or an error's number."""
+    say = []
+    for x in lines_of(said(out)):
+        x = re.sub(r"\x1b\[[0-9;]*m", "", x).strip(BLANKS + "\r")
+        if x.startswith("+ ") or re.search(r":[0-9]+ \S+:[0-9]+$", x) or x == "Line |":
+            break
+        say += [x] if x else []
+    return code_words("PowerShell", rc, out, " ".join(say)[:240])
+
+
+# The five places PowerShell reads its script setting from, the strongest first, and what each word lets this tool's own
+# files do (about_Execution_Policies). Process is this run's own and says nothing about the computer.
+PS_SCOPES = ("MachinePolicy", "UserPolicy", "Process", "CurrentUser", "LocalMachine")
+PS_RUNS, PS_BLOCKS = ("RemoteSigned", "Unrestricted", "Bypass"), ("AllSigned", "Restricted")
+PS_LIST = "Get-ExecutionPolicy -List | ForEach-Object { '{0}={1}' -f $_.Scope, $_.ExecutionPolicy }"
+PS_SETTING = ("PSExecutionPolicyPreference", "RemoteSigned")  # for the runner's own programs, in its own settings file
+
+
+def script_setting(host: Host, program: str) -> tuple[str, str]:
+    """G8.45: may PowerShell run the runner's script files here? `program` is the PowerShell GitHub's runner starts. Answers
+    ("runs", ""), ("default", "") where nothing is set, so setup gives the runner's programs PS_SETTING, ("blocked", who set
+    it) or ("unread", why). What an organisation set stands above PS_SETTING, and what the person set is theirs."""
+    rc, out = host.run([program, "-NoProfile", "-NonInteractive", "-Command", PS_LIST])
+    got = named_answers(out)
+    if rc != 0 or any(got.get(s) not in (*PS_RUNS, *PS_BLOCKS, "Undefined") for s in PS_SCOPES):
+        return "unread", powershell_why(rc, out)
+    for scope in PS_SCOPES:
+        if scope != "Process" and got[scope] != "Undefined":
+            who = {"MachinePolicy": "an organisation's policy for this computer", "UserPolicy": "an organisation's policy for "
+                   "your account", "CurrentUser": "a setting of your account"}.get(scope, "a setting of this computer")
+            return ("runs", "") if got[scope] in PS_RUNS else ("blocked", f"{who} ({scope}: {got[scope]})")
+    return "default", ""
+
+
+# The runner's folder on Windows: who may do what in it, by account number, so no language of Windows changes the read.
+# SYSTEM and administrators everything, the runner's account everything but giving rights away; nobody else, nothing inherited.
+SID_SYSTEM, SID_ADMINS = "S-1-5-18", "S-1-5-32-544"
+SDDL_NAMES = {"SY": SID_SYSTEM, "BA": SID_ADMINS, "BU": "S-1-5-32-545", "NS": "S-1-5-20", "LS": "S-1-5-19"}
+SID_USERS = "S-1-5-32-545"  # every account of this computer
+RIGHTS_ALL, RIGHTS_CHANGE, RIGHTS_READ = "FA", "0x1301bf", "0x1200a9"
+CHANGE, READ = ("M", RIGHTS_CHANGE), ("RX", RIGHTS_READ)  # as icacls is given them, and as they read back
+
+
+def folder_access_wanted(may: dict) -> set[tuple[str, str]]:
+    return {(RIGHTS_ALL, SID_SYSTEM), (RIGHTS_ALL, SID_ADMINS)}.union((how[1], sid) for sid, how in may.items())
+
+
+def read_access(text: str) -> tuple[str, bool, list[tuple[str, str, str, str]]] | None:
+    """Windows' own one-line form of a folder's access (SDDL): its owner, whether it is cut off from the folders above, and
+    each entry as (kind, flags, rights, account number). None where it is not that form whole."""
+    m = re.fullmatch(r"O:(.+?)G:(.+?)D:([A-Z]*)((?:\([^()]*\))*)", text)
+    parts = [x.split(";") for x in re.findall(r"\(([^()]*)\)", m[4])] if m else []
+    if not m or any(len(x) != 6 or x[3] or x[4] for x in parts):
+        return None
+    return SDDL_NAMES.get(m[1], m[1]), "P" in m[3], [(x[0], x[1], x[2], SDDL_NAMES.get(x[5], x[5])) for x in parts]
+
+
+def there_or_why(path: str, follow: bool = False) -> tuple[bool | None, str]:
+    """Row 448-2: whether a name is there, read by the name itself, a link not followed: (True, ""); (False, "") where it is
+    not there; (None, what the system said) where it could not be read. Python's lexists answers False for both of the last
+    two, and Windows 11 (seen 2026-12-15) refuses a read through a link an ordinary account made with an error that is not
+    "not found". With `follow`, read as os.path.exists reads it, through a link (row 448-1)."""
+    try:
+        (os.stat if follow else os.lstat)(path)
+        return True, ""
+    except (FileNotFoundError, NotADirectoryError):
+        return False, ""
+    except OSError as e:
+        return None, e.strerror or str(e)
+
+
+def itself_or_why(folder: str) -> tuple[bool, str]:
+    """G8.46: whether a folder on Windows is where its name says, and not a link to another place: (True, ""), a link
+    (False, ""), or one that could not be read (False, what the system said). Windows 11 (build 26300, seen 2026-12-13
+    and 2026-12-15) will not let this run follow a link an ordinary account made ("contains an untrusted mount point"),
+    and that answer comes for a plain folder below such a link too: never "a link" for what was not read (row 448-1);
+    never itself either, so each caller's stop stays."""
+    try:
+        return os.path.realpath(folder) == os.path.join(os.path.realpath(os.path.dirname(folder)), os.path.basename(folder)), ""
+    except OSError as e:
+        return False, e.strerror or str(e)
+
+
+def access_now(host: Host, folder: str, may: dict, shell: str = "powershell.exe") -> tuple[str, str]:
+    """Who may open one of setup's folders, read now: ("as set", ""); ("not ours alone", what was read); ("unread", why)."""
+    rc, out = host.run([shell, "-NoProfile", "-NonInteractive", "-Command", f"(Get-Acl -LiteralPath {ps_quote(folder)}).Sddl"])
+    itself, unread = itself_or_why(folder)
+    if unread:
+        return "unread", f"{folder} could not be read ({unread})"
+    if not itself:
+        return "not ours alone", f"{folder} is a link to another place"
+    got = read_access(str(out).rstrip("\r\n")) if rc == 0 else None
+    if got is None:
+        return "unread", f"who may open {folder} could not be read ({powershell_why(rc, out)})"
+    owner, cut, rules = got
+    if owner != SID_ADMINS or not cut or len(rules) != len(may) + 2 or {r[2:] for r in rules} != folder_access_wanted(may) \
+            or any(r[:2] != ("A", "OICI") for r in rules):
+        return "not ours alone", (f"{folder} does not read as set: its owner is {owner}, it "
+                                  + ("is cut off from" if cut else "takes rights of") + " the folders above, and its list is "
+                                  + (", ".join("/".join(r) for r in rules) or "empty"))
+    return "as set", ""
+
+
+def own_folder(host: Host, folder: str, may: dict, shell: str = "powershell.exe") -> tuple[str, str]:
+    """G8.46: makes one of setup's folders on Windows, gives it its own access list and reads that back, before anything is put
+    in it. `may`: who beside SYSTEM and administrators, by account number: CHANGE for the runner's service in the runner's own
+    folder. ("made", ""), or a stop, with nothing in it: ("there", why) something of that name is there and is never taken
+    over; ("not ours alone", what was read); ("unread", why)."""
+    try:
+        os.mkdir(folder)
+    except FileExistsError:
+        return "there", f"{folder} is there already, and this tool's record does not name it, so it was not touched"
+    except OSError as e:
+        return "unread", f"{folder} could not be made ({e.strerror or e})"
+    grants = [f"*{sid}:(OI)(CI){how}" for sid, how in ((SID_SYSTEM, "F"), (SID_ADMINS, "F"), *((x, y[0]) for x, y in may.items()))]
+    for words in (["/inheritance:r", "/grant:r", *grants], ["/setowner", f"*{SID_ADMINS}"]):
+        rc, out = host.run(["icacls.exe", folder, *words])
+        if rc != 0:
+            return "unread", f"the access list of {folder} could not be set ({code_words('icacls', rc, out, last_line(out)[:160])})"
+    kind, why = access_now(host, folder, may, shell)
+    if kind != "as set":
+        return kind, why
+    inside = host.listdir_or_none(folder)
+    if inside is None:
+        return "unread", f"what is in {folder} could not be read back"
+    if inside:
+        return "not ours alone", f"{len(inside)} thing(s) came into {folder} while it was made"
+    return "made", ""
+
+
+def unpack_zip(archive: str, folder: str) -> str:
+    """G8.50: the runner's archive for Windows, its checksum read before, into the folder own_folder has just made, so each
+    file takes that folder's access list. "" or why not. Every name is read before anything is written: one that leaves the
+    folder, names a drive or a stream, is a link or comes twice, and nothing is unpacked. Then each file is read back by its size."""
+    import zipfile
+    import zlib
+    try:
+        with zipfile.ZipFile(archive) as z:
+            all_ = z.infolist()
+            odd = [x.filename for x in all_ if x.filename.startswith("/") or re.search(r'[\\:*?"<>|\x00-\x1f]', x.orig_filename)
+                   or any(part in ("", ".", "..") or part != part.rstrip(". ") for part in x.filename.rstrip("/").split("/"))
+                   or stat.S_ISLNK(x.external_attr >> 16)]
+            if odd or len({x.filename.lower() for x in all_}) != len(all_) or not any(not x.is_dir() for x in all_):
+                return (f"the runner's archive holds a name this tool does not unpack ({plain(odd[0])[0][:120]})" if odd else
+                        "the runner's archive is empty, or holds one name twice") + ": nothing was unpacked"
+            if os.listdir(folder):
+                return f"{folder} is not empty: nothing was unpacked"
+            z.extractall(folder)  # it checks each file's own sum as it writes it
+            short = [x.filename for x in all_ if not x.is_dir()
+                     and os.path.getsize(os.path.join(folder, *x.filename.split("/"))) != x.file_size]
+    except (OSError, zipfile.BadZipFile, EOFError, NotImplementedError, RuntimeError, zlib.error) as e:
+        return f"the runner could not be unpacked into {folder} whole ({getattr(e, 'strerror', None) or e})"
+    return f"{len(short)} file(s) of the runner do not read back whole in {folder}, {short[0]} first" if short else ""
+
+
+def zip_names(archive: str) -> list[str]:
+    import zipfile
+    try:
+        with zipfile.ZipFile(archive) as z:
+            return sorted(x.filename.rstrip("/") for x in z.infolist())
+    except (OSError, zipfile.BadZipFile):
+        return []  # unpack_zip says why
+
+
+# The runner's service on Windows, made by this tool itself and never by the runner's own installer. Its account is the one
+# Windows keeps for that one service: no password, no administrator, shared with nothing, gone with the service.
+SERVICE_NAME_RE = r"actions\.runner\.[A-Za-z0-9._-]{1,66}"
+SERVICE_READ = ("$ErrorActionPreference = 'Stop'; $s = @(Get-CimInstance Win32_Service -Filter \"Name='@NAME@'\"); 'services=' + $s.Count; "
+                "foreach ($x in $s) { 'State=' + $x.State; 'StartMode=' + $x.StartMode; 'StartName=' + $x.StartName; 'PathName=' + $x.PathName }")
+SERVICE_RUNS = ("Running", "Start Pending", "Stop Pending", "Continue Pending", "Pause Pending", "Paused")
+
+
+def service_path(folder: str, name: str) -> str:
+    """What Windows starts: the runner's own service program, in quotes whatever the folder is called, and its one argument."""
+    return f'"{ntpath.join(folder, "bin", "RunnerService.exe")}" "{name}"'
+
+
+def service_sid(name: str) -> str:
+    """G8.47: the number Windows gives the account of one service. It comes from the name alone, so the folder's access list can
+    name the account before the service is there; `sc.exe showsid` prints the same."""
+    if not re.fullmatch(SERVICE_NAME_RE, name):
+        raise ValueError(f"not a service name of this tool: {name!r}")
+    d = hashlib.sha1(name.upper().encode("utf-16-le"), usedforsecurity=False).digest()
+    return "S-1-5-80-" + "-".join(str(int.from_bytes(d[i:i + 4], "little")) for i in range(0, 20, 4))
+
+
+def service_read(host: Host, name: str, shell: str = "powershell.exe") -> tuple[str, dict]:
+    """G8.47: one service as Windows holds it: ("gone", {}), ("running" or "stopped", what was read), or ("unread", {"why"}).
+    Read through WMI, whose words are the same in every language of Windows; `sc query` is not."""
+    if not re.fullmatch(SERVICE_NAME_RE, name):
+        raise ValueError(f"not a service name of this tool: {name!r}")
+    rc, out = host.run([shell, "-NoProfile", "-NonInteractive", "-Command", SERVICE_READ.replace("@NAME@", name)])
+    got = named_answers(out)
+    if rc == 0 and got.get("services") == "0":
+        return "gone", {}
+    if rc != 0 or got.get("services") != "1" or not (got.get("State") in SERVICE_RUNS or got.get("State") == "Stopped"):
+        return "unread", {"why": powershell_why(rc, out)}
+    return ("stopped" if got["State"] == "Stopped" else "running"), got
+
+
+def make_service(host: Host, folder: str, name: str) -> str:
+    """G8.47: makes and starts the runner's service; "" or why not. One of that name that is there already is not touched.
+    Read back: its account, its program and that it starts with the computer, before it is started."""
+    kind, got = service_read(host, name)
+    if kind != "gone":
+        return (f"whether the service {name} is there could not be read ({got['why']})" if kind == "unread" else
+                f"a service named {name} is there already, and this tool's record does not name it, so it was not touched")
+    account = f"NT SERVICE\\{name}"
+    for words in (["create", name, "binPath=", service_path(folder, name), "start=", "delayed-auto", "obj=", account],
+                  ["failure", name, "reset=", "86400", "actions=", "restart/1000/restart/60000/restart/60000"]):
+        rc, out = host.run(["sc.exe", *words])
+        if rc != 0:
+            return f"the service {name} could not be set up ({code_words('sc', rc, out, last_line(out)[:160])})"
+    kind, got = service_read(host, name)
+    if kind != "stopped" or (got.get("StartName") or "").lower() != account.lower() or got.get("StartMode") != "Auto" \
+            or got.get("PathName") != service_path(folder, name):
+        return f"the service {name} does not read as set ({kind}: {', '.join(f'{k} {v}' for k, v in got.items()) or 'not there'}), so it was not started"
+    rc, out = host.run(["sc.exe", "start", name])
+    kind, got = service_read(host, name)
+    return "" if kind == "running" else f"the service {name} was started and reads {kind} ({code_words('sc', rc, out, last_line(out)[:160])})"
+
+
+def service_away(host: Host, folder: str, name: str, wait_s: int = 90, poll_s: float = 2) -> str:
+    """G8.47: stops and deletes the runner's service, and reads it gone; "" or why not. Only where it runs this tool's own
+    folder: a service of that name for another program is not touched."""
+    kind, got = service_read(host, name)
+    if kind == "gone":
+        return ""
+    if kind == "unread":
+        return f"whether the service {name} is there could not be read ({got['why']}), so it was not touched"
+    if got.get("PathName") != service_path(folder, name):
+        return f"the service {name} runs {got.get('PathName') or 'a program that could not be read'}, which is not this tool's, so it was not touched"
+    if kind == "running":
+        rc, out = host.run(["sc.exe", "stop", name])
+        end = time.monotonic() + wait_s
+        while kind == "running" and time.monotonic() < end:
+            time.sleep(poll_s)
+            kind, got = service_read(host, name)
+        if kind not in ("stopped", "gone"):
+            return (f"the service {name} did not stop within {wait_s} seconds ({code_words('sc', rc, out, last_line(out)[:160])}; it reads "
+                    f"{got.get('State') or got.get('why')}), so it was not deleted")
+    rc, out = host.run(["sc.exe", "delete", name]) if kind == "stopped" else (0, "")
+    kind, got = service_read(host, name)
+    if kind == "gone":
+        return ""
+    return (f"the service {name} is not read gone after its removal ({code_words('sc', rc, out, last_line(out)[:160])}). Windows keeps a deleted "
+            "service until every program that looks at it is closed, the Services window among them, or until a restart")
+
+
+def admin_terminal(host: Host) -> tuple[str, str]:
+    """G8.49: does this terminal have administrator rights on Windows? ("yes", ""), ("no", "") or ("unread", why). Read from the
+    rights this run really has (its level, by number), not from whether the account is an administrator's."""
+    rc, out = host.run(["whoami.exe", "/groups", "/fo", "csv", "/nh"])
+    levels = [int(x) for x in re.findall(r'"S-1-16-(\d+)"', str(out))]
+    if rc != 0 or len(levels) != 1:
+        return "unread", code_words("whoami", rc, out, last_line(out)[:160])
+    return ("yes" if levels[0] >= 12288 else "no"), ""
+
+
+# The runner's service writes to Windows' Application log under this name, which only an administrator can put there. Without
+# it a service with few rights ends at its first line, so setup puts it there itself and starts no program of the runner for it.
+LOG_SOURCE = "ActionsRunnerService"
+LOG_KEY = f"HKLM:\\SYSTEM\\CurrentControlSet\\Services\\EventLog\\Application\\{LOG_SOURCE}"
+
+
+def log_source(host: Host, do: str = "", shell: str = "powershell.exe") -> tuple[str, str]:
+    """G8.49: the name in the Application log: ("there", ""), ("gone", "") or ("unread", why). With `do` "make" or "take", that is
+    done first, and what is said is what is read afterwards. Only a name the record says setup made is ever taken away."""
+    step = {"": "", "make": f"[Diagnostics.EventLog]::CreateEventSource('{LOG_SOURCE}', 'Application'); ",
+            "take": f"[Diagnostics.EventLog]::DeleteEventSource('{LOG_SOURCE}'); "}[do]
+    rc, out = host.run([shell, "-NoProfile", "-NonInteractive", "-Command",
+                        f"$ErrorActionPreference = 'Stop'; {step}'there=' + (Test-Path -LiteralPath '{LOG_KEY}')"], timeout=60)
+    said = {"True": "there", "False": "gone"}.get(named_answers(out).get("there")) if rc == 0 else None
+    return (said, "") if said else ("unread", powershell_why(rc, out))
+
+
+# The watch on Windows: a task of the person's own in Windows' Task Scheduler. By itself Windows starts no task on battery,
+# and ends one when the plug is pulled: both are turned off here, or a laptop's watch would stop without a word.
+TASK_NAME = "Windstorm Repo Minions watch"
+TASK_LOGONS = {"signed in": ("InteractiveToken", 3), "always": ("S4U", 2)}  # "always": signed in or not, no password kept
+TASK_OPEN = ("$ErrorActionPreference = 'Stop'; $s = New-Object -ComObject Schedule.Service; $s.Connect(); $f = $s.GetFolder('\\'); "
+             "$n = " + "'" + TASK_NAME + "'; ")
+TASK_READ = (TASK_OPEN + "$t = @($f.GetTasks(1) | Where-Object { $_.Name -eq $n }); 'tasks=' + $t.Count; foreach ($x in $t) { "
+             "$d = $x.Definition; $g = $d.Settings; $u = $d.Principal.UserId; "
+             "if ($u -notlike 'S-1-*') { $u = (New-Object Security.Principal.NTAccount $u).Translate([Security.Principal.SecurityIdentifier]).Value }; "
+             "'User=' + $u; 'Logon=' + $d.Principal.LogonType; 'Level=' + $d.Principal.RunLevel; 'Enabled=' + $x.Enabled; "
+             "'Batteries=' + (-not $g.DisallowStartIfOnBatteries) + (-not $g.StopIfGoingOnBatteries); 'Limit=' + $g.ExecutionTimeLimit; "
+             "'Every=' + (@($d.Triggers | ForEach-Object { $_.Repetition.Interval } | Where-Object { $_ }) -join ','); "
+             "'Actions=' + $d.Actions.Count; $c = $d.Actions.Item(1); "
+             "'Program=' + [Uri]::EscapeDataString($c.Path); 'Arguments=' + [Uri]::EscapeDataString($c.Arguments); 'State=' + $x.State }")
+
+
+def task_xml(sid: str, program: str, tool: str, every_s: int, runs: str, now: dt.datetime) -> str:
+    """G8.48: the watch's task in the Task Scheduler's own form, in plain ASCII (any other letter as its number), so no code page
+    changes a folder's name on the way. `runs` is a key of TASK_LOGONS; `now` is this computer's own time, as Windows takes it."""
+    start = ("<LogonTrigger><UserId>" + sid + "</UserId></LogonTrigger>" if runs == "signed in" else
+             f"<BootTrigger><Delay>PT{FIRST_PASS_S}S</Delay></BootTrigger>")
+    text = ("<Task version='1.2' xmlns='http://schemas.microsoft.com/windows/2004/02/mit/task'>"
+            f"<RegistrationInfo><Description>Windstorm Repo Minions watch, every {every_s // 60} minutes</Description></RegistrationInfo>"
+            f"<Triggers>{start}<TimeTrigger><Repetition><Interval>PT{every_s // 60}M</Interval></Repetition>"
+            f"<StartBoundary>{now.strftime('%Y-%m-%dT%H:%M:%S')}</StartBoundary></TimeTrigger></Triggers>"
+            f"<Principals><Principal id='Author'><UserId>{sid}</UserId><LogonType>{TASK_LOGONS[runs][0]}</LogonType>"
+            "<RunLevel>LeastPrivilege</RunLevel></Principal></Principals>"
+            "<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>"
+            "<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>"
+            f"<StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT{WATCH_PASS_S}S</ExecutionTimeLimit></Settings>"
+            f"<Actions Context='Author'><Exec><Command>{html.escape(program)}</Command>"
+            f"<Arguments>{html.escape(task_arguments(tool))}</Arguments></Exec></Actions></Task>")
+    return text.encode("ascii", "xmlcharrefreplace").decode("ascii")
+
+
+def task_arguments(tool: str) -> str:
+    return f'-I "{tool}" watch'
+
+
+def task_read(host: Host, shell: str = "powershell.exe") -> tuple[str, dict]:
+    """G8.48: the watch's task as Windows holds it: ("gone", {}), ("there", what was read) or ("unread", {"why"})."""
+    rc, out = host.run([shell, "-NoProfile", "-NonInteractive", "-Command", TASK_READ], timeout=60)
+    got = named_answers(out)
+    if rc == 0 and got.get("tasks") == "0":
+        return "gone", {}
+    if rc != 0 or got.get("tasks") != "1" or "State" not in got:
+        return "unread", {"why": powershell_why(rc, out)}
+    return "there", dict(got, Program=urllib.parse.unquote(got["Program"]), Arguments=urllib.parse.unquote(got["Arguments"]))
+
+
+def same_seconds(text: str, seconds: int) -> bool:
+    """One of Windows' lengths of time (PT5M, PT300S, PT1H): the same time may come back in another form."""
+    m = re.fullmatch(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?", text or "")
+    return bool(m) and sum(int(n or 0) * k for n, k in zip(m.groups(), (86400, 3600, 60, 1))) == seconds
+
+
+def make_task(host: Host, sid: str, program: str, tool: str, every_s: int, runs: str, now: dt.datetime,
+              shell: str = "powershell.exe") -> str:
+    """G8.48: makes the watch's task and reads it back; "" or why not. One of that name that is there already is not touched,
+    by Windows' own answer too (2: make it new, never over another)."""
+    kind, got = task_read(host, shell)
+    if kind != "gone":
+        return (f"whether the task {TASK_NAME} is there could not be read ({got['why']})" if kind == "unread" else
+                f"a task named {TASK_NAME} is there already, and this tool's record does not name it, so it was not touched")
+    put = (TASK_OPEN + f"$x = {ps_quote(task_xml(sid, program, tool, every_s, runs, now))}; "
+           f"$null = $f.RegisterTask($n, $x, 2, $null, $null, {TASK_LOGONS[runs][1]}, $null); 'made'")
+    rc, out = host.run([shell, "-NoProfile", "-NonInteractive", "-Command", put], timeout=60)
+    if rc != 0:
+        return f"the task {TASK_NAME} could not be made ({powershell_why(rc, out)})"
+    kind, got = task_read(host, shell)
+    want = {"User": sid, "Logon": str(TASK_LOGONS[runs][1]), "Level": "0", "Enabled": "True", "Batteries": "TrueTrue", "Actions": "1",
+            "Program": program, "Arguments": task_arguments(tool)}
+    wrong = task_wrong(got, want, every_s)
+    if kind != "there" or wrong:
+        return (f"the task {TASK_NAME} does not read as set (" + (got.get("why") or ("it is gone" if kind == "gone" else
+                ", ".join(f"{k}: {got.get(k)}" for k in wrong))) + ")")
+    return ""
+
+
+def task_wrong(got: dict, want: dict, every_s: int) -> list[str]:
+    """What of the watch's task does not read as set: each name that differs."""
+    return ([k for k, v in want.items() if got.get(k) != v]
+            + [k for k, v in (("Limit", WATCH_PASS_S), ("Every", every_s)) if not same_seconds(got.get(k, ""), v)])
+
+
+def task_away(host: Host, tool: str, shell: str = "powershell.exe") -> str:
+    """G8.48: takes the watch's task away and reads it gone; "" or why not. Only one that runs this tool's own copy."""
+    kind, got = task_read(host, shell)
+    if kind == "gone":
+        return ""
+    if kind == "unread":
+        return f"whether the task {TASK_NAME} is there could not be read ({got['why']}), so it was not touched"
+    if got["Actions"] != "1" or got["Arguments"] != task_arguments(tool):
+        return f"the task {TASK_NAME} runs {got['Program']} {got['Arguments']}, which is not this tool's, so it was not touched"
+    rc, out = host.run([shell, "-NoProfile", "-NonInteractive", "-Command", TASK_OPEN + "$f.DeleteTask($n, 0); 'deleted'"], timeout=60)
+    kind, got = task_read(host, shell)
+    return "" if kind == "gone" else (f"the task {TASK_NAME} is not read gone after its removal "
+                                      f"({powershell_why(rc, out)})")
+
+
+# ---------------------------------------------------------------------------------------------------- setup on Windows
+
+WINDOWS_ROOT = "windstorm-repo-minions"  # straight under the drive Windows is on: a job's own paths there are long
+WINDOWS_FILES = (".runner", ".credentials", ".credentials_rsaparams")  # what the runner's registration leaves, the login among it
+# What the runner's own configuration gets of this run's environment, by name (R143): Windows' own places, nothing else of the
+# person's. The registration token goes beside them, never in the words of a command.
+WINDOWS_ENV = ("SystemRoot", "SystemDrive", "windir", "ComSpec", "TEMP", "TMP", "ProgramData", "ProgramFiles", "COMPUTERNAME", "OS",
+               "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "USERPROFILE")
+
+
+def windows_places(host: Host, repo: str) -> dict[str, str]:
+    """G8.52: every folder setup makes on Windows, each with an access list of its own (windows_may)."""
+    root = os.path.join((host.environ().get("SystemDrive") or "C:") + os.sep, WINDOWS_ROOT)
+    return {"root": root, "tool": os.path.join(root, "tool"), "records": os.path.join(root, "records"), "seen": os.path.join(root, "seen"),
+            "download": os.path.join(root, "download"), "runner": os.path.join(root, repo.replace("/", "-"))}
+
+
+def windows_hooks(places: dict) -> dict[str, str]:
+    return {"STARTED": os.path.join(places["tool"], "job-started.ps1"), "COMPLETED": os.path.join(places["tool"], "job-completed.ps1")}
+
+
+def hook_texts_windows(places: dict) -> dict[str, bytes]:
+    """The two job hooks as this version writes them, by their path."""
+    hooks, seen = windows_hooks(places), os.path.join(places["seen"], os.path.basename(places["runner"]))
+    return {hooks["STARTED"]: job_started_ps1(places["records"], seen, WATCH_EVERY_S),
+            hooks["COMPLETED"]: job_completed_ps1(places["runner"], places["records"])}
+
+
+def settings_lines_windows(places: dict, setting: str) -> list[str]:
+    """What setup writes into the runner's own settings file: its two hooks, and script files allowed where nothing says otherwise."""
+    return ([f"ACTIONS_RUNNER_HOOK_JOB_{k}={v}" for k, v in windows_hooks(places).items()]
+            + (["=".join(PS_SETTING)] if setting == "default" else []))
+
+
+def windows_may(person: str, service: str) -> dict[str, dict]:
+    """G8.52: who beside SYSTEM and administrators may do what. The tool's copy and the job hooks are read by every account and
+    changed by none: the service runs the hooks, the person's task the copy. The record of jobs is the service's to write and
+    the person's to read; the watch's word the other way round. The runner's own folder is the service's alone, and the
+    download is nobody's: what was checked there cannot be changed by a program of the person's before it is unpacked."""
+    return {"root": {SID_USERS: READ}, "tool": {SID_USERS: READ}, "records": {service: CHANGE, person: READ},
+            "seen": {person: CHANGE, service: READ}, "download": {}, "runner": {service: CHANGE}}
+
+
+def service_name(repo: str, runner: str) -> str:
+    """The runner's own form, in the signs a service's name may have here, at most 80."""
+    return re.sub(r"[^A-Za-z0-9._-]", "-", f"actions.runner.{repo.replace('/', '-')}.{runner}")[:80].rstrip(".")
+
+
+def person_sid(host: Host) -> tuple[str, str]:
+    """The account number of the person this command runs as: (number, "") or ("", why)."""
+    rc, out = host.run(["whoami.exe", "/user", "/fo", "csv", "/nh"])
+    got = re.findall(r'"(S-1-[0-9-]+)"', str(out))
+    return (got[0], "") if rc == 0 and len(got) == 1 else ("", code_words("whoami", rc, out, last_line(out)[:160]))
+
+
+def files_access(host: Host, paths: list[str], may: dict, shell: str = "powershell.exe", owners: tuple = (SID_ADMINS, SID_SYSTEM)) -> str:
+    """G8.52: "" where each file can be opened by those of its folder's list and by nobody else, and is an administrator's or
+    the system's own; or what was read. Every file setup puts down is read so before anything uses it."""
+    rc, out = host.run([shell, "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference = 'Stop'; foreach ($p in "
+                        + ", ".join(ps_quote(p) for p in paths) + ") { (Get-Acl -LiteralPath $p).Sddl }"])
+    got = [read_access(x.rstrip("\r")) for x in lines_of(str(out)) if x.strip(BLANKS + "\r")]
+    if rc != 0 or len(got) != len(paths) or None in got:
+        return f"who may open {paths[0]} could not be read ({powershell_why(rc, out)})"
+    for path, (owner, _, rules) in zip(paths, got):
+        if owner not in owners or any(r[0] != "A" for r in rules) or {r[2:] for r in rules} != folder_access_wanted(may):
+            return (f"{path} does not read as its folder's: its owner is {owner}, its list "
+                    + (", ".join("/".join(r) for r in rules) or "empty"))
+    return ""
+
+
+def put_file(path: str, data: bytes) -> str:
+    """One new file of setup's on Windows, written once and read back byte for byte; "" or why not."""
+    try:
+        with open(path, "xb") as f:
+            f.write(data)
+        with open(path, "rb") as f:
+            return "" if f.read() == data else f"{path} does not read back as written"
+    except OSError as e:
+        return f"{path} could not be written ({e.strerror or e})"
+
+
+def windows_setup_lines(repo: str, places: dict, setting: str, system: str = "Windows 11") -> list[str]:
+    """G8.52: what the person reads before anything is made on Windows, with what this version leaves out."""
+    return [f"This makes one runner for {repo} here: a Windows service that starts with this computer and runs the repository's "
+            f"jobs. Whoever can change a workflow in {repo} decides what runs.",
+            "The service has an account of its own, which Windows keeps for it alone: no password, not an administrator. It can open "
+            "what this computer lets every account open, and nothing that is yours alone.",
+            *(["S" + not_walked_here(system)[1:] + "."] if not_walked_here(system) else [WIN_TEN_NOT_WALKED]),
+            WIN_NO_LIMIT,
+            WIN_NO_PASSWORD,
+            *([SCRIPTS_BEFORE_SETUP] if setting == "default" else []),
+            f"A task of yours reads every {WATCH_EVERY_S // 60} minutes whether {repo} is still private, while you are signed in. "
+            + WIN_NOT_SIGNED_IN,
+            f"Your administrator rights are used in this run alone, for the service, its account, one name in Windows' Application log, and "
+            f"the folder {places['root']}, where everything is.",
+            f"Nothing in {repo} is changed, and no job moves by itself: a job comes here when its workflow says runs-on: [{our_label('Windows')}].",
+            f"{C0}uninstall {repo}{C1} takes it all off this computer and off GitHub, and keeps your record of what was done."]
+
+
+WIN_NO_LIMIT = ("This version sets no limit on Windows: a job can use all of this computer's processors, memory and disk. It does not "
+                "hold off sleep either: a job is lost when this computer goes to sleep.")
+WIN_TEN_NOT_WALKED = "Setup was tried on Windows 11 alone; Windows 10 was not tried yet."  # G8.66 (R316): said on Windows 11 too
+WIN_NO_PASSWORD = ("This tool never asks for your Windows password and keeps none: the service's account has no password, and the "
+                   "watch's task runs with your own sign-in.")  # G8.66 (R316)
+SCRIPTS_BEFORE_SETUP = ("Windows blocks script files by default. The runner needs them, so setup allows them for the runner's own programs, jobs "
+                        "included; the setting for you and for every other program stays as it is.")
+
+
+def left_on_windows(host: Host) -> tuple[list[str], str]:
+    """G8.52, G8.55: what carries this tool's names on this computer, for a record that names no setup, and what was not read."""
+    root = windows_places(host, "")["root"]
+    task, got = task_read(host)
+    return ([x for x in (f"the folder {root}" if os.path.lexists(root) else "", f"the task {TASK_NAME}" if task == "there" else "") if x],
+            f"the task {TASK_NAME} is there could not be read ({got['why']})" if task == "unread" else "")
+
+
+def windows_ready(host: Host, repo: str, places: dict, rep: Report) -> dict | None:
+    """G8.52: everything setup reads on Windows before it asks or makes anything; None after a stop. Each read has three
+    answers, and one that was not read is a stop, never a yes."""
+    admin, why = admin_terminal(host)
+    if admin != "yes":
+        rep.stop(("this terminal has no administrator rights, and setup needs them for this one run" if admin == "no" else
+                  f"whether this terminal has administrator rights could not be read ({why})")
+                 + f". {nothing_changed()}. Your next step: open a terminal with administrator rights (right-click Terminal in the Start "
+                 "menu, then Run as administrator) and run the same command there")
+        return None
+    runs_with = "pwsh.exe" if host.which("pwsh.exe") else "powershell.exe"  # as GitHub's runner chooses
+    setting, why = script_setting(host, runs_with)
+    if setting in ("blocked", "unread"):
+        rep.stop((f"script files are blocked here by {why}, and the runner starts every step of a job as one. That setting is not this "
+                  "tool's to change" if setting == "blocked" else f"whether Windows lets script files run could not be read ({why})")
+                 + f". {nothing_changed()}")
+        return None
+    person, why = person_sid(host)
+    if not person:
+        rep.stop(f"the number of your account could not be read ({why}). {nothing_changed()}. Run the same command again")
+        return None
+    source, source_why = log_source(host)
+    there, unread = left_on_windows(host)
+    if unread or source == "unread":
+        rep.stop(f"whether {unread or f'the name {LOG_SOURCE} in the Application log is there could not be read ({source_why})'}. {nothing_changed()}. "
+                 "Run the same command again")
+        return None
+    if there:
+        rep.stop(f"{' and '.join(there)} is here already, and this tool's record names no setup on this computer, so it was not touched. "
+                 f"{nothing_changed()}. Your next step: look at what it is; if you do not need it, remove it; then run the same command again")
+        return None
+    return {"setting": setting, "person": person, "source": source}
+
+
+def windows_note(host: Host, repo: str, **what) -> None:
+    """G8.52: what is about to be made goes into the record first, so a cut setup is found and taken away."""
+    known = load_state(host)
+    known.setdefault("setting_up", {}).setdefault(repo, {}).update(what)
+    save_state(host, known)
+
+
+def register_on_windows(gh: GitHub, host: Host, repo: str, folder: str, name: str, labels: list[str]) -> str:
+    """G8.52: the runner's own configuration, for this one repository with only our labels; "" or why not. It writes its login
+    file sealed for this computer, into the folder whose list was read back before."""
+    s, d = gh.api("POST", f"repos/{repo}/actions/runners/registration-token")
+    token = (d or {}).get("token") if s in (200, 201) and isinstance(d, dict) else None
+    if not token:
+        return f"GitHub gave no registration token (HTTP {s}). " + github_next(s, repo, gh=gh)
+    env = {k: v for k, v in host.environ().items() if k.upper() in {x.upper() for x in WINDOWS_ENV}}
+    never_from_here(env, "nt")
+    env["PATH"] = os.pathsep.join(windows_folders())
+    rc, out = host.run_env([os.path.join(folder, "bin", "Runner.Listener.exe"), "configure", "--unattended", "--url", f"https://github.com/{repo}",
+                            "--name", name, "--labels", ",".join(labels), "--no-default-labels", "--work", "_work"],
+                           {**env, "ACTIONS_RUNNER_INPUT_TOKEN": token}, folder)
+    out = mask(out, token)
+    missing = [x for x in WINDOWS_FILES if not os.path.isfile(os.path.join(folder, x))]
+    if rc != 0 or missing:
+        return f"the runner's configuration failed ({code_words('it', rc, out, tail(out))}{'; not there: ' + ', '.join(missing) if missing else ''})"
+    return ""
+
+
+def windows_writes(gh: GitHub, host: Host, repo: str, places: dict, ready: dict, name: str, labels: list[str], rep: Report) -> bool:
+    """G8.52: setup's road on Windows from its first write; False at the first step that does not read back as wanted. The
+    order is the promise: each folder has its list before anything is in it, the hooks stand before the runner can take a
+    job, and the service starts last but for the watch, without whose word the hook refuses every job."""
+    def no(why: str) -> bool:
+        rep.stop(why)
+        return False
+    service = service_name(repo, name)
+    may = windows_may(ready["person"], service_sid(service))
+    rel = runner_release(gh, repo, host, rep)
+    if rel is None:
+        return False
+    for what in ("root", "tool", "records", "seen", "download", "runner"):
+        windows_note(host, repo, **{what: places[what]})
+        journal(host, "folder", f"{places[what]} with its own access list")
+        kind, why = own_folder(host, places[what], may[what])
+        if kind != "made":
+            return no(why)
+    rep.ok(f"{places['root']} is made; only this computer's administrators and the runner's own account can open the runner's folder in it (read back)")
+    tool, hooks = os.path.join(places["tool"], "minions.py"), windows_hooks(places)
+    with open(tool_path(), "rb") as f:
+        copy_ = f.read()
+    journal(host, "write", f"{tool} and the two job hooks beside it")
+    for path, data in ((tool, copy_), *hook_texts_windows(places).items()):
+        why = put_file(path, data)
+        if why:
+            return no(why)
+    why = files_access(host, [tool, *hooks.values()], may["tool"])
+    if why:
+        return no(why)
+    archive = os.path.join(places["download"], rel["filename"])
+    journal(host, "download", rel["url"])
+    try:
+        host.fetch_to(rel["url"], archive)
+        got = sha256_file(archive)
+    except Exception as e:  # noqa: BLE001
+        return no(f"could not download the runner: {e}")
+    if got != rel["sha256"]:
+        return no("the downloaded runner's checksum is not the one GitHub publishes: nothing of it was unpacked")
+    why = put_file(os.path.join(places["tool"], RUNNER_LIST), "\n".join(zip_names(archive)).encode("utf-8"))  # G8.53: read at uninstall
+    if why:
+        return no(why)
+    journal(host, "unpack", places["runner"])
+    why = unpack_zip(archive, places["runner"])
+    if why:
+        return no(why)
+    try:
+        os.remove(archive)
+        os.rmdir(places["download"])
+    except OSError as e:
+        return no(f"the download could not be taken away again ({e.strerror or e})")
+    rep.ok(f"downloaded {rel['filename']}, checksum checked, unpacked fresh into {places['runner']}")
+    lines = settings_lines_windows(places, ready["setting"])
+    why = put_file(os.path.join(places["runner"], ".env"), ("\r\n".join(lines) + "\r\n").encode("utf-8"))
+    if why:
+        return no(why)
+    windows_note(host, repo, registering=True)
+    journal(host, "register", f"{repo} as {name} with labels {','.join(labels)}")
+    why = register_on_windows(gh, host, repo, places["runner"], name, labels) or files_access(
+        host, [os.path.join(places["runner"], x) for x in WINDOWS_FILES], may["runner"])
+    if why:
+        return no(why)
+    rep.ok(f"registered to {repo} only, as {name}, labels {', '.join(labels)} (no default labels); its login file can be opened by the runner's "
+           "own account and administrators alone (read back)")
+    if ready["source"] == "gone":
+        windows_note(host, repo, log_source=True)
+        journal(host, "log", f"the name {LOG_SOURCE} in Windows' Application log")
+        kind, why = log_source(host, "make")
+        if kind != "there":
+            return no(f"the name {LOG_SOURCE} could not be put into Windows' Application log" + (f" ({why})" if why else ""))
+    windows_note(host, repo, unit=service)
+    journal(host, "service", service)
+    why = make_service(host, places["runner"], service)
+    if why:
+        return no(why)
+    rep.ok(f"the service {service} runs under an account of its own and starts with this computer (read back)")
+    quiet = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    windows_note(host, repo, task=True)
+    journal(host, "task", TASK_NAME)
+    why = make_task(host, ready["person"], quiet if os.path.isfile(quiet) else sys.executable, tool, WATCH_EVERY_S, "signed in",
+                    host.now().astimezone().replace(tzinfo=None))
+    if why:
+        return no(why)
+    rep.ok(f"the watch runs every {WATCH_EVERY_S // 60} minutes while you are signed in (the task {TASK_NAME}, read back)")
+    data = load_state(host)
+    entry = (data.get("setting_up") or {}).pop(repo)
+    if not data["setting_up"]:
+        data.pop("setting_up")
+    entry.pop("registering", None)
+    data.setdefault("runners", {})[repo] = {**entry, "version": rel["version"], "hooks": places["tool"],
+                                            "time": host.now().strftime("%Y-%m-%dT%H:%M:%SZ")}
+    data["watch"] = {"every_s": WATCH_EVERY_S}
+    data["skill_from"] = skill_from(tool_path())
+    save_state(host, data)
+    return True
+
+
+def setup_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interactive: bool | None = None, beside_live: bool = False) -> int:
+    """G8.52: setup on Windows, joined from its parts. It reads everything first, then the person reads what it will do and
+    presses Enter, and only then is anything made, each thing noted in the record before it is there."""
+    entry = check_fresh_look(host, repo, rep)
+    if entry is None or not check_gh_road(host, rep, repo) or not one_repository_here(host, repo, rep):
+        return rep.code()
+    data = load_state(host)
+    if repo in {**(data.get("setting_up") or {}), **(data.get("runners") or {})}:
+        cut = repo in (data.get("setting_up") or {})
+        rep.stop((f"a setup of {repo} here was cut part-way" if cut else f"a runner for {repo} is set up here already")
+                 + f". {nothing_changed()}. " + (f"Your next step: {C0}uninstall {repo}{C1} takes away what it made; then setup again" if cut else
+                                                f"{C0}status{C1} says how it stands"))
+        return rep.code()
+    survey_ = entry.get("survey") or {}
+    if not check_beside_live(survey_, repo, beside_live, rep):
+        return rep.code()
+    places = windows_places(host, repo)
+    free = host.disk_free(os.path.dirname(places["root"]))
+    if not check_disk_floor(free[0] if free else None, rep, "no runner is set up"):
+        return rep.code()
+    ready = windows_ready(host, repo, places, rep)
+    if ready is None:
+        return rep.code()
+    if not persons_own_eyes(host, rep, windows_setup_lines(repo, places, ready["setting"], survey_.get("os") or "Windows"), host.isatty() if interactive is None else interactive,
+                            f"{C0}{tool_cmd()} setup {repo}{C1}"):
+        return rep.code()
+    labels = runner_labels(survey_)
+    name = f"minions-{re.sub(r'[^A-Za-z0-9-]', '-', host.hostname())}"[:60]
+    windows_note(host, repo, name=name, folder=places["runner"], labels=labels, windows=True, time=host.now().strftime("%Y-%m-%dT%H:%M:%SZ"))
+    if not windows_writes(gh, host, repo, places, ready, name, labels, rep):
+        rep.stop(f"setup of {repo} stopped part-way. No job is taken here without the watch. Your next step: {C0}uninstall {repo}{C1} takes away "
+                 "what it made, read back; settle what the line above says; then setup again")
+        return rep.code()
+    both_sides_on_windows(gh, host, repo, name, service_name(repo, name), labels, rep)
+    return rep.code()
+
+
+def both_sides_on_windows(gh: GitHub, host: Host, repo: str, name: str, service: str, labels: list[str], rep: Report,
+                          wait_s: int = 90, poll_s: float = 5) -> bool:
+    """G8.52: GitHub lists the runner online with only our labels, and Windows says its service runs: both, or it is not said."""
+    end, seen, here = time.monotonic() + wait_s, "", ""
+    while True:
+        s, r = read_runner(gh, repo, name)
+        kind, got = service_read(host, service)
+        here = {"gone": "is not there", "unread": f"was not read ({got.get('why')})"}.get(kind, f"reads {got.get('State')}")
+        seen = f"lists {name} as {r.get('status')}" if r else (f"does not list {name}" if s == 200 else f"was not read (HTTP {s}: {answer_named(s, gh)})")
+        if r and sorted(x.get("name") for x in r.get("labels", [])) != sorted(labels):
+            rep.stop(f"GitHub lists {name} with labels that are not only ours ({', '.join(labels)}): remove the others on GitHub (the repository's "
+                     f"Settings, then Actions, then Runners); {C0}status{C1} then says how it stands")
+            return False
+        if r and r.get("status") == "online" and kind == "running":
+            rep.ok(f"both sides: GitHub lists {name} online with only our labels, and the service runs")
+            return True
+        if time.monotonic() >= end:
+            rep.wait(f"GitHub {seen}; the service {here}. Run {C0}status{C1} in a few minutes")
+            return False
+        host.sleep(poll_s)
+
+
+# ------------------------------------------------------------------------------------------- the watch's reads on Windows
+
+NOT_READ = "not read"
+WORKERS_HERE = ("$ErrorActionPreference = 'Stop'; foreach ($p in @(Get-CimInstance Win32_Process)) { "
+                "if ($p.Name -eq 'Runner.Worker.exe') { 'worker=' + $p.ProcessId } }; 'read=whole'")
+
+
+def windows_side(host: Host, mine: dict) -> tuple[str, list[int] | None, dt.datetime, str]:
+    """G8.54: this computer's side as computer_side says it, on Windows: the service's word ("active" while it runs), the job
+    processes (None, with why, when that was not read), when. Read with no administrator rights; a job program of another
+    runner on this computer cannot be told from ours so, and counts."""
+    kind, got = service_read(host, mine["unit"])
+    word = {"unread": NOT_READ, "gone": "not there", "stopped": "stopped"}.get(
+        kind, "active" if got.get("State") == "Running" else (got.get("State") or "").lower())
+    rc, out = host.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", WORKERS_HERE], timeout=60)
+    lines = [x.rstrip("\r") for x in lines_of(str(out))]
+    if rc != 0 or "read=whole" not in lines:
+        return word, None, host.now(), powershell_why(rc, out)
+    return word, [int(x[len("worker="):]) for x in lines if x.startswith("worker=")], host.now(), ""
+
+
+TASK_AGAIN = (f"{C0}schtasks /run /tn \"{TASK_NAME}\"{C1} starts a pass now; if it does not come back, uninstall and setup again put the watch "
+              "in place anew")
+
+
+def service_afresh(mine: dict) -> str:
+    """G8.55: the person's own step for the runner's service on Windows; it starts one that is stopped too."""
+    return f"In PowerShell with administrator rights, {C0}Restart-Service {mine['unit']}{C1} starts this computer's runner afresh"
+
+
+def hold_on_windows(repo: str, mine: dict) -> str:
+    """G8.55: what ends a hold there: the watch's own lifts by itself, and one that a stopped uninstall left ends with it."""
+    if mine.get("held_for") in (BATTERY_HOLD, DISK_HOLD):
+        return "The watch lifts the hold by itself, on mains power and with enough free disk"
+    if mine.get("held_for") == "drain":
+        return f"{C0}resume {repo}{C1} lets jobs land here again"
+    if mine.get("held_for") == "a restart":
+        return f"The hold is for a restart (see its own line); {C0}resume {repo}{C1} lifts it now"
+    return f"{C0}uninstall {repo}{C1} goes on where it stopped; then setup again lets jobs land here"
+
+
+def held_lines_on_windows(host: Host, data: dict) -> list[tuple[str, str]]:
+    """G8.55: as held_lines: what Windows holds now of the service and the task, and what status does not read."""
+    differ, unread = held_on_windows(host, data)
+    out = []
+    if differ:
+        out.append(("warn", f"not as setup made it, as Windows holds it now: {'; '.join(differ)}. Uninstall, then setup again, puts it in place anew"))
+    if unread:
+        out.append(("warn", f"could not read {'; '.join(unread)}, so this is not said to be as setup made it"))
+    if not differ and not unread:
+        out.append(("ok", "the runner's service and the watch's task are as setup made them, as Windows holds them now"))
+    out.append(("ok", "not read here, as it needs administrator rights: the runner's folder and the login file in it"))
+    return out
+
+
+def doctor_on_windows(repo: str | None, host: Host, gh: GitHub, rep: Report) -> int:
+    """G8.63: what setup made on Windows, each thing read now, on this computer and on GitHub. It changes nothing, so it runs in
+    any terminal; what only an administrator can read is said as not read there. A setup or an uninstall that did not come to its end is
+    named with uninstall, which takes away what is there: that is an administrator's step, and the person's own."""
+    data = load_state(host)
+    here = {**(data.get("setting_up") or {}), **(data.get("runners") or {})}
+    here = {r: m for r, m in here.items() if repo in (None, r)}
+    if not here:
+        if not (data.get("setting_up") or data.get("runners")) and lost_stop(host, rep, data):
+            return rep.code()
+        rep.ok((f"no runner of ours serves {repo} on this computer" if repo else "no runner of ours on this computer") + ": nothing to check")
+        return rep.code()
+    broken, not_read = [], []
+    tool_unread: list[tuple[str, str, bool]] = []  # the maintainer's ruling 12-15: then the last line names it, never "as setup made it"
+    admin, why = admin_terminal(host)
+    if admin != "yes":
+        rep.warn(("this terminal has no administrator rights" if admin == "no" else f"whether this terminal has administrator rights could not be read ({why})")
+                 + ": who may open the runner's folder, its login file and its settings file is not read below. Doctor in a terminal with "
+                 "administrator rights reads them too")
+        not_read.append("the runner's folder, its login file and its settings file")
+    for rp, mine in sorted(here.items()):
+        again = f"{C0}uninstall {rp}{C1}, then setup again, puts it in place anew"
+        if rp in (data.get("setting_up") or {}) or mine.get("held_for") == "uninstall":
+            cut = "setup" if rp in (data.get("setting_up") or {}) else "uninstall"
+            rep.warn(f"{rp}: the {cut} here did not come to its end, and no job is taken here. {C0}uninstall {rp}{C1}, in a terminal with "
+                     "administrator rights, takes away what is still there, read back" + ("; then setup again" if cut == "setup" else ""))
+            broken.append(f"{rp} {cut} not at its end")
+            continue
+        places = {**windows_places(host, rp), **{k: v for k, v in (("runner", mine.get("folder")), ("tool", mine.get("tool"))) if v}}
+
+        def said(what: str, kind: str, words: str, step: str = again) -> None:
+            """kind: "ok", "bad" (not as setup made it) or "unread", which is never counted as kept and never as broken."""
+            if kind == "ok":
+                return rep.ok(f"{rp}: {words}")
+            rep.warn(f"{rp}: {words}" + (f". {step}" if kind == "bad" else ""))
+            (broken if kind == "bad" else not_read).append(f"{rp} {what}")
+        differ, unread = held_on_windows(host, {**data, "runners": {rp: mine}})
+        for x in differ:
+            said("service or task", "bad", f"not as setup made it: {x}")
+        for x in unread:
+            said("service or task", "unread", f"could not be read: {x}")
+        if not differ and not unread:
+            said("", "ok", "the runner's service and the watch's task are as setup made them")
+        kind, got = service_read(host, mine["unit"])
+        if kind == "stopped" and mine.get("held_for"):
+            said("", "ok", f"the runner is held and its service is stopped, so no job is taken here; {C0}resume {rp}{C1} lifts that")
+        elif kind in ("running", "stopped"):
+            said("service", "ok" if kind == "running" else "bad", "the service runs" if kind == "running" else f"the service reads {got.get('State')}",
+                 service_afresh(mine))
+        s, r = read_runner(gh, rp, mine["name"])
+        held = mine.get("held_for")
+        want = sorted([HELD_LABEL] if held else mine.get("labels") or [])
+        if s != 200:
+            said("GitHub's side", "unread", f"GitHub's list of runners was not read (HTTP {s}: {answer_named(s, gh)})")
+        elif not r:
+            said("GitHub's side", "bad", f"GitHub does not list {mine['name']}")
+        elif sorted(x.get("name") for x in r.get("labels", [])) != want:
+            said("labels", "bad", f"GitHub lists {mine['name']} with the labels {', '.join(sorted(str(x.get('name')) for x in r.get('labels', []))) or 'none'}, "
+                 f"not {', '.join(want)}", "Set them as they were on GitHub: the repository's Settings, then Actions, then Runners")
+        else:
+            said("", "ok", f"GitHub lists {mine['name']} {r.get('status')}, with only our labels" + (" for a runner that is held" if held else ""))
+        person, why = person_sid(host)
+        may = windows_may(person, service_sid(mine["unit"])) if person else {}
+        so_far = len(broken) + len(not_read)
+        for what in ("root", "tool", "records", "seen") + (("runner",) if admin == "yes" else ()):
+            kind, words = access_now(host, places[what], may[what]) if person else ("unread", f"the number of your account could not be read ({why})")
+            if kind != "as set":
+                said(f"folder {places[what]}", "unread" if kind == "unread" else "bad", words)
+            if kind == "unread" and what == "tool":
+                tool_unread.append((places[what], words, bool(itself_or_why(places[what])[1])))
+        for path, text in hook_texts_windows(places).items():
+            try:
+                with open(path, "rb") as f:
+                    same = f.read() == text
+            except FileNotFoundError:
+                said("job hooks", "bad", f"the job hook {path} is not there")
+                continue
+            except OSError as e:
+                said("job hooks", "unread", f"the job hook {path} could not be read ({e.strerror or e})")
+                continue
+            if not same:
+                said("job hooks", "bad", f"the job hook {path} is not as this version writes it")
+        files = [os.path.join(places["tool"], "minions.py"), *windows_hooks(places).values()]
+        seen = [(x, *there_or_why(x)) for x in files] if person else []
+        unread = [f"{x} could not be read ({why})" for x, there, why in seen if there is None]
+        if unread:  # row 448-2: a check that cannot be done is said, never skipped
+            said("the tool's files", "unread", "who may open the tool's own files could not be checked: " + "; ".join(unread))
+        elif person and all(there for _, there, _ in seen):
+            why = files_access(host, files, may["tool"])
+            if why:
+                said("the tool's files", "unread" if "could not be read" in why else "bad", why)
+        if len(broken) + len(not_read) == so_far:
+            said("", "ok", "who may open this tool's folders is as setup set it, and both job hooks are as this version writes them")
+        setting, why = script_setting(host, "pwsh.exe" if host.which("pwsh.exe") else "powershell.exe")
+        if setting == "blocked":
+            said("script files", "bad", f"script files are blocked here now by {why}, and the runner starts every step of a job as one",
+                 "That setting is not this tool's to change")
+        elif setting == "unread":
+            said("script files", "unread", f"whether Windows lets script files run could not be read ({why})")
+        if admin == "yes" and person:
+            # the runner writes its login anew by itself at times, and such a file is then its own account's
+            why = files_access(host, [os.path.join(places["runner"], x) for x in WINDOWS_FILES], may["runner"],
+                               owners=(SID_ADMINS, SID_SYSTEM, service_sid(mine["unit"])))
+            said("login file", "ok" if not why else "unread" if "could not be read" in why else "bad",
+                 why or "the runner's login file can be opened by the runner's own account and administrators alone")
+            try:
+                with open(os.path.join(places["runner"], ".env"), encoding="utf-8", newline="") as f:
+                    has = [x.rstrip("\r") for x in lines_of(f.read())]
+                missing = [x.split("=", 1)[0] for x in settings_lines_windows(places, setting) if x not in has]
+                said("settings file", "bad" if missing else "ok", f"the runner's settings file lacks {', '.join(missing)}: "
+                     + ("a job can run here without this tool's hooks" if any("HOOK" in x for x in missing) else
+                        "Windows stops every step of a job here, because it blocks script files")
+                     if missing else "the runner's settings file names both job hooks")
+            except (OSError, UnicodeDecodeError) as e:
+                said("settings file", "unread", f"the runner's settings file could not be read ({getattr(e, 'strerror', None) or type(e).__name__})")
+        free = host.disk_free(places["root"])
+        if free is None:
+            said("disk", "unread", "free space for the work folders was not read")
+        else:
+            said("disk", "ok" if free[0] >= DISK_FLOOR else "bad", f"{gb(free[0])} free for the work folders, "
+                 + ("over" if free[0] >= DISK_FLOOR else "under") + f" the {gb(DISK_FLOOR)} floor", "The watch holds the runner until there is more; free some space")
+        kind, words = copy_version_line(host, rp, os.path.join(places["tool"], "minions.py"))
+        if kind == "ok":
+            rep.ok(words)
+        else:
+            rep.warn(words)
+            (not_read if "could not be read" in words else broken).append("the watch's copy of the tool")
+    parts = list(dict.fromkeys(not_read))
+    if broken:
+        rep.stop(f"{len(set(broken))} thing(s) not as setup made them: {', '.join(dict.fromkeys(broken))}. Nothing was changed: take the step each line above "
+                 "names, then run doctor again" + (f". Not read: {', '.join(parts)}" if parts else ""))
+    elif tool_unread:  # row 448-1: exit 0 as for any read that failed, and the last line says what was not read
+        folder, words, itself = tool_unread[0]
+        others = [x for x in parts if not x.endswith(f" folder {folder}")]
+        step = f"make {folder} a plain folder this account can read again" if itself else "settle what that says"
+        rep.warn(f"the tool's own folder was not read: {words}. Nothing was changed. Your next step: {step}, then run "
+                 "doctor again" + (f". Not read: {', '.join(others)}" if others else ""))
+    else:
+        rep.ok("everything that was read is as setup made it" + (f". Not read: {', '.join(parts)}" if parts else "")
+               + f". Nothing was changed. {C0}status{C1} says when the watch last read GitHub")
+    return rep.code()
+
+
+def held_on_windows(host: Host, data: dict) -> tuple[list[str], list[str]]:
+    """G8.54: as held_now on Linux, what Windows holds of the runner's service and of the watch's own task, read with no
+    administrator rights: (what is not as setup made it, what could not be read and why)."""
+    differ, unread = [], []
+    for repo, mine in sorted((data.get("runners") or {}).items()):
+        unit, what = mine["unit"], f"the service of the runner for {repo}"
+        kind, got = service_read(host, unit)
+        want = {"StartMode": "Auto", "StartName": f"NT SERVICE\\{unit}", "PathName": service_path(mine["folder"], unit)}
+        off = [f"{k}={got.get(k)}" for k, v in want.items() if (got.get(k) or "").lower() != v.lower()]
+        if kind == "unread":
+            unread.append(f"{what} ({got['why']})")
+        elif kind == "gone":
+            differ.append(f"{what} (it is not there)")
+        elif off:
+            differ.append(f"{what} ({', '.join(off)})")
+        kind, got = task_read(host)
+        want = {"Level": "0", "Enabled": "True", "Batteries": "TrueTrue", "Actions": "1",
+                "Arguments": task_arguments(os.path.join(mine["tool"], "minions.py"))}
+        off = [f"{k}={got.get(k)}" for k in task_wrong(got, want, int((data.get("watch") or {}).get("every_s") or WATCH_EVERY_S))]
+        if kind == "unread":
+            unread.append(f"the task {TASK_NAME} ({got['why']})")
+        elif kind == "gone":
+            differ.append(f"the task {TASK_NAME} (it is not there)")
+        elif off:
+            differ.append(f"the task {TASK_NAME} ({', '.join(off)})")
+    return differ, unread
+
+
+# ------------------------------------------------------------------------------------------------- uninstall on Windows
+
+# What is this tool's in the runner's folder: the archive's own names (kept in a list beside the tool's copy, written before they
+# were unpacked), these, and whatever the runner's account owns. Anything else there was put by somebody, and stays.
+RUNNER_LIST = "runner-files.txt"
+RUNNER_OWN = (".env", *WINDOWS_FILES, "_diag", "_work")
+UPDATED = re.compile(r"^(bin|externals)\.\d+\.\d+\.\d+(?=/|$)")  # GitHub's runner renames these two when it updates itself
+PROGRAMS_OF = ("$ErrorActionPreference = 'Stop'; foreach ($p in @(Get-CimInstance Win32_Process)) { "
+               "$o = $null; try { $o = (Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid -ErrorAction Stop).Sid } catch { }; "
+               "if ($o -eq '@SID@') { @DO@'program=' + $p.ProcessId + ' ' + $p.Name } }; 'read=whole'")
+
+
+def programs_of(host: Host, sid: str, end: bool = False, shell: str = "powershell.exe") -> tuple[list[str] | None, str]:
+    """G8.53: the programs that run under the runner's own account, each as "number name"; with `end`, each is ended first, by
+    its number, and what is said is what was found then. (None, why) where that could not be read whole."""
+    do = "Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue; " if end else ""
+    rc, out = host.run([shell, "-NoProfile", "-NonInteractive", "-Command", PROGRAMS_OF.replace("@SID@", sid).replace("@DO@", do)], timeout=120)
+    lines = [x.rstrip("\r") for x in lines_of(str(out))]
+    if rc != 0 or "read=whole" not in lines:
+        return None, powershell_why(rc, out)
+    return [x[len("program="):] for x in lines if x.startswith("program=")], ""
+
+
+def clear_windows_folder(host: Host, top: str, known, owner: str) -> list[str]:
+    """G8.53: empties one of setup's folders on Windows and takes it away, but for what somebody else put there: each thing that
+    `known` does not name and the runner's account does not own stays where it is, and is said. A link, a junction or a mounted
+    disk is never entered: it is taken away as the name it is, or it stays. Nothing of the runner's account runs by then."""
+    def ours(path: str, rel: str) -> bool:
+        return known(UPDATED.sub(r"\1", rel)) or (bool(owner) and host.owner_of(path) == owner)
+
+    def clear(folder: str, rel: str) -> list[str]:
+        kept = []
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError as e:
+            return [f"{folder} (not read: {e.strerror or e})"]
+        for n in names:
+            path, name = os.path.join(folder, n), f"{rel}/{n}" if rel else n
+            try:
+                st = os.lstat(path)
+            except OSError as e:  # row 448-2: a name that could not be read is kept, and said as not read
+                kept.append(f"{path} (not read: {e.strerror or e})")
+                continue
+            try:
+                link = stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400)
+                if link:
+                    if ours(path, name):
+                        (os.rmdir if os.name == "nt" and getattr(st, "st_file_attributes", 0) & 0x10 else os.remove)(path)
+                    else:
+                        kept.append(path)
+                elif stat.S_ISDIR(st.st_mode):
+                    more = clear(path, name)
+                    kept += more
+                    if not more:
+                        if ours(path, name):
+                            os.rmdir(path)
+                        else:
+                            kept.append(path)
+                elif ours(path, name):
+                    if os.name == "nt" and not st.st_mode & stat.S_IWRITE:  # git keeps its files read-only
+                        os.chmod(path, stat.S_IWRITE)
+                    os.remove(path)
+                else:
+                    kept.append(path)
+            except OSError as e:
+                kept.append(f"{path} ({e.strerror or e})")
+        return kept
+    there, why = there_or_why(top)
+    if there is None:  # row 448-2: never "gone" for what was not read: kept, and named
+        return [f"{top} (not read: {why})"]
+    if not there:
+        return []
+    itself, unread = itself_or_why(top)
+    if unread:
+        return [f"{top} (not read: {unread})"]
+    if not itself:
+        return [f"{top} (it is a link to another place now)"]
+    kept = clear(top, "")
+    if not kept:
+        try:
+            os.rmdir(top)
+        except OSError as e:
+            return [f"{top} ({e.strerror or e})"]
+    return kept
+
+
+def idle_on_windows(gh: GitHub, host: Host, repo: str, name: str, sid: str, wait_s: float, poll_s: float) -> str:
+    """G8.53: "" once no job runs: GitHub says the runner is not busy, or does not list it, and no job program of the runner's
+    runs here, both twice in a row; or why that is not so. No job is ever cut."""
+    end, quiet = time.monotonic() + wait_s, 0
+    while True:
+        s, r = read_runner(gh, repo, name)
+        runs, why = programs_of(host, sid)
+        if s != 200:
+            return f"GitHub could not be read for {repo}'s runners (HTTP {s}). " + github_next(s, repo, gh=gh)
+        if runs is None:
+            return f"whether a job runs here could not be read ({why}). Run the same command again"
+        busy = bool(r and r.get("busy")) or any(x.lower().endswith(" runner.worker.exe") for x in runs)
+        quiet = 0 if busy else quiet + 1
+        if quiet == 2:
+            return ""
+        if busy and time.monotonic() >= end:
+            return f"a job runs on {name}, and it is not cut. Your next step: wait until it is through, then run the same command again"
+        host.sleep(poll_s)
+
+
+def windows_jobs_record(host: Host, records: str) -> str:
+    """G8.53: the jobs' record goes to the person's own before its folder is emptied; "" or why not. The runner's account writes
+    there, so the file is opened as the name it is and never through a link."""
+    path = os.path.join(records, "jobs.log")
+    there, why = there_or_why(path)
+    if there is None:  # row 448-2: the record is not copied, and that is a stop, said with why and with the step
+        return (f"the jobs' record {path} could not be read ({why}), so it was not copied for you and nothing of {records} was "
+                f"deleted. Your next step: make {records} a plain folder this account can read again, then run the same command again")
+    if not there:
+        return ""
+    try:
+        with os.fdopen(open_no_link(path, os.O_RDONLY), "rb") as f:
+            text = f.read().decode("utf-8", errors="replace")
+        host.keep_in_record("jobs-windows.log", text)
+        host.keep_in_record("README.txt", RECORD_README, append=False)
+    except OSError as e:
+        return f"the jobs' record {path} could not be kept for you ({e.strerror or e})"
+    return ""
+
+
+def uninstall_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interactive: bool | None = None, wait_s: float = DRAIN_WAIT_S,
+                         poll_s: float = 10, everything: bool = False) -> int:
+    """G8.53: takes away what setup made on Windows, whole or cut part-way, as the record names it; each thing is read gone before
+    the record forgets it, so the same command run again goes on where this one stopped. Nothing from the runner's folder is
+    started here: a job may have changed it, and this run has administrator rights."""
+    def no(why: str) -> int:
+        again = "" if "the same command" in why else ". The same command run again goes on from here"
+        words = why.rstrip(".") + (again if began else f". {nothing_changed()}")
+        rep.stop(words)
+        return rep.code()
+    began = False
+    data = load_state(host)
+    part = "runners" if repo in (data.get("runners") or {}) else "setting_up"
+    mine = (data.get(part) or {}).get(repo)
+    if not mine:
+        rep.ok(f"no runner of ours serves {repo} on this computer: nothing to uninstall")
+        return rep.code()
+    admin, why = admin_terminal(host)
+    if admin != "yes":
+        return no("this terminal has no administrator rights, and taking a service away needs them. Your next step: open a terminal with "
+                  "administrator rights (right-click Terminal in the Start menu, then Run as administrator) and run the same command there"
+                  if admin == "no" else f"whether this terminal has administrator rights could not be read ({why})")
+    root, name, folder = mine.get("root") or "", mine["name"], mine["folder"]
+    service = service_name(repo, name)
+    sid = service_sid(service)
+    lines = [f"This takes the runner for {repo} off this computer and off GitHub: it holds new jobs first, waits for one that runs, and cuts none.",
+             f"Then the service, its account, the watch's task and what setup and the runner put into {root or folder} go. A file that somebody "
+             "else put there stays, and is named.",
+             *moved_jobs_lines(repo, everything, data.get("moves") or {}),
+             *([own_files_go(host)] if everything else []),
+             f"Your record of what this tool did is kept in {host.record_dir()}; deleting it is only ever your own choice."]
+    if not persons_own_eyes(host, rep, lines, host.isatty() if interactive is None else interactive, f"{C0}{tool_cmd()} uninstall {'--all' if everything else repo}{C1}"):
+        return rep.code()
+    began = True
+    journal(host, "uninstall", f"{repo} {name}")
+    s, listed = read_runner(gh, repo, name)
+    if s != 200:
+        return no(f"GitHub could not be read for {repo}'s runners (HTTP {s}). " + github_next(s, repo, gh=gh))
+    if listed and sorted(x.get("name") for x in listed.get("labels", [])) != [HELD_LABEL]:
+        journal(host, "hold", f"{repo} {name} for removal")
+        ls, got = set_labels(gh, repo, listed["id"], [HELD_LABEL])
+        if got != [HELD_LABEL]:
+            return no(f"GitHub did not take the hold label (HTTP {ls}). " + github_next(ls, repo, gh=gh))
+        rep.ok(f"held: {name} now carries only {HELD_LABEL}, so no new job lands on it; jobs wait on GitHub")
+    mine["held_for"] = "uninstall"  # G8.60: never said as a drain's hold where this run stops on its way
+    save_state(host, data)
+    why = idle_on_windows(gh, host, repo, name, sid, wait_s, poll_s)
+    if why:
+        return no(why)
+    journal(host, "service", f"{service} away")
+    why = service_away(host, folder, service, poll_s=min(poll_s, 2))
+    if why:
+        return no(why)
+    left, why = programs_of(host, sid, end=True)
+    for _ in range(5):
+        if left == [] or left is None:
+            break
+        host.sleep(1)
+        left, why = programs_of(host, sid)
+    if left is None or left:
+        return no(f"programs that a job left could not be ended: {', '.join(left)}. Restart this computer first" if left else
+                  f"whether a job left programs running could not be read ({why})")
+    rep.ok(f"the service {service} is gone, and nothing runs under its account (read back)")
+    if listed:
+        journal(host, "delete", f"the runner {name} ({listed['id']}) on GitHub")
+        ds, _ = gh.api("DELETE", f"repos/{repo}/actions/runners/{listed['id']}")
+        s, r = read_runner(gh, repo, name)
+        if s != 200 or r is not None:
+            return no(f"GitHub still lists {name}, or could not be read (HTTP {ds}, then {s}). " + github_next(ds if r else s, repo, gh=gh))
+    rep.ok(f"GitHub lists no runner {name} for {repo} (read now)")
+    if mine.get("task"):
+        journal(host, "task", f"{TASK_NAME} away")
+        why = task_away(host, os.path.join(mine.get("tool") or "", "minions.py"))
+        if why:
+            return no(why)
+        rep.ok(f"the task {TASK_NAME} is gone (read back)")
+    if mine.get("log_source"):
+        journal(host, "log", f"the name {LOG_SOURCE} out of Windows' Application log")
+        kind, why = log_source(host, "take")
+        if kind != "gone":
+            return no(f"the name {LOG_SOURCE} could not be taken out of Windows' Application log" + (f" ({why})" if why else ""))
+    if mine.get("records"):
+        why = windows_jobs_record(host, mine["records"])
+        if why:
+            return no(why)
+    kept = []
+    if root:
+        list_ = os.path.join(mine.get("tool") or root, RUNNER_LIST)
+        try:
+            with open(list_, encoding="utf-8") as f:
+                archive = set(f.read().split("\n")) - {""}
+        except FileNotFoundError:  # a setup cut before it unpacked anything
+            archive = set()
+        except (OSError, ValueError) as e:
+            return no(f"the list of the runner's files, {list_}, could not be read ({getattr(e, 'strerror', None) or e}), so none of them was deleted")
+        runner = (lambda rel: rel in archive or any(x.startswith(rel + "/") for x in archive) or rel in RUNNER_OWN or rel.startswith("_diag/"))
+        rules = (("download", lambda rel: "/" not in rel and bool(re.fullmatch(RUNNER_ARCHIVE, rel))), ("runner", runner),
+                 ("records", lambda rel: rel == "jobs.log"), ("seen", lambda rel: rel.startswith(os.path.basename(folder))),
+                 ("tool", lambda rel: rel in ("minions.py", "job-started.ps1", "job-completed.ps1", RUNNER_LIST)))
+        for what, known in rules:
+            if mine.get(what):
+                journal(host, "delete", mine[what])
+                kept += clear_windows_folder(host, mine[what], known, sid if what in ("runner", "records") else "")
+        kept += [x for x in clear_windows_folder(host, root, lambda rel: False, "") if not any(k.startswith(x) for k in kept)]
+    journal(host, "removed", f"{repo} {name}")
+    data = load_state(host)
+    data[part].pop(repo, None)
+    if not data[part]:
+        data.pop(part)
+    if not data.get("runners"):
+        data.pop("watch", None)
+    save_state(host, data)
+    if kept:
+        shown = "; ".join(kept[:20]) + (f"; and {len(kept) - 20} more" if len(kept) > 20 else "")
+        rep.warn(f"left in {root}, as neither setup nor the runner put it there, or it could not be deleted: {shown}. It is yours to look at")
+    rep.ok(f"uninstalled: {repo} has no runner on this computer now" + ("" if kept else f", and {root or folder} is gone"))
+    return rep.code()
+
+
+def own_files_go(host: Host) -> str:
+    return f"This tool's own files in {host.state_dir()}, its record of what it made here among them, go last."
+
+
+def uninstall_all_on_windows(host: Host, gh: GitHub, rep: Report, interactive: bool | None = None, wait_s: float = DRAIN_WAIT_S,
+                             poll_s: float = 10, delete_record: bool = False) -> int:
+    """G8.57: uninstall --all on Windows: the runner here as uninstall takes it, then this tool's own files, the record last of
+    all it needs; the journal goes to the person's record first. Where the record names no setup and something of this tool's
+    name is here, it stops: that is not touched on a guess."""
+    data = load_state(host)
+    repos = {**(data.get("setting_up") or {}), **(data.get("runners") or {})}
+    if not repos:
+        if lost_stop(host, rep, data):
+            return rep.code()
+        if not persons_own_eyes(host, rep, ["No runner of this tool is on this computer.",
+                                            *moved_jobs_lines(None, True, data.get("moves") or {}), own_files_go(host),
+                                            f"Your record of what this tool did is kept in {host.record_dir()}; deleting it is only ever your own choice."],
+                                host.isatty() if interactive is None else interactive, f"{C0}{tool_cmd()} uninstall --all{C1}"):
+            return rep.code()
+    for rp in sorted(repos):
+        code = uninstall_on_windows(rp, host, gh, rep, interactive, wait_s, poll_s, everything=True)
+        data_now = load_state(host)
+        if rp in {**(data_now.get("setting_up") or {}), **(data_now.get("runners") or {})}:
+            return code
+    for rp in sorted(data.get("moves") or {}):  # G8.62: before the record goes, which alone names each line as it was
+        put_back(gh, host, rp, load_state(host), rep)
+        if rep.stopped:
+            rep.stop(f"the jobs of {rp} that move brought here are not put back yet, so this tool's own files stay: its record alone "
+                     "names each line as it was. Settle what the line above says, then run the same command again")
+            return rep.code()
+    journal(host, "delete", f"{host.state_dir()} (the last step)")
+    if not keep_journal_record(host, rep):
+        return rep.code()
+    aside = aside_files(host)
+    say_aside(host, rep, aside)
+    delete_ours(host.state_dir(), STATE_NAMES)
+    lock_free()  # the two lock files can stay for as long as this command itself holds them: let go, then once more
+    left = [x for x in delete_ours(host.state_dir(), STATE_NAMES) if x not in (aside or [])]
+    if left:
+        rep.warn(f"left in {host.state_dir()}, not written by this tool or not to be deleted now: {', '.join(left)}. It is yours to look at")
+    elif not aside:
+        rep.ok(f"{host.state_dir()} is gone")
+    if delete_record:
+        delete_record_if_typed(host, rep)
+    listed = []
+    for rp, mine in sorted(repos.items()):
+        s, r = read_runner(gh, rp, mine["name"])
+        if s != 200 or r:
+            listed.append(rp)
+            rep.warn(f"census: our runner on GitHub for {rp}: " + ("still listed" if r else f"not read (HTTP {s}: {answer_named(s, gh)})"))
+        else:
+            rep.ok(f"census: our runner on GitHub for {rp}: none")
+    there, why = left_on_windows(host)
+    (rep.warn if there or why else rep.ok)("census: on this computer, the folder and the task of this tool: "
+                                           + ("; ".join(there + ([f"whether {why}"] if why else [])) or "none"))
+    gh_login_census(host, rep)
+    skill_folder_census(host, kept_skill_from(data), rep)
+    if not (listed or there or why or left or rep.stopped):
+        rep.ok("this tool is off this computer")
+    return rep.code()
+
+
 LEFT_COUNT = 1000  # R306: what a job left is counted up to here, so a very large folder does not hold the next job
 
 
@@ -6290,7 +8263,13 @@ for what in ws temp acts; do
     temp) given="$FOLDER/_work/_temp"; name="this job's temporary folder" ;;
     acts) given="$FOLDER/_work/_actions"; name="the folder of the actions this job fetched" ;;
   esac
-  [ -d "$given" ] || continue
+  # row 448-1: one not there is passed by; one that could not be read is said, never passed by. Not there: the nearest
+  # name above it that is there can be entered (or it is there itself, and is no folder)
+  if [ ! -d "$given" ]; then
+    up="$given"; while [ -n "$up" ] && [ ! -e "$up" ] && [ ! -L "$up" ]; do up="${{up%/*}}"; done
+    if [ -z "$up" ] || [ "$up" = "$given" ] || (cd -- "$up") 2>/dev/null; then continue; fi
+    echo "minions: NOT emptied: $name, $given: it could not be read, so nothing in it was touched"; continue
+  fi
   if ! dir="$(real "$given")"; then
     echo "minions: NOT emptied: $name, $given: it is a link, or not inside this runner's own work folder, so nothing in it was touched"; continue
   fi
@@ -6889,6 +8868,17 @@ def hold_runner(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, why:
     return r
 
 
+def job_programs(host: Host, mine: dict) -> list[int]:
+    """The job processes of our runner here, by their numbers; PidsUnread where that was not read. On Windows with no
+    administrator rights, so a drain needs none (G8.60)."""
+    if not mine.get("windows"):
+        return runner_pids(host, mine["folder"], "Runner.Worker")
+    worker, _, why = windows_side(host, mine)[1:]
+    if worker is None:
+        raise PidsUnread(why)
+    return worker
+
+
 def wait_idle(gh: GitHub, host: Host, repo: str, mine: dict, wait_s: int, poll_s: float, rep: Report,
               next_cmd: str) -> str:
     """G5.2, G5.6: wait until both sides say idle, with a deadline said in the line (G8.6). Returns "idle",
@@ -6906,7 +8896,7 @@ def wait_idle(gh: GitHub, host: Host, repo: str, mine: dict, wait_s: int, poll_s
             return "running"
         busy = bool(r.get("busy"))
         try:
-            worker = runner_pids(host, mine["folder"], "Runner.Worker")
+            worker = job_programs(host, mine)
         except PidsUnread as e:  # R167: never "no job runs" from a read that could not answer
             rep.wait(f"whether a job process runs here could not be read ({e}). Held, nothing stopped. "
                      + settle_first(f"{C0}{next_cmd}{C1} again"))
@@ -6929,7 +8919,7 @@ def wait_idle(gh: GitHub, host: Host, repo: str, mine: dict, wait_s: int, poll_s
                    f"to end, until {deadline.strftime('%H:%MZ')} at the latest; this tool's record is let go while it "
                    "waits, so its watch goes on, and it is read afresh after")
             said = True
-        if _LOCK["fd"] is not None and not _LOCK["lent"]:  # R208 (o): no long wait inside the hold either
+        if lock_mine():  # R208 (o): no long wait inside the hold either
             lock_free()
             let_go = True
         host.sleep(poll_s)
@@ -7000,6 +8990,10 @@ def drain(repo: str | None, stop: bool = False, wait_s: int = DRAIN_WAIT_S, poll
             rep.ok("online and idle: safe to restart now. Every runner here was already held before this, and stays "
                    "held after the restart until you resume it")
         return rep.code()
+    if stop and runners[repo].get("windows"):  # G8.60: this command has no administrator rights there, and asks for none
+        rep.need(f"in PowerShell with administrator rights: {C0}Stop-Service {runners[repo]['unit']}{C1} stops the runner's service, now "
+                 f"that no job runs. It starts again with this computer; {C0}resume {repo}{C1} says the step that starts it sooner")
+        return rep.code()
     if stop:
         # R73: stopping the service is an admin step: the password is asked here, once, never assumed.
         if not ask_admin_once(host, rep, host.isatty() if interactive is None else interactive,
@@ -7035,6 +9029,13 @@ def resume(repo: str, host: Host | None = None, gh: GitHub | None = None, out=No
         if lost_stop(host, rep, data):  # R210
             return rep.code()
         rep.stop(f"no runner of ours serves {repo} on this computer: {C0}setup {repo}{C1} sets one up")
+        return rep.code()
+    windows = bool(mine.get("windows"))
+    if windows and (mine.get("public_stop") or mine.get("gone_on_github")):  # G8.60: there setup registers anew after an uninstall
+        if mine.get("public_stop"):
+            rep.stop(public_words(repo, mine["public_stop"], True))
+        else:
+            rep.stop(gone_words(repo, mine))
         return rep.code()
     if mine.get("public_stop"):
         if not private_again:
@@ -7084,9 +9085,22 @@ def resume(repo: str, host: Host | None = None, gh: GitHub | None = None, out=No
         rep.stop(f"this computer runs on battery, so the runner stays held (the default for a laptop): plug it in "
                  f"and the hold lifts by itself, or {C0}resume {repo} --on-battery-too{C1} to take jobs on battery")
         return rep.code()
-    if host.run(systemctl("is-active", mine["unit"]))[1].strip(BLANKS) != "active" and not admin():
+    if windows:
+        kind, got = service_read(host, mine["unit"])
+        if kind == "unread":
+            rep.stop(f"whether the runner's service runs could not be read ({got['why']}): the runner stays held. "
+                     + settle_first(f"{C0}resume {repo}{C1} again"))
+        elif kind == "gone":
+            rep.stop(f"Windows has no service {mine['unit']}: the runner stays held. Your next step: {C0}uninstall {repo}{C1}, then setup again")
+        elif got.get("State") != "Running":
+            rep.need(f"the runner's service does not run, so the runner stays held. {service_afresh(mine)}; then {C0}resume {repo}{C1} again")
+        else:
+            rep.ok(f"the service {mine['unit']} runs, as Windows reads it now")
+        if got.get("State") != "Running":
+            return rep.code()
+    elif host.run(systemctl("is-active", mine["unit"]))[1].strip(BLANKS) != "active" and not admin():
         return rep.code()
-    if not start_runner(host, mine["unit"], mine["folder"], rep):
+    elif not start_runner(host, mine["unit"], mine["folder"], rep):
         return rep.code()
     if not lift_hold(gh, host, repo, data, rep):
         return rep.code()
@@ -7147,6 +9161,13 @@ WATCH_EVERY_S = 300  # G5.3: the watch's default interval
 WATCH_PASS_S = 240  # R208 (o): a pass ends within this (systemd ends it), so no pass holds the lock past one interval
 WATCH_UNIT = "minions-watch"
 TOOL_COPY = f"{HOOKS_ROOT}/minions.py"  # the copy the watch runs: root's, so neither the runner nor a job can change it
+
+
+def tool_copy(data: dict) -> str:
+    """G8.54: the copy of the tool the watch runs: on Windows in the folder setup made, which the record names."""
+    return next((os.path.join(m["tool"], "minions.py") for m in (data.get("runners") or {}).values() if m.get("windows")), TOOL_COPY)
+
+
 WATCH_START = f"/usr/bin/python3 -I {TOOL_COPY} watch"  # R147, R190: the watch's start line, its words as written
 WAIT_WARN_S = 1800  # G5.13: a job waiting longer than this behind our hold is a `warn`, first
 GITHUB_GIVES_UP_H = 24  # GitHub cancels a job that waited this long for a runner
@@ -7194,6 +9215,8 @@ def survey_words(data: dict, repo: str) -> str:
 
 def computer_side(host: Host, mine: dict) -> tuple[str, list[int] | None, dt.datetime, str]:
     """G5.1: the service's word, the job processes (None when the read could not answer, R170, with why), when."""
+    if mine.get("windows"):
+        return windows_side(host, mine)
     rc, active = host.run(systemctl("is-active", mine["unit"]))
     try:
         worker, why = runner_pids(host, mine["folder"], "Runner.Worker"), ""
@@ -7255,21 +9278,24 @@ def queued_jobs(gh: GitHub, repo: str) -> tuple[list[dict], str]:
     return out, unread
 
 
-def copy_version_line(host: Host, repo: str | None = None) -> tuple[str, str]:
+def copy_version_line(host: Host, repo: str | None = None, copy: str | None = None) -> tuple[str, str]:
     """G4.10 (R101): the version of the copy the watch runs, against this tool's own. Three answers (rule 6): the
     same ("ok"), different ("warn", which is older and the one step), or not read ("warn", never "same")."""
-    text = host.read(TOOL_COPY)
+    copy = copy or TOOL_COPY
+    again = (f"{C0}uninstall {repo_word(repo)}{C1}, then setup again, puts" if copy != TOOL_COPY else  # G8.55: Windows
+             f"{C0}setup {repo_word(repo)}{C1} again puts")
+    text = host.read(copy)
     m = re.search(r'^VERSION = "(\d+\.\d+\.\d+)"', text or "", re.M)
     if not m:
-        return "warn", (f"the version of the copy the watch runs ({TOOL_COPY}) could not be read"
-                        + ("" if text is None else ": it names none") + f"; {C0}setup {repo_word(repo)}{C1} again puts this "
+        return "warn", (f"the version of the copy the watch runs ({copy}) could not be read"
+                        + ("" if text is None else ": it names none") + f"; {again} this "
                         f"version's copy in place{placed(repo)}")
     theirs = m.group(1)
     if theirs == VERSION:
         return "ok", f"the watch runs this version of the tool ({VERSION})"
     older = tuple(int(x) for x in theirs.split(".")) < tuple(int(x) for x in VERSION.split("."))
     return "warn", (f"the watch runs version {theirs} of the tool, and this is {VERSION}: "
-                    + (f"the watch runs the older code. {C0}setup {repo_word(repo)}{C1} again puts this version's copy in place{placed(repo)}"
+                    + (f"the watch runs the older code. {again} this version's copy in place{placed(repo)}"
                        if older else f"this tool is the older one. Run the newer tool, or {C0}setup {repo_word(repo)}{C1} "
                        f"with this one to put its copy back{placed(repo)}"))
 
@@ -7277,14 +9303,21 @@ def copy_version_line(host: Host, repo: str | None = None) -> tuple[str, str]:
 PLUGIN_CACHE = "/plugins/cache/"
 
 
+def plugin_cache_at(path: str) -> int:
+    """Where Claude Code's plugin cache folder stands in a path, -1 when it is not in it. Windows writes the same folder
+    with its own mark between the names."""
+    return path.replace(os.sep, "/").find(PLUGIN_CACHE)
+
+
 def skill_from(src: str) -> dict:
     """R161 (rule 29 (a), (e)): where the skill that ran setup came from, as setup keeps it. From inside Claude Code's
     plugin cache: the path of Claude Code's own list of plugins and the plugin's name in it, never the version
     folder (an update moves the plugin to a new one and the old one is taken away later). From a clone: its folder."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(src)))
-    if PLUGIN_CACHE in root + "/":
-        base, rest = (root + "/").split(PLUGIN_CACHE, 1)
-        parts = [x for x in rest.split("/") if x]
+    at = plugin_cache_at(root + os.sep)
+    if at >= 0:
+        base, rest = root[:at], (root + os.sep)[at + len(PLUGIN_CACHE):]
+        parts = [x for x in rest.split(os.sep) if x]
         return {"plugin": f"{parts[1]}@{parts[0]}", "list": os.path.join(base, "plugins", "installed_plugins.json")} \
             if len(parts) >= 2 else {}
     return {"clone": root}
@@ -7328,7 +9361,7 @@ def skill_folder_line(host: Host, data: dict) -> tuple[str, str] | None:
     while it is there. Three answers (rule 6). A plugin is "removed" only when Claude Code's own list was read and
     names it nowhere; a version folder's absence or mark is never read (an update leaves both behind)."""
     src = kept_skill_from(data)
-    off = f"{C0}python3 -I {shlex.quote(TOOL_COPY)} uninstall --all{C1}"
+    off = f"{C0}python3 -I {shell_word(tool_copy(data))} uninstall --all{C1}"
     goes_on = ("this runner and its watch go on taking your repository's jobs, as you set them up. The one command "
                f"that takes them off, in your own terminal: {off}")
     if src.get("plugin"):
@@ -7359,6 +9392,14 @@ def watch_timer_now(host: Host) -> tuple[str, str, str, str]:
     "no" (inactive or failed) or "unread"; boot is "yes" (is-enabled enabled), "no" (disabled, masked, masked-runtime,
     or enabled-runtime, which does not outlast a restart) or "unread"; words say both as read; the last, is-enabled's
     part alone. Any other word, or no word, is not read: never taken for on or off."""
+    if host.system() == "Windows":  # G8.55: its task; it starts with the person's sign-in, not with the computer
+        kind, got = task_read(host)
+        if kind == "unread":
+            return "unread", "unread", f"whether it is there could not be read ({got['why']})", "not read"
+        words = ("Windows has no such task" if kind == "gone" else "Windows reads its task switched on" if got["Enabled"] == "True" else
+                 "Windows reads its task switched off")
+        on = "yes" if words.endswith(" on") else "no"
+        return on, on, words, words
     timer = f"{WATCH_UNIT}.timer"
     rc, out = host.run(systemctl("is-active", timer))
     w = (words_of(out) or [""])[0]
@@ -7389,7 +9430,8 @@ def watch_timer_line(host: Host, now: dt.datetime) -> tuple[str, str]:
     if runs == "yes" and boot == "yes":
         return "ok", head
     if runs == "no":
-        return "warn", (f"{head}: the watch is not running now. {C0}sudo systemctl start {WATCH_UNIT}.timer{C1}, "
+        return "warn", f"{head}: the watch is not running now. {TASK_AGAIN}" if host.system() == "Windows" else (
+                        f"{head}: the watch is not running now. {C0}sudo systemctl start {WATCH_UNIT}.timer{C1}, "
                         "or setup again")
     if runs == "yes" and boot == "no":
         return "warn", (f"{head}: it runs now, and does not start again when this computer restarts. Setup again "
@@ -7401,10 +9443,17 @@ def hold_lift_words(host: Host, repos: list[str]) -> str:
     """R153: "lifts by itself once this computer has restarted" only with the watch's timer read enabled now (the
     watch lifts the hold); otherwise what was read, and what lifts the hold instead (resume, by name)."""
     _, boot, _, boot_w = watch_timer_now(host)
+    steps = " and ".join(f"{C0}resume {rp}{C1}" for rp in repos) or f"{C0}resume REPO{C1}"
+    if host.system() == "Windows":  # G8.60: the watch's task starts with the person's sign-in
+        if boot == "yes":
+            return ("lifts by itself after a restart, once you signed in again and GitHub reads the runner online (the watch does it; "
+                    "Windows reads its task switched on now). Use Restart, not Shut down: a start after Shut down may not count as a "
+                    f"restart to Windows, and then {steps} lifts it")
+        return (f"{'does not lift by itself: ' + boot_w if boot == 'no' else 'lifts by itself only if the task of the watch is on, and that was ' + boot_w}. "
+                f"After the restart, {steps} lifts it")
     if boot == "yes":
         return ("lifts by itself once this computer has restarted and GitHub reads the runner online again (the watch "
                 "does it; its timer is read enabled now)")
-    steps = " and ".join(f"{C0}resume {rp}{C1}" for rp in repos) or f"{C0}resume REPO{C1}"
     if boot == "no":
         return (f"does not lift by itself: the watch's timer is {boot_w} now, so it does not "
                 f"start when this computer restarts. After the restart, {steps} lifts it (setup again turns the "
@@ -7460,8 +9509,12 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
            wait_warn_s: int = WAIT_WARN_S, rerun: int | None = None) -> int:
     """G5.1 to G5.4, G5.12, G5.13 (and G5.7, G5.14 through name_cut_jobs): read only, unless `--rerun JOB`."""
     host = host or Host()
-    gh = gh or GitHub(host)
-    rep = Report(out)
+    return status_read(host, gh or GitHub(host), Report(out), repo, wait_warn_s, rerun)
+
+
+def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn_s: int = WAIT_WARN_S, rerun: int | None = None) -> int:
+    """G5.1, G8.55: what status reads and says, the same on each system but for what it reads of this computer."""
+    windows = host.system() == "Windows"
     data = load_state(host)
     runners = data.get("runners") or {}
     repos = [repo] if repo else sorted(runners)
@@ -7469,6 +9522,10 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
                                                                    if v.get("unfinished")}} if not repo or r == repo)
     if cut:  # R155 (rule 11): a setup cut part-way is said as what is left of it, never as "no runner of ours"
         for rp in cut:
+            if windows:
+                rep.stop(f"a setup of {rp} here was cut part-way. Your next step: {C0}uninstall {rp}{C1} takes away what it made, read back; "
+                         "then setup again")
+                continue
             items = what_setup_left(gh, host, rp)
             rep.stop(f"a setup of {rp} here was cut part-way, and this is left of it: "
                      + ("; ".join(items) if items else "nothing, read now")
@@ -7487,7 +9544,7 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
         mine = runners[rp]
         ps = mine.get("public_stop")
         if ps:
-            first.append(("stop", public_words(rp, public_now(gh, host, rp, mine)) + ". Anyone's fork can ask a "
+            first.append(("stop", public_words(rp, public_now(gh, host, rp, mine), windows) + ". Anyone's fork can ask a "
                                   "public repository's runner for a job"))
         s_r, r = read_runner(gh, rp, mine["name"])
         gh_at = host.now()
@@ -7524,14 +9581,16 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
             first.append(("warn", f"{mine['name']} for {rp}: GitHub has shown it offline at every watch pass "
                                   f"since {hms(since)} ({span}), and now, while its service runs here, so no job "
                                   "lands on it. A runner usually comes back by itself within a few minutes of a wake "
-                                  f"or of the network returning; this one has not. {C0}drain {rp} --stop{C1}, then "
-                                  f"{C0}resume {rp}{C1}, starts it fresh (each asks for the admin password once)"))
+                                  "or of the network returning; this one has not. "
+                                  + (service_afresh(mine) if windows else f"{C0}drain {rp} --stop{C1}, then "
+                                     f"{C0}resume {rp}{C1}, starts it fresh (each asks for the admin password once)")))
         # R87: a job held at our memory limit, found so by the watch HELD_PASSES passes in a row, while it still runs.
         if (mine.get("memory_held") or {}).get("passes", 0) >= HELD_PASSES and worker:
             first.append(("warn", memory_held_words(rp, mine, read_records(host, mine["folder"]))))
         # The queue (G5.1) and the jobs waiting behind our hold (G5.13).
         waiting, q_unread = queued_jobs(gh, rp)
-        q = [j for j in waiting if set(j["labels"]) & set(mine.get("labels") or ["minions"])]
+        ours_ = set(mine.get("labels") or [our_label(host.system())])
+        q = [j for j in waiting if set(j["labels"]) & ours_ and not set(j["labels"]) & (set(OUR_LABELS.values()) - ours_)]  # G8.61
         blocked_by = ("our hold (" + (mine.get("held_for") or "a hold") + ")" if held else
                       "our runner being offline or asleep" if r is None or r.get("status") != "online" else None)
         summary = []
@@ -7541,9 +9600,11 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
                     f"{minutes((now - oldest).total_seconds()) if oldest else 'a time not read'}")
             if blocked_by:  # never `ok` first while a job waits on a runner that cannot take it
                 summary.append(("warn", f"{line}, behind {blocked_by}. "
-                                      + (f"{C0}resume {rp}{C1} lets them land here" if held and mine.get("held_for") in
+                                      + (hold_on_windows(rp, mine) if held and windows else
+                                         f"{C0}resume {rp}{C1} lets them land here" if held and mine.get("held_for") in
                                          (None, "drain") else
                                          "The hold lifts by itself (see the line below)" if held else
+                                         service_afresh(mine) if windows else
                                          f"Start this computer's runner: {C0}resume {rp}{C1} (it asks for the admin "
                                          f"password once; {C0}setup {rp}{C1} again if it does not come back)")))
             else:
@@ -7560,11 +9621,19 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
                 if age > wait_warn_s:
                     first.append(("warn", f"job '{j['name']}' ({j['workflow']}) of {rp} has waited {minutes(age)} behind "
                                           f"{blocked_by}; GitHub cancels a job that waits {GITHUB_GIVES_UP_H} hours. "
-                                          + (f"{C0}resume {rp}{C1} lets it land here" if held else
+                                          + (service_afresh(mine) + ", or move the job back" if windows and not held else
+                                             hold_on_windows(rp, mine) + ", or move the job back" if windows else
+                                             f"{C0}resume {rp}{C1} lets it land here" if held else
                                              f"Start this computer's runner ({C0}resume {rp}{C1}), or {C0}drain {rp}{C1} and "
                                              "move the job back")))
         first.extend(summary)
-        rest.extend(name_cut_jobs(gh, host, rp, mine, data, rerun))
+        if not windows:
+            rest.extend(name_cut_jobs(gh, host, rp, mine, data, rerun))
+        else:
+            rest.append(("ok", "this version does not read on Windows whether a restart or a sleep cut a job: GitHub shows such a job as failed"))
+            if rerun is not None:
+                first.append(("stop", f"on Windows this version runs no job again: job {rerun} was not run again. On the run's page on GitHub, "
+                                      "Re-run jobs does it"))
     ok_, words = watch_heartbeat(data, now, host.slept_s())
     kind, timer = watch_timer_line(host, now)  # R152: the timer read now; the heartbeat's time beside it
     started = first_pass_to_come(host, data, now) if not ok_ and kind == "ok" else None  # R298
@@ -7578,11 +9647,11 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
     if _LOCK["readonly"]:
         rest.append(("ok", f"this tool's record is held by {_LOCK['held_by']}: status read it as it stands and "
                            "saved nothing"))
-    rest.append(copy_version_line(host, repos[0] if len(repos) == 1 else None))  # G4.10; R193: one known name
-    rest += [hooks_line(host, rp, data["runners"][rp]) for rp in repos if data["runners"][rp].get("unit")]  # R307
-    for parsed in parsed_lines(host, data):  # R190: what systemd parsed, word for word
+    rest.append(copy_version_line(host, repos[0] if len(repos) == 1 else None, tool_copy(data)))  # G4.10; R193: one known name
+    rest += [hooks_line(host, rp, data["runners"][rp]) for rp in repos if data["runners"][rp].get("unit")] if not windows else []  # R307
+    for parsed in parsed_lines(host, data) if not windows else ():  # R190: what systemd parsed, word for word
         (first if parsed[0] == "stop" else rest).append(parsed)
-    rest += held_lines(host, data)  # R294
+    rest += held_lines_on_windows(host, data) if windows else held_lines(host, data)  # R294
     gone = skill_folder_line(host, data)  # G6.12: the skill removed, the runner goes on, said with the way off
     if gone:
         first.append(gone)
@@ -7603,7 +9672,7 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
     if not ok_:
         first.insert(0, ("stop", "the watch is not running, so the job hook here refuses each job before its first step " + HOOK_CAVEAT
                                  + " until the watch reads the repository private again. Your way out: "
-                                 f"{C0}sudo systemctl start {WATCH_UNIT}.timer{C1}, or setup again"))
+                                 + (TASK_AGAIN if windows else f"{C0}sudo systemctl start {WATCH_UNIT}.timer{C1}, or setup again")))
     cc = data.get("cost_change")
     if cc and not cc.get("told"):  # G5.10: told once, at the next status, first
         first.insert(0, ("warn", cost_change_words(cc)))
@@ -7627,8 +9696,9 @@ def gone_words(repo: str, mine: dict) -> str:
     return (f"GitHub no longer lists our runner {mine['name']} for {repo}. GitHub removes a runner it has not seen "
             "connect for more than 14 days (a computer away or switched off that long), and the watch takes it off a "
             "repository that is no longer private. GitHub hands it no job now. Run "
+            + (f"{C0}uninstall {repo}{C1}, then setup again: it registers the runner anew with your login" if mine.get("windows") else
             f"{C0}setup {repo}{C1} again: it stops what is left of the runner here, then registers it again with your login, keeping its "
-            "folders and labels")
+            "folders and labels"))
 
 
 CANCELED = "The operation was canceled."
@@ -7639,7 +9709,7 @@ MATCH_S = 300  # a record and GitHub's job are the same job when they started th
 def last_job_line(host: Host, repo: str, mine: dict, now: dt.datetime) -> tuple[str, str]:
     """G5.17 (R105): when GitHub last handed a job to this runner, from this computer's own record of each start. A
     job GitHub never hands over (a schedule that is late or does not come) is GitHub's side, and this says so."""
-    path = records_dir_of(mine.get("folder") or "") + "/jobs.log"
+    path = os.path.join(mine["records"], "jobs.log") if mine.get("windows") else records_dir_of(mine.get("folder") or "") + "/jobs.log"
     text = host.read(path)
     if text is None and host.there(path) is not False:  # no admin rights: the watch runs this too
         return "warn", f"when GitHub last handed a job of {repo} to this runner could not be read here ({path})"
@@ -7905,8 +9975,11 @@ def rerun_once(gh: GitHub, host: Host, repo: str, job_id: int, named: dict, data
 def watch(host: Host | None = None, gh: GitHub | None = None, out=None) -> int:
     """G5.3: one pass, run by the timer every WATCH_EVERY_S; one journal line per pass, and the heartbeat."""
     host = host or Host()
-    gh = gh or GitHub(host)
-    rep = Report(out)
+    return watch_pass(host, gh or GitHub(host), Report(out))
+
+
+def watch_pass(host: Host, gh: GitHub, rep: Report) -> int:
+    """G5.3, G8.54: the pass itself, the same on each system but for what it reads of this computer."""
     data = load_state(host)
     runners = data.get("runners") or {}
     said, blind = [], {}
@@ -7938,7 +10011,8 @@ def watch(host: Host | None = None, gh: GitHub | None = None, out=None) -> int:
         if gone:
             said.append(gone[1])
     was = (data.get("watch") or {}).get("set_up") or {}
-    w["set_up"] = watch_set_up(host, data, was, host.now()) if data.get("runners") else {}
+    w["set_up"] = (set_up_found(*held_on_windows(host, data), was, host.now()) if host.system() == "Windows" else
+                   watch_set_up(host, data, was, host.now())) if data.get("runners") else {}
     if w["set_up"] and w["set_up"] != was:
         said += [f"not as setup wrote it: {x}" for x in w["set_up"]["differ"]]
         said += [f"could not read {x}" for x in w["set_up"]["unread"]]
@@ -7952,7 +10026,7 @@ def watch(host: Host | None = None, gh: GitHub | None = None, out=None) -> int:
 
 def write_seen(host: Host, mine: dict, value: str) -> str:
     """G5.15: as you, into the folder setup made yours; the runner's hook reads it. Returns why it failed, or ""."""
-    path = seen_path(mine["folder"])
+    path = os.path.join(mine["seen"], os.path.basename(mine["folder"])) if mine.get("windows") else seen_path(mine["folder"])
     try:
         host.write_text(path, value + "\n")
     except OSError as e:
@@ -8012,7 +10086,7 @@ def watch_one(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> tup
                          "deleted, or the login lost its access to it" if s == 404 else
                          f"GitHub answered HTTP {s} for the repository: {answer_named(s, gh)}")  # R231
     r = listed_runner(gh, repo, mine["name"])
-    if r is not None and not r.get("busy"):
+    if r is not None and not r.get("busy") and not mine.get("windows"):  # G8.54: not read on Windows in this version
         name_cut_jobs(gh, host, repo, mine, data, None)  # named and kept now, while this computer has its record
     if r is None and s == 200:
         if not mine.get("gone_on_github"):
@@ -8095,11 +10169,16 @@ def memory_held_words(repo: str, mine: dict, recs: list[dict]) -> str:
 def offline_while_running(host: Host, mine: dict, r: dict, data: dict) -> None:
     """G11.4 (R74): since when GitHub has shown our runner offline while its service runs here with no job process.
     The watch only writes it down (it has no admin rights and restarts nothing); `status` names it first."""
-    rc, active = host.run(systemctl("is-active", mine.get("unit") or "none"))
-    if late(active):  # R266: the service's state was not read: since when is kept, and nothing is begun or ended
-        return
-    stuck = (r.get("status") != "online" and active.strip(BLANKS) == "active"
-             and not pids_or_unread(host, mine.get("folder") or "", "Runner.Worker"))
+    if mine.get("windows"):
+        active, worker, _, _ = windows_side(host, mine)
+        if active == NOT_READ or worker is None:  # as below
+            return
+    else:
+        rc, active = host.run(systemctl("is-active", mine.get("unit") or "none"))
+        if late(active):  # R266: the service's state was not read: since when is kept, and nothing is begun or ended
+            return
+        worker = pids_or_unread(host, mine.get("folder") or "", "Runner.Worker")
+    stuck = r.get("status") != "online" and active.strip(BLANKS) == "active" and not worker
     if stuck and not mine.get("offline_since"):
         mine["offline_since"] = stamp(host.now())
         mine["offline_slept_s"] = host.slept_s()  # R85: time asleep is not counted against it
@@ -8139,7 +10218,7 @@ def disk_pass(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> str
     once the space is back. Read as the person: the runner user's home is not opened, only its file system measured.
     A runner already held for another reason is left as it is."""
     mine = data["runners"][repo]
-    u = host.disk_free(f"/home/{RUNNER_USER}")
+    u = host.disk_free(mine["root"] if mine.get("windows") else f"/home/{RUNNER_USER}")
     if u is None:
         return "; free space not read"
     free, held = u[0], mine.get("held_for")
@@ -8169,7 +10248,7 @@ def public_guard(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> 
     mine["public_stop"] = {"time": stamp(host.now()), "labels_off": labels_off, "removed": False}
     remove_public_runner(gh, host, repo, mine)
     save_state(host, data)
-    rep.stop(public_words(repo, mine["public_stop"]))
+    rep.stop(public_words(repo, mine["public_stop"], bool(mine.get("windows"))))
 
 
 def remove_public_runner(gh: GitHub, host: Host, repo: str, mine: dict) -> None:
@@ -8204,17 +10283,18 @@ def public_now(gh: GitHub, host: Host, repo: str, mine: dict) -> dict:
         ps["owed_idle"] = r is not None and not r.get("busy")
     else:
         ps["unread"] = f"GitHub not read now (HTTP {s}: {answer_named(s, gh)}): from the watch's pass"  # R231
-    rc, active = host.run(systemctl("is-active", mine["unit"]))
-    ps["service"] = answer_or_words(active)
+    ps["service"] = computer_side(host, mine)[0]
     return ps
 
 
 # R133 (rule 28, A GATE IS NOT KEPT BY THE ONE IT GATES): the start hook is named in the runner's .env, which the
 # runner user (so any job) can rewrite; every line that leans on the hook says so.
 HOOK_CAVEAT = "(unless a job that already ran here switched that hook off)"
+WIN_NOT_SIGNED_IN = (f"Without that read the job hook here refuses each job {HOOK_CAVEAT}: one that comes while you are not signed in, after a "
+                     f"restart say, waits about {HOLD_WAIT_S // 60} minutes here and then fails on GitHub; run it again there once you have signed in.")
 
 
-def public_words(repo: str, ps: dict) -> str:
+def public_words(repo: str, ps: dict, windows: bool = False) -> str:
     return (f"{repo} is no longer private (read {ps['time']}): the job hook here refuses each job of it before its "
             f"first step {HOOK_CAVEAT}"
             + ("; our runner is off the repository on GitHub's side, so GitHub hands this computer no job of it"
@@ -8228,8 +10308,8 @@ def public_words(repo: str, ps: dict) -> str:
             + (f"; its service here is {ps['service']}" + (" (a removed runner's listener can wait idle for a long "
                "while; GitHub hands it nothing, and setup stops it before registering again)"
                if ps["service"] == "active" and ps.get("removed") else "") if ps.get("service") else "")
-            + f"; a job already running finishes. Once it is private again: {C0}resume {repo} --private-again{C1}, then "
-            f"{C0}setup {repo}{C1} registers the runner again")
+            + f"; a job already running finishes. Once it is private again: {C0}{'uninstall ' + repo if windows else 'resume ' + repo + ' --private-again'}"
+            f"{C1}, then {C0}setup {repo}{C1} registers the runner again")
 
 
 def gone_on_github(host: Host, repo: str, data: dict, rep: Report) -> None:
@@ -8237,19 +10317,33 @@ def gone_on_github(host: Host, repo: str, data: dict, rep: Report) -> None:
     (both seen, no restart loop); the watch, which has no admin rights (G9.7), only reads the service and names it.
     `setup` again stops what still runs before it registers again."""
     mine = data["runners"][repo]
-    if pids_or_unread(host, mine["folder"], "Runner.Worker"):
-        return  # a job process still runs here (or could not be read, R167): named once it ends
-    rc, active = host.run(systemctl("is-active", mine["unit"]))
+    if mine.get("windows"):
+        active, worker, _, _ = windows_side(host, mine)
+        if worker is None or worker:
+            return  # as below
+    else:
+        if pids_or_unread(host, mine["folder"], "Runner.Worker"):
+            return  # a job process still runs here (or could not be read, R167): named once it ends
+        rc, active = host.run(systemctl("is-active", mine["unit"]))
     journal(host, "gone on GitHub", f"{repo} {mine['name']}: its service is {answer_or_words(active)}")
     mine["gone_on_github"] = stamp(host.now())
     save_state(host, data)
     rep.warn(gone_words(repo, mine))
 
 
+def restarted_since(host: Host, rh: dict) -> bool:
+    """G5.11, G8.60: whether this computer started anew after the hold was set: Linux by the number of its start, Windows by when
+    it started; a start that was not read is none."""
+    if host.system() != "Windows":
+        return boot_id(host) != rh.get("boot_id")
+    up, held = host.started_at(), parse_stamp(rh.get("time"))
+    return bool(up and held and up > held)
+
+
 def lift_after_restart(gh: GitHub, host: Host, data: dict, rep: Report) -> None:
     """G5.11: the restart hold lifts by itself once the computer has restarted and GitHub reads the runner online."""
     rh = data.get("restart_hold")
-    if not rh or boot_id(host) == rh.get("boot_id"):
+    if not rh or not restarted_since(host, rh):
         return
     left = []
     for rp in rh.get("repos", []):
@@ -8563,27 +10657,33 @@ def install_watch(host: Host, rep: Report, every_s: int = WATCH_EVERY_S, src: st
     # G5.15: one real pass now, as the timer runs it, and what it read, read back.
     before = (load_state(host).get("watch") or {}).get("pass")  # G5.19: the count, never the time to the second
     journal(host, "the watch's first pass")
-    for _ in range(2):  # R208: the pass runs under this command's lock, lent to it
-        why = lend_pass(host)
-        if why:
-            path = lend_path(host)
-            rep.stop(f"could not make {path} ({why}): the watch's first pass runs under this command's lock, and this "
-                     f"socket lends it to that pass, so the pass was not started. Your next step {aside_step(path)}, "
-                     "then run the same command again")
-            return False
-        try:
-            sudo(host, systemctl("start", f"{WATCH_UNIT}.service"), timeout=WATCH_PASS_S + 60)
-        finally:
-            took = lend_back(host)
+    for _ in range(2):
+        lock_hand(host)  # R297: the pass takes the lock itself; this command keeps its turn and writes nothing
+        sudo(host, systemctl("start", f"{WATCH_UNIT}.service"), timeout=WATCH_PASS_S + 60)
         state = pass_state(host)
-        if state != "ended":  # R208: the lender writes nothing while the pass may still write
+        if state != "ended":  # R208: nothing is written while the pass may still write
             rep.stop(f"the watch's first pass has not been read to have ended ({state}), so this command writes nothing "
-                     f"more: it may still be writing under the lock it was lent. Read {C0}journalctl -u "
+                     f"more: it may still be writing in this tool's record. Read {C0}journalctl -u "
                      f"{WATCH_UNIT}.service{C1}; the pass ends by itself within {WATCH_PASS_S // 60} minutes, and then "
                      "the same command again finishes")
             return False
-        if took or not held_after(host, "the watch's first pass"):
-            break  # a pass the timer started as it was turned on found the lock held: started once more, lent
+        why = lock_back(host)
+        again = "Your next step, if you want this tool here again: run the same command again"
+        if why == LOCK_GONE:
+            rep.stop(f"this tool's folder, {host.state_dir()}, was removed while the watch's first pass ran: another "
+                     f"command of this tool ran meanwhile ({C0}uninstall --all{C1} removes it), so nothing more was made "
+                     f"here. {again}")
+            return False
+        if not why and repo not in (load_state(host).get("runners") or {}):
+            rep.stop(f"this tool's record no longer holds {repo}'s runner here: another command of this tool ran "
+                     f"meanwhile ({C0}uninstall {repo}{C1} takes it off), so nothing more was made here. {again}")
+            return False
+        if why:
+            rep.stop(f"this tool's lock could not be taken back after the watch's first pass ({why}), so this command "
+                     "writes nothing more. Your next step: let that end, then run the same command again")
+            return False
+        if not held_after(host, "the watch's first pass"):
+            break  # a pass the timer started as it was turned on found the lock held: started once more
     w = load_state(host).get("watch") or {}
     b = (w.get("blind") or {}).get(repo)
     seen = (host.read(seen_path(load_state(host)["runners"][repo]["folder"])) or "").strip(BLANKS)
@@ -8673,7 +10773,7 @@ def include_step(repo: str | None, path: str, job_id) -> str | None:
     joined to the option by an equals sign, so a file name that begins with a dash is the option's value, never an
     option of its own (with a space, argparse stops on it: "expected one argument")."""
     which = include_key(path, job_id)
-    return None if no_command_word(which) else f"move {repo_word(repo)} --include-job={shlex.quote(which)}"
+    return None if no_command_word(which) else f"move {repo_word(repo)} --include-job={shell_word(which)}"
 
 
 def include_unnamable(path: str, job_id, look_again: str, shown=lambda v: v) -> str:
@@ -8720,11 +10820,11 @@ def plan_job(path: str, triggers: dict, job: dict, system: str, machine: str, ou
         publish.append("it holds a publishing secret (" + ", ".join(sec) + ")")
     if publish and include_key(path, job["id"]) not in include:
         return "publish", "; ".join(publish), None
-    new = ["minions"]
+    new = [our_label(system)]
     cores = cores_asked(labels)
     if cores and cores > 2:
         need = size_label({"cores": cores, "mem": 10 ** 15})
-        have = next((x for x in our_labels if x != "minions"), "minions-small")
+        have = next((x for x in our_labels if size_rank(x) >= 0), "minions-small")
         if size_rank(have) < size_rank(need):
             cl = next(x for x in ro if re.search(r"(\d+)[-_]?cores?\b", x.lower()))  # R279: the label cores_asked read
             return "left", f"asks for {cores} cores ({cl}); this computer's runner is {have}", None
@@ -8794,7 +10894,8 @@ def our_runner_online(gh: GitHub, host: Host, repo: str, rep: Report) -> dict | 
     if not listed or listed[0].get("status") != "online":
         seen = listed[0].get("status") if listed else "not listed"
         rep.stop(f"GitHub says our runner {mine['name']} is {seen}: no job is moved to a runner that is not there. "
-                 f"Run {C0}setup {repo}{C1} (or doctor) first")
+                 + (f"{C0}status{C1} names the step that brings it back: take it first" if mine.get("windows") else
+                    f"Run {C0}setup {repo}{C1} (or doctor) first"))
         return None
     rep.ok(f"our runner {mine['name']} is online for {repo}")
     return mine
@@ -8902,11 +11003,11 @@ def md_job(p: str, j: str, rest: str) -> str:
 
 
 def pr_body(moved: list, left: list, publish: list, here: list, first: list[str] | None = None,
-            repo: str | None = None, unread: dict[str, str] | None = None) -> str:
+            repo: str | None = None, unread: dict[str, str] | None = None, label: str = "minions") -> str:
     # G7.17 (R116): the page the person reads when they decide carries move's lines, word for word, above all else.
     out = (["## Before you merge", ""] + [f"- {x}" for x in first] + [""]) if first else []
     out += ["This pull request changes only `runs-on` lines, so these jobs run on your own computer's runner "
-           "(labels `minions`). Nothing else in your workflows changes. The tool that opened it never merges it: "
+           f"(labels `{label}`). Nothing else in your workflows changes. The tool that opened it never merges it: "
            "you do.", "", "## Moved"]
     out += [md_job(p, j, w) for p, j, w in moved]
     cannot = [x for x in left if not x[2].startswith(NOT_OURS)]
@@ -9037,7 +11138,8 @@ def move(repo: str, verify: bool = False, include: list[str] | None = None, host
     if not moved:
         rep.ok("no job can move to this computer now; nothing was changed")
         return rep.code()
-    pr = open_move_pr(gh, host, repo, base, changed, pr_body(moved, left, publish, here, move_lines(survey_), repo, not_text), rep)
+    pr = open_move_pr(gh, host, repo, base, changed, pr_body(moved, left, publish, here, move_lines(survey_), repo, not_text,
+                                                              our_label(system)), rep)
     if pr is None:
         return rep.code()
     data = load_state(host)
@@ -9121,7 +11223,8 @@ def move_verify(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int, pol
                 labels = [x.lower() for x in j.get("labels") or []]
                 where = j.get("runner_name") or "no runner"
                 whose = "this computer"
-                if where != mine["name"] and "minions" in labels and j.get("runner_group_name") != "GitHub Actions":
+                ours_ = bool(set(labels) & set(OUR_LABELS.values()))  # G8.61: either kind of computer of theirs
+                if where != mine["name"] and ours_ and j.get("runner_group_name") != "GitHub Actions":
                     if listed is None:
                         listed = runners_by_name(gh, repo)
                     kind = runner_of_ours(listed, where)
@@ -9134,7 +11237,7 @@ def move_verify(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int, pol
                     if kind:
                         whose = "another computer of yours with this tool's runner"
                         elsewhere.add(where)
-                if whose == "this computer" and (where != mine["name"] or "minions" not in labels):
+                if whose == "this computer" and (where != mine["name"] or not ours_):
                     rep.stop(f"{path} job {w['id']} ran on {where} (labels {', '.join(labels) or 'none'}), not on a "
                              f"runner of ours: it did not move. Check that job's runs-on, then run the same command again")
                     all_ok = False
@@ -9180,12 +11283,12 @@ def runners_by_name(gh: GitHub, repo: str) -> dict | None:
 
 def runner_of_ours(listed: dict | None, name: str) -> bool | None:
     """G3.7 (R114): True for a runner this tool registered (listed for the repository with only our labels: `minions`
-    and `minions-<size>`, none of GitHub's defaults, as setup registers it); False for a runner that is not ours;
+    or `minions-windows`, and `minions-<size>`, none of GitHub's defaults, as setup registers it); False for a runner that is not ours;
     None when it cannot be told (the list unread, or the runner no longer listed)."""
     if listed is None or name not in listed:
         return None
     labels = listed[name]
-    return "minions" in labels and all(x == "minions" or x.startswith("minions-") for x in labels)
+    return bool(labels & set(OUR_LABELS.values())) and all(x == "minions" or x.startswith("minions-") for x in labels)
 
 
 def find_run(gh: GitHub, host: Host, repo: str, path: str, base: str, merged_at: str, triggers: dict, rep: Report,
@@ -9949,6 +12052,8 @@ def doctor(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
     if repo and not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
         rep.stop(f"not a repository name: {repo!r} (write owner/name)")
         return rep.code()
+    if host.system() == "Windows":
+        return doctor_on_windows(repo, host, gh, rep)
     data = load_state(host)
     wanted = None if repo is None else {repo}
     half = sorted(r for r in (data.get("setting_up") or {}) if wanted is None or r in wanted)
@@ -10089,6 +12194,10 @@ def watch_set_up(host: Host, data: dict, before: dict | None, now: dt.datetime) 
             differ.append(f"{unit} ({why})")
         elif kind == "unread":
             unread.append(f"{unit} ({why})")
+    return set_up_found(differ, unread, before, now)
+
+
+def set_up_found(differ: list[str], unread: list[str], before: dict | None, now: dt.datetime) -> dict:
     found = {"differ": differ, "unread": unread}
     if not differ and not unread:
         return {}
@@ -10315,7 +12424,7 @@ def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> bool
     if not mv:
         rep.ok(f"no job of {repo} was moved by this tool: no pull request is needed")
         return True
-    if mv.get("put_back_pr"):  # R313: an uninstall that stopped after it opened one opens no second
+    if mv.get("put_back_pr"):  # R313, G8.62: an uninstall that stopped after it opened one opens no second
         s, pr = gh.api("GET", f"repos/{repo}/pulls/{mv['put_back_pr']}")
         if s == 200 and (pr or {}).get("state") == "open":
             rep.need(f"read and merge pull request #{mv['put_back_pr']} yourself ({pr.get('html_url')}): it puts the moved jobs back "
@@ -10389,7 +12498,7 @@ def watch_off(host: Host, rep: Report) -> bool:
         return True
     rep.stop("the watch was told to stop and reads " + "; ".join(unit_words(u, r) for u, r in reads.items())
              + ": nothing was removed. " + unit_next(f"{WATCH_UNIT}", max(reads.values(), key=lambda r: r[0] == "unread"),
-                                                     f"{C0}python3 -I {shlex.quote(tool_path())} uninstall --all{C1}"))
+                                                     f"{C0}python3 -I {shell_word(tool_path())} uninstall --all{C1}"))
     return False
 
 
@@ -10534,13 +12643,16 @@ def copy_gone_step(src: dict) -> str:
     plugin's version folder is never named (rule 29): Claude Code's own skill is the step. With neither known, the
     installed copy's own line, said as what to try if that copy is still there."""
     if src.get("clone"):
-        return f"{C0}python3 -I {shlex.quote(os.path.join(src['clone'], 'scripts', 'minions.py'))} uninstall --all{C1}"
-    here = tool_path()
-    if not here.startswith(HOOKS_ROOT + "/") and PLUGIN_CACHE not in here:
-        return f"{C0}python3 -I {shlex.quote(here)} uninstall --all{C1}"
+        return f"{C0}python3 -I {shell_word(os.path.join(src['clone'], 'scripts', 'minions.py'))} uninstall --all{C1}"
+    try:  # which copy runs now is a decision: read on the disk, and never guessed where it could not be (row 448-1)
+        here, unread = os.path.realpath(__file__), ""
+    except OSError as e:
+        here, unread = "", f"which copy of this tool runs now could not be read ({e.strerror or e}), so it is not named; "
+    if here and not here.startswith(HOOKS_ROOT + "/") and plugin_cache_at(here) < 0:
+        return f"{C0}python3 -I {shell_word(tool_path())} uninstall --all{C1}"
     if src.get("plugin"):
-        return f"in Claude Code, ask the skill {src['plugin']} to run its uninstall --all (from the plugin's own folder)"
-    return f"{C0}python3 -I {shlex.quote(TOOL_COPY)} uninstall --all{C1}, if that copy is still there"
+        return unread + f"in Claude Code, ask the skill {src['plugin']} to run its uninstall --all (from the plugin's own folder)"
+    return unread + f"{C0}python3 -I {shell_word(TOOL_COPY)} uninstall --all{C1}, if that copy is still there"
 
 
 PUBLIC_TMP = ("/tmp", "/var/tmp", "/dev/shm")  # the places any user can write outside its home
@@ -11012,13 +13124,13 @@ def remove_slice(host: Host, rep: Report) -> bool:
     running, why = slice_running_units(host)
     if running is None:
         rep.stop(f"{why}: {SLICE} is not stopped, as its stop would end whatever runs in it, and its file is not "
-                 "deleted. " + settle_first(f"{C0}python3 -I {shlex.quote(tool_path())} uninstall --all{C1}"))
+                 "deleted. " + settle_first(f"{C0}python3 -I {shell_word(tool_path())} uninstall --all{C1}"))
         return False
     if running:
         rep.stop(f"{SLICE} still holds {', '.join(running)}: it is not stopped, as its stop would end what runs there "
                  f"(a job of yours too), and its file is not deleted. Your next step, once no job of yours runs on it "
                  f"(GitHub shows that runner idle or gone): stop that service yourself; then "
-                 f"{C0}python3 -I {shlex.quote(tool_path())} uninstall --all{C1} finishes")
+                 f"{C0}python3 -I {shell_word(tool_path())} uninstall --all{C1} finishes")
         return False
     # R236: read before anything is sent, so the last line says whether this run removed it or it was gone before
     before = "gone" if unit_read(host, SLICE)[0] == "gone" and exists_as_root(host, path) is False else "here"
@@ -11027,7 +13139,7 @@ def remove_slice(host: Host, rep: Report) -> bool:
     read = unit_read(host, SLICE)  # R167 (rule 30): read stopped before its file is deleted
     if read[0] not in ("stopped", "gone"):
         rep.stop(f"{SLICE} was told to stop and reads {unit_words(SLICE, read)}: its file was not deleted. "
-                 + unit_next(SLICE, read, f"{C0}python3 -I {shlex.quote(tool_path())} uninstall --all{C1}"))
+                 + unit_next(SLICE, read, f"{C0}python3 -I {shell_word(tool_path())} uninstall --all{C1}"))
         return False
     if exists_as_root(host, path):
         journal(host, "delete", path)
@@ -11036,7 +13148,7 @@ def remove_slice(host: Host, rep: Report) -> bool:
     read = unit_read(host, SLICE)
     if read[0] == "unread":
         rep.stop(f"whether {SLICE} is gone could not be read ({read[1]}). "
-                 + settle_first(f"{C0}python3 -I {shlex.quote(tool_path())} uninstall --all{C1}"))
+                 + settle_first(f"{C0}python3 -I {shell_word(tool_path())} uninstall --all{C1}"))
         return False
     if read[0] != "gone":
         rep.stop(f"{SLICE} is still loaded or active after its removal ({unit_words(SLICE, read)}). "
@@ -11048,7 +13160,7 @@ def remove_slice(host: Host, rep: Report) -> bool:
 
 
 def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Report,
-           state_left: bool | None = None, skill_folder: dict | None = None, packages: dict | None = None) -> None:
+           state_left: bool | str | None = None, skill_folder: dict | None = None, packages: dict | None = None) -> None:
     """G6.3, INV6: what is left, each "none" or named. With --all every line should read none."""
     unread: list[str] = []
 
@@ -11247,7 +13359,9 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
     # R222: an earlier entry for the public places is not said again: root reads nothing in a place every user
     # writes, so no run can say from the list alone that it stays
     line("folders", folders, "" if everything else f"kept; {C0}uninstall --all{C1} takes them", mark)
-    if state_left is not None:
+    if isinstance(state_left, str):  # row 448-1: what was not read is said so, never "none" left
+        rep.warn(f"census: this tool's state folder ({host.state_dir()}): not read ({state_left})")
+    elif state_left is not None:
         foreign, aside = rep.stayed.get("state"), rep.stayed.get("aside")
         line("this tool's state folder", [host.state_dir()] if state_left else [],
              (f"kept: it holds {', '.join(foreign)}, which this tool did not write; that and the folder are yours"
@@ -11285,7 +13399,7 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
     elif rep.stayed.get("record") and n != (0, 0):  # R136 (rule 8): the record's own files went; the person's stay
         rep.ok(f"census: your record folder: {host.record_dir()}, kept: it holds {', '.join(rep.stayed['record'])}, "
                "which this tool did not write; that and the folder are yours"
-               + (f"; and {LIST_IS}" if LEFT_BEHIND in host.record_names() else ""))
+               + (f"; and {LIST_IS}" if LEFT_BEHIND in (host.record_names() or []) else ""))
     elif host.record_names() == [LEFT_BEHIND]:  # R310: a typed delete took the rest; the same command never takes it
         rep.ok(f"census: your record folder: {host.record_dir()}, kept: it holds {LIST_IS}")
     elif n != (0, 0):
@@ -11412,6 +13526,10 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
                  "on its word and nothing was changed. Your next step: settle what it says first (the file back as this "
                  "tool wrote it, or readable by you); then run the same command again")
         return rep.code()
+    if host.system() == "Windows":  # G8.59
+        if everything:
+            return uninstall_all_on_windows(host, gh, rep, interactive, wait_s, poll_s, delete_record)
+        return uninstall_on_windows(repo, host, gh, rep, interactive, wait_s, poll_s)
     settle_begun_user(host, rep)  # R301: before the record is read for what this tool made
     data = load_state(host)
     rep.user_made_at_start = bool(data.get("runner_user_made"))  # R222: read before --all deletes the state
@@ -11436,7 +13554,7 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
     target = "--all" if everything else (repo or "")
     rec = " --delete-record" if delete_record else ""
     if not persons_own_eyes(host, rep, uninstall_lines(host, repo, everything, data), interactive,
-                            f"{C0}python3 -I {shlex.quote(tool_path())} uninstall {target}{rec}{C1}"):
+                            f"{C0}python3 -I {shell_word(tool_path())} uninstall {target}{rec}{C1}"):
         return rep.code()
     if not ask_admin_once(host, rep, interactive, "uninstall"):
         return rep.code()
@@ -11475,7 +13593,7 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
         journal(host, "delete", f"{host.state_dir()} (the last step but the tool's copy)")
         if keep_journal_record(host, rep):  # G6.10: the journal is the person's record; not kept, not deleted
             aside = aside_files(host)  # R205: what restore set aside is kept, never deleted, and named as such
-            left = [n for n in delete_ours(host.state_dir(), STATE_NAMES) if n not in aside]  # R129 (rule 23)
+            left = [n for n in delete_ours(host.state_dir(), STATE_NAMES) if n not in (aside or [])]  # R129 (rule 23)
             say_aside(host, rep, aside)
             if left:
                 rep.ok(f"this tool's files in {host.state_dir()} are deleted; left there, not written by this tool: "
@@ -11485,7 +13603,8 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
             delete_record_if_typed(host, rep)
         remove_copy(host, rep, kept_skill_from(data))  # R167 (answer 6): the copy the person runs uninstall from goes last
         # Rule 8: the census is the last thing printed; it names this tool's state folder and the person's record.
-        census(gh, host, known, True, rep, state_left=os.path.isdir(host.state_dir()),
+        there, unread = there_or_why(host.state_dir(), follow=True)
+        census(gh, host, known, True, rep, state_left=unread if there is None else os.path.isdir(host.state_dir()),
                skill_folder=kept_skill_from(data), packages={k: data.get(k) for k in (
                    "dependency_packages", "dependency_packages_unread", "dependency_packages_changed", "begun")})
         left = None if rep.stopped else lost_setup(host, load_state(host))  # R210: read again at the very end
@@ -11506,16 +13625,22 @@ ASIDE_WHY = ("set aside by restore: a record of this tool's that could not be re
              "dated name and never deleted by this tool; it is yours to read or delete")
 
 
-def aside_files(host: Host) -> list[str]:
-    """R205: what restore set aside in the state folder, by its exact name format."""
+def aside_files(host: Host) -> list[str] | None:
+    """R205: what restore set aside in the state folder, by its exact name format; None when the folder could not be
+    read (row 448-1: never "none set aside" for what was not read)."""
     try:
         return sorted(n for n in os.listdir(host.state_dir()) if RECORD_ASIDE.fullmatch(n))
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError):
         return []
+    except OSError:
+        return None
 
 
-def say_aside(host: Host, rep: Report, aside: list[str]) -> None:
-    if aside:
+def say_aside(host: Host, rep: Report, aside: list[str] | None) -> None:
+    if aside is None:
+        rep.warn(f"what restore may have set aside in {host.state_dir()} could not be read, so none of it is named "
+                 "here; this tool never deletes it")
+    elif aside:
         rep.ok(f"kept in {host.state_dir()}: {', '.join(aside)}: {ASIDE_WHY}")
         rep.stayed["aside"] = aside
 
@@ -11571,9 +13696,10 @@ def _look(repo: str, start: bool, host: Host, gh: GitHub, rep: Report, found: di
     check_secrets(gh, repo, (data.get("owner") or {}).get("type"), rep)
     s = survey(host, rep, repo)
     found["survey"] = s
+    windows = s.get("system") == "Windows"
     lim = slice_limits(s)
     floor = memory_floor_line(repo, lim)
-    (rep.warn if floor else rep.ok)(floor or limits_in_words(lim, repo))
+    (rep.warn if floor or windows else rep.ok)(WIN_NO_LIMIT if windows else floor or limits_in_words(lim, repo))
     lives = what_lives_here(host, rep, show_names, repo)
     s["serves"], s["serves_what"] = lives["serves"], lives["serves_what"]  # R72: setup reads it
     check_workflows(gh, repo, s, rep)
@@ -11600,6 +13726,14 @@ def before_move_words(s: dict, rep: Report) -> None:
     """G7.14 (R111): what the person must hear before their merge moves jobs here, printed by `move` as its own
     numbered block just before it asks for that merge (the owner's ruling, 2026-11-23: each line at the moment it
     matters; nine lines before setup were more than the smallest model carried whole)."""
+    if s.get("system") == "Windows":  # G8.62: what is true there: the watch needs the person signed in, and nothing holds off sleep
+        rep.tell("While this computer is off, asleep or held, your checks wait, and GitHub cancels a check that has "
+                 f"waited {GITHUB_GIVES_UP_H} hours.")
+        rep.tell(f"The watch here reads whether the repository is still private while you are signed in. {WIN_NOT_SIGNED_IN}")
+        rep.tell("A restart of this computer cancels the job running on it, and a job is lost when this computer goes to sleep: this "
+                 "version does not hold off sleep while a job runs.")
+        rep.tell(JOB_TOOLS)
+        return
     rep.tell("While this computer is off, asleep or held, your checks wait, and GitHub cancels a check that has "
              f"waited {GITHUB_GIVES_UP_H} hours.")
     rep.tell("A restart of this computer cancels the job running on it, a short sleep only delays it, and a sleep of "
@@ -11614,15 +13748,19 @@ def before_setup_words(repo: str, s: dict, lim: dict, floor: str | None, rep: Re
     """G7.10 (P1a run B): what the person must hear before setup, printed by the tool for the agent to pass on word
     for word. A list in the skill file was skipped by a small model; a line the tool prints is not. Only what matters
     before setup (G7.14): the rest is said where it matters."""
-    rep.tell(f"Anyone who can push to {repo} can run code on this computer, as its own user {RUNNER_USER}, which "
-             "has no admin rights.")
+    windows = s.get("system") == "Windows"
+    rep.tell(f"Anyone who can push to {repo} can run code on this computer, " + (
+        "in an account of the runner's own, which is not an administrator." if windows else
+        f"as its own user {RUNNER_USER}, which has no admin rights."))
     rep.tell(f"This is for a private repository only: the tool refuses a public one, and if {repo} is made public "
              "later its runner stops taking jobs, because on a public one a stranger's pull request could run code on "
              "this computer.")
-    rep.tell(floor or limits_words or limits_in_words(lim, repo))  # R217: setup passes its own, with no command
+    rep.tell(WIN_NO_LIMIT if windows else floor or limits_words or limits_in_words(lim, repo))  # R217: setup passes its own, with no command
     # G7.14 (R111): waiting checks, restarts and sleep, and a job's tools are said by `move`, before the merge that
     # moves jobs here; the memory cap's trade-off by `status`, where it names a job the cap stopped.
-    if s.get("battery"):
+    if windows and (s.get("battery") or s.get("lid")):
+        rep.tell("This computer is a laptop: " + WIN_LAPTOP + ".")
+    elif s.get("battery"):
         rep.tell("This computer has a battery: " + laptop_words(repo) + ".")
     elif s.get("lid"):
         rep.tell("This computer has a lid: " + laptop_words(repo) + ".")
@@ -11687,14 +13825,19 @@ def uninstall_lines(host: Host, repo: str | None, everything: bool, data: dict) 
         lines = [f"This takes the runner for {repo} off this computer, holding new jobs first so that none starts here "
                  f"while it works, and leaves the watch, the slice and the user until {C0}uninstall --all{C1}."]
     lines.append(f"Your record of what this tool did is kept in {record}; deleting it is only ever your own choice.")
+    return lines + moved_jobs_lines(repo, everything, moves)
+
+
+def moved_jobs_lines(repo: str | None, everything: bool, moves: dict) -> list[str]:
+    """G7.15: what uninstall does with the jobs that `move` brought here, on either kind of computer."""
     if everything and moves:
-        lines.append("Then it opens a pull request that puts each moved job back where it ran before, which you merge "
-                     "and which starts its own checks when it opens, as any pull request does; until you merge it, "
-                     "those jobs wait for a runner.")
-    elif not everything and repo in moves:
-        lines.append(f"The jobs of {repo} moved here still ask for this tool's runner, so they wait for one until a "
-                     f"pull request puts them back; {C0}uninstall --all{C1} opens it.")
-    return lines
+        return ["Then it opens a pull request that puts each moved job back where it ran before, which you merge "
+                "and which starts its own checks when it opens, as any pull request does; until you merge it, "
+                "those jobs wait for a runner."]
+    if not everything and repo in moves:
+        return [f"The jobs of {repo} moved here still ask for this tool's runner, so they wait for one until a "
+                f"pull request puts them back; {C0}uninstall --all{C1} opens it."]
+    return []
 
 
 def persons_own_eyes(host: Host, rep: Report, lines: list[str], interactive: bool, command: str) -> bool:
@@ -11721,17 +13864,28 @@ def persons_own_eyes(host: Host, rep: Report, lines: list[str], interactive: boo
 
 
 def tool_path() -> str:
-    """The path of this running copy of the tool, for a command the person types (G7.15)."""
-    return os.path.realpath(__file__)
+    """The path of this running copy of the tool, for a command the person types (G7.15), as it was given: read from
+    no disk (row 448-1), so a folder on the way that Windows will not follow never stops the line before it is said."""
+    return os.path.abspath(__file__)
 
 
 def tool_cmd() -> str:
     """R167 (2026-11-24): the command that runs this copy, its path quoted for the shell, so a
     folder with a space in its name is one argument when the line is typed or pasted as printed."""
-    return f"python3 -I {shlex.quote(tool_path())}"
+    return f"python3 -I {shell_word(tool_path())}"
 
 class Parser(argparse.ArgumentParser):
     """G8.3: a command typed wrong exits 64, never 2 (2 is `stop`)."""
+
+    def _print_message(self, message, file=None):
+        """G8.13, G8.36: argparse's own lines too may meet a reader that stopped; before Python 3.12 that was a traceback."""
+        file = file or sys.stderr
+        try:
+            file.write(message or "")
+        except OSError as e:
+            if not reader_stopped(e):
+                raise
+            quiet_stream(file)
 
     def error(self, message: str):
         self.print_usage(sys.stderr)
@@ -11806,10 +13960,14 @@ def parser() -> Parser:
 
 
 PYTHON_FLOOR = (3, 10)
-WINDOWS_PLANNED = "0.2.0"  # R239: the version the plan names for Windows
-WINDOWS_NOT_YET = (f"stop this version of the tool does not run on Windows yet: setup and every other command "
-                   f"are planned for Windows in {WINDOWS_PLANNED}; today it runs on Linux with systemd. Nothing "
-                   "was changed, on this computer or on GitHub")
+WINDOWS_PLANNED = "0.2.0"  # R239: the version the plan names for Windows; the tests and the workflow are held to it
+
+
+def windows_floor_line(v: tuple) -> str:
+    """G8.59: python_floor_line on Windows, where no system Python is and a person adds one."""
+    return (f"stop this tool needs Python {PYTHON_FLOOR[0]}.{PYTHON_FLOOR[1]} or newer, and the one that runs it here is "
+            f"{v[0]}.{v[1]}.{v[2]}; nothing was changed. Your next step: install a newer Python from python.org, then run the same "
+            "command again")
 
 
 def python_floor_line(v: tuple) -> str:
@@ -11847,7 +14005,7 @@ def streams_utf8() -> None:
     Python version check (R95), so the floor's own words pass through it: getattr and a try, the grammar of the
     oldest Python the floor check reads. A stream with no way to be changed so (one a caller replaced) is left as it
     is, and nothing raises. Elsewhere nothing is changed."""
-    if platform.system() != "Windows":
+    if sys.platform != "win32":  # R318: never Python's platform module, which on Windows starts cmd.exe
         return
     for stream in (sys.stdout, sys.stderr):
         change = getattr(stream, "reconfigure", None)
@@ -11872,6 +14030,16 @@ def since_words(now: dt.datetime, text: str | None) -> str:
     return f"since {stamp(t)}, {minutes((now - t).total_seconds())} ago" if t else "since a time that was not written"
 
 
+def on_windows(data: dict) -> bool:
+    return any(m.get("windows") for m in (data.get("runners") or {}).values())
+
+
+def step_of(windows: bool, command: str) -> str:
+    """G8.56: the session line's one step. On Windows setup puts nothing in place anew and there is no doctor, so it is status,
+    whose own lines name the step."""
+    return SAY.format("minions status" if windows else command)
+
+
 def session_watch(host: Host, data: dict, now: dt.datetime) -> list[tuple[int, str]]:
     """The watch: its timer read now, and its heartbeat. One finding at most, the worst."""
     runs, boot, words, boot_w = watch_timer_now(host)
@@ -11882,14 +14050,14 @@ def session_watch(host: Host, data: dict, now: dt.datetime) -> list[tuple[int, s
                f"the job hook here refuses its jobs {HOOK_CAVEAT} until the watch runs again")
     if runs == "no":
         return [(0, f"the watch is stopped (its last pass: {last or 'none yet'}). {refuses}. "
-                 + SAY.format("minions setup"))]
+                 + step_of(host.system() == "Windows", "minions setup"))]
     if runs == "unread":
         return [(2, f"could not read whether the watch runs ({words}). " + SAY.format("minions status"))]
     ok_, beat = watch_heartbeat(data, now, host.slept_s())
     if not ok_ and not first_pass_to_come(host, data, now):
         return [(0, f"{beat}, though its timer runs. {refuses}. " + SAY.format("minions status"))]
     if boot == "no":
-        return [(1, f"the watch does not start again when this computer restarts ({boot_w}). " + SAY.format("minions setup"))]
+        return [(1, f"the watch does not start again when this computer restarts ({boot_w}). " + step_of(host.system() == "Windows", "minions setup"))]
     if boot == "unread":
         return [(2, f"could not read whether the watch starts when this computer restarts ({words}). "
                  + SAY.format("minions status"))]
@@ -11906,17 +14074,23 @@ def session_runner(host: Host, data: dict, repo: str, mine: dict, now: dt.dateti
                  f"stopped. {status_}")]
     if mine.get("gone_on_github"):
         return [(0, f"GitHub no longer lists this computer's runner for {repo}, {since_words(now, mine['gone_on_github'])}. "
-                 + SAY.format(f"minions setup {repo}"))]
+                 + step_of(host.system() == "Windows", f"minions setup {repo}"))]
     if mine.get("held_for"):
         return [(1, f"jobs of {repo} are held here for {mine['held_for']} {since_words(now, mine.get('held_at'))}. "
                  + SAY.format("minions status"))]
-    rc, out = host.run(systemctl("is-active", mine.get("unit") or ""))
-    word = (words_of(out) or [""])[0]
+    if mine.get("windows"):  # G8.56
+        kind, got = service_read(host, mine["unit"])
+        rc, out, word = 0, got.get("why") or "", {"running": "active", "unread": ""}.get(kind, "failed")
+        read = "it is not there" if kind == "gone" else f"Windows reads it {(got.get('State') or '').lower()}"
+    else:
+        rc, out = host.run(systemctl("is-active", mine.get("unit") or ""))
+        word = (words_of(out) or [""])[0]
+        read = f"systemd reads it {word}"
     if word in ("inactive", "failed"):
-        return [(0, f"the runner for {repo} is stopped on this computer (systemd reads it {word}), so its jobs wait. "
-                 + SAY.format(f"minions setup {repo}"))]
+        return [(0, f"the runner for {repo} is stopped on this computer ({read}), so its jobs wait. "
+                 + step_of(host.system() == "Windows", f"minions setup {repo}"))]
     if word not in RUNNING_STATES:
-        return [(2, f"could not read whether the runner for {repo} runs ({first_words(rc, out)}). {status_}")]
+        return [(2, f"could not read whether the runner for {repo} runs ({out if mine.get('windows') else first_words(rc, out)}). {status_}")]
     blind = (w.get("blind") or {}).get(repo)
     if blind and blind.get("passes", 0) >= SEEN_PASSES:
         return [(0, f"the watch could not read {repo} on GitHub {since_words(now, blind.get('since'))}, so the job "
@@ -11933,21 +14107,22 @@ def session_runner(host: Host, data: dict, repo: str, mine: dict, now: dt.dateti
 def session_set_up(data: dict, now: dt.datetime) -> list[tuple[int, str]]:
     """R294: what the watch's last pass found of the units and the limits."""
     s = (data.get("watch") or {}).get("set_up") or {}
-    step = SAY.format("minions doctor")
+    step = step_of(on_windows(data), "minions doctor")
     return ([(1, f"{x} {'are not as setup wrote them' if x.startswith('the limits') else 'is not as setup wrote it'}, "
                  f"{since_words(now, s.get('since'))}. {step}") for x in s.get("differ") or []]
             + [(2, f"the watch could not read {x}, {since_words(now, s.get('since'))}. {step}") for x in s.get("unread") or []])
 
 
-def session_copy(host: Host) -> list[tuple[int, str]]:
+def session_copy(host: Host, data: dict) -> list[tuple[int, str]]:
     """R292 (G4.13): the copy the watch runs against this plugin's tool."""
-    text = host.read(TOOL_COPY)
+    copy = tool_copy(data)
+    text = host.read(copy)
     m = re.search(r'^VERSION = "(\d+\.\d+\.\d+)"', text or "", re.M)
     if not m:
-        return [(2, f"could not read the version of the copy the watch runs ({TOOL_COPY}). " + SAY.format("minions status"))]
+        return [(2, f"could not read the version of the copy the watch runs ({copy}). " + SAY.format("minions status"))]
     theirs = m.group(1)
     if tuple(int(x) for x in theirs.split(".")) < tuple(int(x) for x in VERSION.split(".")):
-        return [(3, f"the watch here runs version {theirs} and this skill is {VERSION}. " + SAY.format("minions setup"))]
+        return [(3, f"the watch here runs version {theirs} and this skill is {VERSION}. " + step_of(on_windows(data), "minions setup"))]
     return []
 
 
@@ -12009,9 +14184,12 @@ def session_parts(host: Host) -> list[tuple[int, str]]:
                  + SAY.format("minions status"))]
     if data is None:
         # Another account's watch on a shared computer is not this person's: its unit names whose it is.
-        unit = unit_path(f"{WATCH_UNIT}.service")
-        owners = re.findall(r"^User=(.*)$", host.read(unit) or "", re.M)
-        left = copy_path(host) if os.path.lexists(copy_path(host)) else unit if host.account() in owners else ""
+        if host.system() == "Windows":  # G8.56: one folder for this computer, so it may be another account's: not said
+            left = copy_path(host) if os.path.lexists(copy_path(host)) else ""
+        else:
+            unit = unit_path(f"{WATCH_UNIT}.service")
+            owners = re.findall(r"^User=(.*)$", host.read(unit) or "", re.M)
+            left = copy_path(host) if os.path.lexists(copy_path(host)) else unit if host.account() in owners else ""
         return [(0, f"this tool's record, {path}, is not there, and {left} is, so what it set up here is not known. "
                  + SAY.format("minions status"))] if left else []
     data = load_state(host)
@@ -12025,9 +14203,10 @@ def session_parts(host: Host) -> list[tuple[int, str]]:
         for repo in sorted(runners):
             found += session_runner(host, data, repo, runners[repo], now)
         found += session_set_up(data, now)
-        found += session_copy(host)
-        for repo in sorted(runners):
-            found += session_hooks(host, repo, runners[repo])
+        found += session_copy(host, data)
+        if not on_windows(data):  # R307: the job hooks this reads are Linux's; Windows' are another road
+            for repo in sorted(runners):
+                found += session_hooks(host, repo, runners[repo])
         found += session_release(host, now)
     return sorted(found, key=lambda x: x[0])
 
@@ -12081,7 +14260,7 @@ def no_person(env) -> bool:
 def session_start(host: Host, out, given=None) -> int:
     """G5.31: run by the plugin's hook. Always ends 0 and prints one JSON object or nothing: an error of this
     command is said as "could not read", never as a failed hook and never as silence."""
-    if platform.system() == "Windows" or no_person(host.environ()):  # R239: this version sets nothing up on Windows
+    if no_person(host.environ()):
         return EXIT_OK
     lock, done = threading.Lock(), []
 
@@ -12135,17 +14314,15 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
     umask_floor()  # R134: before anything else
     stdin_forgiving()  # R242: next, before anything is read from standard input
     streams_utf8()  # R258: next, before any line, so the lines below come through whole on Windows too
+    never_from_here(os.environ)  # G8.51: before any program is started
     if a.cmd == "session":  # R291: the plugin's hook; it says nothing where this version sets nothing up
         return session_start(host, out)
-    if platform.system() == "Windows":  # R239: before anything of this computer is read or made
-        say_lines(WINDOWS_NOT_YET, out)
-        return EXIT_STOP
-    host.own_step = ""  # R233: no step of this command yet
-    code = not_set_up_stop(host, out)  # R299: every command, as on Windows: look would ready the person for a setup
+    host.own_step, host.own_steps = "", []  # R233: no step of this command yet
+    code = not_set_up_stop(host, out)  # R299: every command: look would ready the person for a setup
     if code is not None:  # that can only stop, and status would name it as the next step. R271: before the Python
         return code  # check, which would send a person on a Mac to install a newer Python for nothing
     if sys.version_info < PYTHON_FLOOR:  # R95: before any step, so nothing is made that this Python cannot finish
-        say_lines(python_floor_line(sys.version_info), out)
+        say_lines((windows_floor_line if host.system() == "Windows" else python_floor_line)(sys.version_info), out)
         return EXIT_STOP
     if getattr(a, "repo", None) == PLACEHOLDER:  # R193: a step pasted as printed, its placeholder left in it
         say_lines(f"stop {PLACEHOLDER} is the placeholder of a step this tool printed: run that step again "
@@ -12189,7 +14366,8 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
             pass
         say_lines(f"stop interrupted by you {when}. " + (
             step_stop(at_work)[:1].upper() + step_stop(at_work)[1:] if at_work else
-            "Run the same command again; doctor finishes or undoes a half-done step"), out)
+            "Run the same command again; " + (f"{C0}uninstall OWNER/REPO{C1} undoes a half-done setup" if host.system() == "Windows"
+                                              else "doctor finishes or undoes a half-done step")), out)
         return EXIT_INTERRUPTED
     except Exception as e:  # noqa: BLE001 -- G8.3: an error the tool did not expect still ends in one clear line
         say_lines(f"stop the tool itself failed: {type(e).__name__}: {e}. The journal's last step: "

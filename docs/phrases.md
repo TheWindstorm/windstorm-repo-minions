@@ -125,6 +125,12 @@ pack, `LANG=de_DE.UTF-8` and `LANGUAGE=de_DE:de`, on 2026-11-24.
   - asked: `sysctl -n vm.swapusage`
   - phrase: `used = ([\d.]+)M`
   - translated: a field.
+- program: powercfg.exe (Windows)
+  - asked: `powercfg.exe /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE`
+  - phrase: `(?m)0x([0-9a-fA-F]{8})[ \t\r]*$`
+  - stream: standard output
+  - seen: Windows 11 Home build 26300 and Windows 10 Pro build 19045, 2026-12-13
+  - translated: its words are, so none is matched; the last two numbers at a line's end are read (mains power, then battery).
 
 ## Read from standard error on purpose
 

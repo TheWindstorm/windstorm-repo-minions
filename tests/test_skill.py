@@ -91,6 +91,11 @@ def hook_places(root: str) -> list:
     return sorted(set(found))
 
 
+def hook_reader():
+    """What Claude Code gives a hook's line to: a Windows without Git Bash gives it to PowerShell (codon G5.31)."""
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"] if os.name == "nt" else ["sh", "-c"]
+
+
 class Skill(unittest.TestCase):
     def test_G8_1_the_skill_file_passes_the_validator(self):
         t = text()
@@ -149,6 +154,9 @@ class Skill(unittest.TestCase):
             self.assertIn(f"| {kind} |", lines)
         for code in ("| 0 |", "| 1 |", "| 2 |", "| 3 |", "| 4 |", "| 64 |", "| 130 |"):
             self.assertIn(code, lines)
+        # the maintainer's ruling 12-15 (row 448-1): exit 0 is doctor's way for every read that failed, said where codes are named
+        self.assertIn('Exit 0 is not "all well": a read that failed is a `warn` line, never a `stop`, and doctor names each '
+                      'such read under "Not read" in its last line', lines)
 
     def test_G7_1_cost_words_are_read_and_dated_never_promised(self):
         cost = flat(section(text(), "Cost"))
@@ -352,23 +360,31 @@ class Skill(unittest.TestCase):
             self.assertEqual(os.listdir(os.path.join(copy, "hooks")), ["hooks.json"])
             hooks = json.loads(fread(os.path.join(copy, "hooks", "hooks.json")))["hooks"]
             self.assertEqual(list(hooks), ["SessionStart"])
-            (group,) = hooks["SessionStart"]
+            group, bare = hooks["SessionStart"]  # the second one speaks only where no Python is found (codon G5.37)
+            self.assertEqual((sorted(bare), bare["matcher"], len(bare["hooks"])), (["hooks", "matcher"], "startup|resume", 1))
             (hook,) = group["hooks"]
             self.assertEqual((sorted(group), hook["type"], hook["timeout"]), (["hooks"], "command", 10))
-            self.assertIn('exec python3 -I "$F" session', hook["command"])
+            self.assertIn('*) set -- python3;; esac', hook["command"])  # python3 but on Windows, where it is the launcher, py
+            self.assertIn('exec "$@" -I "$F" session', hook["command"])
             home = os.path.join(base, "home")
             os.mkdir(home)
-            r = subprocess.run(["sh", "-c", hook["command"]], input='{"session_id": "one"}', capture_output=True,
-                               text=True, timeout=60, env={"HOME": home, "PATH": os.environ["PATH"],
-                                                           "CLAUDE_PLUGIN_ROOT": copy})
-            self.assertEqual((r.returncode, r.stdout, r.stderr, os.listdir(home)), (0, "", "", []))
+            bare_env = {"HOME": home, "PATH": os.environ["PATH"], "CLAUDE_PLUGIN_ROOT": copy}
+            if os.name == "nt":  # PowerShell does not start without Windows' own names
+                bare_env = {**os.environ, **bare_env, "USERPROFILE": home}
+            r = subprocess.run([*hook_reader(), hook["command"]], input='{"session_id": "one"}', capture_output=True,
+                               text=True, encoding="utf-8", timeout=60, env=bare_env)
+            made = os.listdir(home)
+            if os.name == "nt":  # Windows PowerShell keeps its own cache in the home of who starts it, whatever the line says
+                made = sorted(f"{os.path.relpath(d, home)}{os.sep}{n}" for d, _, names in os.walk(home) for n in names)
+                made = [n for n in made if not n.startswith(os.path.join("AppData", "Local", "Microsoft", "Windows", "PowerShell", ""))]
+            self.assertEqual((r.returncode, r.stdout, r.stderr, made), (0, "", "", []))
             # the script the skill names, by the path it names it, from its own folder
             self.assertIn("`../../scripts/minions.py` from there", t)
             script = os.path.join(skill, "..", "..", "scripts", "minions.py")
             self.assertEqual(os.path.realpath(script), os.path.realpath(os.path.join(copy, "scripts", "minions.py")))
             for cmd in ("look", "setup", "status", "uninstall"):
                 r = subprocess.run([sys.executable, "-I", "-B", "../../scripts/minions.py", cmd, "--help"], cwd=skill,
-                                   capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+                                   capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, encoding="utf-8")
                 self.assertEqual(r.returncode, 0, (cmd, r.stdout, r.stderr))
                 self.assertIn(f"usage: minions.py {cmd}", r.stdout)
             # run from there it is known as that plugin, by Claude Code's own list, never by the version folder
@@ -439,7 +455,7 @@ class Skill(unittest.TestCase):
         self.assertIn("https://github.com/TheWindstorm/windstorm-repo-minions/issues", section)
         for words in ("what was run, as typed, and what it printed, whole, with its exit code",
                       "the system and its version",
-                      "(on Linux, `python3 --version`; on Windows, in PowerShell, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 "
+                      "(on Linux, `python3 --version`; on Windows, in PowerShell, `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 "
                       "--version`, so that Python's install manager installs nothing just to answer)",
                       "`claude --version`",
                       "An issue is public: leave out keys, paths to keys, and private names"):
@@ -449,7 +465,7 @@ class Skill(unittest.TestCase):
         h = next(s for s in spans if s.endswith(" -h"))
         self.assertEqual(h, "python3 -I windstorm-repo-minions/scripts/minions.py -h")
         self.assertIn("the line `Windstorm Repo Minions` that", section)
-        self.assertIn("prints (on Windows, in PowerShell, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I "
+        self.assertIn("prints (on Windows, in PowerShell, `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I "
                       "windstorm-repo-minions\\scripts\\minions.py -h`)", section)
         out = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "minions.py"), "-h"],
                              capture_output=True, text=True, encoding="utf-8", timeout=60)
@@ -493,9 +509,7 @@ class Skill(unittest.TestCase):
                          "another Claude Code hook is in what is released: this test must run it too (row R251)")
         hooks = json.loads(fread(os.path.join(ROOT, "hooks", "hooks.json")))["hooks"]
         self.assertEqual(list(hooks), ["SessionStart"])  # never an event that could swallow a prompt
-        # A Windows without Git Bash gives the line to PowerShell, and there it speaks to nobody (codon G5.31).
-        reader, speaks = {"nt": (["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"], False)}.get(
-            os.name, (["sh", "-c"], True))
+        reader = hook_reader()
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}  # no fact of this run's own
         home = tempfile.mkdtemp()
         try:
@@ -508,12 +522,13 @@ class Skill(unittest.TestCase):
                                   ({"CLAUDE_CODE_SESSION_ATTENDED": "0"}, False),
                                   ({"CLAUDE_CODE_ENTRYPOINT": "sdk-py"}, False)):
                 with self.subTest(facts=facts):
+                    self.assertEqual(len(hooks["SessionStart"]), 2, "the second one is run by G5.37's test, with a person and without")
                     r = subprocess.run([*reader, hooks["SessionStart"][0]["hooks"][0]["command"]], capture_output=True,
-                                       input='{"session_id": "one"}', text=True, timeout=60,
+                                       input='{"session_id": "one"}', text=True, encoding="utf-8", timeout=60,
                                        env={**env, "HOME": home, "USERPROFILE": home, "CLAUDE_PLUGIN_ROOT": ROOT, **facts})
                     self.assertEqual((r.returncode, r.stderr), (0, ""))
                     said = json.loads(r.stdout) if r.stdout else {}
-                    self.assertEqual(list(said), ["systemMessage"] if person and speaks else [])  # never a word to the model
+                    self.assertEqual(list(said), ["systemMessage"] if person else [])  # never a word to the model
                     if said:  # its step is words to say in the session, never a terminal's command
                         self.assertIn('say "minions status" here', said["systemMessage"])
                         self.assertNotRegex(said["systemMessage"], r"sudo |python3 -I|in your own terminal")
@@ -535,14 +550,10 @@ class Skill(unittest.TestCase):
     def test_G8_33_the_windows_command_is_python(self):
         # Row R245 (issue 454): on a Windows whose python3 was the Microsoft Store's stand-in, the skill's own command
         # printed "Python was not found" and never reached the tool; python -I did. Both places that say how to run
-        # the tool say the Windows form. Owner 2026-12-09: ahead of it, that this version stops on Windows
-        # and says so, and the version Windows is planned for, read from the tool itself (R239's WINDOWS_PLANNED).
-        planned = re.search(r'^WINDOWS_PLANNED = "([0-9.]+)"', fread(os.path.join(ROOT, "scripts", "minions.py")),
-                            re.M).group(1)
+        # the tool say the Windows form. Ahead of it, that every command runs there (G8.29 starts each, G8.59 and G8.63 run them).
         # Row R280 (0.1.5): the Windows line itself is py -3 -I with the variable set before it (G8_39's words);
-        # python -I only for a Python on the path. What stays here: the stop comes first, then the stand-in.
-        said = ("On Windows, this version stops and says so, before it does anything: Windows is planned for "
-                + planned + ". To see ")
+        # python -I only for a Python on the path. What stays here: that sentence comes first, then the stand-in.
+        said = "On Windows every command of the tool runs too. Run it there"
         store = "the Microsoft Store's stand-in, which prints \"Python was not found\" and runs nothing"
         skill, readme = flat(fread(SKILL)), flat(fread(os.path.join(ROOT, "README.md")))
         self.assertIn("On Linux, run it with `python3 -I`. " + said, skill)
@@ -556,15 +567,14 @@ class Skill(unittest.TestCase):
         # off it, where python reaches the Store's stand-in. So the Windows line is py -3 -I, the variable set before
         # it; each message a person may meet is quoted where it was seen, and the next step names py install default.
         readme, skill = flat(fread(os.path.join(ROOT, "README.md"))), flat(fread(SKILL))
-        for must in ("To see the version, run it in PowerShell as `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I "
-                     "windstorm-repo-minions\\scripts\\minions.py -h`, and that message with `look OWNER/NAME` in place "
-                     "of `-h` (in the Command Prompt, the line `set PYTHON_MANAGER_AUTOMATIC_INSTALL=0` first, then the "
-                     "same line from `py`): the first part keeps Python's install manager from installing a Python just "
-                     "to run the line.",
+        for must in ("Run it there in PowerShell as `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I "
+                     "windstorm-repo-minions\\scripts\\minions.py look OWNER/NAME`, then the others in the same form; `-h` prints the "
+                     "version. The `$env:` part keeps Python's install manager from installing a Python just to run the "
+                     "line.",
                      "`py` comes first because python.org's installer, with its defaults (\"Install Now\"), puts `py` on "
                      "the path and leaves `python` off it, and there `python` and `python3` reach the Microsoft Store's "
                      "stand-in, which prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop). Only "
-                     "for a Python that is on the path, use `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` "
+                     "for a Python that is on the path, use `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` "
                      "instead.",
                      "Where Python is not installed, the line never reaches the tool. With the Python install manager, "
                      "python.org's download for Windows today, and no Python installed through it, it stops with \"No "
@@ -574,7 +584,7 @@ class Skill(unittest.TestCase):
                      "recognized as an internal or external command, operable program or batch file.\" (seen on Windows "
                      "11 over ssh).",
                      "If `py -3 -I` prints any of these, install the Python install manager from python.org, run "
-                     "`py install default` in your own terminal, then run the line again.",
+                     "`cd ~; py install default` in PowerShell, then run the line again.",
                      "On Windows, Git is needed for this clone and for Claude Code's own catalog add (`claude plugin "
                      "marketplace add`), which without it stops with \"Failed to clone marketplace repository: Command "
                      "'git' not found or is in an unsafe location\" (seen on Windows 11): installing Git for Windows "
@@ -587,21 +597,21 @@ class Skill(unittest.TestCase):
                      "To keep it, the person adds that folder to Path under \"Edit environment variables for your "
                      "account\", which the Start menu finds."):
             self.assertIn(must, readme, must)
-        for must in ("To see that message or the version, run it there, in PowerShell, with "
-                     "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I` in place of `python3 -I` (in the Command "
-                     "Prompt, a line `set PYTHON_MANAGER_AUTOMATIC_INSTALL=0` before it; in Git Bash, which Claude "
-                     "Code's Bash tool runs there, `export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I`), so that "
-                     "Python's install manager installs no Python just to run it.",
+        for must in ("Run it there, in PowerShell, with "
+                     "`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I` in place of `python3 -I`, and the "
+                     "script by its full path (in Git Bash, which Claude Code's Bash tool runs there, `cd ~; export "
+                     "PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I`), so that Python's install manager installs no "
+                     "Python just to run it.",
                      "`py` leads because python.org's installer, with its defaults, puts `py` on the path and leaves "
                      "`python` off it, and there `python` and `python3` reach the Microsoft Store's stand-in, which "
                      "prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop); "
-                     "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path.",
+                     "`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path.",
                      "Where Python is not installed, the line never reaches the tool: with the Python install manager "
                      "(python.org's download for Windows today) and no Python installed through it, it stops with \"No "
                      "runtimes are installed\" (seen on Windows 11 over ssh), and where there is no `py` at all, "
                      "PowerShell and the Command Prompt say \"'py' is not recognized\" (seen on Windows 11 over ssh).",
                      "If `py -3 -I` prints any of these, installing Python is the person's step: the install manager from "
-                     "python.org, then `py install default` in their own terminal; then run the line again."):
+                     "python.org, then `cd ~; py install default` in their own PowerShell; then run the line again."):
             self.assertIn(must, skill, must)
         for gone in ("or the Microsoft Store, then run the line again", "run the tool with `python -I` in place of",
                      "run it with `python -I` in place of"):
@@ -644,7 +654,7 @@ class Skill(unittest.TestCase):
                           "Python's install manager install a Python by itself (seen on Windows 11)", flat(text), name)
             self.assertEqual([], lines_with_neither_form(text), name)
             self.assertTrue(any(re.match(r"python3\s", c) for c in code_lines(text)), name)
-        self.assertIn("in Git Bash, which Claude Code's Bash tool runs there, `export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; "
+        self.assertIn("in Git Bash, which Claude Code's Bash tool runs there, `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; "
                       "py -3 -I`", flat(skill))
         # its control: no system named, a neighbour item's or the next sentence's Linux, and a python line with no
         # variable, and a fenced python3 line are found; a sentence that names Linux, the words "in place of", a bare
@@ -657,6 +667,34 @@ class Skill(unittest.TestCase):
         self.assertEqual(["python3 -I a.py", "python3 --version", "python3 -I b.py", "python -I c.py", "python -I",
                           "python3 -I f.py"], lines_with_neither_form(planted))
 
+
+    def test_G8_65_on_windows_every_py_line_the_pages_give_follows_cd_home(self):
+        # Row R315: the Command Prompt looks for a program in the folder it is in before the PATH (Microsoft's page on
+        # the path command), so a py line typed there in a folder somebody else wrote can start that folder's py.exe;
+        # PowerShell looks only on the PATH (about_Command_Precedence). Every py, pyw, python and pythonw line the README
+        # and the skill give starts with `cd ~` in the same step, and both say to type it in PowerShell and why.
+        readme, skill = fread(os.path.join(ROOT, "README.md")), fread(SKILL)
+        why = ("Type these lines in PowerShell, as given: each starts with `cd ~`, because the Command Prompt looks for "
+               "`py` in the folder it is in before anywhere else, so in a folder somebody else wrote it could start "
+               "their program in place of Python. These lines are for PowerShell. In Command Prompt, open PowerShell ")
+        # the maintainer's reviewer's words, whole in the README; the skill never says "first" (its own word rule)
+        ends = {"README.md": "first (type powershell and press Enter).",
+                "SKILL.md": "before typing them (type powershell and press Enter)."}
+        for name, text in (("README.md", readme), ("SKILL.md", skill)):
+            self.assertEqual([], py_lines_away_from_home(text), name)
+            self.assertIn(why + ends[name], flat(text), name)
+            self.assertNotIn("set PYTHON_MANAGER_AUTOMATIC_INSTALL=0", text, name)
+            self.assertTrue(any(c.startswith("cd ~; ") and " py " in f" {c} " for c in code_lines(text)), name)
+        # its control: a py launch, a manager command, a python line and a fenced line with no cd first are found, and
+        # so is a cd that comes after the launch or goes elsewhere; the bare names, a python3 line and a line that
+        # starts with cd ~ are not
+        planted = ("Run `py -3 -I a.py`, then `py install default`, or `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; "
+                   "python -I b.py`. Also `py -3 -I c.py; cd ~` and `cd C:\\x; py -3 -I d.py`. The names `py`, `python` "
+                   "and `py -3 -I`; on Linux `python3 -I e.py`; and `cd ~; py install default`, "
+                   "`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I f.py`.\n\n```\npyw g.pyw\n```\n")
+        self.assertEqual(["py -3 -I a.py", "py install default",
+                          "$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I b.py", "py -3 -I c.py; cd ~",
+                          "cd C:\\x; py -3 -I d.py", "pyw g.pyw"], py_lines_away_from_home(planted))
 
     def test_G8_42_the_readme_says_what_to_do_where_claude_is_not_found_on_windows(self):
         # Row R290: on Windows 11 Claude Code's native installer (2.1.346, seen three times by others of this family)
@@ -777,6 +815,20 @@ def launches_unguarded(line: str, named: bool) -> bool:
         if word in ("py", "pyw") and not (len(words) > 1 and words[1] in ("install", "list", "uninstall", "help")):
             return True
     return False
+
+
+def py_lines_away_from_home(t: str) -> list:
+    """Row R315: each code line, inline or fenced, that starts py, pyw, python or pythonw (a manager command too) in any
+    of its parts and whose first part is not `cd ~`. Left out: the bare names `py`, `python` and `py -3 -I`."""
+    found = []
+    for line in (c.strip() for c in code_lines(t)):
+        if line in ("python", "py", "py -3 -I"):
+            continue
+        parts = [p for p in re.split(r"\s*(?:;|&&|\|\|)\s*", line) if p]
+        firsts = [re.sub(r"(?i)\.exe$", "", re.split(r"[\\/]", p.split()[0])[-1]).lower() for p in parts]
+        if any(w in ("py", "pyw", "python", "pythonw") for w in firsts) and parts[0] != "cd ~":
+            found.append(line)
+    return found
 
 
 def code_lines(t: str) -> list:
