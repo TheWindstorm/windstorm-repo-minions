@@ -10075,7 +10075,7 @@ def held_lines(host: Host, data: dict) -> list[tuple[str, str]]:
         out.append(("warn", f"could not read {'; '.join(unread)}, so this is not said to be as setup wrote it"))
     if not differ and not unread:
         out.append(("ok", "the boot service and the limits for jobs are as setup wrote them, as systemd holds them now"))
-    out.append(("ok", f"not read here, as it needs admin rights: {DOCTORS_OWN}. {C0}doctor{C1} reads them back"))
+    out.append(("warn", f"not read here, as it needs admin rights: {DOCTORS_OWN}. {C0}doctor{C1} reads them back"))  # never ok: not read
     return out
 
 

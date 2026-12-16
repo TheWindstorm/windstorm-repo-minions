@@ -4141,7 +4141,7 @@
   {
    "id": "R294",
    "seen": "2026-12-12, read in the code at 31f3560, every background part of this tool one by one; not seen on a machine. status reads the watch's unit and the runner's unit as systemd parsed them. The limits, the job hooks, the runner's user and its credential files are read by doctor alone, and status does not say that it leaves them to doctor. The watch reads none of it, so a change since setup is written nowhere until the person asks.",
-   "promise": "At each pass the watch reads what it can read without admin rights: the two units and the limits as systemd holds them. What is no longer as setup wrote it goes to the line at the start of a session (row R291), with the one next step. A read refused for want of admin rights, or that fails, is said as could not read and names what, never taken for unchanged. status says which parts it leaves to doctor.",
+   "promise": "At each pass the watch reads what it can read without admin rights: the two units and the limits as systemd holds them. What is no longer as setup wrote it goes to the line at the start of a session (row R291), with the one next step. A read refused for want of admin rights, or that fails, is said as could not read and names what, never taken for unchanged. status says which parts it leaves to doctor, in a line marked warn, never ok.",
    "codon": "G5.32",
    "first_ship_in": "0.1.6",
    "ship_in": "0.1.6",

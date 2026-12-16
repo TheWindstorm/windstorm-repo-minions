@@ -18267,9 +18267,10 @@ class G5Voice(unittest.TestCase):
         self.assertFalse([a for a in host.ran if a[:1] == ("sudo",)], "no admin rights")
         said, every = says()
         self.assertIn("ok the boot service and the limits for jobs are as setup wrote them, as systemd holds them now", said)
-        left = [x for x in every if x.startswith("ok not read here, as it needs admin rights: ")]
+        left = [x for x in every if x.startswith("warn not read here, as it needs admin rights: ")]
         self.assertEqual(len(left), 1, every)
         self.assertIn(M.DOCTORS_OWN, left[0])
+        self.assertEqual([x for x in every if x.startswith("ok ") and "not read" in x], [], "ok marks only what was read and found right")
 
         real = host.run
 
