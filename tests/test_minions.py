@@ -13338,7 +13338,7 @@ class P1a(unittest.TestCase):
                       "('build' of " + REPO + ")", "Windows reads its task switched on", "the watch runs this version of the tool",
                       "are as setup made them", "does not read on Windows whether a restart or a sleep cut a job"):
             self.assertIn(words, said)
-        self.assertEqual({a[0] for a in w.ran} - {"gh", "git"}, {"powershell.exe"}, "status changes nothing and asks nothing of Linux")
+        self.assertEqual({a[0] for a in w.ran} - {"gh", "git"}, {"powershell.exe", "whoami.exe"}, "status changes nothing and asks nothing of Linux")
         no_such = re.compile("sudo|systemd|systemctl|doctor|--limits")
         self.assertIsNone(no_such.search(said), said)
 
@@ -14725,6 +14725,75 @@ class P1a(unittest.TestCase):
             self.assertEqual(code, M.EXIT_STOP, said)
             self.assertIn("this terminal has no administrator rights, and setup needs them for this one run. Nothing was changed", said)
             self.assertEqual((os.listdir(w.drive), w.svc, w.task), ([], None, None), said)
+
+    def test_G8_76_status_on_windows_reads_the_runners_folder_with_the_rights_and_never_says_ok_of_what_it_did_not_read(self):
+        # Seen 2026-12-16 on a Windows 11 lab laptop: in a terminal with administrator rights, status said "ok not read here, as it
+        # needs administrator rights" of the runner's folder and its login file. The reason was false there, and "ok" sat on a thing not read.
+        def ready(**odd):
+            w = WinComputer()
+            gh = win_github(w)
+            for state in ("queued", "in_progress"):
+                gh.overrides[("GET", f"repos/{REPO}/actions/runs?status={state}&per_page=50")] = (200, {"total_count": 0, "workflow_runs": []})
+            gh.overrides[("GET", f"repos/{REPO}")] = (200, {"private": True, "visibility": "private"})
+            self.assertEqual(win_setup(w, gh)[0], M.EXIT_OK)
+            self.assertEqual(M.watch_pass(w, gh, M.Report(Out())), M.EXIT_OK)
+            mine = M.load_state(w)["runners"][REPO]
+            w.files[os.path.join(mine["tool"], "minions.py")] = f'VERSION = "{M.VERSION}"\n'
+            w.ran.clear()
+            w.odd = odd
+            return w, gh, mine["folder"]
+
+        def status(w, gh):
+            out = Out()
+            code = M.status_read(w, gh, M.Report(out), None)
+            said = out.getvalue()
+            self.assertEqual([x for x in said.splitlines() if x.startswith("ok ") and "runner's folder" in x and "not read" in x], [],
+                             "never ok of the runner's folder not read")
+            self.assertNotIn("needs administrator rights", said)
+            return code, said
+
+        def read_folder(w, folder):
+            return [a for a in w.ran if "Get-Acl" in a[-1] and M.ps_quote(folder) in a[-1]]
+        deny = '"BUILTIN\\Administrators","Alias","S-1-5-32-544","Group used for deny only"\r\n'
+        high = '"Mandatory Label\\High Mandatory Level","Label","S-1-16-12288",""\r\n'
+        with self.subTest("a terminal with administrator rights: read"):
+            w, gh, folder = ready()
+            code, said = status(w, gh)
+            self.assertEqual(code, M.EXIT_OK, said)
+            self.assertIn(f"ok {REPO}: the runner's folder and the login file in it can be opened by the runner's own account and "
+                          "administrators alone (read now)", said)
+            self.assertTrue(read_folder(w, folder), "the folder's list is read")
+            self.assertTrue([a for a in w.ran if "Get-Acl" in a[-1] and M.ps_quote(os.path.join(folder, ".credentials")) in a[-1]],
+                            "the login file's list is read")
+        for what, odd, why in (("an ordinary terminal", {"level": 8192}, "this terminal has no administrator rights"),
+                               ("Administrators for deny only", {"groups": (0, deny + high), "member": (0, "admin=False\r\n")},
+                                "this terminal has no administrator rights"),
+                               ("rights not read", {"groups": (1, "refused")}, "whether this terminal has administrator rights could not be read")):
+            with self.subTest(what):
+                w, gh, folder = ready(**odd)
+                code, said = status(w, gh)
+                self.assertEqual(code, M.EXIT_OK, said)
+                line = [x for x in said.splitlines() if x.startswith("warn not read: the runner's folder and the login file in it, as ")]
+                self.assertTrue(line and line[0].startswith(f"warn not read: the runner's folder and the login file in it, as {why}")
+                                and line[0].endswith(". Status in a terminal with administrator rights reads them"), said)
+                self.assertEqual(read_folder(w, folder), [], "nothing is read that the line says was not")
+        with self.subTest("the account's own number not read"):
+            w, gh, folder = ready()
+            with mock.patch.object(M, "person_sid", return_value=("", "whoami answered code 1")):
+                code, said = status(w, gh)
+            self.assertIn("warn not read: the runner's folder and the login file in it, as the number of your account could not be read "
+                          "(whoami answered code 1). Status in a terminal with administrator rights reads them", said)
+            self.assertEqual(read_folder(w, folder), [], said)
+        with self.subTest("read, and not as setup made it"):
+            w, gh, folder = ready(list=os.path.basename(M.windows_places(WinComputer(), REPO)["runner"]))
+            code, said = status(w, gh)
+            bad = [x for x in said.splitlines() if x.startswith("warn ") and "does not read as set" in x]
+            self.assertTrue(bad and f"uninstall {REPO}" in bad[0], said)
+        with self.subTest("read, and its list could not be read"):
+            w, gh, folder = ready()
+            w.sddl = lambda path: "not a list"
+            code, said = status(w, gh)
+            self.assertTrue([x for x in said.splitlines() if x.startswith("warn ") and "could not be read" in x and folder in x], said)
 
     def test_G8_49_administrator_rights_and_the_logs_name_are_read_on_windows(self):
         line = '"Mandatory Label\\{0} Mandatory Level","Label","S-1-16-{1}",""\n'

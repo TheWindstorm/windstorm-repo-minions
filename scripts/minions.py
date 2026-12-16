@@ -7730,7 +7730,37 @@ def held_lines_on_windows(host: Host, data: dict) -> list[tuple[str, str]]:
         out.append(("warn", f"could not read {'; '.join(unread)}, so this is not said to be as setup made it"))
     if not differ and not unread:
         out.append(("ok", "the runner's service and the watch's task are as setup made them, as Windows holds them now"))
-    out.append(("ok", "not read here, as it needs administrator rights: the runner's folder and the login file in it"))
+    return out + runner_folder_lines(host, data)
+
+
+def runner_folder_lines(host: Host, data: dict) -> list[tuple[str, str]]:
+    """G8.76 (row R331): status reads who may open the runner's folder and the login file in it where this terminal has the
+    rights; where it has not, or that could not be read, the line says it did not read them and why, and is never "ok"."""
+    runners = data.get("runners") or {}
+    if not runners:
+        return []
+    what = "the runner's folder and the login file in it"
+    admin, why = admin_terminal(host)
+    person, who_why = person_sid(host) if admin == "yes" else ("", "")
+    if admin != "yes" or not person:
+        why = ("this terminal has no administrator rights" if admin == "no" else
+               f"whether this terminal has administrator rights could not be read ({why})" if admin != "yes" else
+               f"the number of your account could not be read ({who_why})")
+        return [("warn", f"not read: {what}, as {why}. Status in a terminal with administrator rights reads them")]
+    out = []
+    for repo, mine in sorted(runners.items()):
+        folder, again = mine.get("folder") or windows_places(host, repo)["runner"], f"{C0}uninstall {repo}{C1}, then setup again, puts it in place anew"
+        may = windows_may(person, service_sid(mine["unit"]))["runner"]
+        kind, words = access_now(host, folder, may)
+        if kind != "as set":
+            out.append(("warn", f"{repo}: {words}" + (f". {again}" if kind != "unread" else "")))
+            continue
+        # the runner writes its login anew by itself at times, and such a file is then its own account's (as doctor reads it)
+        why = files_access(host, [os.path.join(folder, x) for x in WINDOWS_FILES], may, owners=(SID_ADMINS, SID_SYSTEM, service_sid(mine["unit"])))
+        if why:
+            out.append(("warn", f"{repo}: {why}" + (f". {again}" if "could not be read" not in why else "")))
+        else:
+            out.append(("ok", f"{repo}: {what} can be opened by the runner's own account and administrators alone (read now)"))
     return out
 
 

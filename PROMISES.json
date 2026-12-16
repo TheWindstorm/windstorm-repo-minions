@@ -4602,6 +4602,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "R331",
+   "seen": "2026-12-16, on a Windows 11 lab laptop, in this skill's own walk, in a terminal with administrator rights: status said \"ok not read here, as it needs administrator rights: the runner's folder and the login file in it\". In that terminal the reason was false, and \"ok\" sat on a thing that was not read. It was one set line: status on Windows never read them, whatever the terminal's rights. No released version carries it (v0.1.5 has no such line). Its kind is FALSE (the maintainer's ruling, 2026-12-16).",
+   "promise": "On Windows, status reads who may open the runner's folder and the login file in it where its terminal has administrator rights, and says what it read. Where the terminal has no administrator rights, or that, or the account's own number, could not be read, the line says that it did not read them and why, and that status in a terminal with administrator rights reads them. It never gives a reason that is not the one, and it is never marked \"ok\".",
+   "codon": "G8.76",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G8_76_status_on_windows_reads_the_runners_folder_with_the_rights_and_never_says_ok_of_what_it_did_not_read",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "R311",
    "seen": "2026-12-13, read in this version's code: where this plugin is installed, nothing of it is set up and no Python 3 runs, the start of a Claude Code session said nothing, because the plugin's one hook looked for this tool's record and stopped there. The person heard nothing of why the plugin does nothing. 2026-12-15: the two facts by which the hook tells that no person is there, CLAUDE_CODE_SESSION_ATTENDED and CLAUDE_CODE_ENTRYPOINT, are not named in Claude Code's documentation. 2026-12-15, seen in Claude Code 2.1.348 on a stock Ubuntu 24.04 with no login, the plugin installed from a catalog of the family's form: in print mode both of its hooks got ATTENDED 0 and ENTRYPOINT sdk-cli and said nothing, in three places where one would speak for a person (a record that cannot be read; python3 kept from running; no python3 on the path, the last two steered); the same hook lines run by hand without the two facts each spoke. Its kind: not one that holds a release (it loses nothing, starts nothing unasked, and says nothing false); a new line, not a fault. The maintainer's ruling 2026-12-15.",
    "promise": "Where this plugin is installed, nothing of it is set up and no Python 3 is found that it can run, the start of a session (a new one or one resumed, not after a compaction, a clear or a fork) shows one line that names the plugin, what is missing and the one step, words to say in the session; the same line the family's other plugins use. It ends 0, starts no installer and prints nothing red: on Windows Python's install manager is told to install nothing, and on a Mac whose only `python3` is Apple's stand-in, that stand-in is not started, since it opens an install window. Where a Python is found, where a record or the watch is there (G5.31 speaks then), and where no person is there, by what Claude Code itself gives the hook, it says nothing. Where Claude Code gives the hook neither fact, a person is taken to be there: the cost is that one line where nobody is, never more, and never a step that acts; a test holds it for both of the plugin's hooks.",
