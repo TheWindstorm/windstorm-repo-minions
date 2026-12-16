@@ -7211,14 +7211,22 @@ def service_away(host: Host, folder: str, name: str, wait_s: int = 90, poll_s: f
             "service until every program that looks at it is closed, the Services window among them, or until a restart")
 
 
-def admin_terminal(host: Host) -> tuple[str, str]:
-    """G8.49: does this terminal have administrator rights on Windows? ("yes", ""), ("no", "") or ("unread", why). Read from the
-    rights this run really has (its level, by number), not from whether the account is an administrator's."""
+def admin_terminal(host: Host, shell: str = "powershell.exe") -> tuple[str, str]:
+    """G8.49, G8.74: does this terminal have administrator rights on Windows? ("yes", ""), ("no", "") or ("unread", why). Read from
+    the rights this run really has, not from whether the account is an administrator's: its level by number, and then whether its
+    Administrators group is one it may use. A token made by runas /trustlevel (Basic User) reads High with that group there for
+    deny only (seen 2026-12-16 on Windows 11). Windows answers that by the group's number in any language."""
     rc, out = host.run(["whoami.exe", "/groups", "/fo", "csv", "/nh"])
     levels = [int(x) for x in re.findall(r'"S-1-16-(\d+)"', str(out))]
     if rc != 0 or len(levels) != 1:
         return "unread", code_words("whoami", rc, out, last_line(out)[:160])
-    return ("yes" if levels[0] >= 12288 else "no"), ""
+    if levels[0] < 12288:
+        return "no", ""
+    rc, out = host.run([shell, "-NoProfile", "-NonInteractive", "-Command",
+                        "$ErrorActionPreference = 'Stop'; 'admin=' + ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]"
+                        f"::GetCurrent()).IsInRole([Security.Principal.SecurityIdentifier]::new('{SID_ADMINS}'))"])
+    said = {"True": "yes", "False": "no"}.get(named_answers(out).get("admin")) if rc == 0 else None
+    return (said, "") if said else ("unread", powershell_why(rc, out))
 
 
 # The runner's service writes to Windows' Application log under this name, which only an administrator can put there. Without

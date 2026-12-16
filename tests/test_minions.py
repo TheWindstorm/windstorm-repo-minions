@@ -2067,6 +2067,8 @@ class WinComputer(FakeHost):
                                            f'"Mandatory Label","Label","S-1-16-{self.odd.get("level", 12288)}",""\r\n'))
         if argv[0] == "whoami.exe":
             return 0, f'"pc\\me","{self.ME}"\r\n'
+        if "IsInRole" in text:  # G8.74: whether this terminal's Administrators group may be used
+            return self.odd.get("member", (0, "admin=True\r\n"))
         if "GetOwnerSid" in text:
             if self.odd.get("programs unread") == (self.svc is None):
                 return 0, "program=7 x.exe\r\n"
@@ -14644,6 +14646,32 @@ class P1a(unittest.TestCase):
         with mock.patch.object(M.sys, "platform", "darwin"):
             self.assertEqual((M.system_name(), M.c_language({"LANG": "x"})), ("Darwin", {"LANG": "x"}))
 
+    def test_G8_74_a_high_token_whose_administrators_group_is_deny_only_has_no_administrator_rights(self):
+        # Seen on Windows 11 with runas /trustlevel:0x20000 (Basic User), a person's own uncommon command: the label reads High
+        # while the Administrators group is there for deny only, so no folder of setup's could be given its list.
+        deny = '"BUILTIN\\Administrators","Alias","S-1-5-32-544","Group used for deny only"\r\n'
+        label = '"Mandatory Label\\High Mandatory Level","Label","S-1-16-12288",""\r\n'
+
+        class Says:
+            def __init__(self, member):
+                self.member, self.asked = member, []
+
+            def run(self, argv, timeout=20):
+                self.asked.append(argv[0])
+                return (0, deny + label) if argv[0] == "whoami.exe" else self.member
+        for member, want in (((0, "admin=False\r\n"), "no"), ((0, "admin=True\r\n"), "yes"), ((1, "refused"), "unread"), ((0, ""), "unread")):
+            with self.subTest(member=member):
+                host = Says(member)
+                self.assertEqual(M.admin_terminal(host)[0], want)
+                self.assertEqual(host.asked, ["whoami.exe", "powershell.exe"])
+        with self.subTest("setup in that terminal"):
+            w = WinComputer()
+            w.odd = {"groups": (0, deny + label), "member": (0, "admin=False\r\n")}
+            code, said = win_setup(w)
+            self.assertEqual(code, M.EXIT_STOP, said)
+            self.assertIn("this terminal has no administrator rights, and setup needs them for this one run. Nothing was changed", said)
+            self.assertEqual((os.listdir(w.drive), w.svc, w.task), ([], None, None), said)
+
     def test_G8_49_administrator_rights_and_the_logs_name_are_read_on_windows(self):
         line = '"Mandatory Label\\{0} Mandatory Level","Label","S-1-16-{1}",""\n'
         person = '"BUILTIN\\Administrators","Alias","S-1-5-32-544","Group used for deny only"\n'
@@ -14654,7 +14682,7 @@ class P1a(unittest.TestCase):
 
             def run(self, argv, timeout=20):
                 self.asked.append(argv[-1])
-                return self.rc, self.out
+                return (0, "admin=True\r\n") if "IsInRole" in argv[-1] else (self.rc, self.out)  # G8.74 reads that group apart
         for rc, out, want in ((0, person + line.format("High", 12288), "yes"), (0, line.format("System", 16384), "yes"),
                               (0, person + line.format("Medium", 8192), "no"),  # an administrator's account in an ordinary terminal
                               (0, person, "unread"), (1, "", "unread"), (1, line.format("High", 12288), "unread")):
