@@ -270,8 +270,8 @@ The one command that takes them off, on Linux, in your own terminal:
   reads that computer only: it asks GitHub nothing and uses no login. The one thing it keeps is which line each session
   has had, in the folder Claude Code gives this plugin for its data. It needs the plugin: the skill taken from a clone
   has no such line. It says nothing in a session with no
-  person in it (Claude Code's print mode, its SDK): it tells by two facts Claude Code gives it, seen in Claude Code
-  2.1.348 and not in Claude Code's documentation. Where a version does not give them, it takes a person to be there:
+  person in it (Claude Code's print mode, its SDK): it tells by two facts that Claude Code's documentation does not name,
+  and these are not yet seen reaching this plugin's hooks. Where Claude Code does not give them, it takes a person to be there:
   it may then say its one line where nobody is, and no more than that line. On a computer where nobody
   opens Claude Code, the refused job, red on GitHub, is the one voice.
 - A login without GitHub's workflow permission: look says your login may not change workflow files, so a workflow
