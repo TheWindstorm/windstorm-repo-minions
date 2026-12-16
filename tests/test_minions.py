@@ -16786,6 +16786,7 @@ os.makedirs(tree + "/a/b")
 open(tree + "/a/b/f", "w").close()
 nt = os.name == "nt"  # no folder is opened by a handle there: the same folder is made by its whole path
 hfd = None if nt else os.open(home, os.O_RDONLY)  # a handle into the made home, opened before it is the home the guard watches
+open(home + "/sub/nul", "w").close()  # Windows' nul, a device in every folder, made here before it is the home the guard watches
 g.REAL_HOME, g.ALLOWED = home, ()
 os.chdir(home + "/sub")
 out = {{"guard_tmp": g._TMP}}
@@ -16795,6 +16796,15 @@ try:
 except g.MachineReached as e:
     out["cleanup"] = str(e)
 out["tree_gone"] = not os.path.exists(tree)
+import subprocess
+devnull, os.devnull = os.devnull, "nul"  # as on Windows: a relative name, read against the current folder (the rig 2026-12-16)
+try:
+    subprocess.run([sys.executable, "-c", "pass"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=60)
+    out["a child started with nothing for its input"] = "reached nothing"
+except g.MachineReached as e:
+    out["a child started with nothing for its input"] = str(e)
+finally:
+    os.devnull = devnull
 for name, act in (("through a handle", lambda: os.mkdir(home + "/y") if nt else os.mkdir("y", dir_fd=hfd)),):
     with g.expect() as seen:
         try:
@@ -16813,6 +16823,7 @@ print(json.dumps(out))
             out = json.loads(r.stdout.strip().splitlines()[-1])
             self.assertEqual(out["cleanup"], "reached nothing", (out, r.stderr[-2000:]))
             self.assertTrue(out["tree_gone"], out)
+            self.assertEqual(out["a child started with nothing for its input"], "reached nothing", (out, r.stderr[-2000:]))
             self.assertEqual(out["seen"], [], out)
             self.assertEqual(out["through a handle"], "counted", out)  # made through a handle into the made home
             self.assertFalse(os.path.exists(out["guard_tmp"]), (out, r.stderr[-2000:]))  # its own folder, at exit

@@ -337,7 +337,7 @@ def _end_of(p):
 def _in_home(p, dir_fd=None, name_only=False):
     if isinstance(p, bytes):
         p = os.fsdecode(p)
-    if not isinstance(p, str) or not p:
+    if not isinstance(p, str) or not p or p == os.devnull:  # Windows' nul is a relative name there, a device in every folder
         return None
     if not os.path.isabs(p):  # R183: relative to the handle it came with, else to rmtree's top, else to the folder
         tops = _rm_tops()
