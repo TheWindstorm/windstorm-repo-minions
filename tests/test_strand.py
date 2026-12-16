@@ -1106,9 +1106,14 @@ def like(module, **other):
     return types.SimpleNamespace(**dict(vars(module), **other))
 
 def load_tests(loader, tests, pattern):
+    case = {case}
+    test = getattr(case, case._testMethodName)
+    if getattr(test, "__unittest_skip__", False):  # its own mark keeps it from this system: the outer test says so
+        with open({said!r}, "w", encoding="utf-8") as f:
+            f.write(test.__unittest_skip_why__)
     for what, name, other in {patches}:  # this process runs this one test and ends
         mock.patch.object(what, name, other).start()
-    return unittest.TestSuite([{case}])
+    return unittest.TestSuite([case])
 """
         kinds = (
             ("G6Lock", "test_G6_36_two_real_processes_lose_nothing_and_leave_the_record_and_its_copy_whole",
@@ -1119,8 +1124,9 @@ def load_tests(loader, tests, pattern):
              '[(T, "socket", like(T.socket, socket=Socket))]', "1 socket open"))
         for case, name, patches, held in kinds:
             with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                said = os.path.join(d, "not-run-here.txt")
                 with open(os.path.join(d, "test_probe.py"), "w", encoding="utf-8") as f:
-                    f.write(planted.format(tests=TESTS, case=f"T.{case}({name!r})", patches=patches))
+                    f.write(planted.format(tests=TESTS, case=f"T.{case}({name!r})", patches=patches, said=said))
                 before, kept = len(LEFT_OPEN), FAILED_THERE.pop(name, None)
                 ran = names_that_ran(d)
                 left, failed = LEFT_OPEN[before:], FAILED_THERE.pop(name, [])
@@ -1128,6 +1134,9 @@ def load_tests(loader, tests, pattern):
                 if kept is not None:
                     FAILED_THERE[name] = kept
                 self.assertEqual(ran, set())
+                if os.path.exists(said):  # on Windows the hook for a shell and a socket of a path are not there to stop
+                    self.assertEqual((failed, left), ([], []))
+                    self.skipTest(f"{name} is not run on this system: {fread(said)}")
                 self.assertTrue(any(f"stopped part-way on purpose, {held}" in x for x in failed), failed)
                 self.assertEqual(left, [], "left open by a test that failed part-way")
         # every child of that file starts by the one road that ends it, and every socket is opened in a with
@@ -1226,7 +1235,6 @@ def load_tests(loader, tests, pattern):
         finally:
             del NOT_COUNTED[before:]
 
-    @unittest.skipIf(os.name == "nt", "Windows starts a test file in a Job Object, not a new session (G9.26)")
     def test_G9_33_every_text_a_test_opens_names_its_encoding(self):
         # Row R285, seen in CI 2026-12-12: 6 tests read the tool's own file with no encoding named, and Python on
         # Windows read it in the computer's code page. Every text of the test files is opened as UTF-8 by name.
@@ -1252,6 +1260,7 @@ def load_tests(loader, tests, pattern):
                 with open(os.path.join(ROOT, "tests", name), encoding="utf-8") as f:
                     self.assertEqual(texts_without_utf8(f.read()), [])
 
+    @unittest.skipIf(os.name == "nt", "Windows starts a test file in a Job Object, not a new session (G9.26)")
     def test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_never_counts(self):
         # R282 (2026-12-12): G9.26's refusal is planted above OwnGroup, so it could not see that on Linux and macOS a
         # refused new session left OwnGroup as a bare PermissionError. Here the start itself is refused, so OwnGroup's

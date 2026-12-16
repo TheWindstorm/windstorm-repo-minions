@@ -15063,6 +15063,12 @@ class P1a(unittest.TestCase):
             with self.subTest(shell=shell, case="a folder that cannot be read"):
                 subprocess.run(["icacls", work, "/deny", "*S-1-1-0:(RD,DC)"], capture_output=True, check=True, timeout=60)
                 try:
+                    try:  # an account whose backup right is on (an admin over ssh) reads past a deny: nothing is read then
+                        os.listdir(work)
+                    except PermissionError:
+                        pass
+                    else:
+                        raise AssertionError(f"the planted refusal did not hold: this account reads {work} past a deny")
                     out = run(shell, plant=False)
                 finally:
                     subprocess.run(["icacls", work, "/remove:d", "*S-1-1-0"], capture_output=True, check=True, timeout=60)
