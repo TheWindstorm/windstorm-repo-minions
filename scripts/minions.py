@@ -6175,8 +6175,8 @@ def job_started_script(folder: str, records: str | None = None, path: str | None
 STATE="$FOLDER/_minions"
 SEEN={sh_quote([seen or seen_path(folder)])}
 own_folder() {{
-  if ! mkdir -p -- "$STATE" 2>/dev/null; then echo "minions: could not make this hook's own folder ($STATE); what it keeps there is not written"
-  elif ! chmod 700 -- "$STATE" 2>/dev/null; then echo "minions: could not close this hook's own folder ($STATE) to other users; it may be readable by others"; fi
+  if ! mkdir -p -- "$STATE" 2>/dev/null; then echo "minions: could not make this hook's own folder ($STATE). What it keeps there is not written"
+  elif ! chmod 700 -- "$STATE" 2>/dev/null; then echo "minions: could not close this hook's own folder ($STATE) to other users. It may be readable by others"; fi
 }}
 own_folder
 {record_line("start", recs)}seen_ok() {{
@@ -6210,7 +6210,7 @@ fi
 if [ -f "$STATE/inhibit.pid" ]; then
   if old="$(cat "$STATE/inhibit.pid" 2>/dev/null)"; then
     case "$old" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$old" 2>/dev/null || kill -TERM "$old" 2>/dev/null || : ;; esac
-    rm -f -- "$STATE/inhibit.pid" 2>/dev/null || echo "minions: the file of the hold an earlier job left could not be deleted ($STATE/inhibit.pid); it stays"
+    rm -f -- "$STATE/inhibit.pid" 2>/dev/null || echo "minions: the file of the hold an earlier job left could not be deleted ($STATE/inhibit.pid). It stays"
   elif [ -e "$STATE/inhibit.pid" ]; then
     echo "minions: the hold left by an earlier job could not be read ($STATE/inhibit.pid); it was not ended"
   fi
@@ -6218,7 +6218,7 @@ fi
 if command -v systemd-inhibit >/dev/null 2>&1; then
   env -u RUNNER_TRACKING_ID setsid {sh_quote(inhibitor_argv())} </dev/null >/dev/null 2>&1 &
   pid="$!"
-  wrote=yes; {{ echo "$pid" > "$STATE/inhibit.pid"; }} 2>/dev/null || wrote=no
+  wrote='yes'; {{ echo "$pid" > "$STATE/inhibit.pid"; }} 2>/dev/null || wrote=no
   # Each systemd-inhibit takes its lock before it starts what it runs: once the last one's sleep runs, both
   # locks are held. Wait for that (5 s at most), so the job's first step already runs under them.
   for _ in $(seq 50); do pgrep -g "$pid" -x sleep >/dev/null 2>&1 && break; sleep 0.1; done
@@ -6247,14 +6247,14 @@ def job_completed_script(folder: str, records: str | None = None, path: str | No
 {path_line(path)}FOLDER={sh_quote([folder])}
 STATE="$FOLDER/_minions"
 own_folder() {{
-  if ! mkdir -p -- "$STATE" 2>/dev/null; then echo "minions: could not make this hook's own folder ($STATE); what it keeps there is not written"
-  elif ! chmod 700 -- "$STATE" 2>/dev/null; then echo "minions: could not close this hook's own folder ($STATE) to other users; it may be readable by others"; fi
+  if ! mkdir -p -- "$STATE" 2>/dev/null; then echo "minions: could not make this hook's own folder ($STATE). What it keeps there is not written"
+  elif ! chmod 700 -- "$STATE" 2>/dev/null; then echo "minions: could not close this hook's own folder ($STATE) to other users. It may be readable by others"; fi
 }}
 own_folder
 {record_line("end", records or records_dir_of(folder))}if [ -f "$STATE/inhibit.pid" ]; then
   if pid="$(cat "$STATE/inhibit.pid" 2>/dev/null)"; then
     case "$pid" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || : ;; esac
-    rm -f -- "$STATE/inhibit.pid" 2>/dev/null || echo "minions: the file of this job's hold could not be deleted ($STATE/inhibit.pid); it stays"
+    rm -f -- "$STATE/inhibit.pid" 2>/dev/null || echo "minions: the file of this job's hold could not be deleted ($STATE/inhibit.pid). It stays"
   elif [ -e "$STATE/inhibit.pid" ]; then
     echo "minions: the hold against sleep could not be read ($STATE/inhibit.pid); it was not ended; a hold ends by itself at the latest {JOB_HOURS_MOST} hours after the job that made it began"
   fi

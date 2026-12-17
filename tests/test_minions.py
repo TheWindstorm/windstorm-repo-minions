@@ -5657,20 +5657,20 @@ class G5(unittest.TestCase):
                 return r.stdout, r.stderr
 
             def ended_pid():
-                p = subprocess.Popen(["true"])
-                p.wait()
+                with subprocess.Popen(["true"]) as p:
+                    p.wait()
                 return p.pid
             real = {x: shutil.which(x) for x in ("cat", "find")}
             no_sleep_lock = "minions: systemd-inhibit is missing, so this computer may fall asleep by itself during this job\n"
             emptied = "minions: this job's work folder was emptied\n"
-            made_not = f"minions: could not make this hook's own folder ({state}); what it keeps there is not written\n"
-            open_to = f"minions: could not close this hook's own folder ({state}) to other users; it may be readable by others\n"
+            made_not = f"minions: could not make this hook's own folder ({state}). What it keeps there is not written\n"
+            open_to = f"minions: could not close this hook's own folder ({state}) to other users. It may be readable by others\n"
             no_record = f"minions: could not write this job's line in the record ({log})\n"
             unread = {"start": f"minions: the hold left by an earlier job could not be read ({pidfile}); it was not ended\n",
                       "end": f"minions: the hold against sleep could not be read ({pidfile}); it was not ended; a hold ends "
                              f"by itself at the latest {M.JOB_HOURS_MOST} hours after the job that made it began\n"}
-            stays = {"start": f"minions: the file of the hold an earlier job left could not be deleted ({pidfile}); it stays\n",
-                     "end": f"minions: the file of this job's hold could not be deleted ({pidfile}); it stays\n"}
+            stays = {"start": f"minions: the file of the hold an earlier job left could not be deleted ({pidfile}). It stays\n",
+                     "end": f"minions: the file of this job's hold could not be deleted ({pidfile}). It stays\n"}
 
             def job(*files):
                 if os.path.isdir(ws):  # each case meets only its own plant
