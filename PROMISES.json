@@ -4388,6 +4388,18 @@
    "owner": "maintainer",
    "proven": "",
    "issue": null
+  },
+  {
+   "id": "R332",
+   "seen": "2026-12-16, on a Linux lab runner (Ubuntu 24.04.5, this version's build of that day), three real jobs, runs 49930239224, 49934195422 and 49936876006: each job's steps ended well, and GitHub marked the job failed. The end hook had ended with exit 1 before its words, and the work folder it promises to empty was neither read nor said. GitHub's runner starts each job hook with /usr/bin/bash --noprofile --norc -e -o pipefail (its own job log), so a command of the hook that answers no ends the hook there; the tests ran the hooks with plain bash, where the same hook ends 0. The line was the end hook's read of whether a disk is mounted in the work folder, whose usual answer, none, is 1: it came with row R306 after 0.1.5 and is in no release. The sweep of both hooks, read in the code and run on the maintainer's computer with the runner's own flags (planted, not on a runner), found two more lines in 0.1.5 and earlier: the line that ends the hold an earlier job left ended the start hook when that job's process had ended, as after a job cut midway, so every later job was refused before its steps with no words and the hold's file stayed; and the end hook's delete ended the hook before its words when anything in the work folder could not be deleted by the runner's own user, so the job was marked failed and the folder not emptied. It also found lines that end a hook on answers a computer that setup made does not usually give: a slice file that is not there, an event reader that answers no, a record that cannot be written, a hold's file gone between the look and the read, a disk read that answers no. Its kind is RUNS (the maintainer's ruling, 2026-12-16). NOT YET SEEN, owed before the tag: on a real runner, a computer that 0.1.5 set up, with a hold left by a job whose process has ended, and with a job that leaves a folder closed to its own user, each then on this version. Not seen: files a container job left as root.",
+   "promise": "Each job hook ends 0 when GitHub's runner runs it, with -e and pipefail, whatever its own reads and deletes answer: nothing mounted in the work folder, a table of mounts that cannot be read, an earlier job's hold whose process has ended or whose file is gone, a slice file that is not there, an event record that cannot be read, a record that cannot be written, the hook's own folder that cannot be made or closed, a hold's file that cannot be written, read or deleted, a delete that leaves things behind, a disk that cannot be read. What it could not do is said in the job's log, one line each, and the job's own result is not changed by it. A hold whose file could not be written is ended at once, since nothing could end it later; a hold's file that is there but cannot be read is said and left as it is, never taken for no hold. The tests run every hook as the runner starts it, and a test holds that.",
+   "codon": "G4.16",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 580
   }
  ],
  "declined": []

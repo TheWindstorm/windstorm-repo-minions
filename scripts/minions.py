@@ -6138,9 +6138,10 @@ def delete_record_if_typed(host: Host, rep: Report) -> None:
 def record_line(kind: str, records: str) -> str:
     """G5.7, G5.14: one line per job start or end: the time, the run, its attempt, the slice's kill count, the job."""
     return (f'REC={sh_quote([records + "/jobs.log"])}\n'
-            f'oom="$(awk \'/^oom_kill /{{print $2}}\' {sh_quote([MEMORY_EVENTS])} 2>/dev/null)"\n'
-            f'[ -w "$(dirname "$REC")" ] && printf \'{kind} %s %s %s %s %s\\n\' "$(date -u +%s)" '
-            '"${GITHUB_RUN_ID:-?}" "${GITHUB_RUN_ATTEMPT:-?}" "${oom:-?}" "${GITHUB_JOB:-?}" >> "$REC"\n')
+            f'oom="$(awk \'/^oom_kill /{{print $2}}\' {sh_quote([MEMORY_EVENTS])} 2>/dev/null)" || oom=\n'
+            f'if [ -w "$(dirname "$REC")" ]; then {{ printf \'{kind} %s %s %s %s %s\\n\' "$(date -u +%s)" '
+            '"${GITHUB_RUN_ID:-?}" "${GITHUB_RUN_ATTEMPT:-?}" "${oom:-?}" "${GITHUB_JOB:-?}" >> "$REC"; } 2>/dev/null || '
+            'echo "minions: could not write this job\'s line in the record ($REC)"; fi\n')
 
 
 # G5.15: read in the job-start hook. "public", "private", or "none" when the event's record names no repository.
@@ -6173,7 +6174,11 @@ def job_started_script(folder: str, records: str | None = None, path: str | None
 {path_line(path)}FOLDER={sh_quote([folder])}
 STATE="$FOLDER/_minions"
 SEEN={sh_quote([seen or seen_path(folder)])}
-mkdir -p "$STATE" && chmod 700 "$STATE"
+own_folder() {{
+  if ! mkdir -p -- "$STATE" 2>/dev/null; then echo "minions: could not make this hook's own folder ($STATE); what it keeps there is not written"
+  elif ! chmod 700 -- "$STATE" 2>/dev/null; then echo "minions: could not close this hook's own folder ($STATE) to other users; it may be readable by others"; fi
+}}
+own_folder
 {record_line("start", recs)}seen_ok() {{
   v="$(cat "$SEEN" 2>/dev/null)"
   case "$v" in ''|*[!0-9]*) return 1 ;; esac
@@ -6183,7 +6188,7 @@ mkdir -p "$STATE" && chmod 700 "$STATE"
 # GitHub's own record of the event that started this job names the repository and whether it is private (push,
 # pull_request and workflow_dispatch seen; a schedule's record has no repository). When the record cannot be read or
 # names no repository, the watch's record alone decides: that is neither a refusal nor a pass by itself.
-event="$(python3 -I -c '{EVENT_PY}' 2>/dev/null)"
+event="$(python3 -I -c '{EVENT_PY}' 2>/dev/null)" || event=
 if [ "$event" = public ]; then
 {record_line("refused-public", recs)}  echo "::error::Windstorm Repo Minions refused this job before any of its steps: GitHub's own record of this event says the repository is not private. On that computer, status says what to do."
   exit 1
@@ -6201,19 +6206,26 @@ if ! seen_ok; then
   exit 1
 fi
 # R89: a hold left by an earlier job whose end hook never ran (its service stopped mid-job) ends here first.
+# Three answers: no file (no hold), read (ended here), or there and unread (said, and left as it is).
 if [ -f "$STATE/inhibit.pid" ]; then
-  old="$(cat "$STATE/inhibit.pid")"
-  case "$old" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$old" 2>/dev/null || kill -TERM "$old" 2>/dev/null ;; esac
-  rm -f "$STATE/inhibit.pid"
+  if old="$(cat "$STATE/inhibit.pid" 2>/dev/null)"; then
+    case "$old" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$old" 2>/dev/null || kill -TERM "$old" 2>/dev/null || : ;; esac
+    rm -f -- "$STATE/inhibit.pid" 2>/dev/null || echo "minions: the file of the hold an earlier job left could not be deleted ($STATE/inhibit.pid); it stays"
+  elif [ -e "$STATE/inhibit.pid" ]; then
+    echo "minions: the hold left by an earlier job could not be read ($STATE/inhibit.pid); it was not ended"
+  fi
 fi
 if command -v systemd-inhibit >/dev/null 2>&1; then
   env -u RUNNER_TRACKING_ID setsid {sh_quote(inhibitor_argv())} </dev/null >/dev/null 2>&1 &
   pid="$!"
-  echo "$pid" > "$STATE/inhibit.pid"
+  wrote=yes; {{ echo "$pid" > "$STATE/inhibit.pid"; }} 2>/dev/null || wrote=no
   # Each systemd-inhibit takes its lock before it starts what it runs: once the last one's sleep runs, both
   # locks are held. Wait for that (5 s at most), so the job's first step already runs under them.
   for _ in $(seq 50); do pgrep -g "$pid" -x sleep >/dev/null 2>&1 && break; sleep 0.1; done
-  if pgrep -g "$pid" -x sleep >/dev/null 2>&1; then
+  if [ "$wrote" = no ]; then  # nothing could end a hold whose file is not there: it ends now
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || :
+    echo "minions: could not write the hold's file ($STATE/inhibit.pid); the hold was ended now so it is not left on, and this computer may fall asleep by itself during this job"
+  elif pgrep -g "$pid" -x sleep >/dev/null 2>&1; then
     echo "minions: this computer will not fall asleep by itself during this job (a sleep you ask for still happens)"
   else
     echo "minions: the locks against sleep were not seen taken; this computer may fall asleep by itself during this job"
@@ -6234,11 +6246,18 @@ def job_completed_script(folder: str, records: str | None = None, path: str | No
 # Windstorm Repo Minions, job completed (G4.3, G4.4, G5.7). Written by setup; owned by root.
 {path_line(path)}FOLDER={sh_quote([folder])}
 STATE="$FOLDER/_minions"
-mkdir -p "$STATE" && chmod 700 "$STATE"
+own_folder() {{
+  if ! mkdir -p -- "$STATE" 2>/dev/null; then echo "minions: could not make this hook's own folder ($STATE); what it keeps there is not written"
+  elif ! chmod 700 -- "$STATE" 2>/dev/null; then echo "minions: could not close this hook's own folder ($STATE) to other users; it may be readable by others"; fi
+}}
+own_folder
 {record_line("end", records or records_dir_of(folder))}if [ -f "$STATE/inhibit.pid" ]; then
-  pid="$(cat "$STATE/inhibit.pid")"
-  case "$pid" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null ;; esac
-  rm -f "$STATE/inhibit.pid"
+  if pid="$(cat "$STATE/inhibit.pid" 2>/dev/null)"; then
+    case "$pid" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || : ;; esac
+    rm -f -- "$STATE/inhibit.pid" 2>/dev/null || echo "minions: the file of this job's hold could not be deleted ($STATE/inhibit.pid); it stays"
+  elif [ -e "$STATE/inhibit.pid" ]; then
+    echo "minions: the hold against sleep could not be read ($STATE/inhibit.pid); it was not ended; a hold ends by itself at the latest {JOB_HOURS_MOST} hours after the job that made it began"
+  fi
 fi
 # R306: what this job left is deleted, and said to be gone only after it was read gone. All of it as the runner's own user.
 # the folder $1 by its own path, only when it is inside this runner's _work and is no link itself
@@ -6294,15 +6313,15 @@ for what in ws temp acts; do
   if ! dir="$(real "$given")"; then
     echo "minions: NOT emptied: $name, $given: it is a link, or not inside this runner's own work folder, so nothing in it was touched"; continue
   fi
-  on="$(mounted "$dir")"
-  case $? in
+  on="$(mounted "$dir")" && rc=0 || rc=$?
+  case $rc in
     0) echo "minions: NOT emptied: $name, $dir: another disk or folder is mounted there ($on), so nothing in it was touched"; continue ;;
     1) ;;
     *) echo "minions: NOT emptied: $name, $dir: whether a disk or a folder is mounted there could not be read, so nothing in it was touched"; continue ;;
   esac
   # the actions are downloaded before any hook runs, even for a job the start hook refuses (seen)
   [ "$what" = acts ] && gone "$dir" && continue
-  empty "$dir"
+  empty "$dir" || :  # what stays is read and said below
   case "$what" in ws) ws="$dir" ;; temp) temp="$dir" ;; acts) acts="$dir" ;; esac
 done
 # read once more a moment later, so that a program of this job that still writes there is met
@@ -6310,12 +6329,12 @@ done
 [ -z "$ws" ] || say_gone "this job's work folder" "$ws" "this job's work folder was emptied"
 [ -z "$temp" ] || say_gone "this job's temporary folder" "$temp" ""
 [ -z "$acts" ] || say_gone "the folder of the actions this job fetched" "$acts" "the actions this job fetched were deleted"
-avail="$(df --output=avail -B1 "$FOLDER" 2>/dev/null | tail -n 1 | tr -d ' ')"
+avail="$(df --output=avail -B1 "$FOLDER" 2>/dev/null | tail -n 1 | tr -d ' ')" || avail=
 case "$avail" in
   ''|*[!0-9]*) ;;
-  *) if [ "$avail" -lt {DISK_FLOOR} ]; then date -u +%Y-%m-%dT%H:%M:%SZ > "$STATE/disk-low"
+  *) if [ "$avail" -lt {DISK_FLOOR} ]; then date -u +%Y-%m-%dT%H:%M:%SZ > "$STATE/disk-low" || :
        echo "minions: less than {DISK_FLOOR // 1024 ** 3} GB free for the work folders: run drain before the disk fills"
-     else rm -f "$STATE/disk-low"; fi ;;
+     else rm -f "$STATE/disk-low" || :; fi ;;
 esac
 exit 0
 """

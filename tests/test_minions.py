@@ -1780,6 +1780,10 @@ def no_event():
     return env
 
 
+# R332: GitHub's runner starts each job hook as `/usr/bin/bash --noprofile --norc -e -o pipefail {0}` (its own job
+# log, a Linux lab runner, run 49930239224). Every test that runs a hook runs it so.
+RUNNER_BASH = ("bash", "--noprofile", "--norc", "-e", "-o", "pipefail")
+
 def refuse_sudo(host):
     """G9.7: what a system timer run as the person meets: `sudo -n` is refused (no ticket), whatever else is set."""
     answer = host._answer
@@ -4185,7 +4189,7 @@ class G4(unittest.TestCase):
                 os.makedirs(os.path.join(acts, "someone", "an-action", "v1"), exist_ok=True)
                 open(os.path.join(acts, "someone", "an-action", "v1.completed"), "w").close()
                 env = dict(os.environ, GITHUB_WORKSPACE=ws)
-                r = subprocess.run(["bash", script], env=env, capture_output=True, text=True, timeout=30)
+                r = subprocess.run([*RUNNER_BASH, script], env=env, capture_output=True, text=True, timeout=30)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(os.listdir(ws), [])
                 self.assertTrue(os.path.exists(outside))
@@ -4194,7 +4198,7 @@ class G4(unittest.TestCase):
                 self.assertIn("minions: the actions this job fetched were deleted", r.stdout)
             # A workspace outside the runner's work folder, or one that climbs out of it, is never touched.
             for bad in (folder, os.path.join(folder, "_work", "..")):
-                r = subprocess.run(["bash", script], env=dict(os.environ, GITHUB_WORKSPACE=bad), capture_output=True,
+                r = subprocess.run([*RUNNER_BASH, script], env=dict(os.environ, GITHUB_WORKSPACE=bad), capture_output=True,
                                    text=True, timeout=30)
                 self.assertTrue(os.path.exists(outside))
         # Under the floor: setup sets nothing up, and resume does not release a held runner.
@@ -4233,7 +4237,7 @@ class G4(unittest.TestCase):
             env = self._hooks_for_real(folder, log)
             pid = None
             try:
-                r = subprocess.run(["bash", os.path.join(folder, "start.sh")], env=env, capture_output=True,
+                r = subprocess.run([*RUNNER_BASH, os.path.join(folder, "start.sh")], env=env, capture_output=True,
                                    text=True, timeout=30)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertIn("will not fall asleep by itself", r.stdout)
@@ -4249,7 +4253,7 @@ class G4(unittest.TestCase):
                 with open(f"/proc/{pid}/environ", "rb") as f:
                     self.assertNotIn(b"RUNNER_TRACKING_ID=", f.read())  # its own, ended by our hook
                 self.assertEqual(os.getpgid(pid), pid)  # its own process group, so the hook ends all of it
-                r = subprocess.run(["bash", os.path.join(folder, "done.sh")], env=env, capture_output=True,
+                r = subprocess.run([*RUNNER_BASH, os.path.join(folder, "done.sh")], env=env, capture_output=True,
                                    text=True, timeout=30)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 for _ in range(50):
@@ -4287,7 +4291,7 @@ class G4(unittest.TestCase):
             pids = []
             try:
                 for _ in range(2):
-                    r = subprocess.run(["bash", os.path.join(folder, "start.sh")], env=env, capture_output=True,
+                    r = subprocess.run([*RUNNER_BASH, os.path.join(folder, "start.sh")], env=env, capture_output=True,
                                        text=True, timeout=30)
                     self.assertEqual(r.returncode, 0, r.stderr)
                     with open(pidfile) as f:
@@ -5593,6 +5597,248 @@ class G5(unittest.TestCase):
                 self.assertIn(f"{kind} {REPO}: " if kind == "ok" else kind, shown)
                 self.assertIn(words, shown)
 
+    def test_G4_16_every_hook_test_runs_the_hook_as_the_runner_starts_it(self):
+        # R332: GitHub's runner starts each job hook as `/usr/bin/bash --noprofile --norc -e -o pipefail {0}` (its own job
+        # log). Tests that ran the hooks with plain bash passed while the hook ended the job on a real runner.
+        self.assertEqual(RUNNER_BASH, ("bash", "--noprofile", "--norc", "-e", "-o", "pipefail"))
+        for name in sorted(os.listdir(os.path.join(ROOT, "tests"))):
+            if not name.endswith(".py"):
+                continue
+            with open(os.path.join(ROOT, "tests", name), encoding="utf-8") as f:
+                text = f.read()
+            with self.subTest(name):
+                self.assertEqual(re.findall(r'\[\s*"bash"\s*,(?!\s*"-c")[^\]\n]*', text), [])  # a file run by plain bash
+                self.assertEqual(re.findall(r'\[\s*"bash"\s*,\s*"-c"\s*,\s*(?:script|text|hook|short)\b', text), [])
+
+    @waits_for_windows("R284")
+    def test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell(self):
+        # R332, seen on a Linux lab runner (run 49930239224): under the runner's -e, a command of the hook that answers
+        # "no" in a normal way ended the hook, and the runner marked a good job failed and left its work folder. One case
+        # for each such line; each hook must end 0 with its own words, read whole. Stand-ins: a program on PATH that
+        # answers no (python3, cat, df, chmod, find through its delete), a pid that has ended, a file of the slice that is
+        # not there, a mount table that is not there, a program of the job that still writes. NOT SEEN here: files a
+        # container job left as root (no root in a test).
+        if os.geteuid() == 0:
+            self.skipTest("as root every file can be written and deleted")
+        with tempfile.TemporaryDirectory(dir=TMP) as d:
+            top = os.path.realpath(d)
+            folder, recs, stand = os.path.join(top, "r"), os.path.join(top, "records"), os.path.join(top, "bin")
+            ws, state = os.path.join(folder, "_work", "repo", "repo"), os.path.join(folder, "_minions")
+            pidfile, log, pids = os.path.join(state, "inhibit.pid"), os.path.join(recs, "jobs.log"), os.path.join(top, "pids")
+            os.makedirs(recs)
+            os.mkdir(stand)
+            seen = fresh_seen(top)
+            no_slice = os.path.join(top, "no-such-slice", "memory.events")  # as a Mac has none, and a slice not running
+
+            def plain(text):
+                self.assertIn(M.MEMORY_EVENTS, text)
+                return text.replace(M.MEMORY_EVENTS, no_slice)
+            begin = plain(M.job_started_script(folder, recs, seen=seen)).replace("command -v systemd-inhibit", "false")
+            end = plain(M.job_completed_script(folder, recs))
+
+            def stand_in(name, body):
+                with open(os.path.join(stand, name), "w", encoding="utf-8") as f:
+                    f.write(body if body.startswith("#!") else "#!/bin/sh\n" + body + "\n")
+                os.chmod(os.path.join(stand, name), 0o755)
+
+            def run(text, *planted):
+                for x in os.listdir(stand):
+                    os.remove(os.path.join(stand, x))
+                for name, body in planted:
+                    stand_in(name, body)
+                script = os.path.join(top, "hook.sh")
+                with open(script, "w", encoding="utf-8") as f:
+                    f.write(text)
+                env = dict(no_event(), PATH=stand + os.pathsep + os.environ["PATH"], GITHUB_WORKSPACE=ws,
+                           GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="j", MINIONS_TEST_LOG=os.path.join(top, "inhibit.log"),
+                           MINIONS_TEST_PIDS=pids)
+                r = subprocess.run([*RUNNER_BASH, script], env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                return r.stdout, r.stderr
+
+            def ended_pid():
+                p = subprocess.Popen(["true"])
+                p.wait()
+                return p.pid
+            real = {x: shutil.which(x) for x in ("cat", "find")}
+            no_sleep_lock = "minions: systemd-inhibit is missing, so this computer may fall asleep by itself during this job\n"
+            emptied = "minions: this job's work folder was emptied\n"
+            made_not = f"minions: could not make this hook's own folder ({state}); what it keeps there is not written\n"
+            open_to = f"minions: could not close this hook's own folder ({state}) to other users; it may be readable by others\n"
+            no_record = f"minions: could not write this job's line in the record ({log})\n"
+            unread = {"start": f"minions: the hold left by an earlier job could not be read ({pidfile}); it was not ended\n",
+                      "end": f"minions: the hold against sleep could not be read ({pidfile}); it was not ended; a hold ends "
+                             f"by itself at the latest {M.JOB_HOURS_MOST} hours after the job that made it began\n"}
+            stays = {"start": f"minions: the file of the hold an earlier job left could not be deleted ({pidfile}); it stays\n",
+                     "end": f"minions: the file of this job's hold could not be deleted ({pidfile}); it stays\n"}
+
+            def job(*files):
+                if os.path.isdir(ws):  # each case meets only its own plant
+                    for root, dirs, _ in os.walk(ws):
+                        for x in dirs:
+                            os.chmod(os.path.join(root, x), 0o700)
+                    shutil.rmtree(ws)
+                os.makedirs(ws)
+                for x in files:
+                    with open(os.path.join(ws, x), "w") as f:
+                        f.write("x")
+            # the start hook
+            with self.subTest("start: the slice's memory.events is not there"):
+                self.assertFalse(os.path.exists(no_slice))
+                self.assertEqual(run(begin), (no_sleep_lock, ""))
+                self.assertRegex(_read(log).splitlines()[-1], r"^start \d+ 77 1 \? j$")
+            for rc in (1, 127):
+                with self.subTest("start: python3 for the event's record answers no", rc=rc):
+                    self.assertEqual(run(begin, ("python3", f"exit {rc}")), (no_sleep_lock, ""))
+            for which, text, words in (("start", begin, no_sleep_lock), ("end", end, emptied)):
+                with self.subTest(f"{which}: the hold an earlier job left names a process that has ended"):
+                    job("a")
+                    os.makedirs(state, exist_ok=True)
+                    with open(pidfile, "w") as f:
+                        f.write(f"{ended_pid()}\n")
+                    self.assertEqual(run(text), (words, ""))
+                    self.assertFalse(os.path.exists(pidfile))
+                with self.subTest(f"{which}: the hold's file is gone between the look and the read"):
+                    job("a")
+                    with open(pidfile, "w") as f:
+                        f.write(f"{ended_pid()}\n")
+                    planted = ("cat", f'case "$*" in *inhibit.pid) rm -f -- "$1"; exit 1 ;; esac\nexec {shlex.quote(real["cat"])} "$@"')
+                    self.assertEqual(run(text, planted), (words, ""))  # gone: no hold, nothing to say
+                    self.assertFalse(os.path.exists(pidfile))
+                with self.subTest(f"{which}: the hold's file is there and cannot be read"):
+                    job("a")
+                    with open(pidfile, "w") as f:
+                        f.write(f"{ended_pid()}\n")
+                    os.chmod(pidfile, 0)
+                    try:
+                        self.assertEqual(run(text), (unread[which] + words, ""))
+                        self.assertTrue(os.path.exists(pidfile))  # not taken for "no hold", and not deleted
+                    finally:
+                        os.chmod(pidfile, 0o600)
+                        os.remove(pidfile)
+            for which, text, words in (("start", begin, no_sleep_lock), ("end", end, emptied)):
+                with self.subTest(f"{which}: the hold's file cannot be deleted"):
+                    job("a")
+                    with open(pidfile, "w") as f:
+                        f.write(f"{ended_pid()}\n")
+                    os.chmod(state, 0o500)
+                    try:
+                        out, err = run(text, ("chmod", "exit 1"))
+                    finally:
+                        os.chmod(state, 0o700)
+                    self.assertEqual(out, open_to + stays[which] + words)
+                    self.assertTrue(os.path.exists(pidfile))  # the next job's start hook meets it again, and goes on
+                    os.remove(pidfile)
+            for which, text, words in (("start", begin, no_sleep_lock), ("end", end, emptied)):
+                with self.subTest(f"{which}: the record cannot be written"):
+                    job("a")
+                    before = _read(log)
+                    os.chmod(log, 0o400)
+                    try:
+                        self.assertEqual(run(text), (no_record + words, ""))
+                    finally:
+                        os.chmod(log, 0o600)
+                    self.assertEqual(_read(log), before)
+                with self.subTest(f"{which}: the hook's own folder cannot be made"):
+                    job("a")
+                    shutil.rmtree(state)
+                    with open(state, "w") as f:
+                        f.write("a file in its place\n")
+                    try:
+                        self.assertEqual(run(text), (made_not + words, ""))
+                    finally:
+                        os.remove(state)
+                        os.mkdir(state, 0o700)
+            with self.subTest("start: the hook's own folder cannot be closed or written, the locks taken"):
+                inhibit = FAKE_INHIBIT.replace("exec \"$@\"", 'echo $$ >> "$MINIONS_TEST_PIDS"\nexec "$@"')
+                os.chmod(state, 0o500)
+                try:
+                    out, err = run(plain(M.job_started_script(folder, recs, seen=seen)), ("chmod", "exit 1"),
+                                   ("systemd-inhibit", inhibit))
+                finally:
+                    os.chmod(state, 0o700)
+                    for x in _read(pids).split() if os.path.exists(pids) else []:
+                        self.addCleanup(_end_lock, int(x))
+                self.assertEqual(out, open_to + f"minions: could not write the hold's file ({pidfile}); the hold was ended now so it "
+                                 "is not left on, and this computer may fall asleep by itself during this job\n")
+                self.assertFalse(os.path.exists(pidfile))
+                held = [int(x) for x in _read(pids).split()]
+                self.assertTrue(held)
+                self.assertTrue(_gone_soon(held[0]), "a hold whose file could not be written stayed on")
+                for x in held:
+                    _end_lock(x)
+            # the end hook
+            with self.subTest("end: nothing is mounted in the work folder (the runner's own table)"):
+                job("a", "b")
+                self.assertEqual(run(end), (emptied, ""))
+                self.assertEqual(os.listdir(ws), [])
+                self.assertRegex(_read(log).splitlines()[-1], r"^end \d+ 77 1 \? j$")
+            with self.subTest("end: the mount table could not be read"):
+                job("a")
+                out, err = run(end.replace("MOUNTS=/proc/self/mountinfo\n", f"MOUNTS={shlex.quote(os.path.join(top, 'none'))}\n"))
+                self.assertEqual((out, err), (f"minions: NOT emptied: this job's work folder, {ws}: whether a disk or a folder "
+                                              "is mounted there could not be read, so nothing in it was touched\n", ""))
+                self.assertEqual(os.listdir(ws), ["a"])
+            with self.subTest("end: a folder the job closed to its own user (the first delete answers no)"):
+                job("a")
+                os.makedirs(os.path.join(ws, "closed"))
+                with open(os.path.join(ws, "closed", "f"), "w") as f:
+                    f.write("x")
+                os.chmod(os.path.join(ws, "closed"), 0o500)
+                self.assertEqual(run(end), (emptied, ""))
+                self.assertEqual(os.listdir(ws), [])
+            with self.subTest("end: every delete answers no"):
+                job("a", "b")
+                planted = ("find", f'case "$*" in *-delete*) exit 1 ;; esac\nexec {shlex.quote(real["find"])} "$@"')
+                out, err = run(end, planted)
+                self.assertEqual((out, err), (f"minions: NOT emptied: this job's work folder, {ws}: at least 2 files and folders are "
+                                              "still there after this job. The runner's own user did not get all of it deleted, or "
+                                              "something of this job still writes there; the next job can meet what is left. On that "
+                                              "computer, delete it as its owner or as an administrator\n", ""))
+                self.assertEqual(sorted(os.listdir(ws)), ["a", "b"])
+            with self.subTest("end: a program of the job still writes there; the job is not failed for what stays"):
+                job()
+                with subprocess.Popen(["bash", "-c", 'while :; do : > "$1/late"; sleep 0.1; done', "late", ws]) as busy:
+                    try:
+                        out, err = run(end)
+                    finally:
+                        busy.kill()
+                self.assertEqual((out, err), (f"minions: NOT emptied: this job's work folder, {ws}: at least 1 files and folders are "
+                                              "still there after this job. The runner's own user did not get all of it deleted, or "
+                                              "something of this job still writes there; the next job can meet what is left. On that "
+                                              "computer, delete it as its owner or as an administrator\n", ""))
+                self.assertEqual(os.listdir(ws), ["late"])  # read from the disk: it stayed
+                os.remove(os.path.join(ws, "late"))
+            with self.subTest("end: df answers no"):
+                job("a")
+                self.assertEqual(run(end, ("df", "exit 1")), (emptied, ""))
+                self.assertFalse(os.path.exists(os.path.join(state, "disk-low")))
+            with self.subTest("end: the hook's own folder cannot be closed or written, the disk under the floor"):
+                job("a")
+                with mock.patch.object(M, "DISK_FLOOR", 1 << 62):
+                    low = plain(M.job_completed_script(folder, recs))
+                os.chmod(state, 0o500)
+                try:
+                    out, err = run(low, ("chmod", "exit 1"))
+                finally:
+                    os.chmod(state, 0o700)
+                self.assertEqual(out, open_to + emptied + f"minions: less than {(1 << 62) // 1024 ** 3} GB free for the work folders: "
+                                 "run drain before the disk fills\n")
+                self.assertFalse(os.path.exists(os.path.join(state, "disk-low")))
+            with self.subTest("end: the disk is above the floor again, and its mark cannot be deleted"):
+                job("a")
+                with mock.patch.object(M, "DISK_FLOOR", 0):
+                    high = plain(M.job_completed_script(folder, recs))
+                with open(os.path.join(state, "disk-low"), "w") as f:
+                    f.write("2026-12-16T00:00:00Z\n")
+                os.chmod(state, 0o500)
+                try:
+                    out, err = run(high, ("chmod", "exit 1"))
+                finally:
+                    os.chmod(state, 0o700)
+                self.assertEqual(out, open_to + emptied)
+                os.remove(os.path.join(state, "disk-low"))
+
     @waits_for_windows("R284")
     def test_G4_15_a_job_that_runs_while_its_hooks_are_replaced_ends_clean(self):
         # R307: setup may run while a job does. The hooks are named by their path, so a job that began under the old start
@@ -5613,7 +5859,11 @@ class G5(unittest.TestCase):
                     t = f.read().replace("/home/minions-runner/runners/example-org-example-repo", folder)
                 t = t.replace(M.seen_path(folder), seen).replace("/var/lib/windstorm-repo-minions/example-org-example-repo", recs)
                 t = t.replace("/var/lib/windstorm-repo-minions/seen/example-org-example-repo", seen)
+                t = t.replace(M.MEMORY_EVENTS, slice_events)  # R332: a computer that setup made has its slice
                 return re.sub(r"(?m)^export PATH=.*$", f"export PATH={shlex.quote(path)}", t)
+            slice_events = os.path.join(os.path.realpath(d), "memory.events")
+            with open(slice_events, "w", encoding="utf-8") as f:
+                f.write("low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\n")
             begin = {"old": old("job-started-0.1.5.sh"), "new": M.job_started_script(folder, recs, path, seen)}
             end = {"old": old("job-completed-0.1.5.sh"), "new": M.job_completed_script(folder, recs, path)}
             hooks = {x: os.path.join(folder, f"job-{x}.sh") for x in ("started", "completed")}
@@ -5627,7 +5877,7 @@ class G5(unittest.TestCase):
                 with self.subTest(began=a, ended=b):
                     put("started", begin[a])
                     put("completed", end["old"])
-                    r = subprocess.run(["bash", hooks["started"]], env=env, capture_output=True, text=True, timeout=60)
+                    r = subprocess.run([*RUNNER_BASH, hooks["started"]], env=env, capture_output=True, text=True, timeout=60)
                     self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                     with open(os.path.join(folder, "_minions", "inhibit.pid"), encoding="utf-8") as f:
                         held = int(f.read())
@@ -5635,7 +5885,7 @@ class G5(unittest.TestCase):
                     os.kill(held, 0)  # the sleep lock's program runs
                     os.makedirs(os.path.join(ws, "left"))
                     put("completed", end[b])
-                    r = subprocess.run(["bash", hooks["completed"]], env=env, capture_output=True, text=True, timeout=60)
+                    r = subprocess.run([*RUNNER_BASH, hooks["completed"]], env=env, capture_output=True, text=True, timeout=60)
                     self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout)
                     self.assertIn("minions: this job's work folder was emptied", r.stdout)
                     self.assertEqual(os.listdir(ws), [])
@@ -5644,7 +5894,7 @@ class G5(unittest.TestCase):
             # An old hook at work, waiting for the watch, while both are replaced: it goes on as it was, and lets the job run.
             fresh_seen(folder, str(int(time.time()) - 3600))
             put("started", begin["old"])
-            p = started(self, ["bash", hooks["started"]], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            p = started(self, [*RUNNER_BASH, hooks["started"]], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             time.sleep(2)
             put("started", "exit 9\n")
             fresh_seen(folder)
@@ -5691,7 +5941,7 @@ class G5(unittest.TestCase):
                         os.chmod(os.path.join(top, x), mode)
 
             def done(script=text, **env):
-                r = subprocess.run(["bash", "-c", script], env=dict(os.environ, **{"GITHUB_WORKSPACE": ws, **env}),
+                r = subprocess.run([*RUNNER_BASH, "-c", script], env=dict(os.environ, **{"GITHUB_WORKSPACE": ws, **env}),
                                    capture_output=True, text=True, timeout=60)
                 self.assertEqual(r.returncode, 0, r.stderr)  # whatever stays, a green job stays green
                 self.assertEqual(r.stderr, "")
@@ -6286,7 +6536,7 @@ class G5(unittest.TestCase):
                                  ("e.sh", M.job_completed_script)):
                     with open(os.path.join(d, name), "w") as f:
                         f.write(fn(os.path.join(d, "runner"), recs).replace("command -v systemd-inhibit", "false"))
-                    r = subprocess.run(["bash", os.path.join(d, name)], env=env, capture_output=True, text=True, timeout=30)
+                    r = subprocess.run([*RUNNER_BASH, os.path.join(d, name)], env=env, capture_output=True, text=True, timeout=30)
                     self.assertEqual(r.returncode, 0, r.stderr)
             with open(os.path.join(recs, "jobs.log")) as f:
                 got = [x.split() for x in f.read().splitlines()]
@@ -11993,7 +12243,7 @@ def hook_run(folder, seen_value, wait_s=0, event=None):
         env["GITHUB_EVENT_PATH"] = os.path.join(folder, "event.json")
         with open(env["GITHUB_EVENT_PATH"], "w") as f:
             json.dump(event, f)
-    r = subprocess.run(["bash", path], env=env, capture_output=True, text=True, timeout=60)
+    r = subprocess.run([*RUNNER_BASH, path], env=env, capture_output=True, text=True, timeout=60)
     HOOKS.append((test_of_stack(), (r.stdout + r.stderr).split("\n")))  # rule 31 (v): read by ZRule31
     return r.returncode, r.stdout + r.stderr
 
@@ -12733,7 +12983,7 @@ class P1a(unittest.TestCase):
             text = M.job_started_script(folder, seen=seen, hold_wait_s=20).replace("command -v systemd-inhibit", "false")
             with open(os.path.join(folder, "s.sh"), "w") as f:
                 f.write(text)
-            p = started(self, ["bash", os.path.join(folder, "s.sh")], env=dict(no_event(), PATH=machine_guard.path("/usr/bin:/bin")),
+            p = started(self, [*RUNNER_BASH, os.path.join(folder, "s.sh")], env=dict(no_event(), PATH=machine_guard.path("/usr/bin:/bin")),
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             time.sleep(2)
             fresh_seen(folder)
