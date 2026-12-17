@@ -1,5 +1,75 @@
 # Changelog
 
+## 0.1.6 (2026-12-21)
+
+If a runner is set up on your computer already, run `minions setup OWNER/REPO` once for each repository after this
+update: the job hooks are files that setup writes, and this version's do more. It does not touch the runner, its service
+or a job that runs.
+
+- Nothing that somebody mounted is deleted. After a job, the job hook leaves a disk or a folder that is mounted inside
+  the job's work folder alone and says so, and where it cannot read what is mounted it empties nothing and says that.
+  Before, a folder of yours that was mounted there could lose its files (row R306). Uninstall reads what is mounted
+  before it asks, and again right before each delete; where something is mounted, or that cannot be read, it stops,
+  deletes nothing there and names the step that takes the mount away (row R309).
+- The job hook says "this job's work folder was emptied" only after it read the folder empty. What stays is said, with
+  where, how much at least, and what to do. It also opens folders that a job closed to its own user, as Go's module
+  store does (row R306).
+- `setup` on a computer that is set up already puts this version's job hooks in the place of the old ones, and `status`
+  says when they are an older version's. A hook this tool did not write is left and said (row R307). This is read in
+  the code and held by its tests; it was not yet seen on a machine.
+- The lines this tool prints to delete the runner's user no longer hold `-r`, which deletes its home with everything in
+  it. The line to delete a home that uninstall left says that your own files in it go too, and names the list to read
+  first (row R309).
+- `uninstall --all` keeps its record when GitHub did not take the pull request that puts your moved jobs back. Before,
+  it deleted the record, the only place on your computer that names each line as it was, and "run the same command
+  again" then opened nothing (row R313).
+- After `uninstall --all --delete-record` the tool no longer says that it did not write its own list, `left-behind.txt`
+  (row R310).
+- A Claude Code session on your computer says one line at its start when something needs you: the watch is stopped, its
+  copy is older than this skill, a newer release is out, or a unit or a limit is not as setup wrote it. When all is well
+  it says nothing (rows R291, R292, R293, R294). A unit or a limit the watch could not read is said as not read, and
+  never taken for unchanged; `status` marks what it leaves to `doctor` as warn, never ok (row R294).
+- In the first minutes after your computer starts, `status` says that the watch's first pass is still to come, and no
+  longer that the watch is not running (row R298).
+- An admin step is never cut at a time limit. At the limit the tool stops waiting, says so, and the next command knows
+  that the step may still be at work (row R300). No admin step waits on a question you cannot see (row R302).
+- Setup writes down what it is about to make before it makes it, so a setup that was cut knows its own user and packages
+  on the next run (row R301).
+- Each job hook ends well when GitHub's runner starts it, as it does, with `bash -e -o pipefail`, whatever its own reads
+  and deletes answer, and says in the job's log what it could not do. In 0.1.5 and earlier, after a job that was cut
+  midway, the start hook refused every later job before its steps with no words; and when the runner's own user could
+  not delete something in the work folder, the end hook stopped before its words, GitHub marked the job failed and the
+  folder was not emptied. Both were read in the code and made to happen in tests; neither was yet seen on a machine
+  (row R332).
+- On Windows, every command and the session hook now say that this version does not run there yet without starting any
+  program first. 0.1.5 asked Python's platform module before that stop, and that module can start cmd.exe; with ComSpec
+  set to a bare name, a program called cmd.exe in the folder you typed the command in ran, with your rights (row R312).
+- The README and the skill give the clone as two lines, `cd ~` and then the clone, which Windows PowerShell 5.1 runs as
+  written (row R314). On Windows every line they give that starts `py` comes after `cd ~`, and the README says to type
+  them in PowerShell, in your home folder, and why (row R315).
+- Where the pages say why `py` leads on Windows, they say both ways `python` and `python3` were seen to answer, the
+  Microsoft Store's stand-in or not recognized at all, and that the next step is the same either way (row R330).
+- The release's tag is lightweight, so cloning it prints no "is not a commit!" warning (row R317).
+- Corrected: the README named Claude Code 2.1.330 as the only version that followed the skill from a cold start. The last
+  of those walks, on 2026-11-23, ran on 2.1.331, read from the session's own record; the 0.1.0 entry below has the same
+  slip and stays as released.
+- R252's test does not run on Windows yet; it was written as if it did (R287, 0.2.0).
+- The README says plainly that on Windows no promise of this project is checked by its tests yet; that check comes
+  with Windows support in 0.2.0 (row R288).
+- Not yet, due 0.1.7: `status` does not yet see it when GitHub stops starting your jobs after setup, by a billing lock
+  on the account or GitHub Actions turned off for the repository: it can say all is well while no job of yours runs.
+  Until 0.1.7 (row R333): if your jobs stop running, run `look OWNER/REPO`; when GitHub did not start the last finished
+  run, it says so. With Actions turned off no workflow runs at all, and `look` does not see that either: the
+  repository's Settings, under Actions, on GitHub, shows it.
+- Not yet, due 0.1.7 (row R334, issue #582): after this computer's clock is changed (a day forward or back), status
+  can say the watch ran "-N min ago" or that it is not running, for up to 5 minutes, until its next pass. Run status
+  again after 5 minutes.
+
+Every row built for 0.1.6 in `PROMISES.json` has its test, and says whether, where and how it was seen on a real
+machine. R295, due in this version, is filed and not built; its row says what it is. Seen: R312 on a Windows 11 laptop,
+R315 on a stock Windows 11 computer. Not seen yet on a real machine, held by their tests only: R291, R292, R293, R294,
+R298, R300, R301, R302, R306, R307, R309, R310, R313, R314, R317, R330, R332.
+
 ## 0.1.5 (2026-12-13)
 
 The tool names a program that was late, and the Windows lines of the README and the skill are the ones we walked.

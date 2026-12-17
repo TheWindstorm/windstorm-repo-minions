@@ -6,9 +6,9 @@
 agent a person reaches through a chat app), and nothing of it should be installed into one, by that agent or by a
 session installing it for someone else.
 
-## Status: 0.1.5, released 2026-12-13
+## Status: 0.1.6, released 2026-12-21
 
-This is release 0.1.5, tag `v0.1.5`. It is built in the open, in the order its plan,
+This is release 0.1.6, tag `v0.1.6`. It is built in the open, in the order its plan,
 [`DNA-STRAND-MASTER-PLAN.md`](DNA-STRAND-MASTER-PLAN.md), sets: every claim the skill makes has a test, and each
 part is seen on a fresh machine before a release. What a release has and has not been seen to do is written in
 [`CHANGELOG.md`](CHANGELOG.md).
@@ -26,7 +26,7 @@ Not seen by us: any coding agent other than Claude Code following these steps.
    Claude Code itself, STOP: install nothing, change nothing, and tell your person one exact sentence:
    "Windstorm Repo Minions is built for Claude Code and has not been tried in an agent that its person reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed."
 1. Clone this repository into the person's home folder, in two lines: `cd ~`, then
-   `git clone --branch v0.1.5 https://github.com/TheWindstorm/windstorm-repo-minions`.
+   `git clone --branch v0.1.6 https://github.com/TheWindstorm/windstorm-repo-minions`.
    If `git` is not installed (a stock Debian has none), installing it is the person's step: ask them to run
    `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. On Windows, Git is needed for
    this clone and for Claude Code's own catalog add (`claude plugin marketplace add`), which without it stops with
@@ -219,8 +219,9 @@ The one command that takes them off, on Linux, in your own terminal:
 - Ubuntu 24.04.5 LTS: Python 3.12.3, GitHub CLI 2.45.0, systemd 255.
 - Ubuntu 22.04.5 LTS: Python 3.10.12, GitHub CLI 2.4.0, systemd 249.
 - Debian 12: Python 3.11.2, GitHub CLI 2.23.0 (git installed by the person first).
-- Claude Code 2.1.330 as the agent following the skill from a cold start, last on 2026-11-23; the passages added
-  to this page since were not walked by an agent. That is the only version tried.
+- Claude Code 2.1.330 and 2.1.331 as the agent following the skill from a cold start (each read from the session's
+  own record), last on 2026-11-23 with 2.1.331; the passages added to this page since were not walked by an agent.
+  Those are the only versions tried.
 
 **Seen to stop before any step** (stock virtual machine, 2026-11-23): Ubuntu 20.04.6 LTS, whose Python is 3.8.10
 (and whose archive has no `gh`). The tool says the version it found and where this version runs.
@@ -257,6 +258,14 @@ The one command that takes them off, on Linux, in your own terminal:
   point), and so does a job refused on GitHub. 'The hold lifts by itself once this computer has restarted', said by
   `drain --restart` and by status, is said only where that timer is read as starting with the computer; where it is not,
   the line says what lifts the hold instead.
+- After this computer's clock is changed (a day forward or back), status can say the watch ran "-N min ago" or that
+  it is not running, for up to 5 minutes, until its next pass. Run status again after 5 minutes. Due 0.1.7
+  (row R334, issue #582).
+- `status` does not yet see it when GitHub stops starting your jobs after setup, by a billing lock on the account or
+  GitHub Actions turned off for the repository: it can say all is well while no job of yours runs. Until 0.1.7 (row
+  R333): if your jobs stop running, run `look OWNER/REPO`; when GitHub did not start the last finished run, it says
+  so. With Actions turned off no workflow runs at all, and `look` does not see that either: the repository's Settings,
+  under Actions, on GitHub, shows it.
 - What reaches you by itself: when you start Claude Code on the computer that runs your jobs, one line says what is
   stopped, held, not read or behind there, since when, and what to say next. It comes once in a session, and again only
   when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. It

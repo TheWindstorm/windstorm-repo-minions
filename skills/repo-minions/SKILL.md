@@ -32,7 +32,7 @@ is no `py` at all, PowerShell and the Command Prompt say "'py' is not recognized
 `py -3 -I` prints any of these, installing Python is the person's step: the install manager from python.org, then
 `cd ~; py install default` in their own PowerShell; then run the line again. If the file is not there, this skill was installed
 without its plugin: read step 0 under "Before setup", then get it with
-`cd ~` and then `git clone --branch v0.1.5 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
+`cd ~` and then `git clone --branch v0.1.6 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
 person's home folder. If `git` is not installed (a stock Debian has none), installing it is the person's step, like any `need you`:
 ask them to run `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. Nothing that `setup`
 installs runs from the clone, but `status` and `uninstall` are run from it later, and a clone under `/tmp` is gone

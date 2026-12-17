@@ -49,7 +49,7 @@ try:  # R239: Unix only; on Windows main() stops every command first, in its own
 except ImportError:
     fcntl = grp = pwd = None
 
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 
 # Family rule 31 (B), (iv), (v), 2026-11-24: no line this tool prints or logs carries
 # a backtick or a dollar-parenthesis; a command the person is to type stands alone on a line of its own, its last
@@ -12092,8 +12092,9 @@ def session_said(folder: str | None, session: str, line: str, day: str = "") -> 
 
 
 def no_person(env) -> bool:
-    """R251: a session with no person in it, by Claude Code's own facts (seen on 2.1.346: print mode says attended 0
-    and entrypoint sdk-cli, a terminal 1 and cli). A fact that is not there is not read as "no person"."""
+    """R251: a session with no person in it, by Claude Code's own facts (seen, each from the session's own record:
+    print mode says attended 0 and entrypoint sdk-cli on 2.1.348, a terminal 1 and cli on 2.1.346). A fact that is
+    not there is not read as "no person"."""
     return env.get("CLAUDE_CODE_SESSION_ATTENDED") == "0" or (env.get("CLAUDE_CODE_ENTRYPOINT") or "").startswith("sdk")
 
 
