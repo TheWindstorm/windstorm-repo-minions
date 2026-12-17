@@ -3978,7 +3978,7 @@
    "ship_in": "0.1.5",
    "test": "test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_never_counts",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-17, on the same guest and clone as R283's line, STEERED: the v0.1.5 gate was run by root's systemd-run as the guest's user in a unit whose filter refuses setsid (SystemCallFilter=~setsid), so the system refused each test file a group of its own. The gate named test_minions.py and test_skill.py, each with \"could not start it at the head of a group of its own here (PermissionError: [Errno 1] Operation not permitted), so none of its tests counts as passed\", counted none of their tests as passed, printed \"gate: FAILED\" and ended 1. Not seen: a system that refuses it unsteered, and macOS.",
    "issue": 532,
    "moved_why": "",
    "moved_by_person": ""
@@ -3992,7 +3992,7 @@
    "ship_in": "0.1.5",
    "test": "test_G9_32_a_gate_stopped_by_hand_or_by_its_own_error_leaves_nothing_of_its_test_file",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-17, on a stock Ubuntu 24.04.5 server guest (Python 3.12.3), by ssh as the guest's own user, in a fresh clone of the v0.1.5 tag (commit fca0e41) made from a bundle of that tag: the tag's own gate was stopped twice while its test file test_minions.py was at the head of a group and a session of its own, with 2 processes in that group. SIGINT to the gate's whole group, as Ctrl-C in its terminal sends it: the gate ended 130, and read 2 s after its end, no process of that file's group or session was left. SIGTERM to the gate's pid alone: it ended 143, and the same read found none left. Not steered. Not seen here: macOS, and the test's other stop roads.",
    "issue": 534,
    "moved_why": "",
    "moved_by_person": ""
