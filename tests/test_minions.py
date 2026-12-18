@@ -1760,7 +1760,10 @@ def setup_gh(sha, overrides=None):
          ("GET", f"repos/{REPO}/actions/runners?per_page=100"): runners_answer(),
          ("GET", f"repos/{REPO}/actions/runs?status=queued&per_page=50"): (200, {"total_count": 0, "workflow_runs": []}),
          # R237: status reads the runs under way too
-         ("GET", f"repos/{REPO}/actions/runs?status=in_progress&per_page=50"): (200, {"total_count": 0, "workflow_runs": []})}
+         ("GET", f"repos/{REPO}/actions/runs?status=in_progress&per_page=50"): (200, {"total_count": 0, "workflow_runs": []}),
+         # R333: status reads whether GitHub Actions is on and the last finished run (none yet)
+         ("GET", f"repos/{REPO}/actions/permissions"): (200, {"enabled": True, "allowed_actions": "all"}),
+         ("GET", f"repos/{REPO}/actions/runs?status=completed&per_page=1"): (200, {"total_count": 0, "workflow_runs": []})}
     o.update(overrides or {})
     return StandIn(setup_rows(sha), o)
 
