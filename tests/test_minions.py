@@ -4614,10 +4614,17 @@ class Clock:
 
     def __init__(self, host, at="2026-11-22T23:00:00Z"):
         self.t = M.parse_stamp(at)
+        self.awake = 5000.0  # R334: this computer's waking time since its start (CLOCK_MONOTONIC), moved by a sleep only
         host.now = lambda: self.t
         host.sleep = self.sleep
+        host.awake_s = lambda: self.awake
 
     def sleep(self, s):
+        self.t += M.dt.timedelta(seconds=s)
+        self.awake += s
+
+    def set_clock(self, s):
+        """R334: the computer's clock set forward (or back, s < 0) by hand or by the network: no time passes."""
         self.t += M.dt.timedelta(seconds=s)
 
 
@@ -5194,6 +5201,64 @@ class G5(unittest.TestCase):
         host.slept = 30
         lines = run_cmd(M.status, REPO, host=host, gh=StatusGH())[1]
         self.assertTrue(lines[0].startswith("stop the watch is not running"), lines)
+
+    @waits_for_windows("R284")
+    def test_G5_40_status_says_the_clock_changed_not_that_the_watch_stopped(self):
+        # Row R334 (FALSE), read in the code 2026-12-18: after this computer's clock was set forward a day, status and
+        # the session line said "the watch is not running" while its timer ran; set back, status said ok "the watch
+        # ran -1 min ago" (a few seconds) or "-1440 min ago" (a day). The heartbeat's age was read by the wall clock
+        # alone. Now a pass also keeps this computer's waking time and its start's id, and the age is read by those.
+        CHANGED = "the clock changed since the last pass; the next pass is within 5 min"
+        T = "the watch's timer, read at {}: systemd reads it active and enabled; heartbeat: "
+
+        def passed(boot="4f1c-boot-1"):
+            host, clock = g5_host()
+            host.files["/proc/sys/kernel/random/boot_id"] = boot + "\n"
+            self.assertEqual(run_cmd(M.watch, host=host, gh=StatusGH())[0], M.EXIT_OK)  # one pass at 23:00:00Z
+            return host, clock
+
+        def beat(host):
+            lines = run_cmd(M.status, REPO, host=host, gh=StatusGH())[1]
+            line = next((x for x in lines if "the watch's timer, read at" in x), None)
+            self.assertIsNotNone(line, lines)
+            return lines, line
+
+        for label, jump, awake, words in (
+                ("back a few seconds", -10, 5, CHANGED), ("back a day", -86400, 60, CHANGED),
+                ("forward a day", 86400, 120, CHANGED)):
+            host, clock = passed()
+            clock.sleep(awake)
+            clock.set_clock(jump)
+            lines, line = beat(host)
+            self.assertTrue(line.startswith("ok " + T.format(M.hms(clock.t)) + words), (label, line))
+            self.assertFalse([x for x in lines if "not running" in x or re.search(r"-\d+ min", x)], (label, lines))
+            self.assertEqual(M.session_watch(host, M.load_state(host), clock.t), [], label)
+        # The watch truly silent 16 minutes of waking time, across a clock set forward a day: still said, by its
+        # waking time, never by the day the clock moved.
+        host, clock = passed()
+        clock.sleep(16 * 60)
+        clock.set_clock(86400)
+        lines, line = beat(host)
+        self.assertIn("the watch is not running: its last pass was 16 min of waking time ago", line)
+        self.assertNotIn("24 h", line)
+        self.assertTrue(M.session_watch(host, M.load_state(host), clock.t), lines)
+        # A heartbeat of another start of this computer: its waking time says nothing of now, so the wall clock is
+        # read, as before (R298's first pass after a start).
+        host, clock = passed(boot="4f1c-boot-1")
+        host.files["/proc/sys/kernel/random/boot_id"] = "9a2e-boot-2\n"
+        clock.sleep(16 * 60)
+        self.assertIn("the watch is not running: its last heartbeat was 16 min ago", beat(host)[1])
+        # A heartbeat written by an earlier version (no waking time kept) and a clock set back: never a time to come.
+        host, clock = passed()
+        data = M.load_state(host)
+        for k in ("awake_s", "boot"):
+            self.assertIn(k, data["watch"])
+            data["watch"].pop(k)
+        M.save_state(host, data)
+        clock.set_clock(-86400)
+        lines, line = beat(host)
+        self.assertTrue(line.startswith("ok " + T.format(M.hms(clock.t)) + CHANGED), line)
+        self.assertFalse([x for x in lines if re.search(r"-\d+ min", x)], lines)
 
     @waits_for_windows("R284")
     def test_G5_22_status_reads_the_watch_timer_not_only_its_heartbeat(self):
