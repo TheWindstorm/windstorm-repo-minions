@@ -4643,6 +4643,15 @@ class StatusGH(StandIn):
         for rp, r in self.r.items():
             if method == "GET" and path == f"repos/{rp}":
                 return 200, {"full_name": rp, "private": self.private, "visibility": "private" if self.private else "public"}
+            if method == "GET" and path == f"repos/{rp}/actions/permissions":  # R333: Actions on, unless a test says
+                return getattr(self, "actions", (200, {"enabled": True, "allowed_actions": "all"}))
+            if method == "GET" and path == f"repos/{rp}/actions/runs?status=completed&per_page=1":  # R333
+                return getattr(self, "finished", (200, {"total_count": 1, "workflow_runs": [
+                    {"id": 950, "name": "CI", "path": ".github/workflows/ci.yml", "status": "completed",
+                     "conclusion": "success", "created_at": "2026-11-22T22:40:00Z"}]}))
+            if method == "GET" and path == f"repos/{rp}/actions/runs/950/jobs":  # R333: that run's one job
+                return getattr(self, "finished_jobs", (200, {"total_count": 1, "jobs": [
+                    {"id": 9501, "name": "test", "status": "completed", "conclusion": "success"}]}))
             if method == "GET" and path == f"repos/{rp}/actions/runners?per_page=100":
                 b = r["busy"].pop(0) if isinstance(r["busy"], list) and len(r["busy"]) > 1 else (
                     r["busy"][0] if isinstance(r["busy"], list) else r["busy"])
@@ -5201,6 +5210,53 @@ class G5(unittest.TestCase):
         host.slept = 30
         lines = run_cmd(M.status, REPO, host=host, gh=StatusGH())[1]
         self.assertTrue(lines[0].startswith("stop the watch is not running"), lines)
+
+    @waits_for_windows("R284")
+    def test_G5_39_status_says_when_github_starts_no_job(self):
+        # Row R333 (FALSE), read in the code 2026-12-18: when GitHub stopped starting the person's jobs after setup (a
+        # billing lock: each run ends startup_failure with no job; or GitHub Actions turned off for the repository),
+        # status said no job waits and the runner is idle, both ok, and ended 0. Now it reads both, each in three
+        # answers, and what was not read is never ok.
+        def status(**kw):
+            gh = StatusGH()
+            for k, v in kw.items():
+                setattr(gh, k, v)
+            host, _ = g5_host()
+            code, lines = run_cmd(M.status, REPO, host=host, gh=gh)
+            return code, lines
+
+        code, lines = status()  # GitHub starts the jobs and Actions is on: one ok line, nothing stopped
+        self.assertIn(f"ok GitHub Actions is turned on for {REPO}", lines)
+        self.assertFalse([x for x in lines if x.startswith("stop ")], lines)
+        # The last finished run ended startup_failure with no job: a stop, first, with look's next step.
+        failed = (200, {"total_count": 1, "workflow_runs": [
+            {"id": 950, "name": "CI", "path": ".github/workflows/ci.yml", "status": "completed",
+             "conclusion": "startup_failure", "created_at": "2026-11-22T22:40:00Z"}]})
+        code, lines = status(finished=failed, finished_jobs=(200, {"total_count": 0, "jobs": []}))
+        self.assertEqual(code, M.EXIT_STOP, lines)
+        self.assertTrue(lines[0].startswith(f"stop the last finished run of {REPO} (2026-11-22T22:40:00Z): GitHub did not "
+                                            "start the run"), lines)
+        self.assertIn(f"look {REPO} --start-test", folded(lines)[0])
+        # Its jobs not read: a warn, never "GitHub starts the jobs".
+        code, lines = status(finished=failed, finished_jobs=(502, {"message": "Bad Gateway"}))
+        self.assertTrue([x for x in lines if x.startswith("warn ") and "last finished run" in x], lines)
+        # The runs not read: a warn that says so.
+        code, lines = status(finished=(500, {"message": "x"}))
+        self.assertTrue([x for x in lines if x.startswith("warn ") and f"the last finished run of {REPO} could not be "
+                         "read (HTTP 500" in x], lines)
+        # Actions turned off: a stop naming the Settings step; no workflow runs at all.
+        code, lines = status(actions=(200, {"enabled": False}))
+        self.assertEqual(code, M.EXIT_STOP, lines)
+        off = [x for x in lines if x.startswith(f"stop GitHub Actions is turned off for {REPO}")]
+        self.assertTrue(off, lines)
+        self.assertIn("Settings", off[0])
+        self.assertNotIn(f"ok GitHub Actions is turned on for {REPO}", lines)
+        # Not read (this login may not read the setting, or GitHub did not answer): said so, never ok, never a stop.
+        for answer in ((403, {"message": "Resource not accessible by integration"}), (0, {"message": ""})):
+            code, lines = status(actions=answer)
+            self.assertTrue([x for x in lines if x.startswith(f"warn whether GitHub Actions is turned on for {REPO} "
+                                                              "could not be read")], (answer, lines))
+            self.assertFalse([x for x in lines if "GitHub Actions is turned on for" in x and x.startswith("ok ")], lines)
 
     @waits_for_windows("R284")
     def test_G5_40_status_says_the_clock_changed_not_that_the_watch_stopped(self):
