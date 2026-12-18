@@ -7350,6 +7350,44 @@ def queued_jobs(gh: GitHub, repo: str) -> tuple[list[dict], str]:
     return out, unread
 
 
+def github_starts(gh: GitHub, repo: str) -> list[tuple[str, str]]:
+    """R333 (G5.39): whether GitHub starts this repository's jobs at all, read now, each in three answers. GitHub
+    Actions for the repository: on (ok), off (a stop: no workflow runs, here or on GitHub), not read (a warn, never
+    ok). The last finished run: one GitHub did not start (startup_failure with no job, as a billing lock makes) is a
+    stop with look's next step; one not read, or whose jobs were not read, is a warn; any other says nothing here."""
+    out = []
+    s, d = gh.api("GET", f"repos/{repo}/actions/permissions")
+    on = d.get("enabled") if s == 200 and isinstance(d, dict) else None
+    if on is True:
+        out.append(("ok", f"GitHub Actions is turned on for {repo}"))
+    elif on is False:
+        out.append(("stop", f"GitHub Actions is turned off for {repo}, so no workflow of it runs at all, here or on "
+                            "GitHub. Turning it on is yours, on GitHub: the repository's Settings, under Actions, "
+                            "General"))
+    else:
+        out.append(("warn", f"whether GitHub Actions is turned on for {repo} could not be read (HTTP {s}: "
+                            f"{answer_named(s, gh)}), so it is not said to be on"))
+    s, d = gh.api("GET", f"repos/{repo}/actions/runs?status=completed&per_page=1")
+    runs = d.get("workflow_runs") if s == 200 and isinstance(d, dict) else None
+    if not isinstance(runs, list):
+        out.append(("warn", f"the last finished run of {repo} could not be read (HTTP {s}: {answer_named(s, gh)}), so "
+                            "whether GitHub starts its jobs is not said"))
+        return out
+    if not runs:
+        return out
+    run = runs[0]
+    when = run.get("created_at") or "a time not read"
+    if run.get("conclusion") != "startup_failure":
+        return out
+    s, jobs, _, _ = jobs_of(gh, repo, run.get("id"))
+    if jobs is None:
+        out.append(("warn", f"the last finished run of {repo} ({when}) ended startup_failure, and "
+                            + jobs_unread(gh, repo, run.get("id"), s)))
+    elif not jobs:
+        out.append(("stop", f"the last finished run of {repo} ({when}): " + zero_job_words(repo)))
+    return out
+
+
 def copy_version_line(host: Host, repo: str | None = None) -> tuple[str, str]:
     """G4.10 (R101): the version of the copy the watch runs, against this tool's own. Three answers (rule 6): the
     same ("ok"), different ("warn", which is older and the one step), or not read ("warn", never "same")."""
@@ -7675,6 +7713,8 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
         if q_unread:  # R235: what was not read is never "no job waiting"
             rest.append(("warn", f"queue for {rp}: not read whole, so whether {'more jobs wait' if q else 'a job waits'} "
                                  f"for our runner is not known: {q_unread}"))
+        for kind, text in github_starts(gh, rp):  # R333: whether GitHub starts jobs at all, read now
+            (first if kind == "stop" else rest).append((kind, text))
         rest.append(last_job_line(host, rp, mine, now))  # G5.17 (R105)
         if blocked_by:
             for j in q:  # G5.13's per-job warnings first, then the queue's summary
