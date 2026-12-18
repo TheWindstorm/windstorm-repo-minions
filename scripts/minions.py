@@ -1283,6 +1283,14 @@ class Host:
         except (AttributeError, OSError):
             return None
 
+    def awake_s(self) -> float | None:
+        """R334: this computer's waking time since its start (CLOCK_MONOTONIC, the clock the watch's timer counts by):
+        no setting of the clock moves it. None where it cannot be read."""
+        try:
+            return time.clock_gettime(time.CLOCK_MONOTONIC)
+        except (AttributeError, OSError):
+            return None
+
     def isatty(self) -> bool:
         return sys.stdin.isatty()
 
@@ -7500,9 +7508,19 @@ def hold_lift_words(host: Host, repos: list[str]) -> str:
             f"If the hold stays after the restart, {steps} lifts it")
 
 
-def watch_heartbeat(data: dict, now: dt.datetime, slept_now: float | None = None) -> tuple[bool, str]:
+CLOCK_SET_S = 60  # R334: the wall clock and the waking time disagreeing by more than this is a clock that was set
+
+
+def clock_changed_words(every: int) -> str:
+    return f"the clock changed since the last pass; the next pass is within {minutes(every)}"
+
+
+def watch_heartbeat(data: dict, now: dt.datetime, slept_now: float | None = None, awake_now: float | None = None,
+                    boot_now: str = "") -> tuple[bool, str]:
     """G5.3: a heartbeat older than three intervals of waking time is "the watch is not running". R83: the watch's
-    timer counts only waking time, so time this computer slept since the last pass is not counted against it."""
+    timer counts only waking time, so time this computer slept since the last pass is not counted against it. R334:
+    the heartbeat's age is read by this computer's waking time where the pass kept it in this same start of the
+    computer, so a clock set forward or back is said as that, never as a stopped watch or a time to come."""
     w = data.get("watch") or {}
     every = int(w.get("every_s") or WATCH_EVERY_S)
     last = parse_stamp(w.get("time"))
@@ -7512,6 +7530,18 @@ def watch_heartbeat(data: dict, now: dt.datetime, slept_now: float | None = None
     slept_then = w.get("slept_s")
     slept = (max(0.0, slept_now - slept_then)
              if isinstance(slept_now, (int, float)) and isinstance(slept_then, (int, float)) else 0.0)
+    awake_then = w.get("awake_s")
+    if (isinstance(awake_now, (int, float)) and isinstance(awake_then, (int, float)) and boot_now
+            and w.get("boot") == boot_now and awake_now >= awake_then):
+        awake = awake_now - awake_then  # R334: waking time since the pass, whatever the clock was set to
+        changed = age < 0 or abs(age - (awake + slept)) > CLOCK_SET_S
+        if awake > 3 * every:
+            return False, (f"the watch is not running: its last pass was {minutes(awake)} of waking time ago (it runs "
+                           f"every {minutes(every)})" + ("; this computer's clock was changed since" if changed else ""))
+        if changed:
+            return True, clock_changed_words(every)
+    elif age < 0:  # R334: a pass stamped later than this clock, read with nothing better: never a time to come
+        return True, clock_changed_words(every)
     if age > 3 * every and age - slept <= 3 * every:
         return True, (f"the watch ran {minutes(age)} ago, at {hms(last)}; this computer slept {minutes(slept)} since, "
                       f"and the watch's timer counts only waking time: its next pass comes within {minutes(every)} "
@@ -7520,6 +7550,11 @@ def watch_heartbeat(data: dict, now: dt.datetime, slept_now: float | None = None
         return False, (f"the watch is not running: its last heartbeat was {minutes(age)} ago, at {hms(last)} "
                        f"(it runs every {minutes(every)})")
     return True, f"the watch ran {minutes(age)} ago, at {hms(last)} (every {minutes(every)})"
+
+
+def heartbeat_here(host: Host, data: dict, now: dt.datetime) -> tuple[bool, str]:
+    """watch_heartbeat with this computer's own reads: its time asleep (R83), its waking time and its start (R334)."""
+    return watch_heartbeat(data, now, host.slept_s(), getattr(host, "awake_s", lambda: None)(), boot_id(host))
 
 
 def up_s(host: Host) -> float | None:
@@ -7652,7 +7687,7 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
                                              "move the job back")))
         first.extend(summary)
         rest.extend(name_cut_jobs(gh, host, rp, mine, data, rerun))
-    ok_, words = watch_heartbeat(data, now, host.slept_s())
+    ok_, words = heartbeat_here(host, data, now)
     kind, timer = watch_timer_line(host, now)  # R152: the timer read now; the heartbeat's time beside it
     started = first_pass_to_come(host, data, now) if not ok_ and kind == "ok" else None  # R298
     ok_, words = (True, started) if started else (ok_, words)
@@ -8008,6 +8043,7 @@ def watch(host: Host | None = None, gh: GitHub | None = None, out=None) -> int:
     old = (data.get("watch") or {}).get("blind") or {}
     w = {"time": stamp(host.now()), "every_s": int((data.get("watch") or {}).get("every_s") or WATCH_EVERY_S),
          "slept_s": host.slept_s(),
+         "awake_s": getattr(host, "awake_s", lambda: None)(), "boot": boot_id(host),  # R334: a clock set by hand moves neither
          **({"user": (data.get("watch") or {})["user"]} if (data.get("watch") or {}).get("user") else {}),  # R190
          # G5.19: each pass counted, so a pass is told from the one before it even in the same second
          "pass": int((data.get("watch") or {}).get("pass") or 0) + 1}
@@ -11987,7 +12023,7 @@ def session_watch(host: Host, data: dict, now: dt.datetime) -> list[tuple[int, s
                  + SAY.format("minions setup"))]
     if runs == "unread":
         return [(2, f"could not read whether the watch runs ({words}). " + SAY.format("minions status"))]
-    ok_, beat = watch_heartbeat(data, now, host.slept_s())
+    ok_, beat = heartbeat_here(host, data, now)
     if not ok_ and not first_pass_to_come(host, data, now):
         return [(0, f"{beat}, though its timer runs. {refuses}. " + SAY.format("minions status"))]
     if boot == "no":
