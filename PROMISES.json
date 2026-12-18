@@ -4405,11 +4405,11 @@
   {
    "id": "R333",
    "seen": "2026-12-18, read in the code at this version's head: status reads the runner list, the runner's word and the queue of runs that have not begun or are under way. A run that GitHub makes and does not start ends completed with no job, and status never reads it: it says that no job waits and that the runner is idle, both ok, while no job of the person's runs. The check that names such a run (a finished run that ended startup_failure with no job) is made only by look. Met for real on one of our own accounts: GitHub started no job in its private repositories (startup_failure, 0 jobs) while the runner was online and idle. With GitHub Actions turned off for a repository no workflow runs at all, and no command of this tool reads that setting.",
-   "promise": "When GitHub stops starting the person's jobs after setup, status no longer says ok. It names the last finished run of each moved repository that GitHub did not start (one that ended startup_failure with no job), as a stop with look's next step. And it reads whether GitHub Actions is turned on for each moved repository, with three answers: on; off, as a stop that names the step in the repository's Settings, under Actions; and could not be read, said as such and never as ok. Each is held by a test that was red first, on a planted answer. Not built.",
+   "promise": "When GitHub stops starting the person's jobs after setup, status no longer says ok. It names the last finished run of each moved repository that GitHub did not start (one that ended startup_failure with no job), as a stop with look's next step. And it reads whether GitHub Actions is turned on for each moved repository, with three answers: on; off, as a stop that names the step in the repository's Settings, under Actions; and could not be read, said as such and never as ok. Each is held by a test that was red first, on a planted answer.",
    "codon": "G5.39",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",
-   "test": "",
+   "test": "test_G5_39_status_says_when_github_starts_no_job",
    "owner": "maintainer",
    "proven": "",
    "issue": 581
