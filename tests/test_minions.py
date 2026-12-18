@@ -12036,7 +12036,10 @@ class G8(unittest.TestCase):
             for line in ('[ "$code" = 0 ] || [ "$t" = tests/test_strand.py ] || {',  # R289: its green means something
                          "grep -qE '^Ran [0-9]+ tests? in ' \"$log\" && grep -qE '^OK( \\(.*\\))?$' \"$log\" || {",
                          "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)",
-                         '"gate: FAILED: "*) [ "$unasked" = 3 ] || {', "exit $red\n"):
+                         '"gate: FAILED: "*) [ "$unasked" = 3 ] || {', "exit $red\n",
+                         # The gate's FAILED is taken here, so the leg says in its own line that no row is checked on
+                         # Windows (the maintainer, 2026-12-17; cured by R288).
+                         f'echo "Windows: no row is checked here until R288 ({M.WINDOWS_PLANNED})"'):
                 if line not in inv:
                     out.append(f"windows-inventory: lacks {line!r}")
             return out
@@ -12068,6 +12071,8 @@ class G8(unittest.TestCase):
                  "windows-inventory: lacks"),
                 ("any red gate taken", '"gate: FAILED: "*) [ "$unasked" = 3 ] || {', '"gate: FAILED: "*) true || {',
                  "windows-inventory: lacks"),
+                ("FAILED taken unsaid", f'echo "Windows: no row is checked here until R288 ({M.WINDOWS_PLANNED})"',
+                 'true', "windows-inventory: lacks"),
                 ("a third Windows job", "\n  windows-inventory:\n", "\n  windows:\n    runs-on: windows-2025\n"
                  "\n  windows-inventory:\n", "the jobs on Windows are")):
             with self.subTest(plant=name):

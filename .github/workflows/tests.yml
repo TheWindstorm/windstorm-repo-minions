@@ -322,7 +322,9 @@ jobs:
           unasked=$(grep -cE '^gate: test_[A-Za-z0-9_]+ did not pass, so no row was asked whether its test passed' "$log" || true)
           case "$last" in
             "gate: passed: "*) ;;
-            "gate: FAILED: "*) [ "$unasked" = 3 ] || { echo "::error::the gate failed for more than its three readers"; red=1; } ;;
+            "gate: FAILED: "*) [ "$unasked" = 3 ] || { echo "::error::the gate failed for more than its three readers"; red=1; }
+              # The FAILED above is taken, so this leg says plainly what that means (cured by R288).
+              echo "Windows: no row is checked here until R288 (0.2.0)" ;;
             *) echo "::error::the gate's own last line is not there: it did not run to its end"; red=1 ;;
           esac
           exit $red

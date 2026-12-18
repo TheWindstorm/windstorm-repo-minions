@@ -246,7 +246,9 @@ The one command that takes them off, on Linux, in your own terminal:
 - Other Linux distributions, macOS, Windows, other agents. Of this project's own tests, those that hold what this
   version does on Windows (its help and version, the stop of every command, its output in UTF-8) run on GitHub's
   `windows-2025` image, and each test that waits for Windows support is skipped there by its name, with the row of
-  [`PROMISES.json`](PROMISES.json) it waits for, and counts as not run, never as passed.
+  [`PROMISES.json`](PROMISES.json) it waits for, and counts as not run, never as passed. The check that each
+  promise there is kept by a test that passed does not run on Windows yet, so on Windows no promise of this project
+  is checked by its tests; that check comes with Windows support in 0.2.0 (row R288).
 
 **Known limits.**
 - Status reads the watch's timer at the moment you run it, and gives the time of the watch's last heartbeat beside it.
