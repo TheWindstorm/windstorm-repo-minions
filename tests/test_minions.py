@@ -5028,39 +5028,55 @@ class G4(unittest.TestCase):
 
 
 class Board:
-    """R348: Pit Board as 0.1.5 was seen to answer on 2026-12-20 (a throwaway home, no session)."""
+    """R348: Pit Board as 0.1.5 was seen to answer on 2026-12-20 (a throwaway home, no session), and as its makers say the
+    later ones do: a lane it has never seen ends 3 (from 0.1.7), and on Windows words come on standard input alone (0.1.6)."""
 
-    def __init__(self, host, refuse=None):
-        self.asks, self.calls, self.refuse = [], [], refuse
-        program = os.path.join(host.home(), ".pitboard", "bin", "pitboard")
-        host.files[program] = "#!/bin/sh\n"
+    def __init__(self, host, refuse=None, program=None):
+        self.host, self.asks, self.calls, self.refuse, self.known = host, [], [], refuse, False
+        self.windows = host.system() == "Windows"
+        self.program = os.path.join(host.home(), ".pitboard", *(("pitboard", "launch.py") if self.windows else ("bin", "pitboard")))
+        host.files[self.program] = "# made up\n"
         was = host._answer
-        host._answer = lambda argv, input=None: self.answer(argv) if argv[0] == program else was(argv, input)
+        host._answer = lambda argv, input=None: self.answer(argv, input) if self.program in argv else was(argv, input)
 
     def answer(self, argv, input=None):
-        verb, words = argv[1], list(argv[2:])
+        verb, words = argv[list(argv).index(self.program) + 1], list(argv[list(argv).index(self.program) + 2:])
         self.calls.append(verb)
         if self.refuse:
             return self.refuse
-        given = {w[2:]: words[i + 1] for i, w in enumerate(words[:-1]) if w.startswith("--") and w != "--json"}
+        given = {w[2:]: words[i + 1] for i, w in enumerate(words[:-1]) if w.startswith("--") and w not in ("--json", "--all")}
+        if self.windows and set(given) & {"title", "why", "stops", "step", "detail", "yours", "reason"}:
+            return self.fails(2, "on Windows an ask's words are not taken as arguments")
+        if given.pop("words", None):
+            lines = input.split("\n")
+            if lines[0] != "check: \u00e9\u2713":
+                return self.fails(2, "no check line came first")
+            given.update(x.split(": ", 1) for x in lines[1:] if x)
         if verb == "add":
-            self.asks.append({"uid": f"u{len(self.asks) + 1}", "ask": f"A{len(self.asks) + 1}", "status": "open", **given})
+            self.known = True
+            self.asks.append({"uid": f"u{len(self.asks) + 1}", "ask": f"A{len(self.asks) + 1}", "status": "open",
+                              "asked_at": self.host.now().strftime("%Y-%m-%dT%H:%M:%S.107Z"), **given})
             return self.say([self.asks[-1]])
+        if not (self.known or self.asks):
+            return self.fails(3, "which lane?")
         if verb == "list":
-            return self.say([a for a in self.asks if a["status"] == "open"])
+            return self.say([a for a in self.asks if a["status"] == "open" or "--all" in words])
         one = [a for a in self.asks if a["uid"] in words]
         if not one:
-            return 4, json.dumps({"ok": False, "exit": 4, "message": "pitboard: not found in this lane", "asks": []})
+            return self.fails(4, "not found in this lane")
         if verb == "update":
             one[0].update(given)
         if verb == "withdraw":
             if one[0]["status"] not in ("open", "answered"):
-                return 5, json.dumps({"ok": False, "exit": 5, "message": "withdraw needs it open or answered", "asks": []})
+                return self.fails(5, "withdraw needs it open or answered")
             one[0].update(status="withdrawn", reason=given["reason"])
         return self.say(one)
 
     def say(self, asks):
-        return 0, json.dumps({"ok": True, "exit": 0, "message": "", "asks": asks}) + "\n"
+        return 0, json.dumps({"ok": True, "exit": 0, "message": "", "ids": [], "asks": asks, "data": {}, "later": 1}) + "\n"
+
+    def fails(self, rc, why):
+        return rc, json.dumps({"ok": False, "exit": rc, "message": f"pitboard: {why}", "ids": [], "asks": [], "data": {}}) + "\n"
 
 
 class Clock:
@@ -7161,14 +7177,17 @@ class G5(unittest.TestCase):
             with self.subTest("closed by the person while RED goes on", closed=closed):
                 host, clock, gh, board = world()
                 passes(host, clock, gh, 2)
-                board.asks[0]["status"] = closed
+                board.asks[0].update(status=closed, answer="leave it" if closed == "answered" else None)
                 passes(host, clock, gh, 3)
+                said = [x for x in run_cmd(M.status, REPO, host=host, gh=gh)[1] if "Pit Board" in x]
+                self.assertIn(f"(A1) is {closed}" + (" (leave it);" if closed == "answered" else ";"), said[0])
                 self.assertEqual([a["status"] for a in board.asks], [closed])
                 gh.queued = []
                 passes(host, clock, gh)
                 gh.queued = [job]
                 passes(host, clock, gh, 2)
-                self.assertEqual([a["status"] for a in board.asks], [closed, "open"], "another RED is another ask")
+                ended = "withdrawn" if closed == "answered" else closed  # GREEN takes an answered one back too
+                self.assertEqual([a["status"] for a in board.asks], [ended, "open"], "another RED is another ask")
         with self.subTest("a pass cut after the ask was made, before it was written down"):
             host, clock, gh, board = world()
             passes(host, clock, gh, 2)
@@ -7177,13 +7196,20 @@ class G5(unittest.TestCase):
             M.save_state(host, data)
             passes(host, clock, gh)
             self.assertEqual(len(board.asks), 1, "the open ask of ours is found again, never made twice")
+            data = M.load_state(host)
+            data["ask"].pop("uid")
+            M.save_state(host, data)
+            board.asks[0]["status"] = "answered"  # no longer in the plain list
+            passes(host, clock, gh, 2)
+            self.assertEqual([a["status"] for a in board.asks], ["answered"], "nor when the person has answered it")
         with self.subTest("no Pit Board: nothing asked, nothing run, nothing failed"):
             host, clock, gh, _ = world(board=False)
             passes(host, clock, gh, 3)
             self.assertNotIn("pitboard", " ".join(" ".join(map(str, a)) for a in host.ran))
             self.assertFalse([x for x in run_cmd(M.status, REPO, host=host, gh=gh)[1] if "did not take" in x])
         for refuse, words in (((127, M.ran_out(subprocess.TimeoutExpired(["pitboard"], 20), 20)), "20 s"), ((0, "not json"), "not json"),
-                              ((3, json.dumps({"ok": False, "exit": 3, "message": "pitboard: which lane?", "asks": []})), "which lane?")):
+                              ((7, json.dumps({"ok": False, "exit": 7, "message": "pitboard: lane busy", "asks": []})), "lane busy"),
+                              ((0, json.dumps({"ok": False, "exit": 1, "message": "pitboard: not read", "asks": []})), "not read")):
             with self.subTest("a Pit Board that does not take it", refuse=refuse[0]):
                 host, clock, gh, board = world(refuse=refuse)
                 clock.sleep(1800)
@@ -7226,9 +7252,13 @@ class G5(unittest.TestCase):
         with self.subTest("on Windows its launcher is started by this Python, as its other one is a sh script"):
             host = FakeHost(system="Windows")
             self.assertIsNone(M.pit_board(host))
-            launcher = os.path.join(host.home(), ".pitboard", "pitboard", "launch.py")
-            host.files[launcher] = "# made up\n"
-            self.assertEqual(M.pit_board(host), [sys.executable, "-I", launcher])
+            clock, board = Clock(host), Board(host)
+            self.assertEqual(M.pit_board(host), [sys.executable, "-I", board.program])
+            since = M.stamp(host.now() - M.dt.timedelta(hours=1))
+            ask = M.red_on_the_board(host, M.pit_board(host), {"read": M.stamp(clock.t), "since": since}, ["a \u00fc job waits"], clock.t)
+            self.assertEqual((ask.get("uid"), board.asks[0]["why"]), ("u1", "a \u00fc job waits"), ask)
+            self.assertEqual(M.ask_off(host, M.pit_board(host), ask, "GREEN again"), {})
+            self.assertEqual(board.asks[0]["status"], "withdrawn")
 
     def test_G5_7_a_job_cut_by_a_restart_is_named_and_offered_again(self):
         t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())

@@ -10428,6 +10428,7 @@ def watch_pass(host: Host, gh: GitHub, rep: Report) -> int:
 
 BOARD_LANE = "windstorm-repo-minions"  # R348: our own lane on the person's Pit Board, never a session's
 BOARD_TITLE = "Repo Minions: jobs for this computer are not taken"
+BOARD_CHECK = "\u00e9\u2713"  # Pit Board's own two letters on Windows: they say whether words came whole
 
 
 def pit_board(host: Host) -> list[str] | None:
@@ -10435,21 +10436,28 @@ def pit_board(host: Host) -> list[str] | None:
     home = os.environ.get("PITBOARD_HOME") or os.path.join(host.home(), ".pitboard")
     if host.system() == "Windows":  # its bin/pitboard is a sh script
         path = os.path.join(home, "pitboard", "launch.py")
-        return [sys.executable, "-I", path] if host.read(path) is not None else None
+        return [sys.executable, "-I", path] if host.there(path) is not False else None
     path = os.path.join(home, "bin", "pitboard")
-    return [path] if host.read(path) is not None else None
+    return [path] if host.there(path) is not False else None  # not told (None): its run then says why
 
 
-def board_says(host: Host, board: list[str], verb: str, *words: str) -> tuple[int, list[dict], str]:
-    """One Pit Board command in our lane: (its exit code, the asks it names, "") or (code, [], why) when it was not done."""
-    rc, out = host.run([*board, verb, *words, "--lane", BOARD_LANE, "--json"])
+def board_says(host: Host, board: list[str], verb: str, *argv: str, words: dict | None = None) -> tuple[int, list[dict], str]:
+    """One Pit Board command in our lane: (its exit code, the asks it names, "") or (code, [], why) when it was not done:
+    a command that failed names no asks either, so its "ok" is read first. The words of an ask go as arguments; on Windows
+    Pit Board takes them on standard input alone, one "name: value" line each, under a check line of its own."""
+    argv, words = [*board, verb, *argv, "--lane", BOARD_LANE, "--json"], words or {}
+    if words and host.system() == "Windows":
+        rc, out = host.run_in([*argv, "--words", "-"], "".join(f"{k}: {v}\n" for k, v in {"check": BOARD_CHECK, **words}.items()), timeout=20)
+    else:
+        rc, out = host.run([*argv, *(x for k, v in words.items() for x in ("--" + k, v))])
     try:
         d = json.loads(out)
         asks = [a for a in d["asks"] if isinstance(a, dict)]
         text = str(d.get("message") or "")
+        rc = rc or (0 if d["ok"] is True else 1)
     except (ValueError, KeyError, TypeError):
-        words = code_words("pitboard", rc, out) + ("" if late(out) or not tail(out, 2) else f": {tail(out, 2)}")
-        return rc or 1, [], words if rc else "its answer was not one this tool knows: " + (tail(out, 2) or "empty")
+        answered = code_words("pitboard", rc, out) + ("" if late(out) or not tail(out, 2) else f": {tail(out, 2)}")
+        return rc or 1, [], answered if rc else "its answer was not one this tool knows: " + (tail(out, 2) or "empty")
     return rc, asks if rc == 0 else [], "" if rc == 0 else f"pitboard {verb} ended {rc}: {tail(text, 1)}"
 
 
@@ -10492,36 +10500,39 @@ def red_on_the_board(host: Host, board: list[str], ask: dict, red: list[str], no
     why = board_words("; ".join(red))
     same = re.sub(r"(\d+ h )?\d+ min|\d\d:\d\d:\d\dZ", "", why)  # only more time gone by is no other reason
     repos = ", ".join(sorted(load_state(host).get("runners") or {}))
-    words = ["--why", why, "--stops", board_words(f"jobs of {repos} that ask for this computer", 200)]
+    words = {"why": why, "stops": board_words(f"jobs of {repos} that ask for this computer", 200)}
     if not ask.get("uid"):  # ours may be there already: a pass cut after it was made, before it was written down
-        rc, asks, why_not = board_says(host, board, "list")
-        if why_not:
+        rc, asks, why_not = board_says(host, board, "list", "--all")
+        if why_not and rc != 3:  # 3: it knows no lane of ours yet, so no ask either
             return {**ask, "failed": why_not}
-        for a in asks:
-            if a.get("title") == BOARD_TITLE and a.get("uid"):
+        for a in asks:  # any made since this RED began is its ask, an answered one too; an open one is ours whenever it was made
+            if a.get("title") == BOARD_TITLE and a.get("uid") and (a.get("status") == "open" or str(a.get("asked_at")) >= ask["since"]):
                 ask.update(uid=a["uid"], ask=a.get("ask"))
     if ask.get("uid"):
         rc, asks, why_not = board_says(host, board, "show", ask["uid"])
-        if rc == 4 or asks and asks[0].get("status") != "open":  # the person's own answer: not asked again for this RED
-            return {**ask, "closed": asks[0].get("status") if asks else "taken away"}
+        if rc in (3, 4) or asks and asks[0].get("status") != "open":  # the person's own answer: not asked again for this RED
+            own = board_words(str(asks[0].get("answer") or ""), 200) if asks else ""
+            return {**ask, "closed": (asks[0].get("status") if asks else "taken away") + (f" ({own})" if own else "")}
         if not why_not and same != ask.get("same"):
-            rc, asks, why_not = board_says(host, board, "update", ask["uid"], *words)
+            rc, asks, why_not = board_says(host, board, "update", ask["uid"], words=words)
         return {**ask, "failed": why_not} if why_not else {**ask, "same": same}
-    rc, asks, why_not = board_says(
-        host, board, "add", "--title", BOARD_TITLE, "--kind", "hand", "--severity", "blocking",
-        "--yours", "other: your own computer and its runner", "--step",
-        board_words("Run in your own terminal, and do what its first lines say: " + python_here(f"python3 -I {shell_word(tool_path())} status")), *words)
+    step = "Run in your own terminal, and do what its first lines say: " + python_here(f"python3 -I {shell_word(tool_path())} status")
+    rc, asks, why_not = board_says(host, board, "add", "--kind", "hand", "--severity", "blocking", words={
+        "title": BOARD_TITLE, "yours": "other: your own computer and its runner", "step": board_words(step),
+        "detail": f"Asked by the watch of Repo Minions, not by a session; it is taken back by itself once the jobs are taken. To answer it "
+                  f"in a terminal, name its lane: --lane {BOARD_LANE}", **words})
     if why_not or not asks or not asks[0].get("uid"):
         return {**ask, "failed": why_not or "its answer named no ask"}
     return {**ask, "uid": asks[0]["uid"], "ask": asks[0].get("ask"), "same": same}
 
 
 def ask_off(host: Host, board: list[str], ask: dict, reason: str) -> dict:
-    """R348: takes our ask back. Returns what is still to be kept of it: nothing, or the ask a later read takes back."""
-    if not ask.get("uid") or ask.get("closed"):
+    """R348: takes our ask back, an answered one too. Returns what is still to be kept of it: nothing, or the ask a later
+    read takes back."""
+    if not ask.get("uid"):
         return {}
-    rc, _, why_not = board_says(host, board, "withdraw", ask["uid"], "--reason", reason)
-    if rc in (0, 4, 5):  # 5: closed already; 4: it is not there
+    rc, _, why_not = board_says(host, board, "withdraw", ask["uid"], words={"reason": reason})
+    if rc in (0, 3, 4, 5):  # 5: closed already; 3, 4: it is not there
         return {}
     return {"uid": ask["uid"], "ask": ask.get("ask"), "failed": why_not}
 
@@ -10536,7 +10547,7 @@ def ask_off_with_the_last(host: Host, rep: Report) -> None:
     left = ask_off(host, board, ask, "the runner it was about is uninstalled") if board else {}
     if left:
         rep.warn(f"the ask {ask.get('ask')} of this tool is still on your Pit Board, which did not take it back ({left['failed']}). Mark it "
-                 "done there")
+                 f"done there, in the lane {BOARD_LANE}")
     data.pop("ask")
     save_state(host, data)
 
