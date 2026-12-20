@@ -898,7 +898,7 @@ def step_stop(step: dict) -> str:
     Ctrl-C (no limit)."""
     n = step["limit"]
     was = f"did not answer in time (no answer within {n} second{'' if n == 1 else 's'})" if n else "was at work then"
-    return (f"the admin step {step['what']} {was}. This tool did not end it, and closing this terminal does not either: it "
+    return (f"the admin step {step['what']} {was}. This tool did not end it, and closing this terminal may not end it either: it "
             "may still be at work, so no other admin step was started after it. "
             + step_next(step, ": what was done is read back, never done twice" if n else
                         "; doctor finishes or undoes a half-done step"))

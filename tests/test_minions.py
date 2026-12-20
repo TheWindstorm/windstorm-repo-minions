@@ -10277,7 +10277,7 @@ class G6(unittest.TestCase):
                         self.assertEqual(after, [], "an admin step was started after the late one")
                         self.assertEqual(code, M.EXIT_STOP, lines[-3:])
                         self.assertRegex(lines[-1], r"^stop the admin step sudo .* did not answer in time \(no answer within 600 seconds\)\. This tool "
-                                                    r"did not end it, and closing this terminal does not either: it may "
+                                                    r"did not end it, and closing this terminal may not end it either: it may "
                                                     r"still be at work, so no other admin step was started after it\. "
                                                     r"Your next step: wait until it is through; then run the same "
                                                     r"command again: what was done is read back, never done twice\. If it "
@@ -10560,7 +10560,7 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                 held = M.load_state(host)["begun"]["step"]
                 shown = shown.decode("utf-8", "replace").replace("\r\n", "\n")
                 self.assertRegex(shown, r"stop the admin step sudo [^\n]* did not answer in time \(no answer within 2 seconds\)\. This tool did not end "
-                                        r"it, and closing this terminal does not either: it may still be at work, so no "
+                                        r"it, and closing this terminal may not end it either: it may still be at work, so no "
                                         r"other admin step was started after it\. Your next step: wait until it is through \(")
                 self.assertNotIn("will not end by itself", shown)
                 end_by = time.monotonic() + 10
@@ -10605,7 +10605,7 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                         shown = shown.decode("utf-8", "replace").replace("\r\n", "\n")
                         self.assertIn("code 130", shown)
                         self.assertRegex(shown, r"stop interrupted by you [^\n]*\. The admin step sudo [^\n]* was at work then\. "
-                                                r"This tool did not end it, and closing this terminal does not either: it may "
+                                                r"This tool did not end it, and closing this terminal may not end it either: it may "
                                                 r"still be at work, so no other admin step was started after it\. Your next "
                                                 r"step: wait until it is through \(")
                         self.assertIn("then run the same command again; doctor finishes or undoes a half-done step", shown)
