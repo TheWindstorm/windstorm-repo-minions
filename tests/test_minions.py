@@ -4871,7 +4871,7 @@ class G4(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP)
         self.assertFalse(any(M.CONFIG_SCRIPT in a for a in host2.ran))
 
-    @not_for("Windows", "the hook written for a shell; the one for PowerShell has its own tests (G5.35, G4.15)")
+    @not_for("Windows", "setup's steps with sudo, and the end hook written for a shell; the one for PowerShell has its own test (G5.36)")
     def test_G4_3_the_disk_never_fills_from_jobs(self):
         # setup names both hooks in the runner's .env, root-owned and 755, read back.
         host, sha = setup_host()
@@ -4940,7 +4940,7 @@ class G4(unittest.TestCase):
                 f.write(text)
         return env
 
-    @not_for("Windows", "os.kill(pid, 0) there is CTRL_C_EVENT to the whole console; row R239")
+    @not_for("Windows", "the sleep locks of systemd, which the hook for a shell takes; on Windows nothing holds off sleep (G8.62)")
     def test_G4_4_no_sleep_during_a_job(self):
         with tempfile.TemporaryDirectory(dir=TMP) as d:
             folder = os.path.realpath(d)
@@ -7757,7 +7757,7 @@ class G5(unittest.TestCase):
         named = [x for x in lines if x.startswith("warn job 'check'")]
         self.assertTrue(named and "which workflow it came from could not be read" in named[0], lines)
 
-    @not_for("Windows", "the hook written for a shell; the one for PowerShell has its own tests (G5.35, G4.15)")
+    @not_for("Windows", "the memory limit of systemd's slice; this version sets no limit there (G8.58)")
     def test_G5_14_a_job_killed_by_our_limit_is_named_as_such(self):
         t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
         failed = {"conclusion": "failure", "steps": [{"name": "Build", "conclusion": "failure"}]}
@@ -16568,7 +16568,7 @@ class P1a(unittest.TestCase):
         for ps in [x for x in (shutil.which("powershell.exe"), shutil.which("pwsh")) if x]:  # the real one's own words are read
             self.assertNotEqual(M.script_setting(M.Host(), ps)[0], "unread", ps)  # by the tool's own call, its line ends too
 
-    @not_for("Windows", "the hook written for a shell; the one for PowerShell has its own tests (G5.35, G4.15)")
+    @not_for("Windows", "the job hook written for a shell; the one for PowerShell has its own test (G5.35)")
     def test_G5_15_the_job_hook_refuses_a_job_without_a_fresh_private_read(self):
         with tempfile.TemporaryDirectory(dir=TMP) as d:
             folder = os.path.realpath(d)
@@ -17241,7 +17241,7 @@ class G8Limit(unittest.TestCase):
 
 
 class INV(unittest.TestCase):
-    @not_for("Windows", "the hook written for a shell; the one for PowerShell has its own tests (G5.35, G4.15)")
+    @not_for("Windows", "the job hook written for a shell; the one for PowerShell has its own test (G5.35)")
     def test_INV1_the_job_hook_refuses_once_the_repository_is_read_public(self):
         # On the minion: the job hook refuses before any step once the record says public, or GitHub's own record
         # of the event says not private (the scheduled-run exception is bounded by G5.15's fresh read).
