@@ -4650,7 +4650,7 @@
    "codon": "G8.77",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
-   "test": "",
+   "test": "test_G8_77_on_windows_only_a_name_that_points_elsewhere_is_refused_as_a_link",
    "owner": "maintainer",
    "proven": "",
    "issue": 584,

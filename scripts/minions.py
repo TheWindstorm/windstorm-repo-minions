@@ -869,11 +869,18 @@ def admin_cwd(argv: list[str]) -> dict:
     return {"cwd": "/"} if argv[:1] == ["sudo"] else {}
 
 
+def names_elsewhere(attributes: int, tag: int) -> bool:
+    """Whether a Windows name points elsewhere (a symbolic link, a junction): a reparse point (0x400) whose tag has the
+    name-surrogate bit (0x20000000). Not every reparse point does: a file or folder kept in a cloud (a OneDrive
+    placeholder in a Desktop or Documents folder) is one too, and is the person's own, not a pointer to another name."""
+    return bool(attributes & 0x400 and tag & 0x20000000)
+
+
 def open_no_link(path: str, flags: int) -> int:
     """R284: a file opened by its own name and never through a link there: a planted link is refused (ELOOP), its
     target never opened. A file made here is its owner's alone (600). Linux and macOS: O_NOFOLLOW. Windows has no such
     flag: there the name itself is opened, not what it points at (FILE_FLAG_OPEN_REPARSE_POINT), then read for what it
-    is; any name that points elsewhere (a link, a junction, a file kept in a cloud) is closed again and refused."""
+    is; any name that points elsewhere (a link, a junction: names_elsewhere) is closed again and refused."""
     if os.name != "nt":
         return os.open(path, flags | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     import ctypes
@@ -894,7 +901,7 @@ def open_no_link(path: str, flags: int) -> int:
         tag = (wintypes.DWORD * 2)()  # FILE_ATTRIBUTE_TAG_INFO: its attributes, and what kind of pointer it is
         if not k.GetFileInformationByHandleEx(h, 9, tag, ctypes.sizeof(tag)):
             raise ctypes.WinError(ctypes.get_last_error())
-        if tag[0] & 0x400:
+        if names_elsewhere(tag[0], tag[1]):
             raise OSError(errno.ELOOP, "a link, not a file", path)
         if tag[0] & 0x10:
             raise IsADirectoryError(errno.EISDIR, "a folder, not a file", path)
@@ -7993,7 +8000,7 @@ def clear_windows_folder(host: Host, top: str, known, owner: str) -> list[str]:
                 kept.append(f"{path} (not read: {e.strerror or e})")
                 continue
             try:
-                link = stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400)
+                link = stat.S_ISLNK(st.st_mode) or names_elsewhere(getattr(st, "st_file_attributes", 0), getattr(st, "st_reparse_tag", 0))
                 if link:
                     if ours(path, name):
                         (os.rmdir if os.name == "nt" and getattr(st, "st_file_attributes", 0) & 0x10 else os.remove)(path)
