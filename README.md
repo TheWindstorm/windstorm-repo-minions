@@ -266,6 +266,11 @@ The one command that takes them off, on Linux, in your own terminal:
   R333): if your jobs stop running, run `look OWNER/REPO`; when GitHub did not start the last finished run, it says
   so. With Actions turned off no workflow runs at all, and `look` does not see that either: the repository's Settings,
   under Actions, on GitHub, shows it.
+- If GitHub refuses to start one workflow file of yours (seen with a file that calls another workflow which asks for
+  more than the file allows it) and that was the last run to finish, `look` says that this is the account's or
+  repository's setting or billing, and `setup` then stops. That can be false: your other workflows may run. Run
+  `look OWNER/REPO --start-test`: it pushes a temporary branch with one small workflow file, sees whether GitHub starts
+  it, and deletes the branch again. Due 0.1.7 (row R346, issue #594).
 - What reaches you by itself: when you start Claude Code on the computer that runs your jobs, one line says what is
   stopped, held, not read or behind there, since when, and what to say next. It comes once in a session, and again only
   when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. It
