@@ -6664,6 +6664,7 @@ class G5(unittest.TestCase):
                 self.assertEqual(re.findall(r'\[\s*(?:"bash"|bash_here\(\))\s*,(?!\s*"-c")(?! \.\.\.)[^\]\n]*', text), [])  # a file run by plain bash
                 self.assertEqual(re.findall(r'\[\s*(?:"bash"|bash_here\(\))\s*,\s*"-c"\s*,\s*(?:script|text|hook|short)\b', text), [])
 
+    @not_for("Windows", "the hooks written for a shell; the ones for PowerShell have their own tests (G5.35, G5.36)")
     def test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell(self):
         # R332, seen on a Linux lab runner (run 49930239224): under the runner's -e, a command of the hook that answers
         # "no" in a normal way ended the hook, and the runner marked a good job failed and left its work folder. One case
@@ -6892,6 +6893,7 @@ class G5(unittest.TestCase):
                 self.assertEqual(out, open_to + emptied)
                 os.remove(os.path.join(state, "disk-low"))
 
+    @not_for("Windows", "the hooks written for a shell; the ones for PowerShell have their own test (G4.17)")
     def test_G4_15_a_job_that_runs_while_its_hooks_are_replaced_ends_clean(self):
         # R307: setup may run while a job does. The hooks are named by their path, so a job that began under the old start
         # hook ends under the new one after it; a hook that is at work goes on as the old one, whole. Both run for real.
@@ -12151,7 +12153,8 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
             host, sha = doctor_world()
             yield "doctor", host, run_doctor(host, sha)
             yield "status", host, run_cmd(M.status, REPO, host=host, gh=setup_gh(sha))
-            yield "watch", host, run_cmd(M.watch, host=host, gh=setup_gh(sha))
+            yield "watch", host, run_cmd(M.watch, host=host, gh=setup_gh(sha, {
+                ("GET", f"repos/{REPO}"): (200, {"full_name": REPO, "private": True, "visibility": "private"})}))
             gh, world, host = remove_setup()
             yield "uninstall", host, run_uninstall(gh, host)
             gh, world, host = remove_setup()
