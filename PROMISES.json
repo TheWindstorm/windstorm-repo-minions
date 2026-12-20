@@ -4664,7 +4664,7 @@
    "codon": "G5.41",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
-   "test": "",
+   "test": "test_G5_41_on_windows_the_session_hook_says_a_state_folder_it_could_not_read",
    "owner": "maintainer",
    "proven": "",
    "issue": 585,
