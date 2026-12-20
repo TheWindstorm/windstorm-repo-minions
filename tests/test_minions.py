@@ -15154,6 +15154,68 @@ class Helpers(unittest.TestCase):
                         self.assertIn(i, (None, 1), name)
                         self.assertIn(node, (None, "EXAMPLE_NODE_ID"), name)
 
+    def test_G9_39_no_recorded_answer_holds_a_token_github_put_in_it(self):
+        # R347: the tokens GitHub puts inside its own answers for a private repository (a clone token; one in the link
+        # to a file's text). Read in every fixture, then planted in the recorder's and the scrubber's way. A failure
+        # names the file or the place, never the value.
+        blank = "RECORDED-TOKEN-REMOVED"
+        field = re.compile(r'\\*"(?:[A-Za-z_]*_)?token\\*"\s*:\s*\\*"([^"\\]+)', re.I)  # in a text too, quotes escaped
+        link = re.compile(r"[?&]token=([^&\"\\\s]+)", re.I)
+
+        def held(text):  # how many values are there that are not the blank: a count, never the values
+            return sum(v != blank for v in field.findall(text) + link.findall(text))
+        read = []
+        for name in sorted(os.listdir(FIX)):
+            path = os.path.join(FIX, name)
+            if os.path.isfile(path) and name != "scrub.py":
+                with open(path, encoding="utf-8") as f:
+                    self.assertEqual(held(f.read()), 0, f"{name} holds tokens GitHub put in its answer")
+                read.append(name)
+        self.assertIn("look-recent-runs.jsonl", read)
+
+        made_up = ["MADEUPCLONE0000000000000000X", "MADEUPLINK000000000X", "MADEUPREG0000000000X"]  # no real token's value
+        answer = {"name": "r", "temp_clone_token": made_up[0], "token": made_up[2], "expires_at": "2026-11-22T00:00:00Z",
+                  "files": [{"path": "a b.yml", "download_url": "https://raw.example.invalid/o/r/main/a?token=" + made_up[1]},
+                            {"path": "c.yml", "download_url": None, "temp_clone_token": ""}],
+                  "next": "https://x.example.invalid/?page=2&token=" + made_up[1] + "&per_page=3"}
+        self.assertEqual(held(json.dumps(answer)), 4)  # the reader sees what is planted
+
+        def fake_run(argv, input=None, **kw):
+            out = "made-up-login-value\n" if argv[1:3] == ["auth", "token"] else "HTTP/2.0 200 OK\nX: y\n\n" + json.dumps(answer)
+            return mock.Mock(stdout=out, stderr="", returncode=0)
+        with tempfile.TemporaryDirectory() as d:
+            for name, before in (("new.jsonl", None), ("there.jsonl", "")):
+                rec = os.path.join(d, name)
+                if before is not None:
+                    with open(rec, "w", encoding="utf-8") as f:
+                        f.write(before)
+                    os.chmod(rec, 0o664)
+                with mock.patch.object(M.subprocess, "run", fake_run), mock.patch.dict(os.environ, {"MINIONS_RECORD": rec}):
+                    status, data = M.GitHub(M.Host()).api("GET", "repos/o/r")
+                self.assertEqual((status, data), (200, answer))  # the tool itself gets GitHub's answer whole
+                with open(rec, encoding="utf-8") as f:
+                    text = f.read()
+                self.assertEqual(held(text), 0, f"{name}: the recorder wrote a token")
+                kept = json.loads(text)["data"]
+                self.assertEqual((kept["name"], kept["files"][0]["path"], kept["files"][1]["download_url"],
+                                  kept["files"][1]["temp_clone_token"]), ("r", "a b.yml", None, ""))
+                self.assertTrue(kept["next"].endswith("&per_page=3"))
+                if os.name == "posix":
+                    self.assertEqual(os.stat(rec).st_mode & 0o777, 0o600, name)
+
+            raw = os.path.join(d, "raw.jsonl")  # recorded by a version before this one: the tokens are still in it
+            def scrub(data):
+                with open(raw, "w", encoding="utf-8") as f:
+                    f.write(json.dumps({"method": "GET", "path": "repos/o/r", "body": None, "status": 200, "data": data}) + "\n")
+                return subprocess.run([sys.executable, "-I", os.path.join(FIX, "scrub.py"), raw, "o/r"], capture_output=True,
+                                      text=True, encoding="utf-8")
+            p = scrub(answer)
+            self.assertEqual((p.returncode, held(p.stdout)), (0, 0))
+            self.assertIn(blank, p.stdout)
+            p = scrub({"message": 'a text: "temp_clone_token": "' + made_up[0] + '"'})  # inside a text, where no field is
+            self.assertEqual((p.returncode, p.stdout), (1, ""))
+            self.assertFalse([1 for v in made_up if v in p.stderr], "the refusal shows the token")
+
     def test_G9_5_scrubbing_never_changes_paths(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("scrub", os.path.join(FIX, "scrub.py"))
