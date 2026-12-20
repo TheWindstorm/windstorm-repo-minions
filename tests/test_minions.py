@@ -20929,6 +20929,39 @@ class G5Voice(unittest.TestCase):
                                         r"could not be read \(.+\)\. Your next step: say \"minions status\" here$")
                 self.assertEqual((nobody.returncode, nobody.stdout, nobody.stderr), (0, "", ""), "nobody is there to read it")
 
+    def test_G5_42_the_record_and_its_copy_are_said_to_be_gone_only_when_they_were_read(self):
+        # Row R338, read 2026-12-18 in the code: an error was taken for "not there" at the stop for a record gone with its copy
+        # left, and at the start of a session. A home set up, then one name at a time that cannot be read.
+        w = WinComputer()
+        self.assertEqual(win_setup(w, win_github(w))[0], M.EXIT_OK)
+        w.steps.clear()
+        record, copy = M.state_path(w), M.copy_path(w)
+        self.assertTrue(os.path.lexists(copy))
+
+        def command():
+            ran, out = [], Out()
+            code = M.record_guard(lambda host=None, out=None: ran.append(1) or M.EXIT_OK)(host=w, out=out)
+            return code, ran, out.getvalue()
+        with unread_at(record):
+            self.assertNotIn("is not there", command()[2])
+        kept = _read(record)
+        os.remove(record)
+        with unread_at(copy):
+            code, ran, said = command()
+            parts = M.session_parts(w)
+        self.assertEqual((code, ran), (M.EXIT_STOP, []), said)
+        self.assertIn(f"whether its second copy, {copy}, is there could not be read (Access is denied)", said)
+        self.assertFalse(os.path.lexists(record), "nothing was made")
+        self.assertEqual(len(parts), 1, "never silence for a copy that was not read")
+        self.assertIn(f"whether its second copy, {copy}, is there could not be read (Access is denied)", parts[0][1])
+        code, ran, said = command()  # read: the copy is there, as before
+        self.assertEqual((code, ran), (M.EXIT_STOP, []), said)
+        self.assertNotIn("could not be read", said)
+        os.remove(copy)
+        self.assertEqual(M.session_parts(w), [], "neither is there, and both were read: silence")
+        with open(record, "w", encoding="utf-8") as f:
+            f.write(kept)
+
     def test_G5_31_the_hooks_line_has_a_half_for_a_shell_and_a_half_for_powershell(self):
         # Claude Code gives this one line to sh, to Git Bash on Windows, and to PowerShell on a Windows without Git Bash
         # (its hooks page, read 2026-12-13). Seen that day on Windows 11 in PowerShell 5.1: a line that is sh's alone is
