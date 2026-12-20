@@ -6959,9 +6959,10 @@ def hold_runner(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, why:
 
 
 def wait_idle(gh: GitHub, host: Host, repo: str, mine: dict, wait_s: int, poll_s: float, rep: Report,
-              next_cmd: str) -> str:
+              next_cmd: str, lines: str = "") -> str:
     """G5.2, G5.6: wait until both sides say idle, with a deadline said in the line (G8.6). Returns "idle",
-    "offline" (no job process here and GitHub says offline) or "running" (the deadline passed: a `waiting` line)."""
+    "offline" (no job process here and GitHub says offline) or "running" (the deadline passed: a `waiting` line; or,
+    R353, GitHub's list not read: said so, with `lines`, uninstall's own words for the jobs move brought here)."""
     deadline = host.now() + dt.timedelta(seconds=wait_s)
     said = False
     key = ("idle", repo, next_cmd)
@@ -6983,11 +6984,15 @@ def wait_idle(gh: GitHub, host: Host, repo: str, mine: dict, wait_s: int, poll_s
                      + settle_first(f"{C0}{next_cmd}{C1} again"))
             return "running"
         if blind and not worker:  # R353: never "offline" or "idle" from a list that was not read: asked three times
+            if s == 404:  # an answer, the same one when asked again: this login is not shown the repository's runners
+                rep.stop(f"GitHub does not show this login {repo}'s runners (HTTP 404), so whether a job runs on "
+                         f"{mine['name']} is not known. Held, nothing stopped. " + github_next(s, repo, gh=gh) + lines)
+                return "running"
             if blind < 3:
                 host.sleep(poll_s)
                 continue
             rep.wait(f"whether a job runs on {mine['name']} could not be read from GitHub (HTTP {s}, asked three times: "
-                     f"{answer_named(s, gh)}). Held, nothing stopped. Next: {C0}{next_cmd}{C1} again")
+                     f"{answer_named(s, gh)}). Held, nothing stopped. Next: {C0}{next_cmd}{C1} again" + lines)
             return "running"
         if not busy and not worker:
             if let_go:  # R208 (k): the wait ran with the lock let go; the command runs again from its first line
@@ -9983,7 +9988,7 @@ def remove_one(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, wait_
     if listed is not None:
         if hold_runner(gh, host, repo, data, rep, "removal") is None:
             return False
-        state = wait_idle(gh, host, repo, mine, wait_s, poll_s, rep, next_cmd)
+        state = wait_idle(gh, host, repo, mine, wait_s, poll_s, rep, next_cmd, moved_lines_words(data, repo))
         if state == "running":
             return False
         rep.ok(f"drained: no job runs on {mine['name']}")

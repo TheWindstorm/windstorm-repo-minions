@@ -7197,6 +7197,47 @@ class G1Unread(unittest.TestCase):
         self.assertTrue([x for x in lines if "drained: no job runs on" in x], lines)
 
     @waits_for_windows("R284")
+    def test_G1_39_a_refused_list_while_it_waits_is_never_offline(self):
+        # A 404 or a 502 in the wait for a running job was read as "GitHub says it is offline, so nothing can be running".
+        for status, asked in ((404, 1), (502, 3)):
+            with self.subTest("drain", status=status):
+                host, clock = g5_host()
+                inner, seen = StatusGH(), []
+
+                def api(m, p, b=None, _real=inner.api, _seen=seen, _status=status):
+                    if m != "GET" and p.endswith("/labels"):
+                        _seen.append("held")
+                    if (m, p) == ("GET", RUNNERS_PATH) and _seen:
+                        _seen.append("asked")
+                        return _status, {"message": "x"}
+                    return _real(m, p, b)
+                inner.api = api
+                code, lines = run_cmd(M.drain, REPO, stop=True, host=host, gh=inner, wait_s=60, poll_s=1)
+                self.assertNotEqual(code, M.EXIT_OK, lines)
+                self.assertEqual(seen.count("asked"), asked, lines)
+                said = [x for x in lines if f"HTTP {status}" in x and "Held, nothing stopped" in x]
+                self.assertEqual(len(said), 1, lines)
+                self.assertRegex(said[0], "run the same command again|Next: ")
+                self.assertFalse([x for x in lines if "offline" in x or "drained" in x], lines)
+            with self.subTest("uninstall says the lines move took", status=status):
+                inner, world, host = remove_setup()
+                real, n = inner.api, []
+
+                def api(m, p, b=None, _real=real, _n=n, _status=status):
+                    if (m, p) == ("GET", RUNNERS_PATH):
+                        _n.append(p)
+                        if len(_n) >= 3:
+                            return _status, {"message": "x"}
+                    return _real(m, p, b)
+                inner.api = api
+                code, lines = run_uninstall(inner, host, wait_s=60)
+                said = [x for x in lines if f"HTTP {status}" in x and "Held, nothing stopped" in x]
+                self.assertEqual(len(said), 1, lines)
+                self.assertIn(M.lines_before_move(M.load_state(host)["moves"][REPO]), said[0])
+                self.assertIsNotNone(inner.runner)
+                self.assertIn(FOLDER, world.paths)
+
+    @waits_for_windows("R284")
     def test_G1_39_a_put_back_or_a_move_not_read_opens_no_second_pull_request(self):
         with self.subTest("uninstall"):
             inner, world, host = remove_setup()
@@ -9538,7 +9579,9 @@ class G6(unittest.TestCase):
     NAMERS = {"github_next", "refused_words", "pushed_words", "answer_named"}
     UNNAMED_OK = {"__init__": "GitHubError's own text: no caller shows it",
                   "login_read": "gh's own read of the login (G1.18): its three answers, with no GitHub object to read "
-                                "a limit from; it names no cause"}
+                                "a limit from; it names no cause",
+                  "api": "R353: an answer that says the call went well (2xx) and could not be read: never a refusal or "
+                         "the limit, and the same words name the cause"}
 
     @classmethod
     def http_places(cls, src):
@@ -17390,7 +17433,7 @@ class G6Lock(unittest.TestCase):
 
         h = home_host(home)
         h.sleep = lambda s: seen.setdefault("pass", lock_result(lock_writer(self, "watch", home, 1, 0, 1)))
-        with mock.patch.object(M, "listed_runner", lambda *a: next(answers)), \
+        with mock.patch.object(M, "read_runner", lambda *a: (200, next(answers))), \
                 mock.patch.object(M, "runner_pids", lambda *a: []):
             out = Out()
             self.assertEqual(drain(host=h, out=out), M.EXIT_OK, out.getvalue())
