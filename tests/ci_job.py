@@ -161,13 +161,18 @@ def run_file(path: str, root: str, log: str) -> tuple:
     return "".join(kept), p.returncode
 
 
-def main(argv, system: str = "") -> int:
-    root, logs = os.path.abspath(argv[0]), os.path.abspath(argv[1])
-    system = system or system_here()
+def promises(root: str) -> tuple:
+    """The rows of this project's promises by id, and the version its tool is at."""
     with open(os.path.join(root, "PROMISES.json"), encoding="utf-8") as f:
         rows = {r["id"]: r for r in json.load(f)["rows"]}
     with open(os.path.join(root, "scripts", "minions.py"), encoding="utf-8") as f:
-        now = version(re.search(r'^VERSION = "([0-9.]+)"', f.read(), re.M).group(1))
+        return rows, version(re.search(r'^VERSION = "([0-9.]+)"', f.read(), re.M).group(1))
+
+
+def main(argv, system: str = "") -> int:
+    root, logs = os.path.abspath(argv[0]), os.path.abspath(argv[1])
+    system = system or system_here()
+    rows, now = promises(root)
     owed, aside, faults = {}, [], []
     files = sorted(x for x in os.listdir(os.path.join(root, "tests")) if re.match(r"test_.*\.py$", x))
     if "test_strand.py" not in files:
