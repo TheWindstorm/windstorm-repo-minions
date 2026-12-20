@@ -550,6 +550,8 @@ def answer_kind(s: int, gh=None) -> str:
         return "limit"
     if s == 0 and getattr(gh, "late", 0):  # R261: gh gave no answer within its limit; its words are gh.why
         return "late"
+    if s == 0 and getattr(gh, "unread", False):  # R353: GitHub did answer, and its text could not be read
+        return "unread"
     return {429: "calls", 401: "login", 404: "access", 403: "rights", 0: "none"}.get(
         s, "unheld" if 200 <= s < 300 else "github")
 
@@ -567,6 +569,7 @@ def answer_named(s: int, gh=None) -> str:
             "rights": "GitHub refused this login: the account gh is logged in as lacks the rights for it",
             "none": "no answer from GitHub" + (f" ({gh.why})" if getattr(gh, "why", "") else ""),
             "late": getattr(gh, "why", ""),  # R261
+            "unread": getattr(gh, "why", ""),  # R353
             "unheld": "GitHub's answer did not hold what was asked",
             }.get(kind, "an answer from GitHub's own side, which often clears within minutes")
 
@@ -583,6 +586,10 @@ def github_next(s: int, repo: str, cmd: str = "run the same command again", gh=N
                 f"{until.strftime('%H:%MZ')} first; then {cmd}")
     if kind == "late":  # R261: the call, its limit, what it changed, and the late call's one next step
         return f"{gh.why}. Your next step: {late_step(cmd)}"
+    if kind == "unread":  # R353: the call, what GitHub said, what it may have changed, and what may spoil its answers
+        return (f"{gh.why}. Your next step: {cmd}; if this same line comes back, check that your terminal's language "
+                "setting is a UTF-8 one, and that nothing between this computer and GitHub (a network's sign-in page, "
+                f"a proxy) changes GitHub's answers, first; then {cmd}")
     if kind == "calls":
         return came_back("GitHub", "GitHub refused for too many calls (HTTP 429) and named no time; that clears by "
                          "itself", "GitHub must take calls from this login again")
@@ -1323,6 +1330,7 @@ class GitHub:
     def __init__(self, host: Host):
         self.host = host
         self.why = ""  # G5.15: why the last call got no HTTP answer, in words
+        self.unread = False  # R353: the last call's answer came, said it went well, and could not be read
         self.limited_until: dt.datetime | None = None  # G8.14: GitHub's API limit for this login, spent until then
 
     def limited(self) -> bool:
@@ -1344,6 +1352,9 @@ class GitHub:
         return self._gate
 
     def api(self, method: str, path: str, body: dict | None = None) -> tuple[int, object]:
+        """GitHub's status and the answer read, or 0 with why (`why`) when there is no answer to lean on: none came,
+        or (R353) one that says the call went well and cannot be read. That one is never given as an empty answer."""
+        self.unread = False
         gate = self.login_gate()
         if gate:
             self.why = gate
@@ -1389,11 +1400,20 @@ class GitHub:
         rec = os.environ.get("MINIONS_RECORD")
         if rec:
             kept = data
-            if isinstance(data, dict) and "token" in data:  # a registration or removal token is never recorded
+            if isinstance(data, Unread) and status < 300:  # R353: text not read may hold a token, so it is not kept
+                kept = {"text": "(not read, so not kept)"}
+            elif isinstance(data, dict) and "token" in data:  # a registration or removal token is never recorded
                 kept = dict(data, token="RECORDED-TOKEN-REMOVED")
             with open(rec, "a", encoding="utf-8") as f:
                 f.write(json.dumps({"method": method, "path": path, "body": body, "status": status,
                                     "data": kept}) + "\n")
+        spoiled = unread_answer(method, path, status, data, p.returncode)
+        if spoiled:
+            self.unread = True
+            self.why = (f"GitHub answered HTTP {status} to a call (gh api {method} {path}), and the answer could not be "
+                        f"read: {spoiled}" + ("; it only reads, so nothing was changed by it" if method == "GET" else
+                                              ", so GitHub may have done what the call asked"))
+            return 0, {"message": self.why}
         return status, data
 
     def get(self, path: str):
@@ -1432,8 +1452,28 @@ def limit_words(until: dt.datetime) -> str:
             f"{WATCH_CALLS_PER_HOUR} calls an hour of it, and at most {WATCH_CALLS_PER_JOB} more for each job that ends here")
 
 
+class Unread(dict):
+    """R353: an answer's text that is not JSON (cut off on its way, or another page in its place), never its meaning."""
+
+
+def unread_answer(method: str, path: str, status: int, data: object, rc: int) -> str:
+    """R353 (seen 2026-12-20: a list of runners cut in its middle was read as an empty one, and uninstall ended with the
+    runner still on GitHub): why an answer that says the call went well is not read, or "" for an answer. GitHub's
+    refusals keep their own status. An answer with no text is one only where GitHub gives none by its nature: a
+    delete, a 202, 204 or 205 (a cancel, a switch), and a job asked to run again."""
+    if not 200 <= status < 300:
+        return ""
+    if rc != 0:
+        return f"the GitHub CLI (gh) gave it and ended with an error (exit {rc})"
+    if isinstance(data, Unread):
+        return "its text was cut off, or is not what GitHub sends"
+    if data is None and method != "DELETE" and status not in (202, 204, 205) and not path.endswith("/rerun"):
+        return "it holds no text, where GitHub sends some"
+    return ""
+
+
 def parse_include(raw: str) -> tuple[int, object]:
-    """Split `gh api -i` output into the HTTP status and the JSON body (None when empty or not JSON)."""
+    """Split `gh api -i` output into the HTTP status and the JSON body (None when empty, Unread when not JSON)."""
     status = 0
     m = re.match(r"HTTP/[0-9.]+ (\d{3})", raw)
     if m:
@@ -1446,7 +1486,7 @@ def parse_include(raw: str) -> tuple[int, object]:
     try:
         return status, json.loads(body)
     except ValueError:
-        return status, {"text": body[:500]}
+        return status, Unread(text=body[:500])
 
 
 # --------------------------------------------------------------------------------------------------- G1.10, G1.11
@@ -2156,7 +2196,7 @@ def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, ru
     the branch is gone), the branch alone is said deleted, and the person is told that GitHub may still make a run
     later, that it waits for a machine that never comes until GitHub ends it, and where to see it."""
     left, unread = [], []
-    took_run = bool(run_id)
+    took_run, late_read = bool(run_id), True
 
     def note(what: str, gone: bool | None) -> None:
         if gone is False:
@@ -2181,6 +2221,10 @@ def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, ru
             # GitHub may make the run late, after the branch is gone: look once more and take it away too
             host.sleep(10)
             s, d = gh.api("GET", f"repos/{repo}/actions/runs?branch={branch}&per_page=5")
+            late_read = s == 200
+            if not late_read:  # R353: a list not read is never "no run was seen"
+                rep.warn(f"start test: whether GitHub made a run of it late could not be read (HTTP {s}: "
+                         f"{answer_named(s, gh)}); look for it on the repository's Actions page")
             for late in ((d or {}).get("workflow_runs", []) if s == 200 else []):
                 gh.api("POST", f"repos/{repo}/actions/runs/{late['id']}/cancel")
                 host.sleep(3)
@@ -2195,7 +2239,8 @@ def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, ru
                      "whether it is gone (three tries); look for it on the repository's Actions and branches pages")
         if not left and not unread:
             rep.ok("start test: the run and the branch are deleted, read back gone" if took_run else
-                   "start test: the branch is deleted, read back gone; no run was seen, so none was deleted")
+                   "start test: the branch is deleted, read back gone" + ("; no run was seen, so none was deleted"
+                                                                          if late_read else ""))
         if branch and not took_run:
             rep.warn(late_run_words(repo, branch))
 
@@ -5653,6 +5698,7 @@ def both_sides(gh: GitHub, host: Host, repo: str, name: str, unit: str, labels: 
     while True:
         s, d = gh.api("GET", f"repos/{repo}/actions/runners?per_page=100")
         mine = [r for r in ((d or {}).get("runners", []) if s == 200 else []) if r.get("name") == name]
+        seen = seen if s == 200 else f"not known: its list could not be read (HTTP {s}: {answer_named(s, gh)})"  # R353
         rc, active = host.run(systemctl("is-active", unit))
         active = answer_or_words(active) if rc != 0 and not active.strip(BLANKS) else active.strip(BLANKS)
         if mine:
@@ -6889,7 +6935,11 @@ def hold_runner(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, why:
         ls, got = set_labels(gh, repo, r["id"], [HELD_LABEL])
         if got != [HELD_LABEL]:
             # GitHub can answer an error and still take the change (HTTP 502, seen): what it lists decides.
-            back = listed_runner(gh, repo, mine["name"])
+            bs, back = read_runner(gh, repo, mine["name"])
+            if bs != 200:  # R353: neither taken nor not taken: not read
+                rep.stop(f"whether GitHub took the hold label (HTTP {ls}) could not be read back (HTTP {bs}), so the "
+                         "runner may be held; nothing else was changed. " + github_next(bs, repo, gh=gh))
+                return None
             if back is None or sorted(x.get("name") for x in back.get("labels", [])) != [HELD_LABEL]:
                 rep.stop(f"GitHub did not take the hold label (HTTP {ls}): nothing else was changed. "  # R231
                          + github_next(ls, repo, gh=gh))
@@ -6918,8 +6968,10 @@ def wait_idle(gh: GitHub, host: Host, repo: str, mine: dict, wait_s: int, poll_s
     if key in _ASKED["answers"]:
         outside_hold(key, None)  # R208 (k): the round after the wait; what follows is read afresh, under the lock
     let_go = False
+    blind = 0  # R353: GitHub's list not read, times in a row
     while True:
-        r = listed_runner(gh, repo, mine["name"]) or {}
+        s, r = read_runner(gh, repo, mine["name"])
+        r, blind = r or {}, 0 if s == 200 else blind + 1
         if gh.limited():  # G8.14: never poll into a spent limit
             rep.wait(f"for GitHub: {gh.why}. Held, nothing stopped. Next: {C0}{next_cmd}{C1} again after that time")
             return "running"
@@ -6929,6 +6981,13 @@ def wait_idle(gh: GitHub, host: Host, repo: str, mine: dict, wait_s: int, poll_s
         except PidsUnread as e:  # R167: never "no job runs" from a read that could not answer
             rep.wait(f"whether a job process runs here could not be read ({e}). Held, nothing stopped. "
                      + settle_first(f"{C0}{next_cmd}{C1} again"))
+            return "running"
+        if blind and not worker:  # R353: never "offline" or "idle" from a list that was not read: asked three times
+            if blind < 3:
+                host.sleep(poll_s)
+                continue
+            rep.wait(f"whether a job runs on {mine['name']} could not be read from GitHub (HTTP {s}, asked three times: "
+                     f"{answer_named(s, gh)}). Held, nothing stopped. Next: {C0}{next_cmd}{C1} again")
             return "running"
         if not busy and not worker:
             if let_go:  # R208 (k): the wait ran with the lock let go; the command runs again from its first line
@@ -7131,9 +7190,9 @@ def lift_hold(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, tries:
     """Our labels back, once GitHub lists the runner online."""
     mine = data["runners"][repo]
     want = sorted(mine.get("labels_before_hold") or mine.get("labels") or [])
-    r = None
+    r, s = None, 0
     for i in range(tries):
-        r = listed_runner(gh, repo, mine["name"])
+        s, r = read_runner(gh, repo, mine["name"])
         if r and r.get("status") == "online":
             break
         if i == 0 and tries > 1:  # G8.6: the deadline is said once the command really waits
@@ -7141,6 +7200,10 @@ def lift_hold(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, tries:
                    f"{(host.now() + dt.timedelta(seconds=5 * (tries - 1))).strftime('%H:%M:%SZ')} at the latest")
         if i < tries - 1:
             host.sleep(5)
+    if not r and s != 200:  # R353
+        rep.stop(f"whether GitHub lists our runner {mine['name']} for {repo} could not be read (HTTP {s}): the runner is "
+                 "still held. " + github_next(s, repo, gh=gh))
+        return False
     if not r:
         rep.stop(f"GitHub does not list our runner {mine['name']} for {repo}: {C0}status {repo}{C1} says why and what to do")
         return False
@@ -8030,9 +8093,12 @@ def watch_one(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> tup
         why = gh.why or (f"GitHub answers that {repo} is not there for this login (HTTP 404): it was renamed or "
                          "deleted, or the login lost its access to it" if s == 404 else
                          f"GitHub answered HTTP {s} for the repository: {answer_named(s, gh)}")  # R231
-    r = listed_runner(gh, repo, mine["name"])
+    s_r, r = read_runner(gh, repo, mine["name"])
     if r is not None and not r.get("busy"):
         name_cut_jobs(gh, host, repo, mine, data, None)  # named and kept now, while this computer has its record
+    if r is None and s == 200 and s_r != 200:  # R353: a list not read is never a runner gone
+        why = why or f"GitHub's list of {repo}'s runners could not be read (HTTP {s_r}): {answer_named(s_r, gh)}"
+        return f"{repo}: whether GitHub lists {mine['name']} could not be read (HTTP {s_r})", why
     if r is None and s == 200:
         if not mine.get("gone_on_github"):
             gone_on_github(host, repo, data, rep)
@@ -8809,7 +8875,11 @@ def our_runner_online(gh: GitHub, host: Host, repo: str, rep: Report) -> dict | 
         rep.stop(f"no runner of ours serves {repo} on this computer: run {C0}setup {repo}{C1} first")
         return None
     s, d = gh.api("GET", f"repos/{repo}/actions/runners?per_page=100")
-    listed = [r for r in ((d or {}).get("runners", []) if s == 200 else []) if r.get("name") == mine["name"]]
+    if s != 200:  # R353: not read is not "not listed"
+        rep.stop(f"whether our runner {mine['name']} is online for {repo} could not be read (HTTP {s}): no job is moved. "
+                 + github_next(s, repo, gh=gh))
+        return None
+    listed = [r for r in (d or {}).get("runners", []) if r.get("name") == mine["name"]]
     if not listed or listed[0].get("status") != "online":
         seen = listed[0].get("status") if listed else "not listed"
         rep.stop(f"GitHub says our runner {mine['name']} is {seen}: no job is moved to a runner that is not there. "
@@ -8990,6 +9060,10 @@ def move(repo: str, verify: bool = False, include: list[str] | None = None, host
         if s == 200 and pr.get("state") == "open":
             rep.need(f"pull request #{last['pr']} is still open ({pr.get('html_url')}): merge it yourself, then "
                      f"run {C0}move {repo} --verify{C1}; no second one is opened")
+            return rep.code()
+        if s not in (200, 404):  # R353: it may still be open
+            rep.stop(f"whether pull request #{last['pr']} is still open could not be read (HTTP {s}), so no second one is "
+                     "opened. " + github_next(s, repo, gh=gh))
             return rep.code()
     s, d = gh.api("GET", f"repos/{repo}")
     base = (d or {}).get("default_branch") if s == 200 else None
@@ -10340,6 +10414,10 @@ def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> bool
             rep.need(f"read and merge pull request #{mv['put_back_pr']} yourself ({pr.get('html_url')}): it puts the moved jobs back "
                      "where they ran before; until then they wait for a runner, and no second one is opened")
             return True
+        if s not in (200, 404):  # R353: it may still be open
+            rep.stop(f"whether pull request #{mv['put_back_pr']}, which puts the moved jobs of {repo} back, is still open "
+                     f"could not be read (HTTP {s}), so no second one is opened. " + github_next(s, repo, gh=gh))
+            return False
     s, d = gh.api("GET", f"repos/{repo}")
     if s == 404:  # R313: gone, or not this login's to see: an empty list of workflows would read as "nothing to put back"
         rep.warn(f"GitHub does not show {repo} to this login (HTTP 404): it is gone, or this login may not see it, so no pull request "
