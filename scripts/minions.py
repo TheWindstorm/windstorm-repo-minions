@@ -4392,8 +4392,15 @@ def record_guard(fn=None, *, read: bool = True):
                     if code is not None:
                         return code
                     path = state_path(host)
-                    if read and not os.path.lexists(path) and os.path.lexists(copy_path(host)):
-                        return copy_only_stop(host, real, path)  # R205: the record gone and its copy there is never a fresh home
+                    if read and there_or_why(path)[0] is False:  # an unread record is said by its own read below, never as gone
+                        copy, copy_why = there_or_why(copy_path(host))
+                        if copy:
+                            return copy_only_stop(host, real, path)  # R205: the record gone and its copy there is never a fresh home
+                        if copy is None:
+                            rep = Report(real)
+                            rep.stop(f"this tool's record, {path}, is not there, and whether its second copy, {copy_path(host)}, "
+                                     f"is there could not be read ({copy_why}). {nothing_changed()}. Run the same command again")
+                            return rep.code()
                     _, why = read_record_file(path) if read else (None, None)
                     if why:
                         return record_stop(host, real, path, why, fn.__name__, begun=False)
@@ -14248,13 +14255,17 @@ def session_parts(host: Host) -> list[tuple[int, str]]:
         return [(0, f"could not read this tool's record, {path} ({why}), so the watch does nothing for the runners here. "
                  + SAY.format("minions status"))]
     if data is None:
+        copy, copy_why = there_or_why(copy_path(host))  # never silence for a copy that could not be read
+        if copy is None:
+            return [(2, f"this tool's record, {path}, is not there, and whether its second copy, {copy_path(host)}, is there "
+                     f"could not be read ({copy_why}). " + SAY.format("minions status"))]
         # Another account's watch on a shared computer is not this person's: its unit names whose it is.
         if host.system() == "Windows":  # G8.56: one folder for this computer, so it may be another account's: not said
-            left = copy_path(host) if os.path.lexists(copy_path(host)) else ""
+            left = copy_path(host) if copy else ""
         else:
             unit = unit_path(f"{WATCH_UNIT}.service")
             owners = re.findall(r"^User=(.*)$", host.read(unit) or "", re.M)
-            left = copy_path(host) if os.path.lexists(copy_path(host)) else unit if host.account() in owners else ""
+            left = copy_path(host) if copy else unit if host.account() in owners else ""
         return [(0, f"this tool's record, {path}, is not there, and {left} is, so what it set up here is not known. "
                  + SAY.format("minions status"))] if left else []
     data = load_state(host)

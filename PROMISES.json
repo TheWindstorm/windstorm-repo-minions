@@ -4678,7 +4678,7 @@
    "codon": "G5.42",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
-   "test": "",
+   "test": "test_G5_42_the_record_and_its_copy_are_said_to_be_gone_only_when_they_were_read",
    "owner": "maintainer",
    "proven": "",
    "issue": 586,
