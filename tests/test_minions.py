@@ -11128,6 +11128,9 @@ M.uninstall = uninstall
 M.not_set_up_stop = lambda *a, **kw: None
 print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush=True)
 """)
+        def as_a_terminal_starts_it():  # seen 2026-12-20: a suite started under nohup leaves the hang-up ignored in every child
+            for n in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+                signal.signal(n, signal.SIG_DFL)
         # Seen on a stock Ubuntu 24.04.5 machine, 2026-12-13: the system holds a step that asks at the terminal only while
         # this tool runs. The tool's end ends it, so "it will not end by itself" and a restart would be false words here.
         with self.subTest("a step that asks at the terminal ends with this run, and no restart is asked for"):
@@ -11138,6 +11141,7 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                 f.write("open('/dev/tty').readline()\n")
             pid, fd = pty.fork()
             if pid == 0:
+                as_a_terminal_starts_it()
                 os.execve(sys.executable, [sys.executable, "-I", drive, home, asks, os.path.join(home, "beside"), "2"],
                           {**env, "PYTHONDONTWRITEBYTECODE": "1"})
             held = {}
@@ -11176,6 +11180,7 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                             f"open({begun!r}, 'w').close(); time.sleep(4); open({over!r}, 'w').close()\n")
                 pid, fd = pty.fork()
                 if pid == 0:
+                    as_a_terminal_starts_it()
                     os.execve(sys.executable, [sys.executable, "-I", drive, home, long_, beside],
                               {**env, "PYTHONDONTWRITEBYTECODE": "1"})
                 try:
@@ -13041,7 +13046,7 @@ class G8(unittest.TestCase):
         # 0.1.5's own checks put back (platform.system(), before the stop and in the session hook): with ComSpec bare,
         # every command starts "ver" through the shell, which on Windows runs the cmd.exe in that folder.
         old = src
-        for cure, was in (('    if sys.platform != "win32":  # R312', '    if platform.system() != "Windows":  # R312'),
+        for cure, was in (('    windows = sys.platform == "win32"  # R312', '    windows = platform.system() == "Windows"  # R312'),
                           ('    if sys.platform == "win32" or no_person(', '    if platform.system() == "Windows" or no_person('),
                           (stop, '    if platform.system() == "Windows":  # R239')):
             self.assertEqual(old.count(cure), 1, cure)
