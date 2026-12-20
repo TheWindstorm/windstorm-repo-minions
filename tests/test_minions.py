@@ -6977,7 +6977,6 @@ class G5(unittest.TestCase):
             host, gh, said = world((403, None), job={"conclusion": "failure", "steps": self.CUT_STEPS})
             self.assertIn("was cut by a stop of this computer's runner service, not a failing test", said()[0])
 
-    @waits_for_windows("R284")
     def test_G5_7_a_job_cut_by_a_restart_is_named_and_offered_again(self):
         t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
         start = f"start {t0} 555 1 0 check\n"
