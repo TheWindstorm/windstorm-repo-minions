@@ -20894,6 +20894,41 @@ class G5Voice(unittest.TestCase):
                 self.assertEqual((r.returncode, r.stderr), (0, ""))
                 self.assertIn(words, json.loads(r.stdout)["systemMessage"])
 
+    def test_G5_41_on_windows_the_session_hook_says_a_state_folder_it_could_not_read(self):
+        # Row R337, read 2026-12-18 in the code and run in PowerShell 7 on Linux: Test-Path answers no on any error, so a state
+        # folder that could not be read gave silence, where this hook promises never to be silent on an error (R291).
+        line = json.loads(_read(os.path.join(ROOT, "hooks", "hooks.json")))["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        half = line.split("#>;", 1)[1]
+        self.assertIn("Get-Item -LiteralPath $r -Force -ErrorAction Stop", half)
+        self.assertIn("catch [System.Management.Automation.ItemNotFoundException] {}", half)
+        self.assertNotIn("Test-Path -LiteralPath $r)", half)
+
+        def run(shell, home, **more):
+            env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
+            return subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", line], input="{}", capture_output=True,
+                                  text=True, encoding="utf-8", errors="replace", timeout=120,
+                                  env={**env, "HOME": home, "USERPROFILE": home, "CLAUDE_PLUGIN_ROOT": ROOT, **more})
+        for shell in [x for x in (shutil.which("powershell.exe"), shutil.which("pwsh")) if x]:  # a real PowerShell where there is one
+            home = os.path.join(tempfile.mkdtemp(dir=TMP), "home")
+            os.mkdir(home)
+            with self.subTest("nothing there", shell=shell):
+                r = run(shell, home)
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+            if os.name == "nt" or os.geteuid() == 0:
+                continue  # no refusal can be planted by a mode there: a real one is read on a Windows machine
+            os.mkdir(os.path.join(home, ".minions"))
+            os.chmod(home, 0)  # a stand-in for a name Windows refuses to read
+            try:
+                said, nobody = run(shell, home), run(shell, home, CLAUDE_CODE_SESSION_ATTENDED="0")
+            finally:
+                os.chmod(home, 0o700)
+            with self.subTest("not read", shell=shell):
+                self.assertEqual((said.returncode, said.stderr), (0, ""))
+                words = json.loads(said.stdout)["systemMessage"]
+                self.assertRegex(words, r"^Repo Minions: could not read how it stands on this computer: whether .*\.minions is there "
+                                        r"could not be read \(.+\)\. Your next step: say \"minions status\" here$")
+                self.assertEqual((nobody.returncode, nobody.stdout, nobody.stderr), (0, "", ""), "nobody is there to read it")
+
     def test_G5_31_the_hooks_line_has_a_half_for_a_shell_and_a_half_for_powershell(self):
         # Claude Code gives this one line to sh, to Git Bash on Windows, and to PowerShell on a Windows without Git Bash
         # (its hooks page, read 2026-12-13). Seen that day on Windows 11 in PowerShell 5.1: a line that is sh's alone is
