@@ -853,7 +853,7 @@ class G1(unittest.TestCase):
         # 3c. R82: GitHub gives no clear answer on the read-back (a 504, seen on a stock machine): asked again, and a
         # run GitHub never says is there is not called left.
         for answers, want in (([504, 504, 404], "ok start test: the run and the branch are deleted, read back gone"),
-                              ([504, 504, 504], "warn start test: deleted run 555, but GitHub gave no clear answer"),
+                              ([504, 504, 504], "warn start test: run 555: GitHub took the delete, but gave no clear answer"),
                               ([200, 404, 404], "ok start test: the run and the branch are deleted, read back gone"),
                               ([200, 200, 200], "warn start test: could not remove run 555")):
             later = list(answers)
@@ -1009,8 +1009,8 @@ class G1(unittest.TestCase):
         for answer, want in (((404, {}), f"ok start test: deleted, read back gone: {named}"),
                              ((200, run), f"warn start test: still there after its delete: {named}; remove it by "
                                           f"hand on https://github.com/{REPO}/actions"),
-                             ((502, None), "warn start test: deleted, but GitHub gave no clear answer when asked "
-                                           f"whether it is gone (three tries), so it could not be read: {named}")):
+                             ((502, None), f"warn start test: {named}: GitHub took the delete, but gave no clear answer "
+                                           "when asked whether it is gone (three tries); look for it on ")):
             gh = StandIn(rec, overrides={("DELETE", run_path): (204, None), ("GET", run_path): answer})
             said = lines(gh, delete=True)
             self.assertTrue(any(x.startswith(want) for x in said), (want, said))

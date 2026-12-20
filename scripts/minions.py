@@ -2244,6 +2244,24 @@ def read_back_gone(gh: GitHub, host: Host, path: str) -> bool | None:
     return False if 200 <= s < 300 else None
 
 
+def delete_said(gh: GitHub, path: str) -> str:
+    """R351: asks GitHub to delete a thing of the start test's, and says what it answered to that, for a line whose read
+    back gave no clear answer. Named at once, before the read back's own answers: each has its own reason."""
+    s, _ = gh.api("DELETE", path)
+    if 200 <= s < 300:
+        return "GitHub took the delete, but"
+    named = f"(HTTP {s}: {answer_named(s, gh)}), and"
+    if 400 <= s < 500 and s != 404:
+        return f"it is not deleted as far as this tool knows: GitHub refused the delete {named}"
+    return f"it is not known whether it was deleted: GitHub gave no clear answer to the delete {named}"
+
+
+def not_read_back(what: str, deleted: str, repo: str, page: str) -> str:
+    """R351: a delete whose read back gave no clear answer: what GitHub said to the delete, and the one next step."""
+    return (f"start test: {what}: {deleted} gave no clear answer when asked whether it is gone (three tries); look for "
+            f"it on https://github.com/{repo}/{page}, and delete it there if it is still there")
+
+
 def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, run_id, rep: Report) -> None:
     """Cancel and delete the run, delete the branch, and read back that both are gone. Runs even after an error.
     R256: each line says only what was done and read. With no run seen (none in the wait, none at the one look after
@@ -2252,11 +2270,13 @@ def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, ru
     left, unread = [], []
     took_run, late_read = bool(run_id), True
 
-    def note(what: str, gone: bool | None) -> None:
+    def take(what: str, path: str, page: str, read: str = "") -> None:
+        deleted = delete_said(gh, path)
+        gone = read_back_gone(gh, host, read or path)
         if gone is False:
             left.append(what)
         elif gone is None:
-            unread.append(what)
+            unread.append(not_read_back(what, deleted, repo, page))
     if run_id:
         s, d = gh.api("GET", f"repos/{repo}/actions/runs/{run_id}")
         if s == 200 and (d or {}).get("status") != "completed":
@@ -2266,11 +2286,9 @@ def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, ru
                 if s != 200 or (d or {}).get("status") == "completed":
                     break
                 host.sleep(3)
-        gh.api("DELETE", f"repos/{repo}/actions/runs/{run_id}")
-        note(f"run {run_id}", read_back_gone(gh, host, f"repos/{repo}/actions/runs/{run_id}"))
+        take(f"run {run_id}", f"repos/{repo}/actions/runs/{run_id}", "actions")
     if branch:
-        gh.api("DELETE", f"repos/{repo}/git/refs/heads/{branch}")
-        note(f"branch {branch}", read_back_gone(gh, host, f"repos/{repo}/git/ref/heads/{branch}"))
+        take(f"branch {branch}", f"repos/{repo}/git/refs/heads/{branch}", "branches", f"repos/{repo}/git/ref/heads/{branch}")
         if not run_id:
             # GitHub may make the run late, after the branch is gone: look once more and take it away too
             host.sleep(10)
@@ -2282,15 +2300,13 @@ def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, ru
             for late in ((d or {}).get("workflow_runs", []) if s == 200 else []):
                 gh.api("POST", f"repos/{repo}/actions/runs/{late['id']}/cancel")
                 host.sleep(3)
-                gh.api("DELETE", f"repos/{repo}/actions/runs/{late['id']}")
-                note(f"run {late['id']}", read_back_gone(gh, host, f"repos/{repo}/actions/runs/{late['id']}"))
+                take(f"run {late['id']}", f"repos/{repo}/actions/runs/{late['id']}", "actions")
                 took_run = True
     if branch or run_id:
         if left:
             rep.warn("start test: could not remove " + " and ".join(left) + "; remove it by hand")
-        if unread:
-            rep.warn("start test: deleted " + " and ".join(unread) + ", but GitHub gave no clear answer when asked "
-                     "whether it is gone (three tries); look for it on the repository's Actions and branches pages")
+        for words in unread:
+            rep.warn(words)
         if not left and not unread:
             rep.ok("start test: the run and the branch are deleted, read back gone" if took_run else
                    "start test: the branch is deleted, read back gone" + ("; no run was seen, so none was deleted"
@@ -2337,7 +2353,7 @@ def late_start_runs(gh: GitHub, host: Host, repo: str, rep: Report, delete: bool
                 if cs != 200 or (cd or {}).get("status") == "completed":
                     break
                 host.sleep(3)
-        gh.api("DELETE", f"repos/{repo}/actions/runs/{run_id}")
+        deleted = delete_said(gh, f"repos/{repo}/actions/runs/{run_id}")
         gone = read_back_gone(gh, host, f"repos/{repo}/actions/runs/{run_id}")
         if gone:
             rep.ok(f"start test: deleted, read back gone: {late_run_named(r)}")
@@ -2345,9 +2361,7 @@ def late_start_runs(gh: GitHub, host: Host, repo: str, rep: Report, delete: bool
             rep.warn(f"start test: still there after its delete: {late_run_named(r)}; remove it by hand on "
                      f"https://github.com/{repo}/actions")
         else:
-            rep.warn(f"start test: deleted, but GitHub gave no clear answer when asked whether it is gone (three "
-                     f"tries), so it could not be read: {late_run_named(r)}; look for it on "
-                     f"https://github.com/{repo}/actions")
+            rep.warn(not_read_back(late_run_named(r), deleted, repo, "actions"))
 
 
 def late_run_named(r: dict) -> str:
@@ -2380,10 +2394,9 @@ def check_secrets(gh: GitHub, repo: str, owner_kind: str | None, rep: Report) ->
 
     def names(path: str, key: str, what: str) -> list | None:
         """R237: the list read to its end, within the bound; what was not read of it is named in unread."""
-        s_, got, part, why = read_on(gh, path, key, 100)
-        if got is None:
-            if not (key == "environments" and s_ == 404):
-                unread.append(what)
+        _, got, part, why = read_on(gh, path, key, 100)
+        if got is None:  # R350: a 404 too; GitHub gives a repository with no environment 200 and an empty list
+            unread.append(what)
             return None
         if part:
             unread.append(f"{what} beyond the {part} read ({why})")
