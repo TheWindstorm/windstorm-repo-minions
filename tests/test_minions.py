@@ -4648,7 +4648,7 @@ class StatusGH(StandIn):
                 return 200, {"full_name": rp, "private": self.private, "visibility": "private" if self.private else "public"}
             if method == "GET" and path == f"repos/{rp}/actions/permissions":  # R333: Actions on, unless a test says
                 return getattr(self, "actions", (200, {"enabled": True, "allowed_actions": "all"}))
-            if method == "GET" and path == f"repos/{rp}/actions/runs?status=completed&per_page=1":  # R333
+            if method == "GET" and path in [f"repos/{rp}/actions/runs?status=completed&per_page={n}" for n in (1, 10)]:  # R333, R346
                 return getattr(self, "finished", (200, {"total_count": 1, "workflow_runs": [
                     {"id": 950, "name": "CI", "path": ".github/workflows/ci.yml", "status": "completed",
                      "conclusion": "success", "created_at": "2026-11-22T22:40:00Z"}]}))
@@ -4657,6 +4657,8 @@ class StatusGH(StandIn):
                 runs = [x for x in getattr(self, "ended", []) if m[1] <= x["created_at"] <= m[2]]
                 n = 100 * (int(m[3] or 1) - 1)
                 return 200, {"total_count": len(runs), "workflow_runs": runs[n:n + 100]}
+            if method == "GET" and path in getattr(self, "jobs_by_path", {}):  # R346: the jobs of more than one finished run
+                return self.jobs_by_path[path]
             if method == "GET" and path == f"repos/{rp}/actions/runs/950/jobs":  # R333: that run's one job
                 return getattr(self, "finished_jobs", (200, {"total_count": 1, "jobs": [
                     {"id": 9501, "name": "test", "status": "completed", "conclusion": "success"}]}))
@@ -5266,6 +5268,68 @@ class G5(unittest.TestCase):
             self.assertTrue([x for x in lines if x.startswith(f"warn whether GitHub Actions is turned on for {REPO} "
                                                               "could not be read")], (answer, lines))
             self.assertFalse([x for x in lines if "GitHub Actions is turned on for" in x and x.startswith("ok ")], lines)
+
+    @waits_for_windows("R284")
+    def test_G1_36_a_file_github_will_not_start_is_not_told_as_the_accounts_matter(self):
+        # Row R346 (FALSE), seen on GitHub 2026-12-20: a workflow file whose called workflow asks for more than the file
+        # allows it ends startup_failure with no job, as a run under a billing lock does, and look told that person that
+        # it was their account's setting or billing. The two carry different paths: the file's own, and BuildFailed.
+        def run(i, path, conclusion="startup_failure", name=""):
+            return {"id": i, "name": name, "path": path, "status": "completed", "conclusion": conclusion,
+                    "created_at": f"2026-11-22T22:{59 - i}:00Z"}  # the list comes newest first
+        F, LOCK = ".github/workflows/release.yml", "BuildFailed"
+        none, one = (200, {"total_count": 0, "jobs": []}), (200, {"total_count": 1, "jobs": [{"id": 5, "name": "t", "status": "completed"}]})
+        good = run(3, ".github/workflows/ci.yml", "success", "CI")
+        bad = run(1, F, name="release")
+        syntax = run(1, F, "failure", F)
+        account = M.zero_job_words(REPO)
+        worlds = (  # the runs; whether the account is named; the file's warning; what could not be read; whether jobs start
+            ("the file alone", [bad], False, True, False, False),
+            ("the file, then a run with jobs", [bad, good], False, True, False, True),
+            ("the file twice, told once", [bad, run(2, F, name="release"), good], False, True, False, True),
+            ("the lock alone", [run(1, LOCK)], True, False, False, False),
+            ("the file, and behind it the lock", [bad, run(2, LOCK), good], True, True, False, False),
+            ("a file with a fault in its text, and behind it the lock", [syntax, run(2, LOCK), good], True, False, False, False),
+            ("a path that is neither", [run(1, "dynamic/x/y"), good], False, False, True, False),
+            ("no path at all", [run(1, None), good], False, False, True, False),
+        )
+        for what, runs, locked, filed, unsaid, starts in worlds:
+            for place in ("look", "status"):
+                with self.subTest(what, place=place):
+                    jobs = {f"repos/{REPO}/actions/runs/{r['id']}/jobs": one if r is good else none for r in runs}
+                    if place == "look":
+                        rep = M.Report(Out())
+                        gh = StandIn([], overrides={("GET", f"repos/{REPO}/actions/runs?per_page=10"): (200, {"workflow_runs": runs}),
+                                                    **{("GET", k): v for k, v in jobs.items()}})
+                        self.assertEqual(M.recent_runs(gh, REPO, rep), not locked)
+                        lines = folded(rep.lines)
+                    else:
+                        gh = StatusGH()
+                        gh.finished, gh.jobs_by_path = (200, {"total_count": len(runs), "workflow_runs": runs}), jobs
+                        host, _ = g5_host()
+                        code, lines = run_cmd(M.status, REPO, host=host, gh=gh)
+                        lines = folded(lines)
+                        last = lines[-1]
+                        if locked:
+                            self.assertEqual(code, M.EXIT_STOP, lines)
+                            self.assertIn("outcome: RED", last)
+                        elif unsaid or not starts:
+                            self.assertEqual(code, M.EXIT_UNREAD, lines)
+                            self.assertIn(f"Not read: whether GitHub starts the jobs of {REPO}", last)
+                        else:
+                            self.assertEqual(code, M.EXIT_OK, lines)
+                            self.assertIn("outcome: GREEN", last)
+                    self.assertEqual([x[:5] for x in lines if as_said(account) in x], ["stop "] if locked else [], lines)
+                    said = [x for x in lines if f"GitHub did not start your workflow file {F}" in x]
+                    self.assertEqual(len(said), int(filed), lines)
+                    if filed:
+                        self.assertTrue(said[0].startswith("warn "), said)
+                        self.assertIn("run 1", said[0])
+                        self.assertIn(f"https://github.com/{REPO}/actions/runs/1", said[0])
+                    odd = [x for x in lines if "why GitHub did not start run 1 could not be read from it" in x]
+                    self.assertEqual([x[:5] for x in odd], ["warn "] if unsaid else [], lines)
+                    if place == "look":
+                        self.assertEqual(any(x.startswith("ok jobs start here") for x in lines), starts, lines)
 
     @waits_for_windows("R284")
     def test_G5_43_the_last_line_of_status_is_the_outcome_in_three_answers(self):
