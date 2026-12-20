@@ -31,6 +31,11 @@ or a job that runs.
   never taken for unchanged; `status` marks what it leaves to `doctor` as warn, never ok (row R294).
 - In the first minutes after your computer starts, `status` says that the watch's first pass is still to come, and no
   longer that the watch is not running (row R298).
+- An answer from GitHub that arrives cut off or cannot be read is said to be not read. Before, so in every version since
+  0.1.0, it could be taken for an empty list: a runner or a run could be said not to be there, and `uninstall` could end,
+  and delete its record, while the runner was still on GitHub's list. If you uninstalled an earlier version, look once
+  at the repository's Settings, Actions, Runners, and remove a runner of this computer that is still listed. It was read
+  in the code and made to happen in tests; a real connection that ends inside an answer was not seen (row R353).
 - An admin step is never cut at a time limit. At the limit the tool stops waiting, says so, and the next command knows
   that the step may still be at work (row R300). No admin step waits on a question you cannot see (row R302).
 - Setup writes down what it is about to make before it makes it, so a setup that was cut knows its own user and packages
@@ -76,11 +81,14 @@ or a job that runs.
   start test, "deleted ..., but GitHub gave no clear answer when asked whether it is gone" can stand where GitHub
   refused the delete; since 0.1.3 also after `look OWNER/REPO --delete-start-test-runs`. Look at the repository's
   Actions and branches pages on GitHub.
+- Known, to be cured in 0.1.7, planned for 2026-12-26 (row R352, issue #601): on a Linux computer whose system-wide
+  `LC_CTYPE` or `LC_ALL` is not a UTF-8 one, the check that refuses jobs from a public repository can miss that it is
+  public, until the watch next reads the repository. Until then set `LC_CTYPE` to a UTF-8 one there, and restart it.
 
 Every row built for 0.1.6 in `PROMISES.json` has its test, and says whether, where and how it was seen on a real
 machine. R295, due in this version, is filed and not built; its row says what it is. Seen: R312 on a Windows 11 laptop,
 R315 on a stock Windows 11 computer. Not seen yet on a real machine, held by their tests only: R291, R292, R293, R294,
-R298, R300, R301, R302, R306, R307, R309, R310, R313, R314, R317, R330, R332.
+R298, R300, R301, R302, R306, R307, R309, R310, R313, R314, R317, R330, R332, R353.
 
 ## 0.1.5 (2026-12-13)
 
