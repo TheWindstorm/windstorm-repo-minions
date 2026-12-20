@@ -7235,9 +7235,15 @@ def make_service(host: Host, folder: str, name: str) -> str:
     return "" if kind == "running" else f"the service {name} was started and reads {kind} ({code_words('sc', rc, out, last_line(out)[:160])})"
 
 
+SC_DENIED, SC_ABSENT, SC_MARKED = 5, 1060, 1072  # Windows' own numbers: access denied, no such service, marked for deletion already
+ADMIN_AGAIN = (". Your next step: close this terminal, open a new one with administrator rights (right-click Terminal in the Start "
+               "menu, then Run as administrator), and run the same command there")
+
+
 def service_away(host: Host, folder: str, name: str, wait_s: int = 90, poll_s: float = 2) -> str:
     """G8.47: stops and deletes the runner's service, and reads it gone; "" or why not. Only where it runs this tool's own
-    folder: a service of that name for another program is not touched."""
+    folder: a service of that name for another program is not touched. R344: what Windows answered is said as it was: a thing it
+    refused to do was not done. Whether the service is there is read by service_read alone."""
     kind, got = service_read(host, name)
     if kind == "gone":
         return ""
@@ -7247,6 +7253,12 @@ def service_away(host: Host, folder: str, name: str, wait_s: int = 90, poll_s: f
         return f"the service {name} runs {got.get('PathName') or 'a program that could not be read'}, which is not this tool's, so it was not touched"
     if kind == "running":
         rc, out = host.run(["sc.exe", "stop", name])
+        if rc == SC_DENIED:  # refused, so there is no stop to wait for
+            kind, got = service_read(host, name)
+            if kind in ("running", "unread"):
+                return (f"Windows refused to stop the service {name} ({code_words('sc', rc, out, last_line(out)[:160])}), "
+                        + ("so it still runs and" if kind == "running" else f"and whether it runs could not be read ({got['why']}), so it")
+                        + " was not removed" + ADMIN_AGAIN)
         end = time.monotonic() + wait_s
         while kind == "running" and time.monotonic() < end:
             time.sleep(poll_s)
@@ -7258,8 +7270,17 @@ def service_away(host: Host, folder: str, name: str, wait_s: int = 90, poll_s: f
     kind, got = service_read(host, name)
     if kind == "gone":
         return ""
-    return (f"the service {name} is not read gone after its removal ({code_words('sc', rc, out, last_line(out)[:160])}). Windows keeps a deleted "
-            "service until every program that looks at it is closed, the Services window among them, or until a restart")
+    said_so = code_words("sc", rc, out, last_line(out)[:160])
+    if late(out):
+        return f"the service {name} was not read gone ({said_so})"
+    if rc not in (0, SC_ABSENT, SC_MARKED):
+        return (f"Windows refused to remove the service {name} ({said_so}), so it was not removed" + (ADMIN_AGAIN if rc == SC_DENIED else ""))
+    if kind == "unread":
+        return f"whether the service {name} was removed could not be read ({got['why']})"
+    if rc == SC_ABSENT:
+        return f"whether the service {name} was removed could not be read: {said_so}, and Windows' list of services still names it"
+    return (f"Windows took the removal of the service {name} and still lists it ({said_so}). Windows keeps a deleted service until every "
+            "program that looks at it is closed, the Services window among them, or until a restart")
 
 
 def admin_terminal(host: Host, shell: str = "powershell.exe") -> tuple[str, str]:
@@ -7393,8 +7414,14 @@ def task_away(host: Host, tool: str, shell: str = "powershell.exe") -> str:
         return f"the task {TASK_NAME} runs {got['Program']} {got['Arguments']}, which is not this tool's, so it was not touched"
     rc, out = host.run([shell, "-NoProfile", "-NonInteractive", "-Command", TASK_OPEN + "$f.DeleteTask($n, 0); 'deleted'"], timeout=60)
     kind, got = task_read(host, shell)
-    return "" if kind == "gone" else (f"the task {TASK_NAME} is not read gone after its removal "
-                                      f"({powershell_why(rc, out)})")
+    if kind == "gone":
+        return ""
+    if late(out):
+        return f"the task {TASK_NAME} was not read gone ({powershell_why(rc, out)})"
+    if rc != 0:
+        return f"Windows refused to remove the task {TASK_NAME} ({powershell_why(rc, out)}), so it was not removed"
+    return (f"whether the task {TASK_NAME} was removed could not be read ({got['why']})" if kind == "unread" else
+            f"Windows took the removal of the task {TASK_NAME} and still lists it ({powershell_why(rc, out)})")
 
 
 # ---------------------------------------------------------------------------------------------------- setup on Windows

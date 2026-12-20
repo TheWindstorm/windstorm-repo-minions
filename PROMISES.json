@@ -4833,7 +4833,7 @@
    "codon": "G6.58",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
-   "test": "",
+   "test": "test_G6_58_on_windows_uninstall_says_what_windows_answered_when_it_would_not_stop_or_remove",
    "owner": "maintainer",
    "proven": "",
    "issue": 592,

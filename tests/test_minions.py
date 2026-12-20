@@ -13566,8 +13566,8 @@ class P1a(unittest.TestCase):
                 self.assertIn(words, M.make_service(w, folder, name))
                 self.assertEqual(w.ran, ran)
         for odd, words, ran in (({"unread_at": 1}, "could not be read", []), ({"reads": {"PathName": "C:\\other.exe"}}, "is not this tool's", []),
-                                ({"stays": 1}, "did not stop within 0 seconds", ["stop"]), ({"kept": 1}, "is not read gone", ["stop", "delete"]),
-                                ({"unread_at": 3}, "is not read gone", ["stop", "delete"])):
+                                ({"stays": 1}, "did not stop within 0 seconds", ["stop"]), ({"kept": 1}, "Windows took the removal of the service", ["stop", "delete"]),
+                                ({"unread_at": 3}, "was removed could not be read", ["stop", "delete"])):
             with self.subTest(away=odd):
                 w = Windows(**odd)
                 w.svc = {"State": "Running", "StartMode": "Auto", "StartName": f"NT SERVICE\\{name}", "PathName": path, **odd.get("reads", {})}
@@ -13626,7 +13626,7 @@ class P1a(unittest.TestCase):
                  "(PowerShell answered code 1: Access denied), so it was not removed" + again, ["stop"]),
                 ("the delete denied", Windows("Stopped", delete=denied), f"Windows refused to remove {s} (sc answered code 5: Access is denied.), so it was not removed" + again, ["delete"]),
                 ("another number", Windows("Stopped", delete=(87, "The parameter is incorrect.\n")), f"Windows refused to remove {s} (sc answered code 87: The parameter is incorrect.), so it was not removed", ["delete"]),
-                ("no answer in time", Windows("Stopped", delete=(127, late)), f"{s} was not removed ({M.said(late)})", ["delete"]),
+                ("no answer in time", Windows("Stopped", delete=(127, late)), f"{s} was not read gone ({M.said(late)})", ["delete"]),
                 ("deleted and kept", Windows("Stopped", kept=True), f"Windows took the removal of {s} and still lists it (sc answered code 0: nothing)" + keeps, ["delete"]),
                 ("deleted before and kept", Windows("Stopped", delete=marked), f"Windows took the removal of {s} and still lists it (sc answered code 1072: The specified service has been marked for deletion.)" + keeps, ["delete"]),
                 ("two answers that do not agree", Windows("Stopped", delete=absent), f"whether {s} was removed could not be read: sc answered code 1060: The specified service does not exist., "
@@ -13765,7 +13765,7 @@ class P1a(unittest.TestCase):
                 self.assertIn(words, make(w))
                 self.assertEqual(w.ran, [] if odd.get("unread_at") == 1 else ["make"])
         for odd, words, ran in (({"unread_at": 3}, "could not be read", []), ({"reads": {"Arguments": "-I%20other.py"}}, "is not this tool's", []),
-                                ({"kept": 1}, "is not read gone", ["delete"]), ({"unread_at": 4}, "is not read gone", ["delete"])):
+                                ({"kept": 1}, "Windows took the removal of the task", ["delete"]), ({"unread_at": 4}, "was removed could not be read", ["delete"])):
             with self.subTest(away=odd):
                 w = Windows(**odd)
                 make(w)
@@ -14990,10 +14990,10 @@ class P1a(unittest.TestCase):
             self.assertIn(path, said)
         self.assertNotIn(outside, said)
         for odd, words, steps in (({"busy": True}, "is not cut", ["held"]), ({"level": 8192}, "no administrator rights", []),
-                                  ({"programs unread": False}, "could not be read", ["held"]), ({"service delete": "refused"}, "is not read gone", ["held", "service delete"]),
+                                  ({"programs unread": False}, "could not be read", ["held"]), ({"service delete": "refused"}, "Windows refused to remove the service", ["held", "service delete"]),
                                   ({"programs unread": True}, "whether a job left programs running could not be read", ["held", "service delete"]),
                                   ({"GitHub keeps it": True}, "still lists", ["held", "service delete", "programs ended", "deleted on GitHub"]),
-                                  ({"task away": "refused"}, "is not read gone", None)):
+                                  ({"task away": "refused"}, "Windows took the removal of the task", None)):
             with self.subTest(stopped_by=odd):
                 w, gh = ready()
                 w.odd = odd
