@@ -271,6 +271,12 @@ The one command that takes them off, on Linux, in your own terminal:
   repository's setting or billing, and `setup` then stops. That can be false: your other workflows may run. Run
   `look OWNER/REPO --start-test`: it pushes a temporary branch with one small workflow file, sees whether GitHub starts
   it, and deletes the branch again. Due 0.1.7 (row R346, issue #594).
+- `look` says "no Actions secrets a job of this repository can read" also where GitHub answered 404 for the list of
+  environments, so an environment's secrets can be there unread. Look at the repository's Settings, Environments page
+  on GitHub. Cured in 0.1.7, planned for 2026-12-26 (row R350, issue #598).
+- After a start test, and after `look OWNER/REPO --delete-start-test-runs`, the line "deleted ..., but GitHub gave no
+  clear answer when asked whether it is gone" can stand where GitHub refused the delete. Look at the repository's
+  Actions and branches pages on GitHub. Cured in 0.1.7, planned for 2026-12-26 (row R351, issue #599).
 - What reaches you by itself: when you start Claude Code on the computer that runs your jobs, one line says what is
   stopped, held, not read or behind there, since when, and what to say next. It comes once in a session, and again only
   when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. It

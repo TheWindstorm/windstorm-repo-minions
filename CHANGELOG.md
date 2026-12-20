@@ -69,6 +69,13 @@ or a job that runs.
   the last run to finish, `look` says that this is the account's or repository's setting or billing, and `setup` then
   stops. That can be false: your other workflows may run. `look OWNER/REPO --start-test` tells the two apart: it pushes
   a temporary branch with one small workflow file, sees whether GitHub starts it, and deletes the branch again.
+- Known, to be cured in 0.1.7, planned for 2026-12-26 (row R350, issue #598; so in every version since 0.1.0): `look`
+  says "no Actions secrets a job of this repository can read" also where GitHub answered 404 for the list of
+  environments. Look at the repository's Settings, Environments page on GitHub.
+- Known, to be cured in 0.1.7, planned for 2026-12-26 (row R351, issue #599; so in every version since 0.1.0): after a
+  start test, "deleted ..., but GitHub gave no clear answer when asked whether it is gone" can stand where GitHub
+  refused the delete; since 0.1.3 also after `look OWNER/REPO --delete-start-test-runs`. Look at the repository's
+  Actions and branches pages on GitHub.
 
 Every row built for 0.1.6 in `PROMISES.json` has its test, and says whether, where and how it was seen on a real
 machine. R295, due in this version, is filed and not built; its row says what it is. Seen: R312 on a Windows 11 laptop,
