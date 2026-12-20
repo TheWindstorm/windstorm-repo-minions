@@ -13582,6 +13582,87 @@ class P1a(unittest.TestCase):
             refused = kind == "unread" and "Get-CimInstance" in got["why"]  # an account that may not ask is told so: never "gone"
             self.assertTrue(kind == "gone" or refused, (kind, got))
 
+    def test_G6_58_on_windows_uninstall_says_what_windows_answered_when_it_would_not_stop_or_remove(self):
+        # Row R344, read 2026-12-16 in the code: a delete that Windows refused was said as one it keeps until a restart, and a
+        # stop it denied was waited for, 90 seconds. Each answer of sc.exe is planted on the stop and on the delete, and the
+        # whole line is read. sc.exe ends with Windows' own number: 5 denied, 1060 no such service, 1061 cannot take it now,
+        # 1072 marked for deletion already.
+        folder, name = "C:\\mr\\r", "actions.runner.example-org-example-repo.m"
+        again = ". Your next step: close this terminal, open a new one with administrator rights (right-click Terminal in the Start menu, then Run as administrator), and run the same command there"
+        keeps = (". Windows keeps a deleted service until every program that looks at it is closed, the Services window among them, or "
+                 "until a restart")
+        late = M.ran_out(subprocess.TimeoutExpired(["sc.exe"], 120), 120)
+        self.addCleanup(M.RAN_OUT.remove, M.RAN_OUT[-1])
+
+        class Windows:
+            def __init__(self, state="Running", stop=(0, ""), delete=(0, ""), unread_at=0, kept=False, stops_at=1):
+                self.state, self.say, self.unread_at, self.kept, self.stops_at = state, {"stop": stop, "delete": delete}, unread_at, kept, stops_at
+                self.ran, self.reads, self.asked = [], 0, 0
+
+            def run(self, argv, **k):
+                if argv[0] == "powershell.exe":
+                    assert "Get-Service" not in argv[-1], argv
+                    self.reads += 1
+                    if self.reads == self.unread_at:
+                        return 1, "Access denied\n"
+                    if self.asked and self.reads > self.stops_at:
+                        self.state = "Stopped" if self.state == "Running" else self.state
+                    return 0, ("services=0\n" if not self.state else f"services=1\nState={self.state}\nPathName={M.service_path(folder, name)}\n")
+                self.ran.append(argv[1])
+                rc, out = self.say[argv[1]]
+                if argv[1] == "stop":
+                    self.asked = rc in (0, 1061)
+                elif rc == 0 and not self.kept:
+                    self.state = ""
+                return rc, out
+        denied, busy = (5, "Access is denied.\n"), (1061, "The service cannot accept control messages at this time.\n")
+        absent, marked = (1060, "The specified service does not exist.\n"), (1072, "The specified service has been marked for deletion.\n")
+        s = f"the service {name}"
+        for case, w, want, ran in (
+                ("stopped and deleted", Windows(), "", ["stop", "delete"]),
+                ("a stop Windows cannot take yet is waited for", Windows(stop=busy, stops_at=4), "", ["stop", "delete"]),
+                ("the stop denied", Windows(stop=denied), f"Windows refused to stop {s} (sc answered code 5: Access is denied.), so it still runs and was not removed" + again, ["stop"]),
+                ("the stop denied, and then not read", Windows(stop=denied, unread_at=2), f"Windows refused to stop {s} (sc answered code 5: Access is denied.), and whether it runs could not be read "
+                 "(PowerShell answered code 1: Access denied), so it was not removed" + again, ["stop"]),
+                ("the delete denied", Windows("Stopped", delete=denied), f"Windows refused to remove {s} (sc answered code 5: Access is denied.), so it was not removed" + again, ["delete"]),
+                ("another number", Windows("Stopped", delete=(87, "The parameter is incorrect.\n")), f"Windows refused to remove {s} (sc answered code 87: The parameter is incorrect.), so it was not removed", ["delete"]),
+                ("no answer in time", Windows("Stopped", delete=(127, late)), f"{s} was not removed ({M.said(late)})", ["delete"]),
+                ("deleted and kept", Windows("Stopped", kept=True), f"Windows took the removal of {s} and still lists it (sc answered code 0: nothing)" + keeps, ["delete"]),
+                ("deleted before and kept", Windows("Stopped", delete=marked), f"Windows took the removal of {s} and still lists it (sc answered code 1072: The specified service has been marked for deletion.)" + keeps, ["delete"]),
+                ("two answers that do not agree", Windows("Stopped", delete=absent), f"whether {s} was removed could not be read: sc answered code 1060: The specified service does not exist., "
+                 "and Windows' list of services still names it", ["delete"]),
+                ("not read after the delete", Windows("Stopped", unread_at=2), f"whether {s} was removed could not be read (PowerShell answered code 1: Access denied)", ["delete"]),
+                ("denied, and not read after it", Windows("Stopped", delete=denied, unread_at=2), f"Windows refused to remove {s} (sc answered code 5: Access is denied.), so it was not removed" + again, ["delete"])):
+            with self.subTest(case=case):
+                self.assertEqual((M.service_away(w, folder, name, wait_s=30, poll_s=0), w.ran), (want, ran))
+        w = Windows(stop=denied)
+        began = time.monotonic()
+        M.service_away(w, folder, name, poll_s=2)
+        self.assertLess(time.monotonic() - began, 2, "a stop that was denied is not waited for")
+        # the watch's task, by the same three answers
+        tool, t = "C:\\mr\\minions.py", f"the task {M.TASK_NAME}"
+
+        def task(after, rc, out):
+            reads = []
+
+            class W:
+                def run(self, argv, **k):
+                    if "DeleteTask" in argv[-1]:
+                        return rc, out
+                    reads.append(1)
+                    import urllib.parse
+                    there = f"tasks=1\nActions=1\nProgram=p\nArguments={urllib.parse.quote(M.task_arguments(tool))}\nUser=u\nState=3\n"
+                    return (0, there) if len(reads) == 1 or after == "there" else (1, "Access denied\n") if after == "unread" else (0, "tasks=0\n")
+            return M.task_away(W(), tool)
+        for after, rc, out, want in (
+                ("gone", 0, "deleted\n", ""), ("there", 1, "Access is denied.\n", f"Windows refused to remove {t} (PowerShell answered code 1: Access is denied.), so it was not removed"),
+                ("there", 0, "deleted\n", f"Windows took the removal of {t} and still lists it (PowerShell answered code 0: deleted)"),
+                ("unread", 0, "deleted\n", f"whether {t} was removed could not be read (PowerShell answered code 1: Access denied)")):
+            with self.subTest(task=after, code=rc):
+                self.assertEqual(task(after, rc, out), want)
+        text = open(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8").read()
+        self.assertNotIn("Get-Service", text, "Get-Service says it cannot find a service that is there, to an account that may not ask")
+
     def test_G8_50_the_runner_for_windows_is_chosen_by_name_and_sum_and_unpacked_whole_or_not_at_all(self):
         import zipfile
         rows = load("setup-release.jsonl")
