@@ -292,9 +292,9 @@ The one command that takes them off, on Linux, in your own terminal:
   when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. It
   reads that computer only: it asks GitHub nothing and uses no login. The one thing it keeps is which line each session
   has had, in the folder Claude Code gives this plugin for its data. It needs the plugin: the skill taken from a clone
-  has no such line. It says nothing on Windows, where this version sets nothing up, and nothing in a session with no
-  person in it (Claude Code's print mode, its SDK). On a computer where nobody
-  opens Claude Code, the refused job, red on GitHub, is the one voice.
+  has no such line. On Windows, where this version sets nothing up, it says that once and then nothing more; that it
+  was said is kept in that same folder. It says nothing in a session with no person in it (Claude Code's print mode, its
+  SDK). On a computer where nobody opens Claude Code, the refused job, red on GitHub, is the one voice.
 - A login without GitHub's workflow permission: look says your login may not change workflow files, so a workflow
   cannot be moved to your runner until it has it, and names gh's manual page for adding a permission
   (https://cli.github.com/manual/gh_auth_refresh); it does not stop setup. A token whose scopes cannot be read (a

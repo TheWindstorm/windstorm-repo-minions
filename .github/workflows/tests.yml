@@ -284,6 +284,8 @@ jobs:
           # (a Windows Python ends a line with a carriage return; it is taken off before the lines are read).
           for spec in "tests/test_minions.py G8.test_G8_29_on_windows_every_command_says_what_is_not_there_yet" \
                       "tests/test_minions.py P1a.test_G7_23_on_windows_a_name_outside_the_code_page_comes_through_a_pipe_whole" \
+                      "tests/test_minions.py G5Voice.test_G5_44_on_windows_a_session_is_told_once_that_this_version_does_not_run_there" \
+                      "tests/test_minions.py G5Voice.test_G5_31_the_hooks_line_has_a_part_for_a_shell_and_a_part_for_powershell" \
                       "tests/test_strand.py Strand.test_G9_26_the_gates_limit_stops_every_process_a_test_file_started" \
                       "tests/test_skill.py Skill.test_G8_32_the_readme_says_how_to_report_a_problem"; do
             set -- $spec; name="${2#*.}"; log="$RUNNER_TEMP/$name.log"

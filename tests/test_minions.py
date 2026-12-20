@@ -18828,22 +18828,24 @@ class G5Voice(unittest.TestCase):
                 self.assertEqual((r.returncode, r.stderr), (0, ""))
                 self.assertIn(words, json.loads(r.stdout)["systemMessage"])
 
-    def test_G5_31_the_hooks_line_is_one_comment_to_powershell_and_whole_to_a_shell(self):
+    def test_G5_31_the_hooks_line_has_a_part_for_a_shell_and_a_part_for_powershell(self):
         # Claude Code gives this one line to sh, to Git Bash on Windows, and to PowerShell on a Windows without Git Bash
         # (its hooks page, read 2026-12-13). Seen that day on Windows 11 in PowerShell 5.1: a line that is sh's alone is
         # a parse error, exit 1, at the start of every session. So the line begins with a word sh sets aside and
-        # PowerShell reads as the start of a comment that ends with the line. Each system runs its own reader here.
+        # PowerShell reads as the start of a comment; where that comment ends, PowerShell's own part begins, which a shell
+        # reads as a comment to the line's end. PowerShell loses its first statement without the ";" after the comment.
         with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
             line = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         self.assertTrue(line.startswith('set x "\\" <# "; '), line[:40])
-        self.assertTrue(line.endswith(" #>"), line[-40:])
+        self.assertTrue(line.endswith("; exit 0"), line[-40:])
+        self.assertEqual(line.count(" #>; "), 1)
         self.assertEqual((line.count("<#"), line.count("#>"), line.count("\n")), (1, 1, 0))
         home = tempfile.mkdtemp(dir=TMP)
         os.mkdir(os.path.join(home, ".minions"))
         with open(os.path.join(home, ".minions", "minions.json"), "w", encoding="utf-8") as f:
             f.write("{")  # a record that cannot be read: the line has something to say
-        readers, speaks = {"nt": ([["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]], False)}.get(
-            os.name, ([[x, "-c"] for x in ("sh", "bash", "dash", "zsh", "ksh") if shutil.which(x)], True))
+        readers, says = {"nt": ([["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]], "does not run on Windows yet")}.get(
+            os.name, ([[x, "-c"] for x in ("sh", "bash", "dash", "zsh", "ksh") if shutil.which(x)], "could not read"))
         self.assertTrue(readers)
         for reader in readers:
             with self.subTest(reader=reader[0]):
@@ -18851,10 +18853,10 @@ class G5Voice(unittest.TestCase):
                 r = subprocess.run([*reader, line], input='{"session_id": "one"}', capture_output=True, text=True, timeout=60,
                                    env={**env, "HOME": home, "USERPROFILE": home, "CLAUDE_PLUGIN_ROOT": ROOT})
                 self.assertEqual((r.returncode, r.stderr), (0, ""))
-                self.assertEqual("could not read" in r.stdout, speaks, r.stdout)
-                self.assertEqual(bool(r.stdout), speaks, r.stdout)
+                self.assertEqual(len(r.stdout.splitlines()), 1, r.stdout)
+                self.assertIn(says, json.loads(r.stdout)["systemMessage"])
 
-    @unittest.skipIf(os.name == "nt", "the shell's part of the line; PowerShell reads it as a comment")
+    @unittest.skipIf(os.name == "nt", "the shell's part of the line; PowerShell has its own (G5.44)")
     def test_G5_31_where_nothing_is_set_up_the_hook_starts_no_python(self):
         # The line runs at the start of every session of a person who has the plugin, set up here or not. With nothing
         # set up the shell alone sees it: no Python is started, nothing is printed, nothing is made. With the folder of
@@ -18888,7 +18890,7 @@ class G5Voice(unittest.TestCase):
                     with open(calls, encoding="utf-8") as f:
                         self.assertIn("minions.py session", f.read())
 
-    @unittest.skipIf(os.name == "nt", "the shell's part of the line; PowerShell reads it as a comment")
+    @unittest.skipIf(os.name == "nt", "the shell's part of the line; PowerShell has its own (G5.44)")
     def test_G5_31_where_python_does_not_run_the_hook_says_so_and_never_that_something_was_set_up(self):
         # The shell's own last words, with a python3 that answers nothing. After a look alone there is a record and
         # nothing was set up, so the words claim neither; the watch's unit with the record gone is not silent.

@@ -4471,7 +4471,7 @@
    "codon": "G5.44",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",
-   "test": "",
+   "test": "test_G5_44_on_windows_a_session_is_told_once_that_this_version_does_not_run_there",
    "owner": "maintainer",
    "proven": "",
    "issue": 590
