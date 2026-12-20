@@ -14682,7 +14682,7 @@ class P1a(unittest.TestCase):
                 ({}, on_battery, M.EXIT_RED, ["behind our hold (on battery)", "The watch lifts the hold by itself"]),
                 ({}, gone, M.EXIT_RED, ["GitHub no longer lists our runner", f"uninstall {REPO}"]),
                 ({}, cut, M.EXIT_STOP, ["was cut part-way", f"uninstall {REPO}"]),
-                ({}, older, M.EXIT_OK, ["the watch runs version 0.0.1", f"uninstall {REPO}"])):
+                ({}, older, M.EXIT_OK, ["the watch runs version 0.0.1", f"setup {REPO}", "in a terminal with administrator rights"])):
             with self.subTest(odd=odd, change=getattr(change, "__name__", "")):
                 w, gh = ready(**odd)
                 if change:
@@ -15026,8 +15026,8 @@ class P1a(unittest.TestCase):
             ("the watch's task is gone", lambda w, gh, p: setattr(w, "task", None), f"the task {M.TASK_NAME} (it is not there)", f"uninstall {REPO}"),
             ("a label more", lambda w, gh, p: w.labels.append("self-hosted"), "with the labels minions-medium, minions-windows, self-hosted", "Settings"),
             ("GitHub does not list it", lambda w, gh, p: setattr(w, "labels", []), "GitHub does not list minions-box-1", f"uninstall {REPO}"),
-            ("a hook somebody changed", file_of("tool", "job-started.ps1", b"exit 0\r\n"), "job-started.ps1 is not as this version writes it", "uninstall"),
-            ("a hook that is gone", gone("tool", "job-completed.ps1"), "job-completed.ps1 is not there", "uninstall"),
+            ("a hook somebody changed", file_of("tool", "job-started.ps1", b"exit 0\r\n"), "job-started.ps1 is not as this version writes it", f"setup {REPO}` again"),
+            ("a hook that is gone", gone("tool", "job-completed.ps1"), "job-completed.ps1 is not there", f"setup {REPO}` again"),
             ("every account may change the tool's folder", answers("list", "tool"), "does not read as set", "uninstall"),
             ("every account may open the runner's folder", answers("list", os.path.basename(M.windows_places(ready()[0], REPO)["runner"])),
              "does not read as set", "uninstall"),
@@ -15036,7 +15036,7 @@ class P1a(unittest.TestCase):
             ("the settings file allows no script files", without_line(b"PSExecution"),
              "lacks PSExecutionPolicyPreference: Windows stops every step of a job here", "uninstall"),
             ("script files are blocked by a rule above", answers("MachinePolicy", "AllSigned"), "script files are blocked here now by", "not this tool's to change"),
-            ("an older copy", file_of("tool", "minions.py", b'VERSION = "0.0.1"\n'), "the watch runs version 0.0.1 of the tool", "uninstall"),
+            ("an older copy", file_of("tool", "minions.py", b'VERSION = "0.0.1"\n'), "the watch runs version 0.0.1 of the tool", f"setup {REPO}` again"),
             ("the disk is full", lambda w, gh, p: setattr(w, "disk_free", lambda path: (1, 1)), "under the 5.0 GB floor", "free some space"),
         )
         for what, change, words, step in wrong:
@@ -15778,7 +15778,15 @@ class P1a(unittest.TestCase):
             data["runners"][REPO]["hooks_written"] = [hashlib.sha256(was[x]).hexdigest() for x in ("job-started.ps1", "job-completed.ps1")]
             M.save_state(of, data)
             return {**now, **was}
-        now, steps = held(), list(w.steps)
+        now, steps, real = held(), list(w.steps), M.put_in_place
+
+        def refused(error):
+            """Windows' answer to the move of a file of the tool's folder; the record's own moves go on."""
+            def move(tmp, target):
+                if os.path.basename(target) in tool:
+                    raise error
+                return real(tmp, target)
+            return mock.patch.object(M, "put_in_place", move)
         self.assertEqual(sorted(M.load_state(w)["runners"][REPO]["hooks_written"]),  # what setup wrote is known by its sum
                          sorted(hashlib.sha256(now[x]).hexdigest() for x in ("job-started.ps1", "job-completed.ps1")))
         with self.subTest("this version's already: nothing is asked and nothing written"):
@@ -15789,10 +15797,12 @@ class P1a(unittest.TestCase):
             self.assertIn(f"a runner for {REPO} is set up here already, and both job hooks and the copy the watch runs are this version's ({M.VERSION})", said)
             self.assertNotIn("press Enter", said)
         with self.subTest("an older version's: each in one step, the old one whole until then"):
-            was, moves, real = older(), [], M.put_in_place
+            was, moves = older(), []
 
             def move(tmp, target):
                 name = os.path.basename(target)
+                if name not in tool:
+                    return real(tmp, target)
                 with open(target, "rb") as f, open(tmp, "rb") as g:
                     moves.append((name, f.read() == was[name], g.read() == now[name]))
                 real(tmp, target)
@@ -15846,7 +15856,7 @@ class P1a(unittest.TestCase):
             self.assertNotIn("job-started.ps1.new", held())
         with self.subTest("Windows does not let the old one go"):
             was = older()
-            with mock.patch.object(M, "put_in_place", side_effect=PermissionError(13, "Access is denied")):
+            with refused(PermissionError(13, "Access is denied")):
                 code, said = win_setup(w)
             self.assertEqual((code, held()), (M.EXIT_STOP, was), said)
             self.assertIn("Access is denied", said)
@@ -15858,7 +15868,7 @@ class P1a(unittest.TestCase):
             self.assertEqual((code, held()), (M.EXIT_OK, now), said)
         with self.subTest("cut between the move and the record: the next version still knows the hook"):
             was = older()
-            with mock.patch.object(M, "put_in_place", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            with refused(KeyboardInterrupt()), self.assertRaises(KeyboardInterrupt):
                 win_setup(w)
             known = M.load_state(w)["runners"][REPO]["hooks_written"]
             for name in ("job-started.ps1", "job-completed.ps1"):
@@ -15869,8 +15879,10 @@ class P1a(unittest.TestCase):
         with self.subTest("status names this road, and the administrator's terminal it needs"):
             older()
             kind, words = M.copy_version_line(w, REPO, tool["minions.py"])
+            rep = M.Report(Out())
+            rep.warn(words)
             self.assertEqual(kind, "warn")
-            self.assertIn(f"`setup {REPO}` again, in a terminal with administrator rights, puts this version's copy in place", folded([words])[0])
+            self.assertIn(f"`setup {REPO}` again, in a terminal with administrator rights, puts this version's copy in place", folded(rep.lines)[0])
             self.assertNotIn("uninstall", words)
         with self.subTest("an uninstall that did not come to its end is not set up again in place"):
             data = M.load_state(w)
@@ -15923,7 +15935,7 @@ class P1a(unittest.TestCase):
                           walk(other, enter=False)[1])
             self.assertEqual(other.steps, [])
         code, said = walk(w)
-        self.assertEqual((code, w.steps.count("registration")), (M.EXIT_STOP, 1))
+        self.assertEqual((code, w.steps.count("registration")), (M.EXIT_OK, 1))  # R319: nothing left to put in place
         self.assertIn("is set up here already", said)
         for odd, words in (({"level": 8192}, "no administrator rights"), ({"MachinePolicy": "AllSigned"}, "an organisation's policy for this computer"),
                            ({"LocalMachine": "Odd"}, "could not be read"), ({"enter": False}, "no Enter was read")):

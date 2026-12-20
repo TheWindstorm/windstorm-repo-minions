@@ -4567,7 +4567,7 @@
    "codon": "G4.17",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
-   "test": "",
+   "test": "test_G4_17_on_windows_setup_again_puts_this_version_in_place",
    "owner": "maintainer",
    "proven": "",
    "issue": 600,

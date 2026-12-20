@@ -7604,12 +7604,7 @@ def left_on_windows(host: Host) -> tuple[list[str], str]:
 def windows_ready(host: Host, repo: str, places: dict, rep: Report) -> dict | None:
     """G8.52: everything setup reads on Windows before it asks or makes anything; None after a stop. Each read has three
     answers, and one that was not read is a stop, never a yes."""
-    admin, why = admin_terminal(host)
-    if admin != "yes":
-        rep.stop(("this terminal has no administrator rights, and setup needs them for this one run" if admin == "no" else
-                  f"whether this terminal has administrator rights could not be read ({why})")
-                 + f". {nothing_changed()}. Your next step: open a terminal with administrator rights (right-click Terminal in the Start "
-                 "menu, then Run as administrator) and run the same command there")
+    if not has_admin_terminal(host, rep):
         return None
     runs_with = "pwsh.exe" if host.which("pwsh.exe") else "powershell.exe"  # as GitHub's runner chooses
     setting, why = script_setting(host, runs_with)
@@ -7685,6 +7680,7 @@ def windows_writes(gh: GitHub, host: Host, repo: str, places: dict, ready: dict,
     with open(tool_path(), "rb") as f:
         copy_ = f.read()
     journal(host, "write", f"{tool} and the two job hooks beside it")
+    windows_note(host, repo, hooks_written=sorted(hashlib.sha256(x).hexdigest() for x in hook_texts_windows(places).values()))  # R319
     for path, data in ((tool, copy_), *hook_texts_windows(places).items()):
         why = put_file(path, data)
         if why:
@@ -7759,6 +7755,105 @@ def windows_writes(gh: GitHub, host: Host, repo: str, places: dict, ready: dict,
     return True
 
 
+def windows_again(host: Host, repo: str, mine: dict, rep: Report, interactive: bool) -> int:
+    """R319 (G4.17): setup run again on a Windows computer that is set up: this version's two job hooks and the copy of the
+    tool that the watch runs take the old ones' place, and nothing else is touched. Everything is read before anything is
+    asked; each file is written beside the old one, its access list read back, and moved over it in one step, so a job that
+    runs meanwhile meets the old hook whole or the new one whole. A hook whose text no setup here wrote stays, and is said."""
+    places = {**windows_places(host, repo), **{k: v for k, v in (("runner", mine.get("folder")), ("tool", mine.get("tool"))) if v}}
+    with open(tool_path(), "rb") as f:
+        copy_ = f.read()
+    hooks, wrote, new = hook_texts_windows(places), set(mine.get("hooks_written") or []), {}
+    for path, data in (*hooks.items(), (os.path.join(places["tool"], "minions.py"), copy_)):
+        try:
+            with open(path, "rb") as f:
+                was = f.read()
+        except FileNotFoundError:
+            was = None
+        except OSError as e:
+            rep.stop(f"{path} could not be read ({e.strerror or e}), so whether it is this version's is not known. {nothing_changed()}. Settle what "
+                     "it says, then run the same command again")
+            return rep.code()
+        if was is not None and was != data and path in hooks and hashlib.sha256(was).hexdigest() not in wrote:
+            aside = f"{path}.kept-{host.now().strftime('%Y%m%dT%H%M%SZ')}"
+            move = cmd(f"Move-Item -LiteralPath {ps_quote(path)} -Destination {ps_quote(aside)}")
+            rep.stop(f"{path} is not as this tool wrote it, so it was left as it is, and this version's job hook is not in its place. "
+                     f"{nothing_changed()}. Your next step moves it aside under a dated name, yours to read, in PowerShell with administrator "
+                     f"rights; then run the same command again, as a job finds no hook until then: {move}")
+            return rep.code()
+        if was != data:
+            new[path] = data
+    if not new:
+        rep.ok(f"a runner for {repo} is set up here already, and both job hooks and the copy the watch runs are this version's ({VERSION}). "
+               f"{nothing_changed()}; {C0}status{C1} says how it stands")
+        return rep.code()
+    if not has_admin_terminal(host, rep):
+        return rep.code()
+    person, why = person_sid(host)
+    if not person:
+        rep.stop(f"the number of your account could not be read ({why}). {nothing_changed()}. Run the same command again")
+        return rep.code()
+    names = ", ".join(os.path.basename(x) for x in new)
+    if not persons_own_eyes(host, rep, [
+            f"A runner for {repo} is set up here already. This puts this version's ({VERSION}) {names} in the place of what is in {places['tool']}: "
+            "the two job hooks and the copy of this tool that the watch runs, where they are another version's or not there.",
+            "Each takes its place in one step, so a job that runs now meets the old one whole or the new one whole. The runner, its service, its "
+            "login and its place on GitHub are not touched.",
+            "Your administrator rights are used in this run alone, for that folder."], interactive, f"{C0}{tool_cmd()} setup {repo}{C1}"):
+        return rep.code()
+    may = windows_may(person, service_sid(mine["unit"]))["tool"]
+    # kept before the first move, the old sums with the new: a run cut after a move leaves no hook that this tool does not know
+    note_setting(host, repo, "hooks_written", sorted(wrote.union(hashlib.sha256(x).hexdigest() for x in hooks.values())))
+    for path, data in new.items():
+        why = windows_in_place(host, path, data, may)
+        if why:
+            rep.stop(f"could not put this version's file in the place of {path}: {why}. What is there is whole. Settle what it says, then run the "
+                     "same command again: what was done is read back, never done twice")
+            return rep.code()
+    known = load_state(host)
+    known["skill_from"] = skill_from(tool_path())
+    save_state(host, known)
+    rep.ok(f"both job hooks and the copy the watch runs are this version's now ({VERSION})" if len(new) == 3 else
+           f"{names} {'is' if len(new) == 1 else 'are'} this version's now ({VERSION}), as the rest was already")
+    rep.ok("the next job that starts or ends runs these hooks; the runner, its service and its login were not touched")
+    return rep.code()
+
+
+def windows_in_place(host: Host, path: str, data: bytes, may: dict) -> str:
+    """R319: one file of the tool's folder on Windows, put in the old one's place in one step; "" or why not. The old one is
+    whole until then, and nothing this did not finish stays beside it."""
+    tmp = path + ".new"
+    journal(host, "write", path)
+    try:
+        if os.path.lexists(tmp):
+            os.remove(tmp)  # a cut run's: the folder is administrators' alone to write in
+        why = put_file(tmp, data) or files_access(host, [tmp], may)
+        if not why:
+            put_in_place(tmp, path)
+            with open(path, "rb") as f:
+                return "" if f.read() == data else f"{path} does not read back as written"
+    except OSError as e:
+        why = str(e.strerror or e)
+    try:
+        os.remove(tmp)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        why += f"; {tmp} is left there ({e.strerror or e})"
+    return why
+
+
+def has_admin_terminal(host: Host, rep: Report) -> bool:
+    """G8.52: setup's stop on Windows where this terminal has no administrator rights, or that could not be read."""
+    admin, why = admin_terminal(host)
+    if admin != "yes":
+        rep.stop(("this terminal has no administrator rights, and setup needs them for this one run" if admin == "no" else
+                  f"whether this terminal has administrator rights could not be read ({why})")
+                 + f". {nothing_changed()}. Your next step: open a terminal with administrator rights (right-click Terminal in the Start "
+                 "menu, then Run as administrator) and run the same command there")
+    return admin == "yes"
+
+
 def setup_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interactive: bool | None = None, beside_live: bool = False) -> int:
     """G8.52: setup on Windows, joined from its parts. It reads everything first, then the person reads what it will do and
     presses Enter, and only then is anything made, each thing noted in the record before it is there."""
@@ -7767,10 +7862,13 @@ def setup_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interactive
         return rep.code()
     data = load_state(host)
     if repo in {**(data.get("setting_up") or {}), **(data.get("runners") or {})}:
-        cut = repo in (data.get("setting_up") or {})
-        rep.stop((f"a setup of {repo} here was cut part-way" if cut else f"a runner for {repo} is set up here already")
-                 + f". {nothing_changed()}. " + (f"Your next step: {C0}uninstall {repo}{C1} takes away what it made; then setup again" if cut else
-                                                f"{C0}status{C1} says how it stands"))
+        cut = "a setup" if repo in (data.get("setting_up") or {}) else ""
+        mine = (data.get("runners") or {}).get(repo) or {}
+        cut = cut or ("an uninstall" if mine.get("held_for") == "uninstall" else "")
+        if not cut:
+            return windows_again(host, repo, mine, rep, host.isatty() if interactive is None else interactive)
+        rep.stop(f"{cut} of {repo} here was cut part-way. {nothing_changed()}. Your next step: {C0}uninstall {repo}{C1} takes away what "
+                 f"{'it made' if cut == 'a setup' else 'is still there'}; then setup again")
         return rep.code()
     survey_ = entry.get("survey") or {}
     if not check_beside_live(survey_, repo, beside_live, rep):
@@ -7979,18 +8077,19 @@ def doctor_on_windows(repo: str | None, host: Host, gh: GitHub, rep: Report) -> 
                 said(f"folder {places[what]}", "unread" if kind == "unread" else "bad", words)
             if kind == "unread" and what == "tool":
                 tool_unread.append((places[what], words, bool(itself_or_why(places[what])[1])))
+        hooks_again = f"{C0}setup {rp}{C1} again, in a terminal with administrator rights, puts this version's there, or says why not"  # R319
         for path, text in hook_texts_windows(places).items():
             try:
                 with open(path, "rb") as f:
                     same = f.read() == text
             except FileNotFoundError:
-                said("job hooks", "bad", f"the job hook {path} is not there")
+                said("job hooks", "bad", f"the job hook {path} is not there", hooks_again)
                 continue
             except OSError as e:
                 said("job hooks", "unread", f"the job hook {path} could not be read ({e.strerror or e})")
                 continue
             if not same:
-                said("job hooks", "bad", f"the job hook {path} is not as this version writes it")
+                said("job hooks", "bad", f"the job hook {path} is not as this version writes it", hooks_again)
         files = [os.path.join(places["tool"], "minions.py"), *windows_hooks(places).values()]
         seen = [(x, *there_or_why(x)) for x in files] if person else []
         unread = [f"{x} could not be read ({why})" for x, there, why in seen if there is None]
@@ -8305,7 +8404,7 @@ def uninstall_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interac
         runner = (lambda rel: rel in archive or any(x.startswith(rel + "/") for x in archive) or rel in RUNNER_OWN or rel.startswith("_diag/"))
         rules = (("download", lambda rel: "/" not in rel and bool(re.fullmatch(RUNNER_ARCHIVE, rel))), ("runner", runner),
                  ("records", lambda rel: rel == "jobs.log"), ("seen", lambda rel: rel.startswith(os.path.basename(folder))),
-                 ("tool", lambda rel: rel in ("minions.py", "job-started.ps1", "job-completed.ps1", RUNNER_LIST)))
+                 ("tool", lambda rel: rel.removesuffix(".new") in ("minions.py", "job-started.ps1", "job-completed.ps1") or rel == RUNNER_LIST))
         for what, known in rules:
             if mine.get(what):
                 journal(host, "delete", mine[what])
@@ -9602,7 +9701,7 @@ def copy_version_line(host: Host, repo: str | None = None, copy: str | None = No
     """G4.10 (R101): the version of the copy the watch runs, against this tool's own. Three answers (rule 6): the
     same ("ok"), different ("warn", which is older and the one step), or not read ("warn", never "same")."""
     copy = copy or TOOL_COPY
-    again = (f"{C0}uninstall {repo_word(repo)}{C1}, then setup again, puts" if copy != TOOL_COPY else  # G8.55: Windows
+    again = (f"{C0}setup {repo_word(repo)}{C1} again, in a terminal with administrator rights, puts" if copy != TOOL_COPY else  # R319: Windows
              f"{C0}setup {repo_word(repo)}{C1} again puts")
     text = host.read(copy)
     m = re.search(r'^VERSION = "(\d+\.\d+\.\d+)"', text or "", re.M)
@@ -14587,8 +14686,8 @@ def on_windows(data: dict) -> bool:
 
 
 def step_of(windows: bool, command: str) -> str:
-    """G8.56: the session line's one step. On Windows setup puts nothing in place anew and there is no doctor, so it is status,
-    whose own lines name the step."""
+    """G8.56: the session line's one step. On Windows setup puts the copy and the hooks in place anew and nothing else (R319), and it
+    needs an administrator's terminal, so it is status, whose own lines name the step."""
     return SAY.format("minions status" if windows else command)
 
 

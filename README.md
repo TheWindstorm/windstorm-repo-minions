@@ -183,8 +183,8 @@ the name of the catalog your plugin came from (`claude plugin list` shows it aft
 where `claude` is not found, step 1 above says what to do, and what to do where the first one stops on Git. The newer
 version is used from the next start of Claude Code. The watch on your computer goes on with the copy that `setup` put
 there, until you run `setup` again, and so does each runner with its two job hooks: run it once for each repository (a
-job may be running meanwhile). The line at the start of a session says so. A clone has no such commands: clone the newer
-release into a folder of its own.
+job may be running meanwhile); on Windows, in a terminal with administrator rights, as the first time. The line at the
+start of a session says so. A clone has no such commands: clone the newer release into a folder of its own.
 
 **Leaving.** After `uninstall --all`, nothing of this tool is left installed or running, except the system packages
 the runner's dependency script added or moved to another version while it ran, which uninstall names; your record
