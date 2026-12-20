@@ -4636,7 +4636,7 @@
    "codon": "G6.57",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
-   "test": "",
+   "test": "test_G6_57_on_windows_a_folder_that_could_not_be_read_is_never_said_to_be_gone",
    "owner": "maintainer",
    "proven": "",
    "issue": 583,

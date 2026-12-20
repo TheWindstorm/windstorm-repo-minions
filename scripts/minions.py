@@ -7461,9 +7461,12 @@ SCRIPTS_BEFORE_SETUP = ("Windows blocks script files by default. The runner need
 def left_on_windows(host: Host) -> tuple[list[str], str]:
     """G8.52, G8.55: what carries this tool's names on this computer, for a record that names no setup, and what was not read."""
     root = windows_places(host, "")["root"]
+    folder, folder_why = there_or_why(root)  # never "not there" for a name that could not be read
     task, got = task_read(host)
-    return ([x for x in (f"the folder {root}" if os.path.lexists(root) else "", f"the task {TASK_NAME}" if task == "there" else "") if x],
-            f"the task {TASK_NAME} is there could not be read ({got['why']})" if task == "unread" else "")
+    unread = ([f"the folder {root} is there could not be read ({folder_why})"] if folder is None else []) + \
+        ([f"the task {TASK_NAME} is there could not be read ({got['why']})"] if task == "unread" else [])
+    return ([x for x in (f"the folder {root}" if folder else "", f"the task {TASK_NAME}" if task == "there" else "") if x],
+            "; whether ".join(unread))
 
 
 def windows_ready(host: Host, repo: str, places: dict, rep: Report) -> dict | None:
