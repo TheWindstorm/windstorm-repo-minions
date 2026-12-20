@@ -4508,7 +4508,7 @@
   },
   {
    "id": "R347",
-   "seen": "2026-12-20, in this repository: two recorded GitHub answers in tests/fixtures, published since 0.1.0, still held the short-lived tokens GitHub puts inside its own answers for a private repository: a clone token in the repository's answer, and one in the link to each file's text. They were of a private test repository of this project. R25 says that no fixture holds a token; its test and the scrubber looked only for the shapes of login keys. MINIONS_RECORD, which writes GitHub's answers to a file, wrote both as well, and its words said that no answer holds a token. Its kind: FALSE.",
+   "seen": "2026-12-20, in this repository: two recorded GitHub answers in tests/fixtures, published since 0.1.0, still held the short-lived tokens GitHub puts inside its own answers for a private repository: a clone token in the repository's answer, and one in the link to each file's text. They were of a private test repository of this project; GitHub refused all 14 on 2026-12-20, each tried once, four weeks after they were recorded. R25 says that no fixture holds a token; its test and the scrubber looked only for the shapes of login keys. MINIONS_RECORD, which writes GitHub's answers to a file, wrote both as well, and its words said that no answer holds a token. Its kind: FALSE.",
    "promise": "No recorded GitHub answer in this repository holds a token of any kind GitHub is known to put in its answers: a field whose name is token or ends in _token, or a token in a link. The recorder blanks both before it writes and keeps its file for its owner only (mode 600, on Linux and macOS); the scrubber blanks both and refuses what it could not blank; a test reads every fixture and refuses any of them without showing it.",
    "codon": "G9.39",
    "first_ship_in": "0.1.7",
@@ -4516,7 +4516,7 @@
    "test": "test_G9_39_no_recorded_answer_holds_a_token_github_put_in_it",
    "owner": "maintainer",
    "proven": "",
-   "issue": null,
+   "issue": 595,
    "moved_why": "",
    "moved_by_person": ""
   }
