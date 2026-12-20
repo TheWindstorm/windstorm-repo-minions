@@ -249,13 +249,11 @@ The one command that takes them off, on Linux, in your own terminal:
   screen; a computer installed from Ubuntu's desktop installer: not seen.
 - Other Linux distributions, macOS, other agents.
 - `setup`, `move`, `status`, `watch`, `drain`, `resume` and `uninstall` on a real Windows: so far they were walked on the tests' stand-in computer
-  alone. What `look` reads there was read on Windows 10 and 11 laptops. Of this project's own tests, those that hold what
-  this version does on Windows (its help and version, the stop of every command, its output in UTF-8) run on GitHub's
-  `windows-2025` image, and each test that waits for Windows support is skipped there by its name, with the row of
-  [`PROMISES.json`](PROMISES.json) it waits for, and counts as not run, never as passed. The job that runs them all
-  there lists them by row on every run, and is red only for a fault. The check that each promise there is kept by a
-  test that passed does not run on Windows yet, so on Windows no promise of this project is checked by its tests;
-  that check comes with Windows support in 0.2.0 (row R288).
+  alone. What `look` reads there was read on Windows 10 and 11 laptops. This project's own tests run on GitHub's
+  `windows-2025` image too. A test of something Windows does not have (`sudo`, `systemd`, a hook written for a shell) is
+  skipped there by its name, with its reason, and counts as not run, never as passed. The check that each promise in
+  [`PROMISES.json`](PROMISES.json) is kept by a test that passed runs there as well, and it names each promise whose
+  test does not run there.
 
 **Known limits.**
 - On Windows this version sets no processor or memory limit and does not hold off sleep while a job runs; `setup` says

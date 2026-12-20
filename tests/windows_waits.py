@@ -1,4 +1,4 @@
-"""R289: the one mark of a test that waits for Windows support. It stands on the test itself, never as an if inside it,
+"""R289: the mark of a test that waits for Windows support. No test carries it since row R288. It stands on the test itself, never as an if inside it,
 so a test either runs whole or is skipped by its name, and the reason names the open row of PROMISES.json it waits for.
 test_G9_36 reads every mark: when its row is built, a mark still naming it turns the gate red. Off Windows it does
 nothing. A skip is "not run here" in the gate, never a pass.
@@ -62,15 +62,10 @@ ONLY = "only on Windows: "  # a test of Windows' own behavior; elsewhere "not ru
 
 def only_on_windows(why: str, when: bool = True):
     """A test of what Windows itself does (a refusal, a command of its own), which no other system can show. Off
-    Windows it is skipped by its name with this reason, and the plan's check sets it aside there by the reason's first
-    words: on Windows it runs, and the Windows leg's own report is where it passes or fails. Its reason is the second kind
-    (not_for), so its row must open with "On Windows"; `when` narrows it to a computer without a program."""
+    Windows it is skipped by its name with this reason, and the gate sets it aside there (row R288): on Windows it runs, and
+    the gate there is where it passes or fails. Its reason is the second kind (not_for), so its row must open with "On
+    Windows"; `when` narrows it to a computer without a program."""
     return unittest.skipIf(os.name != "nt" and when, f"not for {system_here()}: {ONLY}{why}")
-
-
-def set_aside(reason: str) -> bool:
-    """Whether a skip's reason is the one only_on_windows gives on this system."""
-    return reason.startswith(f"not for {system_here()}: {ONLY}")
 
 
 def git_bash(git=None, system=None, windows=None):

@@ -40,7 +40,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
 import ci_job  # noqa: E402  R341: what is a fault and what is owed, for the suite run again inside one test
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
-from windows_waits import bash_here, git_bash, hold_to_denies, not_for, only_on_windows, system_here, waits_for_windows  # noqa: E402  R289, R341: the marks of a test not run here
+from windows_waits import bash_here, git_bash, hold_to_denies, not_for, only_on_windows, system_here  # noqa: E402  R289, R341: the marks of a test not run here
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -56,7 +56,7 @@ hold_to_denies()  # a planted refusal holds for this run and its children, whate
 
 def reads_linux(what: str):
     """R271: the mark of a test that reads what Linux alone gives: on any other system it is skipped by its name, with
-    this reason, never a traceback. While waits_for_windows stands above it, Windows says the row it waits for."""
+    this reason, never a traceback."""
     return unittest.skipIf(sys.platform != "linux", f"not for {system_here()}: it reads {what}")
 
 
@@ -1645,7 +1645,6 @@ class G1(unittest.TestCase):
         s = M.load_state(host)["looks"][REPO]["survey"]
         self.assertEqual((s["serves"], s["serves_what"]), (True, "port(s) open to the network: 8088"))
 
-    @waits_for_windows("R288")
     def test_G1_16_names_are_printed_only_of_what_the_person_chose(self):
         # The family's rule 18 (2026-11-23): what the person did not choose is counted; its names (which may be the
         # person's projects) are printed only on a flag of their own. The repository they named is theirs to see.
@@ -1701,7 +1700,6 @@ class G1(unittest.TestCase):
                       "they may be another person's; this tool did not make them)", said)
         self.assertNotIn("kept for this tool's other runners", said)
 
-    @waits_for_windows("R288")
     def test_G1_33_look_counts_runner_services_that_are_not_loaded(self):
         # R260 (read in the code of 0.1.2, 2026-12-08): look counted runner services from systemd's list of LOADED
         # units only, and said nothing when that list was not read. A runner service that is disabled and does not
@@ -10845,7 +10843,6 @@ class G6(unittest.TestCase):
                     self.assertIn(f"could not list the workflows (HTTP {s}: ", " ".join(folded(rep.lines)))
                     self.assertIn(short, " ".join(folded(rep.lines)))
 
-    @waits_for_windows("R288")
     def test_G7_25_after_a_time_limit_no_stop_says_running_it_again_changes_nothing(self):
         # R264, read in the code at 897e835: a call of the tool's Host that runs out of its time limit comes back
         # could not be read, and the stops after it ended in settle_first's "Running it again changes nothing",
@@ -11739,7 +11736,6 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
         self.assertEqual(_read(seen).splitlines(), ["told:noninteractive", "nothing to read"], out.getvalue())
         self.assertIn("ok the runner's own dependency script ran", out.getvalue())
 
-    @waits_for_windows("R288")
     def test_G7_29_a_401_in_the_path_of_gh_is_never_read_as_a_refused_login(self):
         # R276 (seen 2026-12-11 in this repository's CI, not on a person's computer: main's run 48736526619, job
         # test (3.13)): G7.24's stand-in gh sat in a temporary folder whose random name held "401", and the watch's
@@ -12712,7 +12708,6 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
 
 
 class G8(unittest.TestCase):
-    @waits_for_windows("R288")
     def test_G8_15_below_its_python_floor_the_tool_stops_before_any_step(self):
         # Seen on a stock Ubuntu 20.04 VM (2026-11-23, Python 3.8): setup made the runner, then failed on a 3.9+
         # operator. Now every command stops first, nothing run, and the file still reads in 3.8's grammar.
@@ -12797,7 +12792,6 @@ class G8(unittest.TestCase):
         self.assertEqual((code, lines), (M.EXIT_OK, [f"ok no runner of ours serves {REPO} on this computer: nothing "
                                                      "to check"]))
 
-    @waits_for_windows("R288")
     def test_G8_3_commands_and_line_kinds_are_exactly_these(self):
         # The commands built so far are the plan's own, in its order (a subsequence of it); more come with genes.
         plan = ("look", "setup", "move", "lint", "status", "watch", "session", "hold", "resume", "drain", "doctor", "restore",
@@ -13037,7 +13031,6 @@ class G8(unittest.TestCase):
         said = lines_of(jobs, (200, {"jobs": none, "total_count": 1}), none)
         self.assertEqual(said, [f"ok queue for {REPO}: no run, not begun or under way, has a job waiting for our runner"])  # R237: runs under way are read too
 
-    @waits_for_windows("R288")
     def test_G8_28_an_interrupted_command_names_only_its_own_step(self):
         # R233: the journal's last line can be the watch's (a pass every five minutes). Seen on a stock VM,
         # 2026-12-01: an uninstall stopped at its first question said "interrupted by you during: watch ...".
@@ -13340,7 +13333,7 @@ class G8(unittest.TestCase):
                     out.append(f"windows-promise: lacks {line!r}")
             if "continue-on-error" in inv:  # R341: red for a fault only, so its red is the run's
                 out.append("windows-inventory: may fail without the run being red")
-            if f'name: "windows: inventory, what waits for {M.WINDOWS_PLANNED} skipped by name"' not in inv:
+            if 'name: "windows: the whole suite, each test not run there named with its reason"' not in inv:
                 out.append("windows-inventory: its name does not say what it is")
             if '          python tests/ci_job.py . "$RUNNER_TEMP"\n' not in inv + "\n":
                 out.append("windows-inventory: does not run the whole suite by tests/ci_job.py")
@@ -13368,9 +13361,9 @@ class G8(unittest.TestCase):
                  '"tests/test_skill.py Skill.test_G8_33_the_windows_command_is_python"', "lacks '\"tests/test_skill.py"),
                 ("ok not read", 'ok$" "$log" || { echo "::error::$name has', 'ok$" "$log"; true || { echo "::error::$name has',
                  "lacks 'grep -qE \"^$name"),
-                ("inventory may fail", "    timeout-minutes: 30\n", "    timeout-minutes: 30\n    continue-on-error: true\n",
+                ("inventory may fail", "    runs-on: windows-2025\n    timeout-minutes: 60\n", "    runs-on: windows-2025\n    timeout-minutes: 60\n    continue-on-error: true\n",
                  "windows-inventory: may fail"),
-                ("inventory unnamed", f'    name: "windows: inventory, what waits for {M.WINDOWS_PLANNED} skipped by name"\n',
+                ("inventory unnamed", '    name: "windows: the whole suite, each test not run there named with its reason"\n',
                  "", "does not say what it is"),
                 ("its red not taken", inventory_step, inventory_step + " || true", "windows-inventory: does not run"),
                 ("a third Windows job", "\n  windows-inventory:\n", "\n  windows:\n    runs-on: windows-2025\n"
@@ -13802,7 +13795,6 @@ class P1a(unittest.TestCase):
                     self.assertEqual(first, "type the command below (in PowerShell) now")
                     self.assertFalse(typed.startswith("py "), typed)
 
-    @waits_for_windows("R288")
     def test_G8_23_a_printed_step_never_holds_a_name_in_angle_brackets(self):
         # R193 (family rule 7, the maintainer's ruling 2026-11-25): a printed step is taken as printed. Where the tool
         # knows the repository, the step carries it as one shell word; where it does not, the step holds the plain
@@ -16627,6 +16619,8 @@ class P1a(unittest.TestCase):
                        PSExecutionPolicyPreference="RemoteSigned", POWERSHELL_TELEMETRY_OPTOUT="1", POWERSHELL_UPDATECHECK="Off")
             r = subprocess.run([shell, "-command", f". '{hook}'"], env=env, capture_output=True, text=True, timeout=120,
                                encoding="utf-8", errors="replace")
+            if script is None:  # R288: the PowerShell hook's lines too, its own text only: a planted cut or fault is
+                HOOKS.append((test_of_stack(), (r.stdout + r.stderr).split("\n")))  # the shell's words, not the tool's
             return r.returncode, r.stdout + r.stderr
         private = {"repository": {"private": True, "visibility": "private"}}
         refused = "::error::Windstorm Repo Minions refused this job before any of its steps: "
@@ -16773,6 +16767,7 @@ class P1a(unittest.TestCase):
                        PSExecutionPolicyPreference="RemoteSigned", POWERSHELL_TELEMETRY_OPTOUT="1", POWERSHELL_UPDATECHECK="Off")
             r = subprocess.run([shell, "-command", f". '{hook}'"], env=env, capture_output=True, text=True, timeout=120,
                                encoding="utf-8", errors="replace", cwd=space if os.path.isdir(space) else top)
+            HOOKS.append((test_of_stack(), (r.stdout + r.stderr).split("\n")))  # R288: the PowerShell hooks' lines too
             self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout)  # the job's own result is never changed by it
             with open(os.path.join(away, "photo"), encoding="utf-8") as f:
                 self.assertEqual(f.read(), "mine")  # what a link leads to stays, in every case
@@ -17632,7 +17627,6 @@ class RuleTwo(unittest.TestCase):
         self.assertTrue(removal)
         self.assertTrue(all(a[5:5 + len(M.RUNNER_ENV)] == M.RUNNER_ENV for a in removal), removal)
 
-    @waits_for_windows("R288")
     def test_G1_17_the_tools_gh_goes_to_github_com_as_the_saved_login(self):
         # R144: every gh call of the tool names github.com and runs without the shell's token and host settings;
         # proxy and certificate settings stay; setup and the watch read the saved login from the same place.
@@ -18731,7 +18725,6 @@ GUARD_CAUGHT = {"test_opens_the_real_home": "in this account's real home",
 
 
 class MachineGuard(unittest.TestCase):
-    @waits_for_windows("R288")
     def test_G9_12_a_test_that_reaches_this_machine_is_stopped_and_counted(self):
         # Rule 17 (R142): every test file imports the guard first. This process and every child have a temporary
         # home, and loud stand-ins first on PATH; a test that runs this machine's admin, service, package,
@@ -18822,7 +18815,6 @@ class MachineGuard(unittest.TestCase):
             self.assertEqual(len(caught), 1, caught)
             self.assertIn("gh", caught[0])
 
-    @waits_for_windows("R288")
     def test_G9_12_where_the_suite_starts_does_not_change_what_it_finds(self):
         # Row R183 (the maintainer's trial 2026-11-25, on 6cc829a): started from a folder inside the home, the suite
         # failed 3 tests and left 19 folders in /tmp: the guard joined every relative name to the current folder, and
@@ -19018,7 +19010,6 @@ class Cleanups(unittest.TestCase):
                 os.unlink(outward)
             self.assertEqual(sorted(os.listdir(home)), ["deep"])
 
-    @waits_for_windows("R288")
     def test_G9_12_the_guard_has_no_switch(self):
         # Rule 17, THE GUARD HAS NO SWITCH (the maintainer's ruling 2026-11-24): MINIONS_GUARD_OFF=1 set in the
         # suite's own run fails it with a line that says so, and the guard stays on; the counting-only setting is
@@ -19898,7 +19889,6 @@ class ZRule31(unittest.TestCase):
                           "test_G3_8_an_include_job_word_that_matches_no_job_stops_before_any_write",  # R197: a backtick
                           "test_G8_24_a_step_never_carries_a_name_no_command_may_and_every_step_runs_as_printed")  # R200
 
-    @waits_for_windows("R288")
     def test_rule_31_every_line_every_road_printed(self):
         bad, odd_starts, commands_seen = [], set(), 0
         kept = [(test, out.printed()) for test, out in PRINTED if not out.closed]
@@ -21767,7 +21757,6 @@ class G6Lock(unittest.TestCase):
         self.assertEqual(M.main(["restore"], host=host, out=out), M.EXIT_OK)
         self.assertIn("nor a copy of it, so this tool made nothing here yet", out.getvalue())
 
-    @waits_for_windows("R288")
     @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_36_a_process_with_the_lock_file_open_that_does_not_hold_it_is_never_named_its_holder(self):
         # /proc/locks is matched by inode number only (its device is not the
@@ -21808,7 +21797,6 @@ class G6Lock(unittest.TestCase):
         self.assertEqual(pid, holder.pid, "the process whose descriptor of this file holds the lock")
         self.assertNotEqual(pid, waiter.pid)
 
-    @waits_for_windows("R288")
     @reads_linux("how Linux names a lock's holder (/proc/locks)")
     def test_G6_46_the_holder_is_named_when_one_read_of_the_list_of_locks_missed_it(self):
         # Row R229. The kernel's list of locks, read while other locks come and go, can miss one that is held, while

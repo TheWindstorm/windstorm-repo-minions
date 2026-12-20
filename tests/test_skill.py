@@ -15,7 +15,6 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
-from windows_waits import waits_for_windows  # noqa: E402  R289: the one mark of a test that waits for Windows support
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL = os.path.join(ROOT, "skills", "repo-minions", "SKILL.md")
@@ -338,7 +337,6 @@ class Skill(unittest.TestCase):
         self.assertNotRegex(steps, r"(?m)^(Tell|Ask|Give) .*agent")
         self.assertIn("Not seen by us: any coding agent other than Claude Code following these steps.", steps)
 
-    @waits_for_windows("R288")
     def test_G8_26_an_installed_copy_holds_the_skill_and_runs_its_script(self):
         # Row R220. Leans on a made folder in the place of Claude Code's plugin cache: this whole tree copied to
         # plugins/cache/(catalog)/(plugin)/(version), as a catalog install of it was seen to lay it. That Claude Code

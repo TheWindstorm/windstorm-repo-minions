@@ -301,14 +301,13 @@ jobs:
             grep -qE "^$name \(.*\) \.\.\. ok$" "$log" || { echo "::error::$name has no line of its own ending in ok"; exit 1; }
             grep -qE '^Ran 1 test in ' "$log" && grep -qE '^OK$' "$log" || { echo "::error::$name: its file did not end in Ran 1 test and OK"; exit 1; }
           done
-  # Row R239: the whole suite on the same Windows, kept as an inventory of what breaks there. A test that waits for
-  # Windows support is skipped by its name, with its row in the reason (row R289). Row R341: this job is red for a fault
-  # only, as the Linux jobs are, and prints what is owed by its row. Three readers of the gate are among the skipped, so
-  # the gate says FAILED there and that no row was asked; the job lists them under row R288 (0.2.0), which brings them.
+  # Row R239: the whole suite on the same Windows. A test of something Windows does not have is skipped by its name, with
+  # its reason (rows R289, R341), and the gate names it and the rows it does not check there (row R288). This job is red
+  # for a fault only, as the Linux jobs are. The gate runs every other test file once more, so its limit is 60 minutes.
   windows-inventory:
-    name: "windows: inventory, what waits for 0.2.0 skipped by name"
+    name: "windows: the whole suite, each test not run there named with its reason"
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
