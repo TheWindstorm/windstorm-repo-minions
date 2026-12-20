@@ -4439,6 +4439,42 @@
    "owner": "maintainer",
    "proven": "",
    "issue": 582
+  },
+  {
+   "id": "R340",
+   "seen": "2026-12-20, read in the code and run on planted answers; not yet seen on a machine; already so in 0.1.5: status prints one line per fact and none says whether each job that asks for this computer is taken by it. A job that has waited an hour while the runner is online and not held is counted in the queue line, marked ok. A job GitHub cancelled after it waited 24 hours is in no queue and no line names it. When GitHub's side could not be read the lines say so, and the command ends 0, which a script reads as all is well. Its kind is FALSE.",
+   "promise": "The last line of status is the outcome, in one of three answers: GREEN, each job that asks for this computer is taken within 30 minutes; RED, naming each job that waits longer and what it waits behind, each job GitHub cancelled in the last day after it waited 24 hours, and any stop above; or could not be read, with what was not read. A part that was not read is never GREEN. RED ends with exit code 5 and not read with 6, where no line above sets a code. A job of a run made more than three days ago and run again is not looked for once GitHub has cancelled it.",
+   "codon": "G5.43",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 588
+  },
+  {
+   "id": "R341",
+   "seen": "2026-12-16, in the last run on the main branch: the Windows job that runs the whole suite was green while its gate's last line said FAILED; it is marked never to make the run red. Read in the workflow file on 2026-12-18: a test written first for a promise of a later version turns every Linux job red, though nothing is broken. Its kind is REPORT.",
+   "promise": "A job of this project's checks is red only for a fault: a test of a promise already built that failed or did not run, a test file that ended early, a failing test that no row names, or the gate's own error. What is owed to a later version is printed on every run by its row, with a count, and is not red. A skipped test says why in words the gate reads: the open row it waits for, or that the system it runs on is not one its promise is about. A skip that says neither is a fault, and so is one that says it is not for a system its row names.",
+   "codon": "G9.38",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 589
+  },
+  {
+   "id": "R342",
+   "seen": "2026-12-20, read in this version's code and said in its README: on Windows, where every command of this version stops, the plugin can be installed, and at the start of a Claude Code session it says nothing. A person who waits for something to happen there is not told that nothing will. Its kind is REPORT.",
+   "promise": "On Windows, with the plugin installed, one line at the start of a session says that this version does not run on Windows yet and where it does run. It is said once, not at every session, and never in a session with no person in it. Nothing else is written or started.",
+   "codon": "G5.44",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 590
   }
  ],
  "declined": []
