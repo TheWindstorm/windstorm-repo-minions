@@ -84,6 +84,7 @@ def placed(repo: str | None) -> str:
 
 # G8.3: every way a command can end. The worst line decides among 0, 2, 3 and 4.
 EXIT_OK, EXIT_FAILED, EXIT_STOP, EXIT_NEED, EXIT_WAIT, EXIT_USAGE, EXIT_INTERRUPTED = 0, 1, 2, 3, 4, 64, 130
+EXIT_RED, EXIT_UNREAD = 5, 6  # R340: status alone, where no line above sets a code: its outcome is RED, or not read
 LINE_KINDS = ("ok", "warn", "stop", "need you", "waiting", "tell the person")
 # built so far, in G8.3's order; watch is run by its timer and session by the plugin's hook
 COMMANDS = ("look", "setup", "move", "status", "watch", "session", "resume", "drain", "doctor", "restore", "uninstall")
@@ -402,6 +403,7 @@ class Report:
         self.stopped = False
         self.blocked = False
         self.waiting = False
+        self.outcome = EXIT_OK  # R340: status sets it from its last line
         self.asked = False
         self.out_closed = False
         self._tells: list[str] = []
@@ -488,7 +490,7 @@ class Report:
             return EXIT_FAILED
         if self.blocked or self.asked:
             return EXIT_NEED
-        return EXIT_WAIT if self.waiting else EXIT_OK
+        return EXIT_WAIT if self.waiting else self.outcome
 
 
 # ----------------------------------------------------------------------------------------------------- the computer
@@ -7243,6 +7245,7 @@ WATCH_PASS_S = 240  # R208 (o): a pass ends within this (systemd ends it), so no
 WATCH_UNIT = "minions-watch"
 TOOL_COPY = f"{HOOKS_ROOT}/minions.py"  # the copy the watch runs: root's, so neither the runner nor a job can change it
 WATCH_START = f"/usr/bin/python3 -I {TOOL_COPY} watch"  # R147, R190: the watch's start line, its words as written
+GAVE_UP_S = 84600  # R340: 23 h 30 min: a job that waited this long and got no runner was given up by GitHub (24 h)
 WAIT_WARN_S = 1800  # G5.13: a job waiting longer than this behind our hold is a `warn`, first
 GITHUB_GIVES_UP_H = 24  # GitHub cancels a job that waited this long for a runner
 
@@ -7386,6 +7389,72 @@ def github_starts(gh: GitHub, repo: str) -> list[tuple[str, str]]:
     elif not jobs:
         out.append(("stop", f"the last finished run of {repo} ({when}): " + zero_job_words(repo)))
     return out
+
+
+def given_up(gh: GitHub, repo: str, labels: set, now: dt.datetime) -> tuple[list[str], str]:
+    """R340: the jobs for this computer that GitHub cancelled in the last day after they waited 24 hours for a runner,
+    each in words, and "" or what was not read. Such a job is in no queue any more, and no runner's record holds it.
+    Looked for in every run that ended and was made between three days and 23 and a half hours ago, whatever the run's
+    own end: other jobs of it may have failed, and many later runs may have ended since. A run made earlier and run
+    again is not looked through."""
+    a, b = (stamp(now - dt.timedelta(seconds=x)) for x in (3 * 86400, GAVE_UP_S))
+    s, runs, part, why = read_on(gh, f"repos/{repo}/actions/runs?status=completed&created={a}..{b}&per_page=100", "workflow_runs", 100)
+    if runs is None:
+        return [], f"the runs of {repo} that ended in the last days (HTTP {s})"
+    said, unread = [], f"the runs of {repo} that ended in the last days ({part} read: {why})" if part else ""
+    for run in runs:
+        made, done = parse_stamp(run.get("created_at")), parse_stamp(run.get("updated_at"))
+        if not made or not done or (done - made).total_seconds() < GAVE_UP_S or (now - done).total_seconds() > 86400:
+            continue
+        s, jobs, part, _ = read_on(gh, f"repos/{repo}/actions/runs/{run.get('id')}/jobs?filter=all&per_page=100", "jobs", 100)
+        if jobs is None or part:
+            unread = unread or f"the jobs of run {run.get('id')} of {repo} (HTTP {s})"
+        for j in jobs or []:
+            a, b = parse_stamp(j.get("created_at")), parse_stamp(j.get("completed_at"))
+            if (j.get("conclusion") == "cancelled" and not j.get("runner_name") and set(j.get("labels") or []) & labels
+                    and a and b and (b - a).total_seconds() >= GAVE_UP_S):
+                said.append(f"GitHub cancelled job '{j.get('name')}' ({run.get('name') or run.get('path')}) of {repo} at {hms(b)} "
+                            f"after it waited {GITHUB_GIVES_UP_H} hours for a runner")
+    return said, unread
+
+
+SERVICE_WORDS = ("active", "reloading", "activating", "deactivating", "inactive", "failed", "maintenance")  # systemd's own
+
+
+def next_job_lands(repo: str, mine: dict, r: dict | None, held: bool, active: str, worker_why: str) -> tuple[list[str], list[str]]:
+    """R340: with no job waiting, whether the next one for this computer could land: why not, and what was not read. A
+    runner that is busy, or held by the person, is neither: the hold is said beside the outcome."""
+    red, unread = [], []
+    lacks = sorted(set(mine.get("labels") or []) - {x.get("name") for x in r.get("labels", [])}) if r is not None and not held else []
+    if lacks:
+        red.append(f"our runner for {repo} lacks the label{'s' if len(lacks) > 1 else ''} {', '.join(lacks)} on GitHub, so a job that "
+                   "asks for it is not sent here")
+    if active not in SERVICE_WORDS:
+        unread.append(f"whether the runner's service for {repo} runs ({active})")
+    elif active != "active":
+        red.append(f"the runner's service for {repo} is {active} here")
+    if worker_why:
+        unread.append(f"the runner's processes for {repo} ({worker_why})")
+    return red, unread
+
+
+def outcome_line(now: dt.datetime, repos: list[str], red: list[str], unread: list[str], waits: list[float],
+                 held: list[str], window_s: int) -> tuple[int, str, str]:
+    """R340 (G5.43): the one thing this tool is for, in one line, in three answers: RED with each reason, not read
+    (never GREEN over a part not read), or GREEN. (exit code, kind, text)"""
+    read = f"read {hms(now)}"
+    where = repos[0] if len(repos) == 1 else f"{len(repos)} repositories"
+    if red:
+        return EXIT_RED, "warn", (f"outcome: RED, {read}, for {where}: " + "; ".join(red)
+                                  + (". Also not read: " + "; ".join(unread) if unread else ""))
+    if unread:
+        return EXIT_UNREAD, "warn", (f"outcome: could not be read ({read}) for {where}, so whether each job that asks for this "
+                                     "computer is taken is not known. Not read: " + "; ".join(unread))
+    return EXIT_OK, "ok", (f"outcome: GREEN, {read}, for {where}: each job that asks for this computer is taken within "
+                           f"{minutes(window_s)}, by what GitHub and this computer say now"
+                           + (f"; {len(waits)} wait{'s' if len(waits) == 1 else ''} now, "
+                              + ("the longest " if len(waits) > 1 else "") + f"for {minutes(max(waits))}" if waits else "")
+                           + "".join(f"; {h}" for h in held))
 
 
 def copy_version_line(host: Host, repo: str | None = None) -> tuple[str, str]:
@@ -7642,6 +7711,7 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
                  f"{PLACE_WORDS}")
         return rep.code()
     first, rest = [], []  # G5.4's why, then G5.13's warns, come first
+    red, unread, waits, holds = [], [], [], []  # R340: what the last line, the outcome, is made of
     now = host.now()
     for rp in repos:
         mine = runners[rp]
@@ -7656,7 +7726,9 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
             first.append(("warn", f"GitHub could not be read for {rp}'s runners now "
                                   f"({getattr(gh, 'why', '') or 'HTTP 0' if not s_r else 'HTTP ' + str(s_r)}): what this says "
                                   "of GitHub's side is not read; status again later"))
+            unread.append(f"{rp}'s runners (HTTP {s_r})")
         elif r is None:
+            red.append(f"GitHub lists no runner of ours for {rp}, so no job of it lands here")
             if mine.get("gone_on_github") or active in ("active", "activating"):
                 first.append(("warn", gone_words(rp, mine)))
         word, sides = both_sides_words(r, gh_at, active, worker, at, s_r == 200, worker_why)
@@ -7665,6 +7737,7 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
         if held:
             why = mine.get("held_for") or "a hold"
             hold_words = f"; held for {why} since {mine.get('held_at', 'a time not written')}"
+            holds.append(f"{rp} is held ({why}), so a new job of it waits until the hold ends")
         # The first word is the worst true thing (P2, 2026-11-23: `ok ...: not ready` while a job waited).
         rest.append(("ok" if word in ("idle", "busy") and not held else "warn",
                      f"{mine['name']} for {rp}: {word}. {sides}; {survey_words(data, rp)}{hold_words}"))
@@ -7680,12 +7753,18 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
         awake = (now - since).total_seconds() - asleep if since else 0.0
         if (since and r is not None and r.get("status") != "online" and active == "active" and worker == []
                 and awake > 2 * every):
+            red.append(f"GitHub has shown our runner for {rp} offline since {hms(since)} while its service runs here")
             span = minutes((now - since).total_seconds()) + (f", {minutes(awake)} of it awake" if asleep else "")
             first.append(("warn", f"{mine['name']} for {rp}: GitHub has shown it offline at every watch pass "
                                   f"since {hms(since)} ({span}), and now, while its service runs here, so no job "
                                   "lands on it. A runner usually comes back by itself within a few minutes of a wake "
                                   f"or of the network returning; this one has not. {C0}drain {rp} --stop{C1}, then "
                                   f"{C0}resume {rp}{C1}, starts it fresh (each asks for the admin password once)"))
+        elif r is not None and r.get("status") != "online":
+            red.append(f"GitHub shows our runner for {rp} {r.get('status') or 'with no status'} now")
+        no_land, not_read = next_job_lands(rp, mine, r, held, active, worker_why)
+        red += no_land
+        unread += not_read
         # R87: a job held at our memory limit, found so by the watch HELD_PASSES passes in a row, while it still runs.
         if (mine.get("memory_held") or {}).get("passes", 0) >= HELD_PASSES and worker:
             first.append(("warn", memory_held_words(rp, mine, read_records(host, mine["folder"]))))
@@ -7710,11 +7789,27 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
                 rest.append(("ok", line))
         elif not q_unread:
             rest.append(("ok", f"queue for {rp}: no run, not begun or under way, has a job waiting for our runner"))
+        for j in q:  # R340: each job for this computer, whatever keeps it waiting
+            age = (now - j["created"]).total_seconds() if j["created"] else None
+            if age is None:
+                unread.append(f"how long job '{j['name']}' of {rp} has waited")
+            elif age > wait_warn_s:
+                red.append(f"job '{j['name']}' ({j['workflow']}) of {rp} has waited {minutes(age)}"
+                           + (f" behind {blocked_by}" if blocked_by else ", with our runner online"
+                              + (" and at work on another job" if r.get("busy") else "")))
+            else:
+                waits.append(max(0.0, age))
         if q_unread:  # R235: what was not read is never "no job waiting"
+            unread.append(f"the whole queue of {rp}")
             rest.append(("warn", f"queue for {rp}: not read whole, so whether {'more jobs wait' if q else 'a job waits'} "
                                  f"for our runner is not known: {q_unread}"))
         for kind, text in github_starts(gh, rp):  # R333: whether GitHub starts jobs at all, read now
             (first if kind == "stop" else rest).append((kind, text))
+            if kind == "warn":
+                unread.append(f"whether GitHub starts the jobs of {rp} (see its line above)")
+        lost, lost_unread = given_up(gh, rp, set(mine.get("labels") or ["minions"]), now)
+        red += lost
+        unread += [lost_unread] if lost_unread else []
         rest.append(last_job_line(host, rp, mine, now))  # G5.17 (R105)
         if blocked_by:
             for j in q:  # G5.13's per-job warnings first, then the queue's summary
@@ -7732,6 +7827,10 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
     started = first_pass_to_come(host, data, now) if not ok_ and kind == "ok" else None  # R298
     ok_, words = (True, started) if started else (ok_, words)
     rest.append(("ok" if ok_ and kind == "ok" else "warn", f"{timer}; heartbeat: {words}"))
+    if kind != "ok" and ok_:  # R340: a watch silent already is a stop line; one that ends now refuses each job in minutes
+        runs = watch_timer_now(host)[0]
+        red += ["the watch is not running now (its line above says the way back)"] if runs == "no" else []
+        unread += ["whether the watch's timer runs"] if runs not in ("yes", "no") else []
     held = held_passes(host)  # R208: how many passes were skipped since the last whole one
     if held:
         rest.append(("warn", f"the watch's last whole pass was at {last_whole_pass(host)}; {held} pass(es) skipped "
@@ -7782,6 +7881,13 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
         {"ok": rep.ok, "warn": rep.warn, "stop": rep.stop, "need": rep.need}[kind](text)
     if any("stopped by this computer's memory limit" in text for _, text in first + rest):
         rep.tell(MEMORY_TRADE_OFF)  # G7.14: said where a job the cap stopped is named
+    stops = sum(kind == "stop" for kind, _ in first + rest) - (1 if gate else 0)
+    if gate:  # a login that could not be read is a read that failed, not a job that was not taken
+        unread.insert(0, "GitHub's side, as this login could not be read")
+    if stops:
+        red.append(f"{stops} stop line{'s' if stops > 1 else ''} above")
+    rep.outcome, kind, text = outcome_line(now, repos, red, unread, waits, holds, wait_warn_s)  # R340: the last line
+    {"ok": rep.ok, "warn": rep.warn}[kind](text)
     return rep.code()
 
 

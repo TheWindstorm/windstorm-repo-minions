@@ -53,7 +53,8 @@ there, as one word. The tool refuses OWNER/REPO itself, so a step run as written
    terminal it shows them what they must read before anything changes, and goes on only when they press Enter.
 4. **move**: `minions.py move OWNER/REPO`.
 5. **verify**: after the person merged, `minions.py move OWNER/REPO --verify`.
-6. **status**: `minions.py status OWNER/REPO`, whenever the person asks how it is doing.
+6. **status**: `minions.py status OWNER/REPO`, whenever the person asks how it is doing. Its last line is the outcome:
+   GREEN, RED with why, or could not be read. Begin with that line when you tell the person, and never call "could not be read" well.
 
 To pause it: `minions.py drain OWNER/REPO` holds the runner and waits until no job runs (nothing is cut);
 `minions.py resume OWNER/REPO` lets jobs land again. Before a restart or an update of the computer, drain before anything else.
@@ -92,6 +93,8 @@ The exit code is the worst line's:
 | 2 | a `stop` line |
 | 3 | a `need you` line and no `stop` (also the start test's yes, which comes before the other lines) |
 | 4 | a `waiting` line and neither of those |
+| 5 | `status` only: its last line, the outcome, says RED: a job for this computer is not taken, and why |
+| 6 | `status` only: the outcome could not be read; never tell the person that all is well |
 | 1 | the tool itself failed; its `stop` line names the error and the last step it wrote down |
 | 64 | the command was typed wrong |
 | 130 | the person interrupted it; the journal says which step it was on |

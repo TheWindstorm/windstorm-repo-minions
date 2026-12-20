@@ -203,6 +203,11 @@ The one command that takes them off, on Linux, in your own terminal:
 - While your computer is off, asleep or held, your checks wait.
 - GitHub cancels a check that has waited 24 hours.
 - A job cut by a restart or a sleep shows on GitHub as failed. `status` names it as cut, never as your test failing.
+- The last line of `status` is the outcome: GREEN, each job that asks for this computer is taken within 30 minutes; RED,
+  with each job that is not and why, or what would keep the next one from landing here; or "could not be read", with
+  what was not read. A script reads it from the exit code: 5 for RED and 6 for not read, where no other line of
+  `status` sets one. A job that GitHub cancelled after it waited 24 hours is RED for a day, except one of a run made
+  more than three days ago and run again.
 - If nothing runs: `status` shows whether the runner is connected and waiting, and when GitHub last handed it a
   job. A job GitHub has not handed over is on GitHub's side: a schedule there can be late, or not come.
 - When a scheduled chore starts is GitHub's doing, not the runner's: GitHub starts a workflow's `schedule` when it

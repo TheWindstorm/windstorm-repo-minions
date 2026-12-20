@@ -4443,11 +4443,11 @@
   {
    "id": "R340",
    "seen": "2026-12-20, read in the code and run on planted answers; not yet seen on a machine; already so in 0.1.5: status prints one line per fact and none says whether each job that asks for this computer is taken by it. A job that has waited an hour while the runner is online and not held is counted in the queue line, marked ok. A job GitHub cancelled after it waited 24 hours is in no queue and no line names it. When GitHub's side could not be read the lines say so, and the command ends 0, which a script reads as all is well. Its kind is FALSE.",
-   "promise": "The last line of status is the outcome, in one of three answers: GREEN, each job that asks for this computer is taken within 30 minutes; RED, naming each job that waits longer and what it waits behind, each job GitHub cancelled in the last day after it waited 24 hours, and any stop above; or could not be read, with what was not read. A part that was not read is never GREEN. RED ends with exit code 5 and not read with 6, where no line above sets a code. A job of a run made more than three days ago and run again is not looked for once GitHub has cancelled it.",
+   "promise": "The last line of status is the outcome, in one of three answers: GREEN, each job that asks for this computer is taken within 30 minutes; RED, naming each job that waits longer and what it waits behind, each job GitHub cancelled in the last day after it waited 24 hours, and, where no job waits, what would keep the next one from landing (GitHub shows the runner offline, its service is stopped, its label is gone, the watch does not run), and any stop above; or could not be read, with what was not read. A part that was not read is never GREEN. RED ends with exit code 5 and not read with 6, where no line above sets a code. A job of a run made more than three days ago and run again is not looked for once GitHub has cancelled it.",
    "codon": "G5.43",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",
-   "test": "",
+   "test": "test_G5_43_the_last_line_of_status_is_the_outcome_in_three_answers",
    "owner": "maintainer",
    "proven": "",
    "issue": 588
