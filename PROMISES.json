@@ -4825,6 +4825,20 @@
    "issue": 591,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R344",
+   "seen": "2026-12-16, read in this version's code; a refusal was not seen on a machine: when Windows would not delete the runner's service, uninstall stopped, and said that Windows keeps a deleted service until every program that looks at it is closed, or until a restart. Nothing had been deleted. When Windows would not stop the service, uninstall waited 90 seconds for a stop that was never begun. Whether the service is there is read by one road, Windows' own list of services by CIM; sc.exe only makes, starts, stops and deletes. Seen: a Windows 11 Pro lab seat at a network (ssh) logon and a desktop logon, and a Windows 10 Pro lab seat at a network (ssh) logon, ordinary account, not elevated (there PowerShell's Get-Service said of services that were there that it cannot find them, and CIM said access denied); and at an elevated (ssh) logon on a Windows 11 Pro lab seat, CIM read a present service as sc.exe did. Not seen: a false absence at an elevated logon; sc.exe's exits at an elevated logon; a Windows 10 desktop logon. No released version takes a service away on Windows. Its kind: FALSE.",
+   "promise": "On Windows uninstall says what Windows answered when it would not stop or remove the runner's service or the watch's task: refused, with the number and words Windows gave and the next step; removed, and still held by a program; or whether it was removed could not be read. It never says that a thing was removed when Windows refused to, it does not wait for a stop that was denied, and it waits for one that Windows could not take yet. Whether a service is there is read by one road, never by Get-Service, and no answer but \"not there\" counts as gone.",
+   "codon": "G6.58",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 592,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
