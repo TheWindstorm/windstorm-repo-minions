@@ -4577,11 +4577,11 @@
   {
    "id": "R320",
    "seen": "2026-12-15, read in this version's code: Windows PowerShell 5.1 refuses && and ||. No line the tool prints for the person to type on Windows joins two commands so today (every && and || in the tool is in a script for Linux or macOS, or in a printed Linux line), and no test holds it. Its kind is FALSE (the maintainer's ruling, 2026-12-15).",
-   "promise": "No line the tool prints on Windows for the person to type joins two commands with && or ||. A test renders every printed line as Windows would and reads each; it is seen to fail on a line with one planted.",
+   "promise": "No line the tool prints on Windows for the person to type joins two commands with && or ||. A test finds each text of the tool that holds one, follows each printed one back to the commands, and finds a Windows return on every such road; it is seen to fail on a line with one planted.",
    "codon": "G8.67",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
-   "test": "",
+   "test": "test_G8_67_no_line_the_tool_prints_on_windows_joins_two_commands_with_and_and",
    "owner": "maintainer",
    "proven": "",
    "issue": null,

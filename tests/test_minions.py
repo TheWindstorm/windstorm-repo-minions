@@ -216,7 +216,10 @@ class UnixOnly:
             elif not (isinstance(part, ast.Try) and all(isinstance(x, ast.Import) for x in part.body)):
                 self.windows, self.local = set(), set()
                 self._block("the script itself", [part], False)
-        more = True
+        self.walk()
+
+    def walk(self):
+        self.reached, more = {}, True
         while more:
             more = False
             for name, uses in self.uses.items():
@@ -224,6 +227,14 @@ class UnixOnly:
                     if name not in self.reached and not guarded and (what in self.reached or what.startswith("unix ")):
                         self.reached[name] = (what, line)
                         more = True
+        return self.reached
+
+    def kept_off_windows(self, n):
+        """What this one place uses that no road on Windows may come to, or ""."""
+        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and (
+                n.value.id in UNIX_MODULES or (n.value.id == "os" and n.attr in UNIX_CALLS)):
+            return f"{n.value.id}.{n.attr}"
+        return ""
 
     def _function(self, name, f):
         a = f.args
@@ -295,18 +306,26 @@ class UnixOnly:
                 self._words(name, x, guarded)
                 guarded = guarded or (self._off_windows(x) if isinstance(n.op, ast.And) else self._on_windows(x))
             return
-        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name):
+        kept_off = self.kept_off_windows(n)
+        if kept_off:
+            self.direct.append((name, kept_off, n.lineno))
+            self.uses.setdefault(name, []).append((f"unix {kept_off}", n.lineno, guarded))
+        elif isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name):
             of, what = n.value.id, n.attr
-            if of in UNIX_MODULES or (of == "os" and what in UNIX_CALLS):
-                self.direct.append((name, f"{of}.{what}", n.lineno))
-                self.uses.setdefault(name, []).append((f"unix {of}.{what}", n.lineno, guarded))
-            elif of in ("self", "host"):
+            if of in ("self", "host"):
                 kind = name.split(".")[0] if of == "self" else "Host"
                 self.uses.setdefault(name, []).append((f"{kind}.{what}", n.lineno, guarded))
         elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id not in self.local:
             self.uses.setdefault(name, []).append((n.id, n.lineno, guarded))
         for x in ast.iter_child_nodes(n):
             self._words(name, x, guarded)
+
+
+class JoinedCommands(UnixOnly):
+    """R320: the same roads, for a text that joins two commands with && or ||, which Windows PowerShell 5.1 refuses."""
+
+    def kept_off_windows(self, n):
+        return n.value if isinstance(n, ast.Constant) and isinstance(n.value, str) and re.search(r"&&|\|\|", n.value) else ""
 
 
 def platform_uses(src: str) -> list:
@@ -15714,6 +15733,48 @@ class P1a(unittest.TestCase):
                     call()
         linux = FakeHost()
         self.assertIsInstance(M.sudo(linux, ["true", "x"]), tuple, "on Linux the stand-in answers sudo as before")
+
+    def test_G8_67_no_line_the_tool_prints_on_windows_joins_two_commands_with_and_and(self):
+        # R320: Windows PowerShell 5.1 refuses && and ||, so a line that joins two commands with one cannot be typed there.
+        # Each text of the tool that holds one is found, and is either a script for Linux's shell or a printed Linux line
+        # that no command comes to on Windows.
+        text = _read(os.path.join(ROOT, "scripts", "minions.py"))
+        commands = {"main", "look", "setup", "drain", "resume", "status", "watch", "move", "doctor", "restore", "uninstall",
+                    "the script itself"}
+        printed = {"runner_env_read", "keep_env"}  # sudo chown ... && sudo -u ..., for the runner's .env on Linux
+        tables = {"INSTALL_GH", "PRINTED_COMMANDS"}  # read by the kind of Linux, and by no line at all
+        scripts = {"CONFIG_SCRIPT", "REMOVE_SCRIPT", "dropin_text", "record_line", "job_started_script", "job_completed_script"}
+
+        def read(text):
+            found = JoinedCommands(text)
+            names = {x.targets[0].id: ast.unparse(x.value) for x in ast.parse(text).body
+                     if isinstance(x, ast.Assign) and isinstance(x.targets[0], ast.Name)}
+            places = {name for name, _, _ in found.direct if name != "the script itself"}
+            places |= {k for k, v in names.items() if re.search(r"&&|\|\|", v)}
+            # a script's own text is never a printed line, so only what is printed is followed back to a command
+            for name in scripts & set(found.uses):
+                found.uses[name] = []
+            reached = set(found.walk()) & commands
+            return places, reached - {"the script itself"}
+        self.assertEqual(read(text), (printed | tables | scripts, set()))
+        self.assertEqual([k for k, v in M.INSTALL_GH.items() if "&&" in v or "||" in v], ["debian"])
+        for system in ("Windows", "Darwin"):
+            host = FakeHost(system=system, which=())
+            rep = M.Report(Out())
+            M.check_github_cli(host, rep)
+            self.assertTrue(rep.lines, system)
+            self.assertFalse([x for x in rep.lines if "&&" in str(x) or "||" in str(x)], system)
+        # The guard is seen to find one: in a Windows road's own line, in a function that road names, and a Windows return
+        # taken out before the Linux line.
+        went = '    if host.system() == "Windows":  # G8.59\n        if limits:\n'
+        self.assertEqual(text.count(went), 1)
+        for now in (went + '            rep.need(f"run {C0}cd ~ && py -3 x{C1}")\n',
+                    "    joined_step(rep)\n" + went, went.replace('== "Windows"', '== "Darwin"')):
+            with self.subTest(planted=now):
+                planted = text.replace(went, now).replace(
+                    "def null_for_closed_streams", 'def joined_step(rep):\n    rep.need("run `a || b`")\n\n\n'
+                    "def null_for_closed_streams")
+                self.assertIn("setup", read(planted)[1], "the guard did not find it")
 
     def test_G8_68_no_unix_only_call_is_reached_on_windows(self):
         # R322: os.getuid, pwd, grp and fcntl are not there on Windows, and a call that came to one would end the command in
