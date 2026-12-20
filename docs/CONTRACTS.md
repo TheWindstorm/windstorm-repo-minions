@@ -193,6 +193,13 @@ Where: the same kind of fresh disk, 4 cores, 8 GB; and a second one with 3 GB fo
   checks this first, before anything is installed.
 - So `look` (G1.4) can tell "your workflow file is broken" (failure, the file's path) from "GitHub did not start
   the run" (startup_failure). A runner cannot fix the second.
+- **A workflow file GitHub will not start**, pushed 2026-12-20 to a private test repository: a file that calls a
+  workflow which asks for `contents: write` while the file allows `contents: read`. One run, `conclusion:
+  startup_failure`, `name` the workflow's name, `path` the real file, zero jobs. So startup_failure alone does not say
+  whose matter it is. A file that calls a workflow that is not there, in the same repository or another, gave
+  `conclusion: failure`, `name` and `path` both the file's path, zero jobs.
+- **The runs of one account under a billing lock**, read 2026-11-22 (one sighting): `conclusion: startup_failure`, `name`
+  empty, `path` `BuildFailed`, zero jobs. `look` and `status` go by the path (R346).
 
 ## C5 Offline removal and updates (GitHub's documentation, read 2026-11-22)
 
