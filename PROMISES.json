@@ -4562,15 +4562,15 @@
   },
   {
    "id": "R319",
-   "seen": "2026-12-15, read in this version's code and in its tests: the test that a job running while setup puts new job hooks in place ends clean (row R307) walks the sh hooks alone; on Windows the hooks are PowerShell scripts, and no test replaces them while a job runs. On two lab laptops (Windows 11 Pro, Windows 10 Home) that test is red, as its words build a Windows path into a pattern's replacement. Its kind is FALSE (the maintainer's ruling, 2026-12-15).",
-   "promise": "On Windows, setup run again puts this version's two PowerShell job hooks in place of the old ones in one step each, so a job that is running meets the old one whole or the new one whole and ends with its folder emptied and its result unchanged. A test replaces them while a stand-in job runs, on Windows, and reads both ends.",
+   "seen": "2026-12-15, read in this version's code and in its tests: the test that a job running while setup puts new job hooks in place ends clean (row R307) walks the sh hooks alone; on Windows the hooks are PowerShell scripts, and no test replaces them while a job runs. On two lab laptops (Windows 11 Pro, Windows 10 Home) that test is red, as its words build a Windows path into a pattern's replacement. Read in the code on 2026-12-20: setup run again on Windows stops there (\"is set up here already\") and puts nothing in place, so the road to a newer version is uninstall, then setup; no released version sets up Windows yet. Its kind is FALSE (the maintainer's ruling, 2026-12-15).",
+   "promise": "On Windows, setup run again, in a terminal with administrator rights, puts this version's two PowerShell job hooks and the copy of the tool that the watch runs in place of the old ones in one step each, so a job that is running meets the old hook whole or the new one whole and ends with its folder emptied and its result unchanged. The runner, its service and its login are not touched. A hook whose text this tool did not write stays as it is, and the line says so; one that could not be read is never taken for an old one. A test on Windows replaces the hooks while a stand-in job runs and reads both ends.",
    "codon": "G4.17",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
    "test": "",
    "owner": "maintainer",
    "proven": "",
-   "issue": null,
+   "issue": 600,
    "moved_why": "",
    "moved_by_person": ""
   },
