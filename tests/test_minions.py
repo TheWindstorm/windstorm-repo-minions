@@ -216,7 +216,7 @@ class StandIn(M.GitHub):
         self.calls, self.misses = [], []
 
     def api(self, method, path, body=None):
-        key = (method, BRANCH.sub("BRANCH", path))
+        key = (method, re.sub(r"&created=[^&]+", "&created=SPAN", BRANCH.sub("BRANCH", path)))  # R340: a span of time read from the clock
         self.calls.append(key)
         if key in self.overrides:
             o = self.overrides[key]
@@ -1776,7 +1776,9 @@ def setup_gh(sha, overrides=None):
          ("GET", f"repos/{REPO}/actions/runs?status=in_progress&per_page=50"): (200, {"total_count": 0, "workflow_runs": []}),
          # R333: status reads whether GitHub Actions is on and the last finished run (none yet)
          ("GET", f"repos/{REPO}/actions/permissions"): (200, {"enabled": True, "allowed_actions": "all"}),
-         ("GET", f"repos/{REPO}/actions/runs?status=completed&per_page=10"): (200, {"total_count": 0, "workflow_runs": []})}
+         ("GET", f"repos/{REPO}/actions/runs?status=completed&per_page=10"): (200, {"total_count": 0, "workflow_runs": []}),
+         # R340: the outcome reads the runs GitHub ended in the last days (the span of time is read from the clock)
+         ("GET", f"repos/{REPO}/actions/runs?status=completed&created=SPAN&per_page=100"): (200, {"total_count": 0, "workflow_runs": []})}
     o.update(overrides or {})
     return StandIn(setup_rows(sha), o)
 

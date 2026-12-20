@@ -2111,7 +2111,6 @@ def start_test(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int = 90,
             post(gh, f"repos/{repo}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
             ref_made = True
         except GitHubError as e:
-            msg = json.dumps(e.data)[:200] if e.data else ""
             # GitHub's own answer naming the scope is said as before; any other refusal by R230's words (R246:
             # GitHub's bare 404 named nothing)
             own = e.data.get("message") if isinstance(e.data, dict) else None
