@@ -11050,8 +11050,10 @@ class G6(unittest.TestCase):
                 self.assertEqual(M.sudo(host, ["no-such-program-here"])[0], 127)
                 self.assertNotIn("begun", M.load_state(host))
                 # as a run cut before it wrote the process down leaves it: found by its words, among the real processes
-                there = started(self, ["sudo", "-n", "-"], executable="/bin/cat", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
-                held = {"what": "sudo -", "at": "2026-12-13T08:00:00Z", "boot": M.boot_id(host)}
+                mark = os.path.join(home, "mark")  # this run's own, so a second copy of this test beside it is never found
+                open(mark, "w").close()
+                there = started(self, ["sudo", "-n", "-", mark], executable="/bin/cat", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+                held = {"what": M.step_words(["sudo", "-n", "-", mark]), "at": "2026-12-13T08:00:00Z", "boot": M.boot_id(host)}
                 self.assertEqual((M.step_state(host, held), held.get("pid")), ("at work", there.pid))
                 there.communicate()
                 self.assertEqual(M.step_state(host, {k: v for k, v in held.items() if k not in ("pid", "start")}), "")
@@ -11094,7 +11096,7 @@ class G6(unittest.TestCase):
                     raise KeyboardInterrupt
                 M.steps_afresh()
                 with mock.patch.object(M.subprocess, "Popen", cut_in_the_start), self.assertRaises(KeyboardInterrupt) as cut:
-                    M.sudo(host, ["-"], timeout=30)
+                    M.sudo(host, ["-", mark], timeout=30)
                 self.assertEqual(cut.exception.admin_step["pid"], there[0].pid)
                 self.assertEqual(M.load_state(host)["begun"]["step"]["pid"], there[0].pid)
                 there[0].communicate()
@@ -11185,7 +11187,8 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                               {**env, "PYTHONDONTWRITEBYTECODE": "1"})
                 try:
                     end_by = time.monotonic() + 20
-                    while not (os.path.exists(begun) and "step" in (M.load_state(host).get("begun") or {})):
+                    # the record's second write names the process; the stand-in sudo above no longer has its words by then
+                    while not (os.path.exists(begun) and ((M.load_state(host).get("begun") or {}).get("step") or {}).get("pid")):
                         self.assertLess(time.monotonic(), end_by, "the step was not seen in the record")
                         time.sleep(0.05)
                     held, shown = M.load_state(host)["begun"]["step"], b""
