@@ -4628,6 +4628,62 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R335",
+   "seen": "2026-12-18, read in this version's code; not seen on a machine: the one read of whether this tool's folder under the system drive is still there took every error for \"not there\". Uninstall's census, setup's first stop and the stop for a folder left behind hang on it: with that read refused, uninstall said \"the folder and the task of this tool: none\" and \"this tool is off this computer\", and nothing had been read. On Windows 0.1.6 and earlier stop before they read anything. Its kind: FALSE.",
+   "promise": "On Windows the tool says its folder is gone only when Windows says it is not there. Any other answer is said as \"could not be read\", with Windows' own words, beside what could not be read of its scheduled task; uninstall then never says the computer is free of this tool, and setup stops before it makes anything.",
+   "codon": "G6.57",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 583,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R336",
+   "seen": "2026-12-18, read in this version's code; not seen on a machine: the two places that refuse a link on Windows (emptying a folder of this tool's own, and opening a file without following a link) tested the reparse-point mark alone. A folder or file that a cloud service such as OneDrive keeps online only carries that mark too, so a folder kept that way was not entered, and a file kept that way was refused as \"a link, not a file\". Python's own documentation of os.lstat names the kinds that point elsewhere: name surrogates, which include symbolic links and junctions. Its kind: REFUSES.",
+   "promise": "On Windows a link is told by the name-surrogate bit of its tag, the bit that symbolic links and junctions carry. Both are still refused and never followed. A file or folder that a cloud service keeps is not called a link. Owed before the release: a real junction and a home kept in a cloud, on a Windows 11 machine.",
+   "codon": "G8.77",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 584,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R337",
+   "seen": "2026-12-18, read in this version's code and run in PowerShell 7 on Linux with a home closed to the account; not seen on Windows: the session hook asked whether the state folder is there with Test-Path, which answers no on any error. A state folder that Windows refuses to read gave silence, and the hook promises never to be silent on an error (row R291). Its kind: FALSE.",
+   "promise": "The PowerShell part of the session hook tells three answers apart: the state folder is there, it is not there, and it could not be read. On the third it says so in one line, with the system's own words and the next step, where a person is there; it changes nothing and ends 0. Where nothing is set up it stays silent. Its shell part on a Windows with Git Bash still takes an error for no: a shell has no test with three answers, and what it meets there is read on a Windows machine before the release.",
+   "codon": "G5.41",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 585,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R338",
+   "seen": "2026-12-18, read in this version's code; not seen on a machine. One read, on every system, stopped with \"the record is gone, only its copy is left\" when the record could not be read. One read in the words at the start of a session said nothing of a missing record when its copy could not be read. Each took an error for \"not there\". The same folder is read just before each, so an error there is unlikely. Its kind: FALSE.",
+   "promise": "The record and its second copy are each said to be there, not there, or not read. A read that failed is said with the error's words, never as gone and never with silence. Where the record is not there and whether its copy is there could not be read, a command stops and changes nothing, on every system: before, it went on as in a home where nothing was set up.",
+   "codon": "G5.42",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 586,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
