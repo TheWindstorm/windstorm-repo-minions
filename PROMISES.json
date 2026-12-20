@@ -4895,6 +4895,20 @@
    "issue": 596,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R349",
+   "seen": "2026-12-20, in the project's own tests: after the tool began to read one more of GitHub's lists (R340), three tests met a stand-in that had no answer for it, and only one of them turned red. A stand-in with no answer says 404, not found, and most tests go on. Counted that day over the test file of the tool: 22 different reads in 13 tests with no answer; 11 were meant, the others were held by another test except for three outcomes that no test held (two became R350 and R351). Also seen: in the test that runs every command twice, a recorded answer is given once, so the second look meets a 404 at its first read and stops there. Its kind: REPORT.",
+   "promise": "A test turns red when a stand-in for GitHub is asked for something it has no answer for, unless that test itself names the exact read (method and path) and why it is meant. A name on that list that nothing asks for any more is red too. It is seen to fail in both ways. Where a test runs a command twice, the second run meets the same GitHub as the first. Not covered: an answer 404 that a test writes itself for one path; the test chose it.",
+   "codon": "G9.40",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 597,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
