@@ -18916,6 +18916,62 @@ class G5Voice(unittest.TestCase):
                 self.assertEqual((r.returncode, r.stderr), (0, ""))
                 self.assertEqual(json.loads(r.stdout or "null"), said if speaks else None)
 
+    def test_G5_44_on_windows_a_session_is_told_once_that_this_version_does_not_run_there(self):
+        # Row R342: the plugin can be installed on Windows, where this version stops before it does anything, and a session
+        # there was told nothing. Both parts of the line say it: the shell's (Git Bash) and PowerShell's, each by every
+        # reader this system has. Windows sets OS for every program; here it is planted.
+        with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
+            line = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        powershell = [[x, "-NoProfile", "-NonInteractive", "-Command"] for x in (
+            (os.path.join(os.environ["SystemRoot"], "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),) if os.name == "nt" else
+            (shutil.which("pwsh"),)) if x]
+        shells = [] if os.name == "nt" else [[shutil.which(x), "-c"] for x in ("sh", "bash", "dash", "zsh", "ksh") if shutil.which(x)]
+        self.assertTrue(powershell + shells)
+        keep = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") and k != "OS"}
+
+        def run(reader, data, system="Windows_NT", root=ROOT, **facts):
+            base = tempfile.mkdtemp(dir=TMP)
+            home, bin_, calls = (os.path.join(base, x) for x in ("home", "bin", "calls"))
+            os.makedirs(os.path.join(home, ".minions")), os.mkdir(bin_)  # a folder from a look elsewhere changes nothing
+            for name in ("python3", "python", "py", "git", "gh") if os.name != "nt" else ():
+                with open(os.path.join(bin_, name), "w", encoding="utf-8") as f:
+                    f.write(f'#!/bin/sh\necho {name} >> "{calls}"\n')
+                os.chmod(os.path.join(bin_, name), 0o755)
+            env = {**keep, "PATH": bin_ + os.pathsep + os.environ["PATH"], "HOME": home, "USERPROFILE": home,
+                   "CLAUDE_PLUGIN_ROOT": root, **facts}
+            env.update({k: v for k, v in (("OS", system), ("CLAUDE_PLUGIN_DATA", data)) if v})
+            r = subprocess.run([*reader, line], input='{"source": "startup"}', capture_output=True, text=True, encoding="utf-8",
+                               timeout=60, env=env)
+            self.assertEqual((r.returncode, r.stderr), (0, ""))
+            self.assertFalse(os.path.exists(calls), "no program of these is started")
+            self.assertEqual(os.listdir(os.path.join(home, ".minions")), [])
+            return json.loads(r.stdout) if r.stdout else None
+
+        for reader in powershell + shells:
+            data = os.path.join(tempfile.mkdtemp(dir=TMP), "data")  # Claude Code gives its name; it may not be there yet
+            with self.subTest(reader=reader[0], case="with no person in the session, nothing, and nothing is kept"):
+                for facts in ({"CLAUDE_CODE_SESSION_ATTENDED": "0"}, {"CLAUDE_CODE_ENTRYPOINT": "sdk-py"}):
+                    self.assertIsNone(run(reader, data, **facts))
+                self.assertFalse(os.path.exists(data))
+            with self.subTest(reader=reader[0], case="said, for the person alone"):
+                said = run(reader, data, CLAUDE_CODE_SESSION_ATTENDED="1", CLAUDE_CODE_ENTRYPOINT="cli")
+                self.assertEqual(list(said), ["systemMessage"])
+                for words in ("Repo Minions: this version does not run on Windows yet", "sets nothing up here",
+                              "it runs on Linux with systemd", f"Windows is planned for {M.WINDOWS_PLANNED}"):
+                    self.assertIn(words, said["systemMessage"])
+            with self.subTest(reader=reader[0], case="once: a later session is not told again"):
+                self.assertIsNone(run(reader, data))
+                self.assertEqual(len(os.listdir(data)), 1)
+            with self.subTest(reader=reader[0], case="where it cannot be kept, it is said, never silence and never an error"):
+                held = os.path.join(tempfile.mkdtemp(dir=TMP), "a file")
+                open(held, "w").close()
+                for place in (None, held):
+                    self.assertTrue(run(reader, place), place)
+            with self.subTest(reader=reader[0], case="the plugin's tool gone: nothing"):
+                self.assertIsNone(run(reader, None, root=os.path.join(data, "gone")))
+        for reader in powershell:  # PowerShell on another system is told nothing of Windows
+            self.assertIsNone(run(reader, None, system=None))
+
     def test_G5_31_on_windows_the_hook_says_nothing_and_does_not_fail(self):
         with mock.patch.object(M.sys, "platform", "win32"):
             self.assertEqual(M.main(["session"], host=linux_host(), out=(out := Out())), M.EXIT_OK)
