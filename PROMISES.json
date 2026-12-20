@@ -4797,6 +4797,20 @@
    "issue": 586,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R339",
+   "seen": "2026-12-18, the whole test suite of the coming version (0.2.0, not on main) run on Linux: every test file passed and the gate said \"gate: passed\", but the log's last line was a \"not run here\" line. Those lines name the tests that run only on Windows, and they were printed after the gate's line, at exit. Every Linux job of that day read the log's last line, so it would have been red on a passing tree. No CI run had been made of that code. Since row R341 the jobs set such lines aside. Its kind: FAULT.",
+   "promise": "The gate's own line is the last line of its log on every system, and a job sets no line aside to find it: any line after it is a fault. Before it, each test that was not run here is named once, with its reason. A test marked to run only on Windows stands on a row about Windows alone, and a test not run for a reason of neither kind (row R341) is red, never hidden among them.",
+   "codon": "G9.37",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 587,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
