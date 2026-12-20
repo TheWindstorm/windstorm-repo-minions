@@ -25,6 +25,7 @@ import functools
 import getpass
 import hashlib
 import html
+import io
 import json
 import ntpath
 import os
@@ -462,6 +463,7 @@ class Report:
         self.blocked = False
         self.waiting = False
         self.outcome = EXIT_OK  # R340: status sets it from its last line
+        self.red: list[str] | None = None  # R348: the outcome's reasons, [] when GREEN or not read; None: no outcome was read
         self.asked = False
         self.out_closed = False
         self._tells: list[str] = []
@@ -3581,7 +3583,7 @@ def ensure_state_dir(host: Host) -> str:
 RECORD_COPY = "minions.copy.json"  # R205: the record's second copy, written whole after it at each change
 RECORD_ASIDE = re.compile(r"minions(\.copy)?\.json\.unread-\d{8}T\d{6}Z(-\d+)?")  # R205: what restore set aside, never deleted
 # R205: the parts of the record this tool reads as objects; a record with one of another kind is not this tool's
-RECORD_OBJECTS = ("runners", "setting_up", "moves", "looks", "watch", "gh", "begun")
+RECORD_OBJECTS = ("runners", "setting_up", "moves", "looks", "watch", "gh", "begun", "ask")
 RECORD_ENTRIES = ("runners", "setting_up", "moves", "looks")
 
 
@@ -8308,6 +8310,7 @@ def uninstall_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interac
     if kept:
         shown = "; ".join(kept[:20]) + (f"; and {len(kept) - 20} more" if len(kept) > 20 else "")
         rep.warn(f"left in {root}, as neither setup nor the runner put it there, or it could not be deleted: {shown}. It is yours to look at")
+    ask_off_with_the_last(host, rep)
     rep.ok(f"uninstalled: {repo} has no runner on this computer now" + ("" if kept else f", and {root or folder} is gone"))
     return rep.code()
 
@@ -9844,8 +9847,10 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
     return status_read(host, gh or GitHub(host), Report(out), repo, wait_warn_s, rerun)
 
 
-def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn_s: int = WAIT_WARN_S, rerun: int | None = None) -> int:
-    """G5.1, G8.55: what status reads and says, the same on each system but for what it reads of this computer."""
+def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn_s: int = WAIT_WARN_S, rerun: int | None = None,
+                shown: bool = True) -> int:
+    """G5.1, G8.55: what status reads and says, the same on each system but for what it reads of this computer. Not shown
+    (R348): the watch reads the outcome with it, so nothing is marked as told to the person."""
     windows = host.system() == "Windows"
     data = load_state(host)
     runners = data.get("runners") or {}
@@ -10038,7 +10043,7 @@ def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn
                                  + " until the watch reads the repository private again. Your way out: "
                                  + (TASK_AGAIN if windows else f"{C0}sudo systemctl start {WATCH_UNIT}.timer{C1}, or setup again")))
     cc = data.get("cost_change")
-    if cc and not cc.get("told"):  # G5.10: told once, at the next status, first
+    if cc and not cc.get("told") and shown:  # G5.10: told once, at the next status, first
         first.insert(0, ("warn", cost_change_words(cc)))
         fresh = load_state(host)  # never write back an older copy of what other steps saved meanwhile
         if fresh.get("cost_change"):
@@ -10049,6 +10054,7 @@ def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn
         lift = hold_lift_words(host, list(rh.get("repos") or []))  # R153: from the timer read now
         rest.append(("ok" if lift.startswith("lifts by itself") else "warn",
                      f"held for a restart since {rh['time']} ({', '.join(rh.get('repos') or [])}): the hold {lift}"))
+    rest += ask_line(data)  # R348
     for kind, text in first + rest:
         {"ok": rep.ok, "warn": rep.warn, "stop": rep.stop, "need": rep.need}[kind](text)
     if any("stopped by this computer's memory limit" in text for _, text in first + rest):
@@ -10058,6 +10064,7 @@ def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn
         unread.insert(0, "GitHub's side, as this login could not be read")
     if stops:
         red.append(f"{stops} stop line{'s' if stops > 1 else ''} above")
+    rep.red = red
     rep.outcome, kind, text = outcome_line(now, repos, red, unread, waits, holds, wait_warn_s)  # R340: the last line
     {"ok": rep.ok, "warn": rep.warn}[kind](text)
     return rep.code()
@@ -10413,9 +10420,136 @@ def watch_pass(host: Host, gh: GitHub, rep: Report) -> int:
     data["watch"] = w
     save_state(host, data)
     journal(host, "watch", "; ".join(said) or "no runner of ours here")
+    ask_on_the_board(host, gh)
     for rp, b in (w.get("blind") or {}).items():
         rep.stop(blind_words(rp, b, w["every_s"]))
     return rep.code()
+
+
+BOARD_LANE = "windstorm-repo-minions"  # R348: our own lane on the person's Pit Board, never a session's
+BOARD_TITLE = "Repo Minions: jobs for this computer are not taken"
+
+
+def pit_board(host: Host) -> list[str] | None:
+    """R348: how the person's Pit Board is started, at the place its own setup gives it; None when it is not there."""
+    home = os.environ.get("PITBOARD_HOME") or os.path.join(host.home(), ".pitboard")
+    if host.system() == "Windows":  # its bin/pitboard is a sh script
+        path = os.path.join(home, "pitboard", "launch.py")
+        return [sys.executable, "-I", path] if host.read(path) is not None else None
+    path = os.path.join(home, "bin", "pitboard")
+    return [path] if host.read(path) is not None else None
+
+
+def board_says(host: Host, board: list[str], verb: str, *words: str) -> tuple[int, list[dict], str]:
+    """One Pit Board command in our lane: (its exit code, the asks it names, "") or (code, [], why) when it was not done."""
+    rc, out = host.run([*board, verb, *words, "--lane", BOARD_LANE, "--json"])
+    try:
+        d = json.loads(out)
+        asks = [a for a in d["asks"] if isinstance(a, dict)]
+        text = str(d.get("message") or "")
+    except (ValueError, KeyError, TypeError):
+        words = code_words("pitboard", rc, out) + ("" if late(out) or not tail(out, 2) else f": {tail(out, 2)}")
+        return rc or 1, [], words if rc else "its answer was not one this tool knows: " + (tail(out, 2) or "empty")
+    return rc, asks if rc == 0 else [], "" if rc == 0 else f"pitboard {verb} ended {rc}: {tail(text, 1)}"
+
+
+def board_words(text: str, most: int = 1500) -> str:
+    """A sentence of ours as Pit Board takes it: no mark, no backtick, no dollar sign; cut where it is very long."""
+    text = plain(" ".join(render(text)))[0].replace("$", "")
+    return text if len(text) <= most else text[:most].rstrip(BLANKS) + " ... (status says the rest)"
+
+
+def ask_on_the_board(host: Host, gh: GitHub) -> None:
+    """R348 (G5.46): a RED outcome that lasts becomes one ask on the person's Pit Board, and goes when it is GREEN. The
+    outcome is status's own, read once in its window and not at each pass. Nothing is read where no Pit Board is."""
+    board = pit_board(host)
+    if board is None:
+        return
+    now = host.now()
+    ask = load_state(host).get("ask") or {}
+    read = parse_stamp(ask.get("read"))
+    if read and 0 <= (now - read).total_seconds() < WAIT_WARN_S:
+        return
+    rep = Report(io.StringIO())
+    status_read(host, gh, rep, None, shown=False)
+    if rep.red is None:
+        return  # no outcome was read: a setup cut part-way, or no runner here
+    ask["read"] = stamp(now)
+    if rep.outcome == EXIT_RED:
+        ask = red_on_the_board(host, board, ask, rep.red, now)
+    elif rep.outcome == EXIT_OK:
+        ask = {"read": ask["read"], **ask_off(host, board, ask, f"the outcome is GREEN again, read {hms(now)}")}
+    data = load_state(host)  # status_read saves too
+    data["ask"] = ask
+    save_state(host, data)
+
+
+def red_on_the_board(host: Host, board: list[str], ask: dict, red: list[str], now: dt.datetime) -> dict:
+    """R348: RED read now. Returns the ask as it is to be kept."""
+    ask = {**{k: v for k, v in ask.items() if k != "failed"}, "since": ask.get("since") or ask["read"]}
+    if ask.get("closed") or (now - parse_stamp(ask["since"])).total_seconds() < WAIT_WARN_S:
+        return ask
+    why = board_words("; ".join(red))
+    same = re.sub(r"(\d+ h )?\d+ min|\d\d:\d\d:\d\dZ", "", why)  # only more time gone by is no other reason
+    repos = ", ".join(sorted(load_state(host).get("runners") or {}))
+    words = ["--why", why, "--stops", board_words(f"jobs of {repos} that ask for this computer", 200)]
+    if not ask.get("uid"):  # ours may be there already: a pass cut after it was made, before it was written down
+        rc, asks, why_not = board_says(host, board, "list")
+        if why_not:
+            return {**ask, "failed": why_not}
+        for a in asks:
+            if a.get("title") == BOARD_TITLE and a.get("uid"):
+                ask.update(uid=a["uid"], ask=a.get("ask"))
+    if ask.get("uid"):
+        rc, asks, why_not = board_says(host, board, "show", ask["uid"])
+        if rc == 4 or asks and asks[0].get("status") != "open":  # the person's own answer: not asked again for this RED
+            return {**ask, "closed": asks[0].get("status") if asks else "taken away"}
+        if not why_not and same != ask.get("same"):
+            rc, asks, why_not = board_says(host, board, "update", ask["uid"], *words)
+        return {**ask, "failed": why_not} if why_not else {**ask, "same": same}
+    rc, asks, why_not = board_says(
+        host, board, "add", "--title", BOARD_TITLE, "--kind", "hand", "--severity", "blocking",
+        "--yours", "other: your own computer and its runner", "--step",
+        board_words("Run in your own terminal, and do what its first lines say: " + python_here(f"python3 -I {shell_word(tool_path())} status")), *words)
+    if why_not or not asks or not asks[0].get("uid"):
+        return {**ask, "failed": why_not or "its answer named no ask"}
+    return {**ask, "uid": asks[0]["uid"], "ask": asks[0].get("ask"), "same": same}
+
+
+def ask_off(host: Host, board: list[str], ask: dict, reason: str) -> dict:
+    """R348: takes our ask back. Returns what is still to be kept of it: nothing, or the ask a later read takes back."""
+    if not ask.get("uid") or ask.get("closed"):
+        return {}
+    rc, _, why_not = board_says(host, board, "withdraw", ask["uid"], "--reason", reason)
+    if rc in (0, 4, 5):  # 5: closed already; 4: it is not there
+        return {}
+    return {"uid": ask["uid"], "ask": ask.get("ask"), "failed": why_not}
+
+
+def ask_off_with_the_last(host: Host, rep: Report) -> None:
+    """R348: the last runner is gone and no watch reads any more: an ask of ours does not stay behind it."""
+    data = load_state(host)
+    ask = data.get("ask") or {}
+    if not ask or data.get("runners"):
+        return
+    board = pit_board(host)
+    left = ask_off(host, board, ask, "the runner it was about is uninstalled") if board else {}
+    if left:
+        rep.warn(f"the ask {ask.get('ask')} of this tool is still on your Pit Board, which did not take it back ({left['failed']}). Mark it "
+                 "done there")
+    data.pop("ask")
+    save_state(host, data)
+
+
+def ask_line(data: dict) -> list[tuple[str, str]]:
+    """R348: status's line on the ask, where there is one to speak of."""
+    ask = data.get("ask") or {}
+    if ask.get("failed"):
+        return [("warn", f"Pit Board did not take {'the end of ' if not ask.get('since') else ''}the ask about this RED: {ask['failed']}. "
+                         f"The watch tries again within {minutes(WAIT_WARN_S)}")]
+    if ask.get("closed"):
+        return [("ok", f"the ask about this RED on your Pit Board ({ask.get('ask')}) is {ask['closed']}; it is not asked again while this RED lasts")]
+    return [("ok", f"asked on your Pit Board as {ask.get('ask')}")] if ask.get("uid") else []
 
 
 def write_seen(host: Host, mine: dict, value: str) -> str:
@@ -12429,6 +12563,7 @@ def remove_one(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, wait_
     end_restart_hold(host, repo, data, "its runner was removed")  # R154: never said held for a runner gone or set up anew
     data["runners"].pop(repo, None)
     save_state(host, data)
+    ask_off_with_the_last(host, rep)
     rep.ok(f"uninstalled: {repo} has no runner on this computer now")
     return True
 
