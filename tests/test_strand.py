@@ -132,10 +132,17 @@ def not_proven_faults(rows, ver, listed=BEING_READ) -> list:
 
 
 def all_test_names():
+    """Every test written in a test file. A name that stands only in a text, or inside another test, is one that test
+    plants for itself."""
     names = set()
-    for name in sorted(os.listdir(TESTS)):
-        if name.startswith("test_") and name.endswith(".py"):
-            names |= set(re.findall(r"def (test_[A-Za-z0-9_]+)\(", fread(os.path.join(TESTS, name))))
+    todo = [ast.parse(fread(os.path.join(TESTS, name))) for name in sorted(os.listdir(TESTS))
+            if name.startswith("test_") and name.endswith(".py")]
+    while todo:
+        for x in ast.iter_child_nodes(todo.pop()):
+            if not isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                todo.append(x)
+            elif x.name.startswith("test_"):
+                names.add(x.name)
     return names
 
 
@@ -895,6 +902,7 @@ class Strand(unittest.TestCase):
         # R341: a test written first, red until its cure, stands in the plan as planned; once it passes it must be named
         planned = set(re.findall(r"planned: (test_[A-Za-z0-9_]+)", plan)) - ran_here()
         self.assertEqual(real - named - planned, set(), "tests with no codon in the plan")
+        self.assertEqual(ran_here() - all_test_names(), set(), "tests that ran and were not read")
 
     def test_G9_6_the_gate_counts_only_tests_that_ran(self):
         """The gate's self-test: it plants every way a test can look present and not run, and must refuse each.
