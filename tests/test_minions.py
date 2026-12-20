@@ -6564,7 +6564,7 @@ class G5(unittest.TestCase):
                 self.assertEqual(sorted(os.listdir(ws)), ["a", "b"])
             with self.subTest("end: a program of the job still writes there; the job is not failed for what stays"):
                 job()
-                with subprocess.Popen(["bash", "-c", 'while :; do : > "$1/late"; sleep 0.1; done', "late", ws]) as busy:
+                with subprocess.Popen([bash_here(), "-c", 'while :; do : > "$1/late"; sleep 0.1; done', "late", ws]) as busy:
                     try:
                         out, err = run(end)
                     finally:
@@ -14020,7 +14020,8 @@ class P1a(unittest.TestCase):
                 ("unread", 0, "deleted\n", f"whether {t} was removed could not be read (PowerShell answered code 1: Access denied)")):
             with self.subTest(task=after, code=rc):
                 self.assertEqual(task(after, rc, out), want)
-        text = open(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8").read()
+        with open(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8") as f:
+            text = f.read()
         self.assertNotIn("Get-Service", text, "Get-Service says it cannot find a service that is there, to an account that may not ask")
 
     def test_G8_50_the_runner_for_windows_is_chosen_by_name_and_sum_and_unpacked_whole_or_not_at_all(self):
