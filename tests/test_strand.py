@@ -939,6 +939,82 @@ class Strand(unittest.TestCase):
         planned = set(re.findall(r"planned: (test_[A-Za-z0-9_]+)", plan)) - ran_here()
         self.assertEqual(real - named - planned, set(), "tests with no codon in the plan")
 
+    def test_G9_35_each_test_says_on_windows_what_it_holds_there(self):
+        # R288: the readers set aside a test its own mark keeps from running here, where that mark is right by G9.38's sorter:
+        # it waits for an open row, or its row is not about this system. Each is printed by name with its reason, with
+        # their count and the rows not checked here. A bare skip, a wrong mark, or a test that also failed stays red.
+        rows = {r["id"]: r for r in (
+            {"id": "R1", "codon": "G1.1", "ship_in": "0.1.0", "test": "test_p", "promise": "A thing holds."},
+            {"id": "R2", "codon": "G1.2", "ship_in": "0.1.0", "test": "test_a", "promise": "On Linux and Windows, a thing holds."},
+            {"id": "R3", "codon": "G1.3", "ship_in": "0.1.0", "test": "test_b", "promise": "A thing holds."},
+            {"id": "R4", "codon": "G1.4", "ship_in": "0.1.0", "test": "test_w", "promise": "On Windows, a thing holds."},
+            {"id": "R9", "codon": "G1.9", "ship_in": "0.2.0", "test": "", "promise": "On Windows, a later thing holds."})}
+        now, waits, shell = v("0.1.0"), "not on Windows until 0.2.0: row R9", "not for Windows: the hook written for a shell"
+        only = f"not for Linux: {windows_waits.ONLY}a refusal of its own"
+        for test, why, system, kept in (
+                ("test_a", waits, "Windows", True), ("test_b", shell, "Windows", True), ("test_w", only, "Linux", True),
+                ("test_a", waits, "Linux", False), ("test_b", shell, "Linux", False), ("test_w", only, "Windows", False),
+                ("test_a", waits.replace("R9", "R1"), "Windows", False),  # a row that is built
+                ("test_a", waits.replace("R9", "R8"), "Windows", False),  # no such row
+                ("test_a", shell, "Windows", False), ("test_w", shell, "Windows", False),  # its own row names Windows
+                ("test_b", "", "Windows", False), ("test_b", "no", "Windows", False),
+                ("test_b", "not for Windows: ", "Windows", False), ("test_b", "only where git is installed", "Windows", False)):
+            with self.subTest(test=test, why=why, system=system):
+                self.assertIs(set_aside_here(test, why, rows, now, system), kept)
+        kept_lines, kept_aside = list(NOT_RUN_HERE), dict(SET_ASIDE)
+        self.addCleanup(lambda: (SET_ASIDE.clear(), SET_ASIDE.update(kept_aside)))
+        self.addCleanup(lambda: NOT_RUN_HERE.__setitem__(slice(None), kept_lines))
+        NOT_RUN_HERE.clear(); SET_ASIDE.clear()
+        # one skipped in a part of it and failed in another is a failure, not set aside
+        note_skips("test_x.py", [["test_a", waits], ["test_b", "no"], ["test_b", shell]], {"test_b"}, rows, now, "Windows")
+        self.assertEqual(NOT_RUN_HERE, [f"test_x.py: test_a ({waits})", "test_x.py: test_b (no)", f"test_x.py: test_b ({shell})"])
+        self.assertEqual(SET_ASIDE, {"test_a": f"test_x.py: {waits}"})
+        with self.subTest("a good mark in one part, a bare skip in another"):
+            SET_ASIDE.clear()
+            note_skips("test_x.py", [["test_b", shell], ["test_b", "no"]], set(), rows, now, "Windows")
+            self.assertEqual(SET_ASIDE, {})
+        plan, all_rows = "`test_p` `test_a` `test_b` `test_w`", list(rows.values())
+        aside = {"test_a": f"test_x.py: {waits}", "test_p": "test_x.py: passed all the same"}
+        for ask in (lambda *more: due_not_built(all_rows, now, {"test_p"}, plan, *more),
+                    lambda *more: built_not_passed(all_rows, {"test_p"}, plan, *more)):
+            self.assertEqual([x[:2] for x in ask()], ["R2", "R3", "R4"])  # nothing is set aside unless it is given
+            self.assertEqual([x[:2] for x in ask(aside)], ["R3", "R4"])
+        self.assertEqual(aside_lines({"test_a": f"test_x.py: {waits}"}, all_rows, "Windows"), [
+            "set aside on Windows by its mark, 1 test(s); none of them counts as passed here",
+            f"set aside on Windows: test_x.py: test_a ({waits})",
+            "rows promised on Windows whose test does not run there: R2"])
+        self.assertEqual(aside_lines({"test_w": f"test_x.py: {only}"}, all_rows, "Linux"), [
+            "set aside on Linux by its mark, 1 test(s); none of them counts as passed here",
+            f"set aside on Linux: test_x.py: test_w ({only})",
+            "rows not about Linux, not checked by this run: R4"])
+        self.assertEqual(aside_lines({}, all_rows, "Windows"), [])
+        # this file's own tests too: a skip reaches the same note through the gate's own result
+        class OwnMarked(unittest.TestCase):
+            @unittest.skip(f"not for {windows_waits.system_here()}: a planted mark")
+            def test_G9_16_own_probe_marked(self):  # the codon of a row that names no system but Linux
+                pass
+        import io
+        NOT_RUN_HERE.clear(); SET_ASIDE.clear()
+        res = GateResult(unittest.runner._WritelnDecorator(io.StringIO()), False, 0)
+        unittest.defaultTestLoader.loadTestsFromTestCase(OwnMarked).run(res)
+        self.assertEqual(NOT_RUN_HERE, [f"test_strand.py: test_G9_16_own_probe_marked (not for {windows_waits.system_here()}: a planted mark)"])
+        self.assertEqual(sorted(SET_ASIDE), [] if windows_waits.system_here() == "Linux" else ["test_G9_16_own_probe_marked"])
+        # what the gate says at its end: the same lines, before its own line, which stays the last
+        row = next(r for r in jload(os.path.join(ROOT, "PROMISES.json"))["rows"] if r.get("test"))
+        NOT_RUN_HERE.clear(); SET_ASIDE.clear()
+        SET_ASIDE[row["test"]] = f"test_x.py: {waits}"
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said), contextlib.redirect_stdout(said):
+            say_the_end(True, 1, "here")
+        said = said.getvalue().splitlines()
+        self.assertEqual(said[1:2] + said[-1:], [f"not run here: set aside on {windows_waits.system_here()}: test_x.py: {row['test']} ({waits})",
+                                                 "gate: passed: 1 test(s) of the gate, here"])
+        self.assertTrue(any(x.startswith("not run here: rows ") and row["id"] in x for x in said), said)
+        # none of the row's 26 tests still waits for this row
+        marked = [f"{n}: {t}" for n in sorted(os.listdir(TESTS)) if n.startswith("test_") and n.endswith(".py")
+                  for t, r in windows_marks(fread(os.path.join(TESTS, n)))[0] if r == "R288"]
+        self.assertEqual(marked, [], "tests that still wait for row R288")
+
     def test_G9_6_the_gate_counts_only_tests_that_ran(self):
         """The gate's self-test: it plants every way a test can look present and not run, and must refuse each.
         Not counted: a test after a helper's return, one renamed out of collection, one under `if False:`, one
