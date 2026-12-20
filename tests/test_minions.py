@@ -6366,7 +6366,7 @@ class G5(unittest.TestCase):
                 env = dict(no_event(), PATH=stand + os.pathsep + os.environ["PATH"], GITHUB_WORKSPACE=ws,
                            GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="j", MINIONS_TEST_LOG=os.path.join(top, "inhibit.log"),
                            MINIONS_TEST_PIDS=pids)
-                r = subprocess.run([*RUNNER_BASH, script], env=env, capture_output=True, text=True, timeout=60)
+                r = subprocess.run([*RUNNER_BASH, script], env=env, capture_output=True, text=True, timeout=60, encoding="utf-8")
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 return r.stdout, r.stderr
 
@@ -6394,7 +6394,7 @@ class G5(unittest.TestCase):
                     shutil.rmtree(ws)
                 os.makedirs(ws)
                 for x in files:
-                    with open(os.path.join(ws, x), "w") as f:
+                    with open(os.path.join(ws, x), "w", encoding="utf-8") as f:
                         f.write("x")
             # the start hook
             with self.subTest("start: the slice's memory.events is not there"):
@@ -6408,20 +6408,20 @@ class G5(unittest.TestCase):
                 with self.subTest(f"{which}: the hold an earlier job left names a process that has ended"):
                     job("a")
                     os.makedirs(state, exist_ok=True)
-                    with open(pidfile, "w") as f:
+                    with open(pidfile, "w", encoding="utf-8") as f:
                         f.write(f"{ended_pid()}\n")
                     self.assertEqual(run(text), (words, ""))
                     self.assertFalse(os.path.exists(pidfile))
                 with self.subTest(f"{which}: the hold's file is gone between the look and the read"):
                     job("a")
-                    with open(pidfile, "w") as f:
+                    with open(pidfile, "w", encoding="utf-8") as f:
                         f.write(f"{ended_pid()}\n")
                     planted = ("cat", f'case "$*" in *inhibit.pid) rm -f -- "$1"; exit 1 ;; esac\nexec {shlex.quote(real["cat"])} "$@"')
                     self.assertEqual(run(text, planted), (words, ""))  # gone: no hold, nothing to say
                     self.assertFalse(os.path.exists(pidfile))
                 with self.subTest(f"{which}: the hold's file is there and cannot be read"):
                     job("a")
-                    with open(pidfile, "w") as f:
+                    with open(pidfile, "w", encoding="utf-8") as f:
                         f.write(f"{ended_pid()}\n")
                     os.chmod(pidfile, 0)
                     try:
@@ -6433,7 +6433,7 @@ class G5(unittest.TestCase):
             for which, text, words in (("start", begin, no_sleep_lock), ("end", end, emptied)):
                 with self.subTest(f"{which}: the hold's file cannot be deleted"):
                     job("a")
-                    with open(pidfile, "w") as f:
+                    with open(pidfile, "w", encoding="utf-8") as f:
                         f.write(f"{ended_pid()}\n")
                     os.chmod(state, 0o500)
                     try:
@@ -6456,7 +6456,7 @@ class G5(unittest.TestCase):
                 with self.subTest(f"{which}: the hook's own folder cannot be made"):
                     job("a")
                     shutil.rmtree(state)
-                    with open(state, "w") as f:
+                    with open(state, "w", encoding="utf-8") as f:
                         f.write("a file in its place\n")
                     try:
                         self.assertEqual(run(text), (made_not + words, ""))
@@ -6496,7 +6496,7 @@ class G5(unittest.TestCase):
             with self.subTest("end: a folder the job closed to its own user (the first delete answers no)"):
                 job("a")
                 os.makedirs(os.path.join(ws, "closed"))
-                with open(os.path.join(ws, "closed", "f"), "w") as f:
+                with open(os.path.join(ws, "closed", "f"), "w", encoding="utf-8") as f:
                     f.write("x")
                 os.chmod(os.path.join(ws, "closed"), 0o500)
                 self.assertEqual(run(end), (emptied, ""))
@@ -6543,7 +6543,7 @@ class G5(unittest.TestCase):
                 job("a")
                 with mock.patch.object(M, "DISK_FLOOR", 0):
                     high = plain(M.job_completed_script(folder, recs))
-                with open(os.path.join(state, "disk-low"), "w") as f:
+                with open(os.path.join(state, "disk-low"), "w", encoding="utf-8") as f:
                     f.write("2026-12-16T00:00:00Z\n")
                 os.chmod(state, 0o500)
                 try:
