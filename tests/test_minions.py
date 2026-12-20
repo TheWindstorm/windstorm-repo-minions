@@ -15748,6 +15748,144 @@ class P1a(unittest.TestCase):
         self.assertEqual(code, M.EXIT_OK, said)
         self.assertFalse(os.path.lexists(root), said)
 
+    def test_G4_17_on_windows_setup_again_puts_this_version_in_place(self):
+        # R319: setup run again on a Windows computer that is set up stopped at "is set up here already", so a newer version
+        # reached it only by uninstall and setup. Now this version's two hooks and the watch's copy take the old ones' place.
+        w = WinComputer()
+        code, said = win_setup(w)
+        self.assertEqual(code, M.EXIT_OK, said)
+        places = M.windows_places(w, REPO)
+        tool = {x: os.path.join(places["tool"], x) for x in ("job-started.ps1", "job-completed.ps1", "minions.py")}
+
+        def held():
+            got = {}
+            for name in sorted(os.listdir(places["tool"])):
+                with open(os.path.join(places["tool"], name), "rb") as f:
+                    got[name] = f.read()
+            return got
+
+        def put(name, data):
+            with open(tool[name], "wb") as f:
+                f.write(data)
+
+        def older(of=w):
+            """An older version's three files, as its setup left them and its record names them."""
+            was = {"job-started.ps1": now["job-started.ps1"] + b"# older\r\n", "job-completed.ps1": now["job-completed.ps1"] + b"# older\r\n",
+                   "minions.py": now["minions.py"].replace(f'VERSION = "{M.VERSION}"'.encode(), b'VERSION = "0.0.9"')}
+            for name, data in was.items():
+                put(name, data)
+            data = M.load_state(of)
+            data["runners"][REPO]["hooks_written"] = [hashlib.sha256(was[x]).hexdigest() for x in ("job-started.ps1", "job-completed.ps1")]
+            M.save_state(of, data)
+            return {**now, **was}
+        now, steps = held(), list(w.steps)
+        self.assertEqual(sorted(M.load_state(w)["runners"][REPO]["hooks_written"]),  # what setup wrote is known by its sum
+                         sorted(hashlib.sha256(now[x]).hexdigest() for x in ("job-started.ps1", "job-completed.ps1")))
+        with self.subTest("this version's already: nothing is asked and nothing written"):
+            w.odd["level"] = 8192  # an ordinary terminal is enough to read that
+            code, said = win_setup(w, enter=False)
+            del w.odd["level"]
+            self.assertEqual((code, held(), w.steps), (M.EXIT_OK, now, steps), said)
+            self.assertIn(f"a runner for {REPO} is set up here already, and both job hooks and the copy the watch runs are this version's ({M.VERSION})", said)
+            self.assertNotIn("press Enter", said)
+        with self.subTest("an older version's: each in one step, the old one whole until then"):
+            was, moves, real = older(), [], M.put_in_place
+
+            def move(tmp, target):
+                name = os.path.basename(target)
+                with open(target, "rb") as f, open(tmp, "rb") as g:
+                    moves.append((name, f.read() == was[name], g.read() == now[name]))
+                real(tmp, target)
+            with mock.patch.object(M, "put_in_place", move):
+                code, said = win_setup(w)
+            self.assertEqual((code, held(), w.steps), (M.EXIT_OK, now, steps), said)  # no service, task or registration
+            self.assertEqual(sorted(moves), [(x, True, True) for x in sorted(tool)])
+            self.assertIn("a job that runs now meets the old one whole or the new one whole", " ".join(said.split()))
+            self.assertIn(f"both job hooks and the copy the watch runs are this version's now ({M.VERSION})", said)
+            self.assertEqual(M.load_state(w)["runners"][REPO]["name"], "minions-box-1")
+        with self.subTest("one alone is older, one is gone"):
+            was = older()
+            put("minions.py", now["minions.py"])
+            put("job-started.ps1", now["job-started.ps1"])
+            os.unlink(tool["job-completed.ps1"])
+            code, said = win_setup(w)
+            self.assertEqual((code, held()), (M.EXIT_OK, now), said)
+            self.assertIn("job-completed.ps1 is this version's now", said)
+        # What stops it, each before anything is written
+        was = older()
+        mine = now["job-completed.ps1"] + b"# a line of my own\r\n"
+        for what, odd, enter, words in (("no administrator rights", {"level": 8192}, True, "no administrator rights"),
+                                        ("no Enter", {}, False, "no Enter was read")):
+            with self.subTest(what):
+                w.odd.update(odd)
+                code, said = win_setup(w, enter=enter)
+                for k in odd:
+                    del w.odd[k]
+                self.assertEqual((code, held(), w.steps), (M.EXIT_STOP, was, steps), said)
+                self.assertIn(words, said)
+        with self.subTest("a hook with a line of the person's own stays, and nothing else is changed"):
+            put("job-completed.ps1", mine)
+            code, said = win_setup(w)
+            self.assertEqual((code, held()), (M.EXIT_STOP, {**was, "job-completed.ps1": mine}), said)
+            self.assertIn("job-completed.ps1 is not as this tool wrote it, so it was left as it is", said)
+            self.assertIn("Move-Item -LiteralPath ", said)
+        with self.subTest("a hook that cannot be read is not an old one"):
+            os.unlink(tool["job-completed.ps1"])
+            os.mkdir(tool["job-completed.ps1"])  # no file: opening it is refused on every system
+            code, said = win_setup(w)
+            self.assertEqual(code, M.EXIT_STOP, said)
+            self.assertIn("job-completed.ps1 could not be read", said)
+            os.rmdir(tool["job-completed.ps1"])
+            self.assertEqual(held(), {k: v for k, v in was.items() if k != "job-completed.ps1"})
+            put("job-completed.ps1", was["job-completed.ps1"])
+        with self.subTest("a new file that other accounts could change never takes the place"):
+            w.odd["list"] = "job-started.ps1.new"
+            code, said = win_setup(w)
+            del w.odd["list"]
+            self.assertEqual((code, held()["job-started.ps1"]), (M.EXIT_STOP, was["job-started.ps1"]), said)
+            self.assertNotIn("job-started.ps1.new", held())
+        with self.subTest("Windows does not let the old one go"):
+            was = older()
+            with mock.patch.object(M, "put_in_place", side_effect=PermissionError(13, "Access is denied")):
+                code, said = win_setup(w)
+            self.assertEqual((code, held()), (M.EXIT_STOP, was), said)
+            self.assertIn("Access is denied", said)
+            self.assertIn("run the same command again", said)
+        with self.subTest("a file a cut run left beside the old one is no hindrance, and uninstall knows it"):
+            with open(tool["job-started.ps1"] + ".new", "wb") as f:
+                f.write(b"half")
+            code, said = win_setup(w)
+            self.assertEqual((code, held()), (M.EXIT_OK, now), said)
+        with self.subTest("cut between the move and the record: the next version still knows the hook"):
+            was = older()
+            with mock.patch.object(M, "put_in_place", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                win_setup(w)
+            known = M.load_state(w)["runners"][REPO]["hooks_written"]
+            for name in ("job-started.ps1", "job-completed.ps1"):
+                self.assertIn(hashlib.sha256(now[name]).hexdigest(), known)
+                self.assertIn(hashlib.sha256(was[name]).hexdigest(), known)
+            code, said = win_setup(w)
+            self.assertEqual((code, held()), (M.EXIT_OK, now), said)
+        with self.subTest("status names this road, and the administrator's terminal it needs"):
+            older()
+            kind, words = M.copy_version_line(w, REPO, tool["minions.py"])
+            self.assertEqual(kind, "warn")
+            self.assertIn(f"`setup {REPO}` again, in a terminal with administrator rights, puts this version's copy in place", folded([words])[0])
+            self.assertNotIn("uninstall", words)
+        with self.subTest("an uninstall that did not come to its end is not set up again in place"):
+            data = M.load_state(w)
+            data["runners"][REPO]["held_for"] = "uninstall"
+            M.save_state(w, data)
+            was = held()
+            code, said = win_setup(w)
+            self.assertEqual((code, held()), (M.EXIT_STOP, was), said)
+            self.assertIn("an uninstall of " + REPO, said)
+            with open(tool["job-started.ps1"] + ".new", "wb") as f:
+                f.write(b"half")
+            code, said = win_uninstall(w, win_github(w))
+            self.assertEqual(code, M.EXIT_OK, said)
+            self.assertFalse(os.path.lexists(places["root"]), said)
+
     def test_G8_52_setup_on_windows_makes_everything_in_order_and_notes_each_thing_before_it_is_there(self):
         # Joined from its parts. Every folder has its list before anything is in it, the hooks stand before the runner is
         # registered, the service starts after that, and a cut at any step leaves nothing that the record does not name.
@@ -16712,6 +16850,90 @@ class P1a(unittest.TestCase):
             kept = f.read()
         self.assertNotIn("\r", kept)
         self.assertTrue(all(re.fullmatch(r"end [0-9]+ 77 1 \? j", x) for x in kept.splitlines()), kept)
+
+    @only_on_windows("or where PowerShell is found, and this computer has neither powershell nor pwsh",
+                     when=not (shutil.which("powershell") or shutil.which("pwsh")))
+    def test_G4_17_on_windows_a_start_hook_at_work_goes_on_while_it_is_replaced(self):
+        # R319: the start hook waits for the watch while setup puts another in its place: the job goes on under the old one,
+        # whole, and the next job meets the new one.
+        top = tempfile.mkdtemp(dir=TMP)
+        recs, seen, hook = (os.path.join(top, x) for x in ("records", "seen", "job-started.ps1"))
+        os.mkdir(recs)
+        env = dict(os.environ, GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="j", GITHUB_EVENT_PATH=os.path.join(top, "none"),
+                   PSExecutionPolicyPreference="RemoteSigned", POWERSHELL_TELEMETRY_OPTOUT="1", POWERSHELL_UPDATECHECK="Off")
+        for shell in [x for x in ("powershell", "pwsh") if shutil.which(x)]:
+            with self.subTest(shell=shell):
+                _put(seen, str(int(time.time()) - 3600))
+                with open(hook, "wb") as f:
+                    f.write(M.job_started_ps1(recs, seen, hold_wait_s=60))
+                p = started(self, [shell, "-command", f". '{hook}'"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            encoding="utf-8", errors="replace")
+                got = p.stdout.readline()  # it is at work: it says so before it waits
+                self.assertIn("waiting up to", got)
+                with open(hook + ".new", "wb") as f:
+                    f.write(b"\xef\xbb\xbf[Console]::Out.WriteLine('the next one')\r\nexit 1\r\n")
+                M.put_in_place(hook + ".new", hook)
+                _put(seen, str(int(time.time())))
+                rest = p.communicate(timeout=90)[0]
+                self.assertEqual(p.returncode, 0, rest)
+                self.assertIn("may fall asleep by itself during this job", rest)
+                self.assertNotIn("the next one", rest)
+                r = subprocess.run([shell, "-command", f". '{hook}'"], env=env, capture_output=True, timeout=90)
+                self.assertEqual((r.returncode, r.stdout.strip()), (1, b"the next one"))  # the one that is there now
+
+    @only_on_windows("the hook after a job deletes with Windows' own command")
+    def test_G4_17_on_windows_a_job_that_runs_while_its_hooks_are_replaced_ends_clean(self):
+        # R319, R307's promise with Windows' hooks: a job that began under one version's hook ends under the other's, and a
+        # hook after a job that is at work while it is replaced comes to its own end.
+        top = os.path.realpath(tempfile.mkdtemp(dir=TMP))
+        folder, recs, seen = os.path.join(top, "r"), os.path.join(top, "rec"), os.path.join(top, "seen")
+        work = os.path.join(folder, "_work", "x", "x")
+        os.makedirs(recs)
+        hooks = {x: os.path.join(top, f"job-{x}.ps1") for x in ("started", "completed")}
+        env = dict(os.environ, GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="j", GITHUB_WORKSPACE=work, GITHUB_EVENT_PATH=os.path.join(top, "none"),
+                   PSExecutionPolicyPreference="RemoteSigned", POWERSHELL_TELEMETRY_OPTOUT="1", POWERSHELL_UPDATECHECK="Off")
+        _put(seen, str(int(time.time())))
+        mark = b"[Console]::Out.WriteLine('an older one')\r\n"  # no version before this one had hooks for Windows: an older one is made here
+        new = {"started": M.job_started_ps1(recs, seen), "completed": M.job_completed_ps1(folder, recs)}
+        text = {"new": new, "old": {k: v[:3] + mark + v[3:] for k, v in new.items()}}
+
+        def put(which, version):
+            with open(hooks[which] + ".new", "wb") as f:
+                f.write(text[version][which])
+            M.put_in_place(hooks[which] + ".new", hooks[which])
+
+        def run(shell, which):
+            r = subprocess.run([shell, "-command", f". '{hooks[which]}'"], env=env, capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace")
+            self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout)
+            return r.stdout
+        for shell in [x for x in ("powershell", "pwsh") if shutil.which(x)]:
+            for a, b in (("old", "new"), ("new", "old"), ("new", "new")):
+                with self.subTest(shell=shell, began=a, ended=b):
+                    put("started", a)
+                    put("completed", "old")
+                    self.assertEqual("an older one" in run(shell, "started"), a == "old")
+                    os.makedirs(work, exist_ok=True)
+                    _put(os.path.join(work, "left"), "x")
+                    put("completed", b)
+                    said = run(shell, "completed")
+                    self.assertEqual("an older one" in said, b == "old", said)
+                    self.assertIn("minions: this job's work folder was emptied", said)
+                    self.assertEqual(os.listdir(work), [])
+            with self.subTest(shell=shell, case="replaced while the hook after the job is at work"):
+                put("completed", "old")
+                os.makedirs(work, exist_ok=True)
+                held = open(os.path.join(work, "held"), "w", encoding="utf-8")  # so that it tries for seconds
+                try:
+                    p = started(self, [shell, "-command", f". '{hooks['completed']}'"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, encoding="utf-8", errors="replace")
+                    self.assertIn("an older one", p.stdout.readline())
+                    put("completed", "new")
+                finally:
+                    held.close()
+                said = p.communicate(timeout=120)[0]
+                self.assertEqual(p.returncode, 0, said)
+                self.assertIn("minions: this job's work folder was emptied", said)
+                self.assertEqual(os.listdir(work), [])
 
     def test_G5_15_status_names_a_refused_job_as_refused(self):
         t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
