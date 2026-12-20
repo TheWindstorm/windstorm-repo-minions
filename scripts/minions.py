@@ -1335,7 +1335,7 @@ class GitHub:
     """Every GitHub call. Runs `gh api` with the person's own login; a body goes on standard input, never argv.
 
     With MINIONS_RECORD=<file> each call and its answer is appended to that file as one JSON line (how the test
-    stand-in's fixtures are recorded; answers hold no token: `gh` never returns one to `gh api`)."""
+    stand-in's fixtures are recorded). GitHub puts short-lived tokens inside its own answers; record_answer blanks them."""
 
     def __init__(self, host: Host):
         self.host = host
@@ -1412,11 +1412,7 @@ class GitHub:
             kept = data
             if isinstance(data, Unread) and status < 300:  # R353: text not read may hold a token, so it is not kept
                 kept = {"text": "(not read, so not kept)"}
-            elif isinstance(data, dict) and "token" in data:  # a registration or removal token is never recorded
-                kept = dict(data, token="RECORDED-TOKEN-REMOVED")
-            with open(rec, "a", encoding="utf-8") as f:
-                f.write(json.dumps({"method": method, "path": path, "body": body, "status": status,
-                                    "data": kept}) + "\n")
+            record_answer(rec, {"method": method, "path": path, "body": body, "status": status, "data": kept})
         spoiled = unread_answer(method, path, status, data, p.returncode)
         if spoiled:
             self.unread = True
@@ -1431,6 +1427,29 @@ class GitHub:
         if status != 200:
             raise GitHubError(status, data)
         return data
+
+
+TOKEN_REMOVED = "RECORDED-TOKEN-REMOVED"
+
+
+def without_tokens(x):
+    """R347: an answer of GitHub's without the tokens GitHub puts in it: every field named token or ending in _token (a
+    registration or removal token, a private repository's temp_clone_token), and a token in a link (a private file's
+    download_url). A field with nothing in it stays as it is."""
+    if isinstance(x, dict):
+        return {k: TOKEN_REMOVED if v and isinstance(v, str) and re.fullmatch(r"(\w*_)?token", str(k), re.I)
+                else without_tokens(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [without_tokens(v) for v in x]
+    return re.sub(r"(?i)([?&]token=)[^&\"\\\s]+", r"\1" + TOKEN_REMOVED, x) if isinstance(x, str) else x
+
+
+def record_answer(path: str, row: dict) -> None:
+    """R347: one JSON line in MINIONS_RECORD's file, without_tokens, the file for its owner only."""
+    with open(path, "a", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
+        if os.name == "posix" and stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            os.chmod(path, 0o600)  # a file that was there already, wider
+        f.write(json.dumps(without_tokens(row)) + "\n")
 
 
 WATCH_CALLS_PER_HOUR = 24  # G8.14: one pass reads the repository and its runners (2 calls), every 5 minutes

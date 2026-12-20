@@ -358,7 +358,7 @@
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
    "test": "test_G9_4_fixtures_hold_no_token_no_email_no_real_names",
-   "proven": "Read 2026-11-23 on the main branch: every committed fixture holds no token, only person@example.invalid as an e-mail address, and no account number, node id or numbered avatar address; the G9.4 test refuses each. A read of the repository, not of a machine.",
+   "proven": "Read 2026-11-23 on the main branch: every committed fixture holds no login key (that it held no token of any kind, as this line said until 2026-12-20, was wrong: R347), only person@example.invalid as an e-mail address, and no account number, node id or numbered avatar address; the G9.4 test refuses each. A read of the repository, not of a machine.",
    "issue": 34,
    "moved_why": "",
    "moved_by_person": ""
@@ -4513,7 +4513,7 @@
    "codon": "G9.39",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",
-   "test": "",
+   "test": "test_G9_39_no_recorded_answer_holds_a_token_github_put_in_it",
    "owner": "maintainer",
    "proven": "",
    "issue": null,
