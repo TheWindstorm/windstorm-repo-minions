@@ -4413,6 +4413,20 @@
    "owner": "maintainer",
    "proven": "",
    "issue": 581
+  },
+  {
+   "id": "R353",
+   "seen": "2026-12-20, read in the code of 0.1.5 and seen with this version's code on the tests' stand-in computer and a stand-in for GitHub: where GitHub said that a call went well (HTTP 200) and the text of its answer was cut off, the tool took the answer for one with nothing in it. A list of runners cut in the middle during uninstall: it ended as done, said that GitHub no longer lists the runner, and deleted this computer's side and its record, with the runner still on GitHub's list. Also so where the computer's character set is not UTF-8, as the tool reads GitHub's text in that set: with a real GBK or Big5 language setting on Linux, one run with Chinese characters and a quotation mark in its title made the whole list read as empty. A real connection that ends inside an answer was not seen. Its kind: LOSES.",
+   "promise": "An answer from GitHub that says a call went well, and whose text is missing, cut off or not what GitHub sends, is said to be not read, with what GitHub said; so is one beside which the GitHub CLI itself ended with an error. It is never taken for an answer: nothing is deleted, forgotten, opened a second time or said to be gone because of it, and the same command run again goes on from there. Where GitHub answers a call with no text by its nature (a delete, a cancel), that stays an answer.",
+   "codon": "G1.39",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 602,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
