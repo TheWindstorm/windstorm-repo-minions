@@ -12999,9 +12999,32 @@ class BlindGH(StatusGH):
         return 0, {"message": self.blind_why}
 
 
-def hook_run(folder, seen_value, wait_s=0, event=None):
+def _put(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def python_of_charset(folder, charset):
+    """A folder with one program, `python3`: this Python, which opens a text file as a computer does whose language
+    setting names `charset` (R352: such a setting is seldom installed where the tests run). Bytes stay bytes."""
+    where = os.path.join(folder, "python-" + charset)
+    os.makedirs(where, exist_ok=True)
+    code = ("import builtins, sys\nreal = builtins.open\n"
+            "def text_as_there(file, mode='r', buffering=-1, encoding=None, *more, **named):\n"
+            "    if encoding is None and 'b' not in mode: encoding = %r\n"
+            "    return real(file, mode, buffering, encoding, *more, **named)\n"
+            "builtins.open = text_as_there\nexec(sys.argv[1])\n" % charset)
+    with open(os.path.join(where, "python3"), "w", encoding="utf-8") as f:
+        f.write("#!/bin/sh\n[ \"$1 $2\" = '-I -c' ] || exit 64\nexec %s -I -c %s \"$3\"\n" % (
+            shlex.quote(sys.executable), shlex.quote(code)))
+    os.chmod(f.name, 0o755)
+    return where
+
+
+def hook_run(folder, seen_value, wait_s=0, event=None, first=""):
     """Runs the job-started hook for real, with a stand-in for its sleep locks; returns (exit, its output).
-    `event`: GitHub's record of the event, as the runner gives it to the job (None: none given)."""
+    `event`: GitHub's record of the event, as the runner gives it to the job (None: none given; bytes: as they are).
+    `first`: a folder whose programs the hook finds before the system's."""
     seen = fresh_seen(folder, seen_value)
     recs = os.path.join(folder, "records")
     os.makedirs(recs, exist_ok=True)
@@ -13011,10 +13034,12 @@ def hook_run(folder, seen_value, wait_s=0, event=None):
     with open(path, "w") as f:
         f.write(text)
     env = dict(no_event(), PATH=machine_guard.path("/usr/bin:/bin"), GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="j")
+    if first:
+        env["PATH"] = first + ":" + env["PATH"]
     if event is not None:
         env["GITHUB_EVENT_PATH"] = os.path.join(folder, "event.json")
-        with open(env["GITHUB_EVENT_PATH"], "w") as f:
-            json.dump(event, f)
+        with open(env["GITHUB_EVENT_PATH"], "wb") as f:
+            f.write(event if isinstance(event, bytes) else json.dumps(event).encode("utf-8"))
     r = subprocess.run([*RUNNER_BASH, path], env=env, capture_output=True, text=True, timeout=60)
     HOOKS.append((test_of_stack(), (r.stdout + r.stderr).split("\n")))  # rule 31 (v): read by ZRule31
     return r.returncode, r.stdout + r.stderr
@@ -13767,6 +13792,34 @@ class P1a(unittest.TestCase):
         script = M.job_started_script(FOLDER)
         for check in ("event=\"$(python3", "refused-public", "refused-stale"):
             self.assertLess(script.index(check), script.index("setsid"), check)
+
+    @waits_for_windows("R284")
+    def test_G5_47_the_job_hook_reads_the_event_file_the_same_in_every_character_set(self):
+        # R352, seen 2026-12-20 with real language settings made by localedef: the reader opened GitHub's file as text in
+        # the character set of the computer's language setting, and an ordinary commit message it could not hold made
+        # "public" into "names no repository". Here a python3 that opens text so stands in for such a computer.
+        message = "\u4fee\u6b63 \U0001f680 caf\u00e9"
+        with tempfile.TemporaryDirectory(dir=TMP) as folder:
+            def ran(private, charset, mark=b""):
+                event = {"head_commit": {"message": message}, "repository": {
+                    "full_name": REPO, "private": private, "visibility": "private" if private else "public"}}
+                record = mark + json.dumps(event, ensure_ascii=False).encode("utf-8")
+                return hook_run(folder, str(int(time.time())), event=record,
+                                first=python_of_charset(folder, charset) if charset else "")
+            # The stand-in is one: text it cannot hold fails there, and plain text is read.
+            for text, code in ((message, 1), ("plain", 0)):
+                _put(os.path.join(folder, "text"), text)
+                r = subprocess.run([os.path.join(python_of_charset(folder, "euc_jp"), "python3"), "-I", "-c",
+                                    "import sys; open(%r).read()" % os.path.join(folder, "text")], capture_output=True, timeout=60)
+                self.assertEqual(r.returncode, code, r.stderr)
+            for charset in ("euc_jp", "shift_jis", "big5", "gbk", "euc_kr", "latin-1", "utf-8", ""):
+                for mark in (b"", b"\xef\xbb\xbf"):
+                    with self.subTest(charset=charset or "this computer's own", mark=bool(mark)):
+                        code, out = ran(False, charset, mark)
+                        self.assertEqual(code, 1, out)
+                        self.assertIn("GitHub's own record of this event says the repository is not private", out)
+                        code, out = ran(True, charset, mark)
+                        self.assertEqual(code, 0, out)
 
     @waits_for_windows("R284")
     def test_G5_15_status_names_a_refused_job_as_refused(self):
