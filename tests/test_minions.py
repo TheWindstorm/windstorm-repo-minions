@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import tokenize
 import tempfile
 import threading
 import unicodedata
@@ -192,6 +193,120 @@ def as_windows() -> str:
     tree = ast.parse(_read(os.path.join(ROOT, "scripts", "minions.py")))
     names = sorted({a.name for n in tree.body if isinstance(n, ast.Import) for a in n.names})
     return "import " + ", ".join(names) + "\nsys.platform = 'win32'\n"
+
+
+UNIX_MODULES = {"fcntl", "grp", "pwd"}
+UNIX_CALLS = {"getuid", "geteuid", "getgid", "getegid", "getgroups"}  # of os
+
+
+class UnixOnly:
+    """R322: what of a script reaches a name that Windows' Python does not have (fcntl, grp, pwd, os.getuid and its kin),
+    with no Windows return before it. `direct` is each place that uses one; `reached` gives each function that comes to one
+    unguarded, by itself or through a function it names, with the next step of that road."""
+
+    def __init__(self, text):
+        self.direct, self.uses, self.reached = [], {}, {}
+        for part in ast.parse(text).body:
+            if isinstance(part, ast.ClassDef):
+                for method in part.body:
+                    if isinstance(method, ast.FunctionDef):
+                        self._function(f"{part.name}.{method.name}", method)
+            elif isinstance(part, ast.FunctionDef):
+                self._function(part.name, part)
+            elif not (isinstance(part, ast.Try) and all(isinstance(x, ast.Import) for x in part.body)):
+                self.windows, self.local = set(), set()
+                self._block("the script itself", [part], False)
+        more = True
+        while more:
+            more = False
+            for name, uses in self.uses.items():
+                for what, line, guarded in uses:
+                    if name not in self.reached and not guarded and (what in self.reached or what.startswith("unix ")):
+                        self.reached[name] = (what, line)
+                        more = True
+
+    def _function(self, name, f):
+        a = f.args
+        self.windows = set()
+        self.local = {x.arg for x in a.args + a.kwonlyargs + a.posonlyargs}
+        for n in ast.walk(f):
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+                self.local.add(n.id)
+            if (isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+                    and self._on_windows(n.value)):
+                self.windows.add(n.targets[0].id)  # windows = host.system() == "Windows"
+        self._block(name, f.body, False)
+
+    def _says(self, test):
+        """"windows" for a test that is exactly "this is Windows", "unix" for exactly "it is not", else ""."""
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return {"windows": "unix", "unix": "windows"}.get(self._says(test.operand), "")
+        text = ast.unparse(test)
+        if text in self.windows or text in ("fcntl is None", "sys.platform == 'win32'", "os.name == 'nt'"):
+            return "windows"
+        if text in ("fcntl is not None", "sys.platform != 'win32'", "os.name != 'nt'"):
+            return "unix"
+        if (isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.comparators[0], ast.Constant)
+                and test.comparators[0].value == "Windows" and ast.unparse(test.left).endswith(("system()", "system"))):
+            return {ast.Eq: "windows", ast.NotEq: "unix"}.get(type(test.ops[0]), "")
+        return ""
+
+    def _on_windows(self, test):
+        """The test is true on every Windows: what runs where it is false never runs there."""
+        if isinstance(test, ast.BoolOp):
+            return isinstance(test.op, ast.Or) and any(self._on_windows(x) for x in test.values)
+        return self._says(test) == "windows"
+
+    def _off_windows(self, test):
+        """The test is false on every Windows: what runs where it is true never runs there."""
+        if isinstance(test, ast.BoolOp):
+            return isinstance(test.op, ast.And) and any(self._off_windows(x) for x in test.values)
+        return self._says(test) == "unix"
+
+    def _block(self, name, body, guarded):
+        for part in body:
+            if isinstance(part, ast.FunctionDef):
+                self._block(name, part.body, guarded)
+            elif isinstance(part, ast.If):
+                self._words(name, part.test, guarded)
+                self._block(name, part.body, guarded or self._off_windows(part.test))
+                self._block(name, part.orelse, guarded or self._on_windows(part.test))
+                if self._on_windows(part.test) and isinstance(part.body[-1], (ast.Return, ast.Raise)):
+                    guarded = True
+            else:
+                for _, value in ast.iter_fields(part):
+                    for x in value if isinstance(value, list) else [value]:
+                        if isinstance(x, ast.stmt):
+                            self._block(name, value, guarded)
+                            break
+                        if isinstance(x, (ast.ExceptHandler, ast.match_case)):
+                            self._block(name, x.body, guarded)
+                        elif isinstance(x, ast.AST):
+                            self._words(name, x, guarded)
+
+    def _words(self, name, n, guarded):
+        if isinstance(n, ast.IfExp):
+            self._words(name, n.test, guarded)
+            self._words(name, n.body, guarded or self._off_windows(n.test))
+            self._words(name, n.orelse, guarded or self._on_windows(n.test))
+            return
+        if isinstance(n, ast.BoolOp):
+            for x in n.values:
+                self._words(name, x, guarded)
+                guarded = guarded or (self._off_windows(x) if isinstance(n.op, ast.And) else self._on_windows(x))
+            return
+        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name):
+            of, what = n.value.id, n.attr
+            if of in UNIX_MODULES or (of == "os" and what in UNIX_CALLS):
+                self.direct.append((name, f"{of}.{what}", n.lineno))
+                self.uses.setdefault(name, []).append((f"unix {of}.{what}", n.lineno, guarded))
+            elif of in ("self", "host"):
+                kind = name.split(".")[0] if of == "self" else "Host"
+                self.uses.setdefault(name, []).append((f"{kind}.{what}", n.lineno, guarded))
+        elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id not in self.local:
+            self.uses.setdefault(name, []).append((n.id, n.lineno, guarded))
+        for x in ast.iter_child_nodes(n):
+            self._words(name, x, guarded)
 
 
 def platform_uses(src: str) -> list:
@@ -15599,6 +15714,48 @@ class P1a(unittest.TestCase):
                     call()
         linux = FakeHost()
         self.assertIsInstance(M.sudo(linux, ["true", "x"]), tuple, "on Linux the stand-in answers sudo as before")
+
+    def test_G8_68_no_unix_only_call_is_reached_on_windows(self):
+        # R322: os.getuid, pwd, grp and fcntl are not there on Windows, and a call that came to one would end the command in
+        # the tool's "itself failed" line. Each such call is followed back to the commands through every function that names
+        # it, and somewhere on each road the tool has asked "is this Windows?" and gone another way.
+        text = _read(os.path.join(ROOT, "scripts", "minions.py"))
+        commands = {"main", "look", "setup", "drain", "resume", "status", "watch", "move", "doctor", "restore", "uninstall",
+                    "the script itself"}
+        script = UnixOnly(text)
+        self.assertEqual({k: v for k, v in script.reached.items() if k in commands}, {}, "a road to a name Windows has not")
+        # what it read: every place the script uses one, counted a second way, so that none is passed over
+        words = [t.string for t in tokenize.generate_tokens(io.StringIO(text).readline)]
+        places = sum(dot == "." and (of in UNIX_MODULES or (of == "os" and what in UNIX_CALLS))
+                     for of, dot, what in zip(words, words[1:], words[2:]))
+        self.assertEqual(len(script.direct), places, script.direct)
+        self.assertGreaterEqual(places, 6)
+        self.assertLess({"Host.uid", "Host.groups", "Host.account"}, set(script.reached))  # they do lead there by themselves
+        for name in commands - {"the script itself"}:
+            self.assertIn(name, script.uses, f"{name} was not read")
+        for name in sorted(os.listdir(os.path.join(ROOT, "scripts"))):
+            if name.endswith(".py") and name != "minions.py":
+                with self.subTest(script=name):
+                    self.assertEqual(UnixOnly(_read(os.path.join(ROOT, "scripts", name))).direct, [])
+        hooks = _read(os.path.join(ROOT, "hooks", "hooks.json"))
+        self.assertIsNone(re.search(r"\b(fcntl|grp|pwd|getuid|geteuid)\b", hooks), "a hook's Python names one")
+        # The guard is seen to find a call planted before a Windows return, one whose return was taken out, and one that a
+        # function two steps away makes.
+        away = 'def check_admin(host: Host, rep: Report) -> bool:'
+        back = '    if system == "Windows":\n        return admin_on_windows(host, rep)\n'
+        went = '    if host.system() == "Windows":  # G8.59\n        if limits:\n'
+        for was, now in ((back, "    host.uid()\n" + back), (back, ""), (back, back.replace('== "Windows"', '== "Darwin"')),
+                         (back, back.replace("return ", "")), (went, "    check_admin_names(host)\n" + went),
+                         ("def null_for_closed_streams", "pwd.getpwall()\n\n\ndef null_for_closed_streams")):
+            with self.subTest(planted=now):
+                self.assertEqual(text.count(was), 1, was)
+                planted = text.replace(was, now).replace(
+                    away, "def check_admin_names(host: Host):\n    return [x for x in host.groups()]\n\n\n" + away)
+                self.assertTrue(commands & set(UnixOnly(planted).reached), "the guard did not find it")
+        for harmless in ("def main(host):\n    return None if host.system() == 'Windows' else os.getuid()\n",
+                         "def main(host):\n    if fcntl is not None:\n        fcntl.flock(1, 2)\n",
+                         "def main(host):\n    windows = host.system() == 'Windows'\n    return not windows and os.getuid()\n"):
+            self.assertEqual(UnixOnly(harmless).reached, {}, harmless)
 
     def test_G8_51_no_platform_read_starts_a_program(self):
         # R318: Python's own platform module is a road to a program. On Windows its reads of the system ask cmd.exe for
