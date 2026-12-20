@@ -8381,7 +8381,6 @@ class G1Unread(unittest.TestCase):
         s, d = gh.api(method, path)
         return gh, s, d
 
-    @waits_for_windows("R284")
     def test_G1_39_an_answer_that_cannot_be_read_is_never_an_empty_one(self):
         # R353 (seen 2026-12-20 with the code of 0.1.5 and 0.1.6): an answer cut in its middle beside HTTP 200 was read
         # as a list with nothing in it.
@@ -8475,7 +8474,7 @@ class G1Unread(unittest.TestCase):
                 else:
                     self.assertEqual(unquote(sent[-1]), path)
 
-    @waits_for_windows("R284")
+    @not_for("Windows", "a terminal that keeps a character set of its own; there the tool writes UTF-8 to each (G7.23)")
     def test_G1_40_a_whole_look_on_a_terminal_that_cannot_show_a_name_ends_as_it_does_elsewhere(self):
         # R354: the command ends with its own exit code, the rest of the line is whole, and the question
         # mark is in the print alone: the call that asks for this environment's secrets carries its whole name.
@@ -8501,7 +8500,6 @@ class G1Unread(unittest.TestCase):
                 self.assertNotEqual(shown, lines)
                 self.assertEqual(seen[charset], (code, shown))
 
-    @waits_for_windows("R284")
     def test_G1_39_an_answer_with_no_text_by_its_nature_stays_an_answer(self):
         base = f"repos/{REPO}"
         for method, path, status, text, want in (
@@ -8521,7 +8519,6 @@ class G1Unread(unittest.TestCase):
                     gh, s, d = self.one(status, text, 1)
                     self.assertEqual((s, gh.why), (status, ""))
 
-    @waits_for_windows("R284")
     def test_G1_39_uninstall_with_a_list_cut_short_deletes_and_forgets_nothing_unread(self):
         # From the first read of the list on, from the second, ... to the read back after the removal.
         for own in (True, False):
@@ -8545,7 +8542,6 @@ class G1Unread(unittest.TestCase):
                     self.assertIsNone(inner.runner)
                     self.assertNotIn(REPO, M.load_state(host).get("runners") or {})
 
-    @waits_for_windows("R284")
     def test_G1_39_one_unread_answer_while_it_waits_is_asked_again(self):
         inner, world, host = remove_setup()
         code, lines = run_uninstall(ThroughGH(inner, host, cut_from(RUNNERS_PATH, 3, 3)), host)
@@ -8553,7 +8549,6 @@ class G1Unread(unittest.TestCase):
         self.assertIsNone(inner.runner)
         self.assertTrue([x for x in lines if "drained: no job runs on" in x], lines)
 
-    @waits_for_windows("R284")
     def test_G1_39_a_refused_list_while_it_waits_is_never_offline(self):
         # A 404 or a 502 in the wait for a running job was read as "GitHub says it is offline, so nothing can be running".
         for status, asked in ((404, 1), (502, 3)):
@@ -8594,7 +8589,6 @@ class G1Unread(unittest.TestCase):
                 self.assertIsNotNone(inner.runner)
                 self.assertIn(FOLDER, world.paths)
 
-    @waits_for_windows("R284")
     def test_G1_39_a_put_back_or_a_move_not_read_opens_no_second_pull_request(self):
         with self.subTest("uninstall"):
             inner, world, host = remove_setup()
@@ -8620,7 +8614,6 @@ class G1Unread(unittest.TestCase):
             self.assertEqual((code, inner.writes), (M.EXIT_STOP, []), lines)
             self.assertTrue([x for x in lines if "pull request #12" in x and "could not be read" in x], lines)
 
-    @waits_for_windows("R284")
     def test_G1_39_the_watch_forgets_no_runner_it_did_not_read(self):
         with self.subTest("a repository that turned public: the runner is not called removed, and the next pass takes it off"):
             host, clock = g5_host(worker=True)
@@ -8643,7 +8636,6 @@ class G1Unread(unittest.TestCase):
             self.assertFalse([x for x in lines if "no longer lists" in x or "is gone" in x], lines)
             self.assertTrue([x for x in lines if "could not be read" in x], lines)
 
-    @waits_for_windows("R284")
     def test_G1_39_no_line_calls_a_runner_not_listed_that_was_not_read(self):
         def said(fn):
             host, clock = g5_host()
