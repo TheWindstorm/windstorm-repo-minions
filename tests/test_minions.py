@@ -454,14 +454,51 @@ def as_said(text):
     return "\n".join(folded(M.render(text)))
 
 
-def test_of_stack():
+def test_on_stack():
+    """The test that is running: the nearest one among the callers; None outside any."""
     f = sys._getframe(1)
     while f is not None:
         me = f.f_locals.get("self")
         if isinstance(me, unittest.TestCase):
-            return me.id()
+            return me
         f = f.f_back
-    return "?"
+    return None
+
+
+def test_of_stack():
+    me = test_on_stack()
+    return me.id() if me is not None else "?"
+
+
+def read_name(method, path) -> tuple:
+    """R349: a call to GitHub by its method and path, with what differs from run to run (a branch's random end, a span of
+    time read from the clock) named by what it is."""
+    return method, re.sub(r"&created=[^&]+", "&created=SPAN", re.sub(r"\b(minions-[a-z-]+)-[0-9a-f]{8}\b", r"\1-RANDOM", path))
+
+
+def gh_reads(test) -> dict:
+    """R349: what this test's stand-ins for GitHub were asked and did not know, and what the test names as meant. The two
+    are held against each other when the test ends."""
+    if "_gh_reads" not in vars(test):
+        test._gh_reads = {"unknown": [], "meant": {}}
+        test.addCleanup(hold_gh_reads, test)
+    return test._gh_reads
+
+
+def hold_gh_reads(test) -> None:
+    reads = vars(test).pop("_gh_reads")
+    said = [f"{' '.join(k)}: a stand-in for GitHub has no answer for it, so the tool was told 404; give it the answer GitHub "
+            "gives, or name it with meant_404 and why" for k in dict.fromkeys(reads["unknown"]) if k not in reads["meant"]]
+    said += [f"{' '.join(k)}: named with meant_404, and nothing asked for it: take the name out" for k in reads["meant"]
+             if k not in reads["unknown"]]
+    said += [f"{' '.join(k)}: named with meant_404 without saying why" for k, why in reads["meant"].items() if not why.strip()]
+    if said:
+        raise test.failureException("; ".join(said))
+
+
+def meant_404(test, names: dict) -> None:
+    """R349: the reads this test means its stand-in for GitHub not to know: {(method, path): why}."""
+    gh_reads(test)["meant"].update({read_name(*k): why for k, why in names.items()})
 
 
 GH = "gh.exe" if os.name == "nt" else "gh"  # R286, G8.51: the name a file needs there to be found and started as gh
@@ -502,7 +539,7 @@ class StandIn(M.GitHub):
     def __init__(self, rows, overrides=None):
         self.rows = [dict(r, path=BRANCH.sub("BRANCH", r["path"])) for r in copy.deepcopy(rows)]
         self.overrides = overrides or {}
-        self.calls, self.misses = [], []
+        self.calls, self.misses, self.made_in = [], [], test_on_stack()
 
     def api(self, method, path, body=None):
         key = (method, re.sub(r"&created=[^&]+", "&created=SPAN", BRANCH.sub("BRANCH", path)))  # R340: a span of time read from the clock
@@ -514,7 +551,15 @@ class StandIn(M.GitHub):
             if (r["method"], r["path"]) == key:
                 self.rows.pop(i)
                 return r["status"], r["data"]
-        self.misses.append(key)
+        return self.unknown(*key)
+
+    def unknown(self, method, path):
+        """R349: the one answer to a call this stand-in does not know; the test that met it is red unless it named it."""
+        self.misses.append((method, path))
+        test = test_on_stack() or self.made_in  # the second: a call from a thread of the tool's own
+        if test is None:
+            raise AssertionError(f"{method} {path}: asked of a stand-in for GitHub outside any test")
+        gh_reads(test)["unknown"].append(read_name(method, path))
         return 404, {"message": "Not Found"}
 
 
@@ -1034,7 +1079,8 @@ class G1(unittest.TestCase):
                       "workflow file)", lines)
         self.assertTrue(any(x.startswith("need you: your login may not change workflow files") for x in lines), lines)
         # 2. --start-test given anyway: nothing is pushed, and the cause is said in our words
-        gh = StandIn(self.start)
+        none_yet = {("GET", f"repos/{REPO}/actions/runs?per_page=10"): (200, {"workflow_runs": []})}  # read in the test's place
+        gh = StandIn(self.start, overrides=none_yet)
         _, lines = look(gh, no_wf, start=True)
         self.assertEqual([p for m, p in gh.calls if m == "POST"], [], gh.calls)
         self.assertTrue(any(x.startswith("warn the start test was not run: its one file is a workflow file, which "
@@ -1042,7 +1088,7 @@ class G1(unittest.TestCase):
                             for x in lines), lines)
         # 3. scopes that cannot be read, and GitHub refuses the push: the warn says R230's words, not a bare status
         unread = linux_host(runs={("gh", "auth", "status"): (0, "  ✓ Logged in to github.com account x\n")})
-        gh = StandIn(self.start, overrides={("POST", f"repos/{REPO}/git/trees"): (404, {"message": "Not Found"})})
+        gh = StandIn(self.start, overrides={("POST", f"repos/{REPO}/git/trees"): (404, {"message": "Not Found"}), **none_yet})
         _, lines = look(gh, unread, start=True)
         said = [x for x in lines if x.startswith("warn could not push the start test's branch: ")]
         self.assertEqual(len(said), 1, lines)
@@ -1201,9 +1247,10 @@ class G1(unittest.TestCase):
                 return later.pop(0), {"message": "x"}
             gh = StandIn([], overrides={("GET", f"repos/{REPO}/actions/runs/555"): run_reads,
                                         ("DELETE", f"repos/{REPO}/actions/runs/555"): (204, None),
-                                        ("DELETE", f"repos/{REPO}/git/refs/heads/BRANCH"): (204, None)})
+                                        ("DELETE", f"repos/{REPO}/git/refs/heads/BRANCH"): (204, None),
+                                        ("GET", f"repos/{REPO}/git/ref/heads/BRANCH"): (404, {"message": "Not Found"})})
             out = Out()
-            M.cleanup_start_test(gh, linux_host(), REPO, "minions-start-test-abc123", 555, M.Report(out))
+            M.cleanup_start_test(gh, linux_host(), REPO, "minions-start-test-abc12345", 555, M.Report(out))
             said = out.getvalue()
             self.assertTrue(any(x.startswith(want) for x in said.splitlines()), said)
             if "could not remove" not in want:
@@ -2591,6 +2638,7 @@ class G2(unittest.TestCase):
         host, sha = doctor_world()
         self.assertEqual(M.load_state(host)["skill_from"], {"clone": ROOT})  # setup ran from a clone: its folder
         self.assertNotIn("skill_folder", M.load_state(host))
+        private = {("GET", f"repos/{REPO}"): (200, {"full_name": REPO, "private": True, "visibility": "private"})}
         status = lambda: run_cmd(M.status, REPO, host=host, gh=setup_gh(sha))[1]
         way_off = f"`{py_i()} {M.TOOL_COPY} uninstall --all`"
         host.dirs[ROOT] = []
@@ -2601,7 +2649,7 @@ class G2(unittest.TestCase):
         self.assertIn("go on taking your repository's jobs", line)
         self.assertIn(way_off, line)
         for _ in range(2):  # the watch says it in its own log, once, when it changes
-            M.watch(host=host, gh=setup_gh(sha), out=Out())
+            M.watch(host=host, gh=setup_gh(sha, private), out=Out())
         with open(os.path.join(host.state_dir(), "journal.log"), encoding="utf-8") as f:
             self.assertEqual(sum("skill's folder" in x and "is gone" in x for x in f), 1)
         there = host.there
@@ -3976,8 +4024,10 @@ class MoveGH(StandIn):
         if method == "GET" and path.endswith("/jobs"):
             rid = int(path.split("/runs/")[1].split("/")[0])
             return 200, {"jobs": self.jobs.get(rid, [])}
-        self.misses.append((method, path))
-        return 404, {"message": "Not Found"}
+        if method == "GET" and path in (f"{base}/actions/runs?per_page=10", f"{base}/actions/secrets?per_page=100",
+                                       f"{base}/environments?per_page=100"):  # look asks these too: none of any
+            return 200, {"total_count": 0, path.split("?")[0].rsplit("/", 1)[1].replace("runs", "workflow_runs"): []}
+        return self.unknown(method, path)
 
     def blobs(self):
         return [b["content"] for m, p, b in self.writes if p.endswith("/git/blobs")]
@@ -4690,7 +4740,7 @@ class DrainGH(StandIn):
             self.puts.append(list(body["labels"]))
             self.labels = list(body["labels"])
             return 200, {"labels": [{"name": x} for x in self.labels]}
-        return 404, {"message": "Not Found"}
+        return self.unknown(method, path)
 
 
 def run_drain(gh, host, **kw):
@@ -5296,7 +5346,7 @@ class StatusGH(StandIn):
             m = re.fullmatch(rf"repos/{re.escape(rp)}/actions/runs/(\d+)", path)
             if method == "GET" and m and getattr(self, "workflow_path", ".github/workflows/ci.yml"):
                 return 200, {"id": int(m.group(1)), "path": getattr(self, "workflow_path", ".github/workflows/ci.yml")}
-        return 404, {"message": "Not Found"}
+        return self.unknown(method, path)
 
 
 def dt_hms(t):
@@ -7593,6 +7643,7 @@ class G5(unittest.TestCase):
         lines = run_cmd(M.status, REPO, host=host, gh=gh)[1]
         self.assertTrue(any("of .github/workflows/mem-big.yml (run 555" in x for x in lines), lines)
         # Where it cannot be read, the line says so, never a guess.
+        meant_404(self, {("GET", f"repos/{REPO}/actions/runs/555"): "the run that names the workflow file cannot be read"})
         host, gh, _ = self._named(f"start {t0} 555 1 0 check\nend {t0 + 70} 555 1 1 check\n", failed,
                                   notes=["Process completed with exit code 137."])
         gh.workflow_path = None
@@ -10662,7 +10713,8 @@ class G6(unittest.TestCase):
                                      (403, limit, "workflow rate", False), (502, None, "workflow server", False),
                                      (403, None, "Resource not accessible", False)):
             with self.subTest(place="start test", answer=s, limit=bool(until)):
-                gh = gh_with(("POST", f"{base}/git/blobs"), s, until, {})
+                gh = gh_with(("POST", f"{base}/git/blobs"), s, until, {
+                    ("GET", f"{base}/actions/runs?per_page=10"): (200, {"workflow_runs": []})})  # read in the test's place
                 real = gh.api
                 gh.api = lambda m, p, b=None, real=real, msg=msg: ((s, {"message": msg}) if p == f"{base}/git/blobs"
                                                                    else real(m, p, b))
@@ -12269,6 +12321,8 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                     real, moves = gh.api, M.load_state(host)["moves"]
 
                     def refuses(m, p, b=None, _part=part, _answer=answer, _real=real):
+                        if M.PUT_BACK_PREFIX in p:  # the branch of a refused pull request: GitHub takes its delete, and it is gone
+                            return (204, None) if m == "DELETE" else (404, {"message": "Not Found"})
                         if _part in p and (m == "POST" or "contents" in _part):
                             return _answer, None
                         return _real(m, p, b)
@@ -12733,6 +12787,9 @@ class G8(unittest.TestCase):
                         ("GET", f"repos/{REPO}/actions/runs?branch=BRANCH&per_page=5"): (200, {"workflow_runs": [
                             {"id": 7, "status": "completed", "conclusion": concl, "path": ".github/workflows/x.yml"}]}),
                         ("GET", f"repos/{REPO}/actions/runs/7"): (404, {}),
+                        ("DELETE", f"repos/{REPO}/actions/runs/7"): (204, None),
+                        ("DELETE", f"repos/{REPO}/git/refs/heads/BRANCH"): (204, None),
+                        ("GET", f"repos/{REPO}/git/ref/heads/BRANCH"): (404, {}),
                         ("GET", f"repos/{REPO}/actions/runs/7/jobs"): answered(s)})
                     gh.limited_until, rep = until, M.Report(Out())
                     self.assertTrue(M.start_test(gh, linux_host(), REPO, rep, wait_s=5, poll_s=5))
@@ -12755,6 +12812,8 @@ class G8(unittest.TestCase):
                 gh = StandIn([], overrides={
                     ("POST", f"repos/{REPO}/git/{x}"): (201, {"sha": "s"}) for x in ("blobs", "trees", "commits", "refs")})
                 gh.overrides[("GET", f"repos/{REPO}/actions/runs?branch=BRANCH&per_page=5")] = (s, {"message": "x"})
+                gh.overrides[("DELETE", f"repos/{REPO}/git/refs/heads/BRANCH")] = (204, None)
+                gh.overrides[("GET", f"repos/{REPO}/git/ref/heads/BRANCH")] = (404, {})
                 rep = M.Report(Out())
                 M.start_test(gh, linux_host(), REPO, rep, wait_s=5, poll_s=5)
                 said = " ".join(folded(rep.lines))
@@ -12784,6 +12843,7 @@ class G8(unittest.TestCase):
         # R235: GitHub gives 30 jobs of a run in one answer. A job that is not among those read is never "not in run
         # N"; more counted than given and none given is never "no jobs". R237 reads every page; here GitHub's second
         # answer is not given (404), so the run is still read in part, and why is said.
+        meant_404(self, {("GET", f"repos/{REPO}/actions/runs/{n}/jobs?page=2"): "GitHub's second answer is not given here" for n in (5, 7)})
         files = {".github/workflows/ci.yml": CI_YML}
         others = [{"name": f"other {i}", "status": "completed", "conclusion": "success", "labels": ["ubuntu-latest"],
                    "runner_name": "GitHub Actions 1"} for i in range(30)]
@@ -12832,6 +12892,7 @@ class G8(unittest.TestCase):
         none = [{"id": 2, "name": "macos", "status": "queued", "labels": ["macos-latest"]}]
         runs = f"repos/{REPO}/actions/runs?status=queued&per_page=50"
         jobs = f"repos/{REPO}/actions/runs/900/jobs?per_page=100"
+        meant_404(self, {("GET", f"{x}&page=2"): "GitHub's next answer is not given here" for x in (runs, jobs)})
 
         def lines_of(path, answer, queued, until=None):
             host, _ = g5_host()
@@ -16671,6 +16732,7 @@ class G9(unittest.TestCase):
                 self.assertEqual(gh.api(r["method"], r["path"], r.get("body")), (r["status"], r["data"]),
                                  (name, r["method"], r["path"]))
             self.assertEqual(gh.misses, [], name)
+            meant_404(self, {(rows[0]["method"], rows[0]["path"]): "asked once more than it was recorded"})
             self.assertEqual(gh.api(rows[0]["method"], rows[0]["path"])[0], 404, name)
             self.assertEqual(len(gh.misses), 1, name)
         # The hand-made answers the runner tests use carry only what a recorded answer carries (runner-life.jsonl:
@@ -18085,7 +18147,7 @@ class Helpers(unittest.TestCase):
                   "RemoveGH": lambda: remove_setup()[0]}
         for name, make in stands.items():
             with self.subTest("a read it does not know is red, and named", stand_in=name):
-                said = red(lambda test: self.assertEqual(make().api("GET", new)[0], 404))
+                said = red(lambda test: test.assertEqual(make().api("GET", new)[0], 404))
                 self.assertEqual(len(said), 1, said)
                 self.assertIn(f"GET {new}", said[0])
 
@@ -18671,7 +18733,8 @@ def outside_quotes(line):
 def every_command():
     """Rule 31 (vi): each of the 11 commands, as (name, make the world, run it); the bent values' and the line
     ends' trials both run every one."""
-    yield "look", lambda: (linux_host(), StandIn(load("look-recent-runs.jsonl"))), \
+    # R349: the recorded answers twice, as a stand-in gives each once and both trials run every command twice
+    yield "look", lambda: (linux_host(), StandIn(load("look-recent-runs.jsonl") * 2)), \
         lambda h, g, out: M.look(REPO, False, host=h, gh=g, out=out)
     def setup_world():
         host, sha = setup_host()

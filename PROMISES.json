@@ -4903,7 +4903,7 @@
    "codon": "G9.40",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
-   "test": "",
+   "test": "test_G9_40_no_test_goes_on_over_a_read_its_stand_in_does_not_know",
    "owner": "maintainer",
    "proven": "",
    "issue": 597,
