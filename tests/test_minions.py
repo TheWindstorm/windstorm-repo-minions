@@ -7072,6 +7072,213 @@ def run_uninstall(gh, host, repo=REPO, **kw):
     return code, out.getvalue().splitlines()
 
 
+class ThroughGH(M.GitHub):
+    """R353: the tool's own GitHub.api with gh itself stood in for: `inner` is the stand-in for GitHub that answers, and
+    `spoil(method, path, n, text)` gives what gh prints after the headers and its exit code (None: as it is). `n`
+    counts the calls of that method and path from 1."""
+
+    def __init__(self, inner, host, spoil=None):
+        super().__init__(host)
+        self._gate, self.inner, self.seen = "", inner, {}
+        self.spoil = spoil or (lambda method, path, n, text: None)
+
+    def api(self, method, path, body=None):
+        def run(argv, **kw):
+            status, data = self.inner.api(method, path, body)
+            n = self.seen[(method, path)] = self.seen.get((method, path), 0) + 1
+            text = "" if data is None else json.dumps(data)
+            text, rc = self.spoil(method, path, n, text) or (text, 0 if status < 400 else 1)
+            return subprocess.CompletedProcess(argv, rc, f"HTTP/2.0 {status} Example\r\nDate: x\r\n\r\n{text}", "")
+        with mock.patch.object(M.subprocess, "run", run):
+            return super().api(method, path, body)
+
+
+RUNNERS_PATH = f"repos/{REPO}/actions/runners?per_page=100"
+
+
+def cut_from(path, first, last=10 ** 6):
+    """The answers to GET `path`, from number `first` to number `last`, cut in their middle."""
+    def spoil(method, p, n, text):
+        return (text[:len(text) // 2], 0) if method == "GET" and p == path and first <= n <= last else None
+    return spoil
+
+
+class G1Unread(unittest.TestCase):
+    """G1.39 (R353): an answer from GitHub that cannot be read is never an empty one."""
+
+    def one(self, status, text, rc=0, method="GET", path=RUNNERS_PATH):
+        inner = StandIn([], overrides={(method, path): (status, None)})
+        gh = ThroughGH(inner, linux_host(), lambda m, p, n, t: (text, rc))
+        s, d = gh.api(method, path)
+        return gh, s, d
+
+    @waits_for_windows("R284")
+    def test_G1_39_an_answer_that_cannot_be_read_is_never_an_empty_one(self):
+        # R353 (seen 2026-12-20 with the code of 0.1.5 and 0.1.6): an answer cut in its middle beside HTTP 200 was read
+        # as a list with nothing in it.
+        whole = json.dumps({"total_count": 1, "runners": [{"id": 7, "name": OURS}]})
+        for how, text, rc in (("cut in the middle", whole[:len(whole) // 2], 0), ("nothing in it", "", 0), ("blanks alone", " \n", 0),
+                              ("a page in its place", "<html>sign in to this network</html>", 0),
+                              ("whole, and gh ended with an error", whole, 1), ("cut, and gh ended with an error", whole[:20], 1)):
+            with self.subTest(how=how):
+                gh, s, d = self.one(200, text, rc)
+                self.assertEqual(s, 0, d)
+                for words in ("GitHub answered HTTP 200", f"gh api GET {RUNNERS_PATH}", "could not be read", "nothing was changed by it"):
+                    self.assertIn(words, gh.why)
+                for said in (M.answer_named(s, gh), M.github_next(s, REPO, gh=gh)):
+                    self.assertIn("could not be read", said)
+                    self.assertNotIn("no answer from GitHub", said)  # it did answer
+                self.assertIn("Your next step: ", M.github_next(s, REPO, gh=gh))
+                self.assertEqual(M.read_runner(gh, REPO, OURS), (0, None))
+        with self.subTest("a call that asks for something to be done: never said to have changed nothing"):
+            for method, path in (("POST", f"repos/{REPO}/pulls"), ("PUT", f"repos/{REPO}/actions/runners/7/labels")):
+                for text, rc in (('{"number": 12, "html', 0), ("", 0), ('{"number": 12}', 1)):
+                    gh, s, d = self.one(201, text, rc, method, path)
+                    self.assertEqual(s, 0, (method, text, rc, d))
+                    self.assertIn("may have done", gh.why)
+                    self.assertNotIn("nothing was changed", gh.why)
+        with self.subTest("the next call's own answer is not named by the one before it"):
+            gh, s, d = self.one(200, "")
+            gh.spoil = lambda m, p, n, t: (whole, 0)
+            self.assertEqual(gh.api("GET", RUNNERS_PATH), (200, json.loads(whole)))
+            self.assertEqual(gh.why, "")
+            self.assertIn("no answer from GitHub", M.answer_named(0, gh))
+
+    @waits_for_windows("R284")
+    def test_G1_39_an_answer_with_no_text_by_its_nature_stays_an_answer(self):
+        base = f"repos/{REPO}"
+        for method, path, status, text, want in (
+                ("DELETE", f"{base}/actions/runners/7", 204, "", None), ("DELETE", f"{base}/actions/runs/5", 204, "", None),
+                ("DELETE", f"{base}/git/refs/heads/x", 204, "", None), ("DELETE", f"{base}/actions/runners/7", 200, "", None),
+                ("GET", base, 204, "", None), ("PUT", f"{base}/actions/workflows/9/enable", 204, "", None),
+                ("POST", f"{base}/actions/runs/5/cancel", 202, "", None), ("POST", f"{base}/actions/runs/5/cancel", 202, "{}", {}),
+                ("POST", f"{base}/actions/jobs/5/rerun", 201, "", None), ("POST", f"{base}/actions/jobs/5/rerun", 201, "{}", {}),
+                ("GET", f"{base}/contents/.github/workflows", 200, "[]", []),
+                ("GET", RUNNERS_PATH, 200, '{"total_count": 0, "runners": []}', {"total_count": 0, "runners": []})):
+            with self.subTest(method=method, path=path, status=status, text=text):
+                gh, s, d = self.one(status, text, 0, method, path)
+                self.assertEqual((s, d, gh.why), (status, want, ""))
+        for status in (401, 403, 404, 422, 500, 502):  # GitHub's refusals keep their own number, whatever their text
+            for text in ("<html>a page</html>", "", '{"message": "x"}', '{"mess'):
+                with self.subTest(status=status, text=text):
+                    gh, s, d = self.one(status, text, 1)
+                    self.assertEqual((s, gh.why), (status, ""))
+
+    @waits_for_windows("R284")
+    def test_G1_39_uninstall_with_a_list_cut_short_deletes_and_forgets_nothing_unread(self):
+        # From the first read of the list on, from the second, ... to the read back after the removal.
+        for own in (True, False):
+            for first in (1, 2, 3, 4, 5):
+                with self.subTest(first=first, own_removal_works=own):
+                    inner, world, host = remove_setup(own_removal_works=own)
+                    gh = ThroughGH(inner, host, cut_from(RUNNERS_PATH, first))
+                    code, lines = run_uninstall(gh, host, wait_s=60)
+                    self.assertGreaterEqual(gh.seen[("GET", RUNNERS_PATH)], first, "the cut read was made")
+                    self.assertNotEqual(code, M.EXIT_OK, lines)
+                    self.assertTrue([x for x in lines if x.startswith(("stop", "waiting")) and "could not be read" in x
+                                     and "HTTP 200" in x], lines)
+                    self.assertFalse([x for x in lines if "no longer lists" in x or "not listed" in x or "does not list" in x], lines)
+                    self.assertIn(REPO, M.load_state(host)["runners"], lines)
+                    self.assertIn(FOLDER, world.paths, "this computer's side stays while GitHub's is not read")
+                    if first < 5:
+                        self.assertIsNotNone(inner.runner, "nothing is removed on GitHub after a read that was none")
+                    gh = ThroughGH(inner, host)  # GitHub's answers arrive whole again: the same command goes on from there
+                    code, lines = run_uninstall(gh, host)
+                    self.assertEqual(code, M.EXIT_OK, lines)
+                    self.assertIsNone(inner.runner)
+                    self.assertNotIn(REPO, M.load_state(host).get("runners") or {})
+
+    @waits_for_windows("R284")
+    def test_G1_39_one_unread_answer_while_it_waits_is_asked_again(self):
+        inner, world, host = remove_setup()
+        code, lines = run_uninstall(ThroughGH(inner, host, cut_from(RUNNERS_PATH, 3, 3)), host)
+        self.assertEqual(code, M.EXIT_OK, lines)
+        self.assertIsNone(inner.runner)
+        self.assertTrue([x for x in lines if "drained: no job runs on" in x], lines)
+
+    @waits_for_windows("R284")
+    def test_G1_39_a_put_back_or_a_move_not_read_opens_no_second_pull_request(self):
+        with self.subTest("uninstall"):
+            inner, world, host = remove_setup()
+            d = M.load_state(host)
+            d["moves"][REPO]["put_back_pr"] = 12
+            M.save_state(host, d)
+            inner.overrides[("GET", f"repos/{REPO}/pulls/12")] = (200, {"number": 12, "state": "open",
+                                                                         "html_url": "https://github.com/x/y/pull/12"})
+            code, lines = run_uninstall(ThroughGH(inner, host, cut_from(f"repos/{REPO}/pulls/12", 1)), host, repo=None, everything=True)
+            self.assertEqual((code, [p for m, p, b in inner.writes if p.endswith("/pulls")]), (M.EXIT_STOP, []), lines)
+            self.assertTrue([x for x in lines if "pull request #12" in x and "could not be read" in x], lines)
+            self.assertEqual(M.load_state(host)["moves"][REPO]["put_back_pr"], 12)
+            code, lines = run_uninstall(ThroughGH(inner, host), host, repo=None, everything=True)
+            self.assertEqual((code, [p for m, p, b in inner.writes if p.endswith("/pulls")]), (M.EXIT_NEED, []), lines)
+            self.assertTrue([x for x in lines if "read and merge pull request #12 yourself" in x], lines)
+        with self.subTest("move"):
+            host = move_host()
+            d = M.load_state(host)
+            d["moves"] = {REPO: {"pr": 12, "branch": "minions-move-1", "base": "main", "files": {}}}
+            M.save_state(host, d)
+            inner = MoveGH({".github/workflows/ci.yml": CI_YML})
+            code, lines = run_move(ThroughGH(inner, host, cut_from(f"repos/{REPO}/pulls/12", 1)), host)
+            self.assertEqual((code, inner.writes), (M.EXIT_STOP, []), lines)
+            self.assertTrue([x for x in lines if "pull request #12" in x and "could not be read" in x], lines)
+
+    @waits_for_windows("R284")
+    def test_G1_39_the_watch_forgets_no_runner_it_did_not_read(self):
+        with self.subTest("a repository that turned public: the runner is not called removed, and the next pass takes it off"):
+            host, clock = g5_host(worker=True)
+            refuse_sudo(host)
+            inner = StatusGH(private=False, busy=False)
+            code, lines = run_cmd(M.watch, host=host, gh=ThroughGH(inner, host, cut_from(RUNNERS_PATH, 1)))
+            self.assertEqual(code, M.EXIT_STOP, lines)
+            ps = M.load_state(host)["runners"][REPO]["public_stop"]
+            self.assertFalse(ps["removed"])
+            self.assertTrue(inner.listed)
+            self.assertFalse([x for x in lines if "our runner is off the repository" in x], lines)
+            run_cmd(M.watch, host=host, gh=ThroughGH(inner, host))
+            self.assertTrue(M.load_state(host)["runners"][REPO]["public_stop"]["removed"])
+            self.assertFalse(inner.listed)
+        with self.subTest("a private one: never written down as gone on GitHub"):
+            host, clock = g5_host()
+            inner = StatusGH()
+            code, lines = run_cmd(M.watch, host=host, gh=ThroughGH(inner, host, cut_from(RUNNERS_PATH, 1)))
+            self.assertNotIn("gone_on_github", M.load_state(host)["runners"][REPO])
+            self.assertFalse([x for x in lines if "no longer lists" in x or "is gone" in x], lines)
+            self.assertTrue([x for x in lines if "could not be read" in x], lines)
+
+    @waits_for_windows("R284")
+    def test_G1_39_no_line_calls_a_runner_not_listed_that_was_not_read(self):
+        def said(fn):
+            host, clock = g5_host()
+            out = Out()
+            fn(ThroughGH(StatusGH(), host, cut_from(RUNNERS_PATH, 1)), host, M.Report(out))
+            return out.getvalue()
+        for how, fn in (
+                ("move", lambda gh, host, rep: self.assertIsNone(M.our_runner_online(gh, host, REPO, rep))),
+                ("resume", lambda gh, host, rep: self.assertFalse(M.lift_hold(gh, host, REPO, M.load_state(host), rep))),
+                ("hold", lambda gh, host, rep: self.assertIsNone(M.hold_runner(gh, host, REPO, M.load_state(host), rep))),
+                ("setup's last read", lambda gh, host, rep: self.assertFalse(M.both_sides(
+                    gh, host, REPO, "minions-box-1", "a.service", ["minions", "minions-medium"], rep, wait_s=10))),
+                ("status", lambda gh, host, rep: M.status(REPO, host=host, gh=gh, out=rep.out)),
+                ("status of a repository that turned public", lambda gh, host, rep: self.assertIn("could not be read", M.public_now(
+                    gh, host, REPO, dict(M.load_state(host)["runners"][REPO], public_stop={"time": "x", "removed": False}))["unread"]))):
+            with self.subTest(how=how):
+                text = said(fn)
+                for words in ("not listed", "does not list", "no longer lists", "no runner"):
+                    self.assertNotIn(words, text)
+                if "turned public" not in how:
+                    self.assertIn("could not be read", text)
+        with self.subTest("the start test's clean-up: a list of late runs not read is not 'no run was seen'"):
+            branch = "minions-start-test-abc123"
+            runs = f"repos/{REPO}/actions/runs?branch={branch}&per_page=5"
+            inner = StandIn([], overrides={("DELETE", f"repos/{REPO}/git/refs/heads/{branch}"): (204, None),
+                                           ("GET", f"repos/{REPO}/git/ref/heads/{branch}"): (404, {}),
+                                           ("GET", runs): (200, {"workflow_runs": [{"id": 5}]})})
+            out, host = Out(), linux_host()
+            M.cleanup_start_test(ThroughGH(inner, host, cut_from(runs, 1)), host, REPO, branch, None, M.Report(out))
+            self.assertNotIn("no run was seen", out.getvalue())
+            self.assertIn("could not be read", out.getvalue())
+
+
 class G6(unittest.TestCase):
     @waits_for_windows("R284")
     def test_G6_33_the_census_names_ghs_plain_text_login(self):
