@@ -7644,6 +7644,46 @@ class G1Unread(unittest.TestCase):
             self.assertEqual(gh.why, "")
             self.assertIn("no answer from GitHub", M.answer_named(0, gh))
 
+    def test_G1_40_githubs_answer_is_read_the_same_in_every_character_set(self):
+        # R354 (seen 2026-12-20 with a stand-in gh and real language settings): GitHub writes UTF-8, and its answer was
+        # read in the computer's own character set, where one character can take the quotation mark or the backslash after
+        # it. Here a real child writes the bytes; where the tool names no encoding, the computer's own is put in.
+        titles = ("\u4fee\u590d\"bug\"", "\u4fee\"x\"", "\u4fee\u6b63 \\ \u30ed\u30b0\"x\"", "\U0001f680 \"x\"", "caf\u00e9")
+        answer = {"total_count": len(titles), "workflow_runs": [{"id": n, "display_title": x} for n, x in enumerate(titles)]}
+        raw = b"HTTP/2.0 200 OK\r\nX: y\r\n\r\n" + json.dumps(answer, ensure_ascii=False).encode("utf-8")
+        real = subprocess.run
+
+        def gh_says(argv, input=None, env=None, **kw):
+            return real([sys.executable, "-I", "-c", "import sys; sys.stdout.buffer.write(bytes.fromhex(sys.argv[1]))",
+                         raw.hex()], **{"encoding": charset, **kw})
+        for charset in ("gbk", "cp936", "cp932", "big5", "euc_kr", "euc_jp", "cp1252", "utf-8"):
+            with self.subTest(charset=charset):
+                gh = M.GitHub(M.Host())
+                gh._gate = ""  # the login is read elsewhere; here only the answer
+                with mock.patch.object(M.subprocess, "run", gh_says):
+                    self.assertEqual(gh.api("GET", f"repos/{REPO}/actions/runs"), (200, answer), gh.why)
+
+    def test_G1_40_a_name_the_terminal_cannot_show_never_ends_a_command(self):
+        # R354: a name read right is printed on a terminal that cannot show it with a question mark in its place. The
+        # terminal keeps its own character set (what it can show comes out right), and a stream that takes everything
+        # already (Python's own choice with no language setting) is left as it is.
+        name = "\u4fee \U0001f680 caf\u00e9"
+        for charset, errors, want, kept in (("gbk", "strict", "\u4fee ? caf\u00e9", "replace"), ("euc_jp", "strict", "\u4fee ? caf\u00e9", "replace"),
+                                            ("iso8859-1", "strict", "? ? caf\u00e9", "replace"), ("utf-8", "strict", name, "replace"),
+                                            ("utf-8", "surrogateescape", name, "surrogateescape")):
+            for system in ("linux", "darwin"):
+                with self.subTest(charset=charset, errors=errors, system=system):
+                    raws = [io.BytesIO(), io.BytesIO()]
+                    out, err = (io.TextIOWrapper(r, encoding=charset, errors=errors, write_through=True) for r in raws)
+                    with mock.patch.object(M.sys, "platform", system), mock.patch.object(M.sys, "stdout", out), \
+                            mock.patch.object(M.sys, "stderr", err):
+                        M.streams_utf8()
+                        M.say_lines(f"ok {name}", out)
+                        err.write(name)
+                    self.assertEqual([(s.encoding, s.errors) for s in (out, err)], [(charset, kept)] * 2)
+                    self.assertEqual(raws[0].getvalue().decode(charset), f"ok {want}{os.linesep}")
+                    self.assertEqual(raws[1].getvalue().decode(charset), want)
+
     @waits_for_windows("R284")
     def test_G1_39_an_answer_with_no_text_by_its_nature_stays_an_answer(self):
         base = f"repos/{REPO}"
