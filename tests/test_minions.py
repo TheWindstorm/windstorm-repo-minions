@@ -36,7 +36,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
-from windows_waits import waits_for_windows  # noqa: E402  R289: the one mark of a test that waits for Windows support
+from windows_waits import not_for, system_here, waits_for_windows  # noqa: E402  R289, R341: the two marks of a test not run here
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -52,7 +52,7 @@ REPO = "example-org/example-repo"
 def reads_linux(what: str):
     """R271: the mark of a test that reads what Linux alone gives: on any other system it is skipped by its name, with
     this reason, never a traceback. On Windows waits_for_windows, which stands above it, says the row it waits for."""
-    return unittest.skipIf(sys.platform not in ("linux", "win32"), f"only on Linux: it reads {what}")
+    return unittest.skipIf(sys.platform not in ("linux", "win32"), f"not for {system_here()}: it reads {what}")
 
 
 def _read(*args, **kw):
@@ -4232,7 +4232,7 @@ class G4(unittest.TestCase):
                 f.write(text)
         return env
 
-    @unittest.skipIf(os.name == "nt", "not on Windows: os.kill(pid, 0) there is CTRL_C_EVENT to the whole console; row R239")
+    @not_for("Windows", "os.kill(pid, 0) there is CTRL_C_EVENT to the whole console; row R239")
     def test_G4_4_no_sleep_during_a_job(self):
         with tempfile.TemporaryDirectory(dir=TMP) as d:
             folder = os.path.realpath(d)
@@ -4846,6 +4846,7 @@ class G9Version(unittest.TestCase):
             self.assertTrue(version_places.heading_names(status.group(1), M.VERSION),
                             "README: the status heading names the version its install lines install")
 
+    @not_for("Windows", "it reads the branch with git, which is not on this computer", when=shutil.which("git") is None)
     def test_G9_24_the_plugin_list_shows_the_version(self):
         # R247 (seen 2026-12-03 on a fresh Ubuntu 26.04 desktop: with no manifest, Claude Code's plugin list named the
         # version as a commit's first 12 characters). A release line (its README carries install lines) carries
@@ -12497,7 +12498,7 @@ class G8(unittest.TestCase):
         self.assertLess(body.index('sys.platform == "win32"'), body.index("sys.version_info < PYTHON_FLOOR"))
         # CI holds this test, R258's (G7_23) and the version line (-h) on a stock Windows, each by its name, with the oldest Python a
         # person may still have there and the newest, on a leg that must pass (owner 2026-12-09); the whole suite runs
-        # there too, as an inventory that never makes the run red, named for what it is.
+        # there too, as an inventory named for what it is, red for a fault only (R341).
         def jobs(text):  # each job of a workflow, by name: the lines from "  name:" to the next job
             parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", text.split("\njobs:\n", 1)[1], flags=re.M)
             return dict(zip(parts[1::2], parts[2::2]))
@@ -12530,19 +12531,12 @@ class G8(unittest.TestCase):
                          "grep -qE '^Ran 1 test in ' \"$log\" && grep -qE '^OK$' \"$log\" || {"):
                 if line not in leg:
                     out.append(f"windows-promise: lacks {line!r}")
-            if not re.search(r"^    continue-on-error: true\s*$", inv, re.M):
-                out.append("windows-inventory: its red would make the run red")
+            if "continue-on-error" in inv:  # R341: red for a fault only, so its red is the run's
+                out.append("windows-inventory: may fail without the run being red")
             if f'name: "windows: inventory, what waits for {M.WINDOWS_PLANNED} skipped by name"' not in inv:
                 out.append("windows-inventory: its name does not say what it is")
-            for line in ('[ "$code" = 0 ] || [ "$t" = tests/test_strand.py ] || {',  # R289: its green means something
-                         "grep -qE '^Ran [0-9]+ tests? in ' \"$log\" && grep -qE '^OK( \\(.*\\))?$' \"$log\" || {",
-                         "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)",
-                         '"gate: FAILED: "*) [ "$unasked" = 3 ] || {', "exit $red\n",
-                         # The gate's FAILED is taken here, so the leg says in its own line that no row is checked on
-                         # Windows (the maintainer, 2026-12-17; cured by R288).
-                         f'echo "Windows: no row is checked here until R288 ({M.WINDOWS_PLANNED})"'):
-                if line not in inv:
-                    out.append(f"windows-inventory: lacks {line!r}")
+            if '          python tests/ci_job.py . "$RUNNER_TEMP"\n' not in inv + "\n":
+                out.append("windows-inventory: does not run the whole suite by tests/ci_job.py")
             return out
 
         real = _read(os.path.join(ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8")
@@ -12552,6 +12546,8 @@ class G8(unittest.TestCase):
         self.assertIn("    def test_G9_26_the_gates_limit_stops_every_process_a_test_file_started(self):",
                       _read(os.path.join(ROOT, "tests", "test_strand.py"), encoding="utf-8"))
         # Each fault planted on a copy, never the real file.
+        inventory_step = real[real.index('tempfile.gettempdir())"\n          python tests/ci_job.py'):].split("\n")[1]
+        inventory_step = 'tempfile.gettempdir())"\n' + inventory_step
         for name, old, new, want in (
                 ("no 3.9", 'python: ["3.9", ', 'python: [', "3.9 is not among them"),
                 ("not the newest", '"3.9", "3.14"]', '"3.9", "3.13"]', "3.14 is not among them"),
@@ -12565,15 +12561,11 @@ class G8(unittest.TestCase):
                  '"tests/test_skill.py Skill.test_G8_33_the_windows_command_is_python"', "lacks '\"tests/test_skill.py"),
                 ("ok not read", 'ok$" "$log" || { echo "::error::$name has', 'ok$" "$log"; true || { echo "::error::$name has',
                  "lacks 'grep -qE \"^$name"),
-                ("inventory turns red", "    continue-on-error: true\n", "", "would make the run red"),
+                ("inventory may fail", "    timeout-minutes: 30\n", "    timeout-minutes: 30\n    continue-on-error: true\n",
+                 "windows-inventory: may fail"),
                 ("inventory unnamed", f'    name: "windows: inventory, what waits for {M.WINDOWS_PLANNED} skipped by name"\n',
                  "", "does not say what it is"),
-                ("a red file unread", '[ "$code" = 0 ] || [ "$t" = tests/test_strand.py ] || {', "true || {",
-                 "windows-inventory: lacks"),
-                ("any red gate taken", '"gate: FAILED: "*) [ "$unasked" = 3 ] || {', '"gate: FAILED: "*) true || {',
-                 "windows-inventory: lacks"),
-                ("FAILED taken unsaid", f'echo "Windows: no row is checked here until R288 ({M.WINDOWS_PLANNED})"',
-                 'true', "windows-inventory: lacks"),
+                ("its red not taken", inventory_step, inventory_step + " || true", "windows-inventory: does not run"),
                 ("a third Windows job", "\n  windows-inventory:\n", "\n  windows:\n    runs-on: windows-2025\n"
                  "\n  windows-inventory:\n", "the jobs on Windows are")):
             with self.subTest(plant=name):
@@ -13977,6 +13969,7 @@ class G8Words(unittest.TestCase):
         self.assertIn("trouble on GitHub's side often clears within minutes", said)
         self.assertTrue(self.NEXT.search(said), said)
 
+    @not_for("Windows", "it pipes through bash, which is not on this computer", when=shutil.which("bash") is None)
     def test_G8_13_a_reader_that_stops_reading_never_cuts_a_command_short(self):
         # Seen: `look ... | head -2` ended in a BrokenPipeError traceback. A closed pipe stops the printing only: the
         # command finishes its work and its exit code, with no traceback.
@@ -17218,7 +17211,7 @@ class G6Lock(unittest.TestCase):
         rec, _ = read_whole(os.path.join(sd, "minions.json"))
         self.assertEqual(set(rec["looks"]), {"o/held", "o/drain"})
 
-    @unittest.skipIf(os.name == "nt", "not on Windows: os.kill(pid, 0) there is CTRL_C_EVENT to the whole console; row R239")
+    @not_for("Windows", "os.kill(pid, 0) there is CTRL_C_EVENT to the whole console; row R239")
     @reads_linux("a process's children and open files in Linux's /proc")
     def test_G6_36_no_program_the_tool_starts_holds_the_lock(self):
         # A long child (sleep, through the tool's own Host.run), the tool ended by its
@@ -18856,7 +18849,7 @@ class G5Voice(unittest.TestCase):
                 self.assertEqual(len(r.stdout.splitlines()), 1, r.stdout)
                 self.assertIn(says, json.loads(r.stdout)["systemMessage"])
 
-    @unittest.skipIf(os.name == "nt", "the shell's part of the line; PowerShell has its own (G5.44)")
+    @not_for("Windows", "the shell's part of the line; PowerShell has its own (G5.44)")
     def test_G5_31_where_nothing_is_set_up_the_hook_starts_no_python(self):
         # The line runs at the start of every session of a person who has the plugin, set up here or not. With nothing
         # set up the shell alone sees it: no Python is started, nothing is printed, nothing is made. With the folder of
@@ -18890,7 +18883,7 @@ class G5Voice(unittest.TestCase):
                     with open(calls, encoding="utf-8") as f:
                         self.assertIn("minions.py session", f.read())
 
-    @unittest.skipIf(os.name == "nt", "the shell's part of the line; PowerShell has its own (G5.44)")
+    @not_for("Windows", "the shell's part of the line; PowerShell has its own (G5.44)")
     def test_G5_31_where_python_does_not_run_the_hook_says_so_and_never_that_something_was_set_up(self):
         # The shell's own last words, with a python3 that answers nothing. After a look alone there is a record and
         # nothing was set up, so the words claim neither; the watch's unit with the record gone is not silent.
