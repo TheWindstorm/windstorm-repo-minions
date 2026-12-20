@@ -4577,7 +4577,7 @@
   {
    "id": "R320",
    "seen": "2026-12-15, read in this version's code: Windows PowerShell 5.1 refuses && and ||. No line the tool prints for the person to type on Windows joins two commands so today (every && and || in the tool is in a script for Linux or macOS, or in a printed Linux line), and no test holds it. Its kind is FALSE (the maintainer's ruling, 2026-12-15).",
-   "promise": "No line the tool prints on Windows for the person to type joins two commands with && or ||. A test finds each text of the tool that holds one, follows each printed one back to the commands, and finds a Windows return on every such road; it is seen to fail on a line with one planted.",
+   "promise": "No line the tool prints on Windows for the person to type joins two commands with && or ||. A test finds each text of the tool that holds one, follows each printed one back to the commands, and finds a Windows return on every such road; it is seen to fail on a line with one planted. Not read as Windows would show it: what comes into a printed line at run time (a path, a user name, a repository's name).",
    "codon": "G8.67",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
@@ -4590,7 +4590,7 @@
   },
   {
    "id": "R321",
-   "seen": "2026-12-15, read in this version's code: the Windows job hook reads GitHub's event file with .NET's ReadAllText, which takes UTF-8 with or without a byte order mark; the tests give the file only without one. Its kind is FALSE (the maintainer's ruling, 2026-12-15).",
+   "seen": "2026-12-15, read in this version's code: the Windows job hook reads GitHub's event file with .NET's ReadAllText, which takes UTF-8 with or without a byte order mark; the tests give the file only without one. The test has run with PowerShell 7 on Linux; Windows PowerShell 5.1, which Windows starts the hook with, was not seen yet. Its kind is FALSE (the maintainer's ruling, 2026-12-15).",
    "promise": "The Windows job hook reads GitHub's event file the same with a byte order mark as without, and never in the computer's own code page. A test gives it both and reads the same answer.",
    "codon": "G5.38",
    "first_ship_in": "0.2.0",
