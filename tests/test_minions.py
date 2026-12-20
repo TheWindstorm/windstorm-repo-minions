@@ -2237,6 +2237,17 @@ def win_setup(w, gh=None, enter=True):
     return code, out.getvalue()
 
 
+def unread_at(path):
+    """R335: os.lstat of this one name is refused as Windows refuses it, and every other name is read as it is."""
+    real, want = os.lstat, os.path.normcase(os.path.abspath(path))
+
+    def lstat(p, *a, **k):
+        if isinstance(p, (str, os.PathLike)) and os.path.normcase(os.path.abspath(os.fspath(p))) == want:
+            raise PermissionError(13, "Access is denied", p)
+        return real(p, *a, **k)
+    return mock.patch.object(M.os, "lstat", lstat)
+
+
 def win_uninstall(w, gh, enter=True):
     out = Out()
     w.enter = enter
@@ -7892,6 +7903,43 @@ class G6(unittest.TestCase):
         self.assertEqual([kept.count(x) for x in (b" step-a ", b" step-b ", b" step-c ")], [1, 1, 1], kept)
         self.assertEqual(kept, state, "once: nothing doubled, nothing lost")
         self.assertEqual(rep.lines, [])
+
+    def test_G6_57_on_windows_a_folder_that_could_not_be_read_is_never_said_to_be_gone(self):
+        # Row R335, read 2026-12-18 in the code: the one read of whether this tool's folder is still on the system drive took
+        # every error for "not there", so uninstall said "this tool is off this computer" and setup went on, with nothing read.
+        w = WinComputer()
+        root = M.windows_places(w, "")["root"]
+        with unread_at(root):
+            there, why = M.left_on_windows(w)
+            out = Out()
+            stopped = M.lost_stop(w, M.Report(out), {"looks": {}})
+        self.assertEqual(there, [])
+        self.assertIn(f"the folder {root} is there could not be read (Access is denied)", why)
+        self.assertTrue(stopped, "setup's first stop: before anything is made")
+        self.assertIn("could not be read (Access is denied)", out.getvalue())
+        with unread_at(root), mock.patch.object(M, "task_read", lambda host: ("unread", {"why": "the task's own words"})):
+            why = M.left_on_windows(w)[1]
+        for part in ("the folder", "Access is denied", "the task", "the task's own words"):
+            self.assertIn(part, why, "both are named where neither was read")
+        self.assertEqual(M.left_on_windows(w), ([], ""), "read and not there: nothing to say")
+        os.makedirs(root)
+        self.assertEqual(M.left_on_windows(w), ([f"the folder {root}"], ""), "read and there")
+        # uninstall's census, over a computer that was set up
+        w, real = WinComputer(), M.left_on_windows
+        gh = win_github(w)
+        self.assertEqual(win_setup(w, gh)[0], M.EXIT_OK)
+        w.steps.clear()
+        w.enter, out, root = True, Out(), M.windows_places(w, "")["root"]
+
+        def unread(host):
+            with unread_at(root):
+                return real(host)
+        with mock.patch.object(M, "left_on_windows", unread):
+            M.record_guard(lambda host=None, out=None: M.uninstall_all_on_windows(host, gh, M.Report(out), True, wait_s=0,
+                                                                                  poll_s=0))(host=w, out=out)
+        self.assertNotIn("this tool is off this computer", out.getvalue())
+        self.assertNotIn("the folder and the task of this tool: none", out.getvalue())
+        self.assertIn("could not be read (Access is denied)", out.getvalue())
 
     def test_G6_40_a_cut_after_the_journal_is_kept_does_not_add_it_twice(self):
         # Row R212, seen 2026-11-26 in a stand-in trial: a cut after the journal was added to the person's record
