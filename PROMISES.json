@@ -4477,6 +4477,20 @@
    "owner": "maintainer",
    "proven": "",
    "issue": 590
+  },
+  {
+   "id": "R345",
+   "seen": "2026-12-20, read in the code of every released version; not seen on a machine: for a job that failed, status and the watch ask GitHub for the notes on it, since for some jobs only those say that it was cut short. A read that failed was taken as \"there are no notes\", and the job was written down as judged and never asked about again, so a job cut by a restart, a sleep or a stopped service could stay unnamed. GitHub's table of permissions for fine-grained keys names none for these notes. Its kind: REPORT.",
+   "promise": "Where GitHub's notes on a failed job could show that this computer cut it, and they could not be read, status says so, with the job, what this computer's own record shows and what GitHub answered; the job is not written down as judged, and is read again the next time. Where the notes could change nothing, nothing is said.",
+   "codon": "G5.45",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 593,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
