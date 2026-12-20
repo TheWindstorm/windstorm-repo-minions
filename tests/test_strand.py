@@ -1763,8 +1763,8 @@ def load_tests(loader, tests, pattern):
                                   ("tests/test_one.py", head + body + end),
                                   ("tests/test_strand.py", head + "    def test_the_gate(self):\n        pass\n\n" + strand
                                    + "\n\nif __name__ == '__main__':\n    r = unittest.main(exit=False).result\n"
+                                   + "    print('not run here: test_one.py: test_x (why)', file=sys.stderr, flush=True)\n"
                                    + f"    print({gate!r}, flush=True)\n"
-                                   + "    print('not run here: test_one.py: test_x (why)', file=sys.stderr)\n"
                                    + "    sys.exit(0 if r.wasSuccessful() and 'passed' in " + repr(gate) + " else 1)\n")):
                     with open(os.path.join(d, rel), "w", encoding="utf-8") as f:
                         f.write(text)
@@ -2115,7 +2115,7 @@ class Hygiene(unittest.TestCase):
         # Row R268 (seen 2026-12-10: row R263 promises Apple's python3 3.9.6, and no job of tests.yml ran on a Mac).
         # One job on a macOS image named by its number, with Apple's own /usr/bin/python3 and no setup-python; it
         # prints that Python first, runs the tool as the README runs it to its one line on a Mac (row R299; up to 0.1.4
-        # its floor line), runs the gate to its own last line (the tests not run here are listed after it), needs row
+        # its floor line), runs the gate to its own line, the log's last as it stands (row R339), needs row
         # R263's test to end in ok, and reads Apple's byte-code folder before and after.
         def jobs(text):  # each job of a workflow, by name: the lines from "  name:" to the next job
             body = text.split("\njobs:\n", 1)[1]
@@ -2136,7 +2136,7 @@ class Hygiene(unittest.TestCase):
                              "running Linux with systemd, or Windows 11\" \"$floor\" || {"),
             ("nothing beside it", "[ \"$(grep -c '' \"$floor\")\" = 1 ] || {"),
             ("the gate", '"$py" tests/test_strand.py -v 2>&1 | tee "$log"'),
-            ("the tests not run here set aside", "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)"),
+            ("the log's last line as it stands", 'last=$(tail -n 1 "$log")'),
             ("the gate's last line", "grep -qE '^gate: (passed|FAILED): [0-9]+ test\\(s\\) of the gate' <<<\"$last\" || {"),
             ("row R263's test", "grep -qE '^test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_"
                                 "home \\(.*\\) \\.\\.\\. ok$' \"$log\" || {"),
@@ -2236,8 +2236,8 @@ class Hygiene(unittest.TestCase):
                 ("the gate with -I", gate, gate.replace('"$py" ', '"$py" -I '), "the gate is there 0"),
                 ("no last line", "          grep -qE '^gate: (passed|FAILED)", "          true || grep -qE '^gate: (passed|FAILED)",
                  "the gate's last line is there 0"),
-                ("a skip taken for the last line", "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)\n          grep -qE",
-                 "last=$(tail -n 1 \"$log\")\n          grep -qE", "the tests not run here set aside is there 0"),
+                ("a line set aside to find it", "last=$(tail -n 1 \"$log\")\n          grep -qE",
+                 "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)\n          grep -qE", "the log's last line as it stands is there 0"),
                 ("no R263 test", "test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home \\(",
                  "test_G9_26 \\(", "row R263's test is there 0"),
                 ("no R282 test", "grep -qE '^test_G9_31_", "true || grep -qE '^test_G9_31_", "row R282's test is there 0"),
@@ -2599,10 +2599,13 @@ def rmtree_whole(path):
         func(name)
     shutil.rmtree(path, **({"onexc": again} if sys.version_info >= (3, 12) else {"onerror": again}))
 
-@atexit.register
-def _say_what_did_not_run():
-    for line in NOT_RUN_HERE:
-        print(f"not run here: {line}", file=sys.stderr)
+
+def say_the_end(ok: bool, ran: int, where: str) -> None:
+    """Row R339: each test not run here, once, and then the gate's own line, the last of its log on every system. Each is
+    written out at once, so the two streams of one log keep this order."""
+    for line in dict.fromkeys(NOT_RUN_HERE):
+        print(f"not run here: {line}", file=sys.stderr, flush=True)
+    print(f"gate: {'passed' if ok else 'FAILED'}: {ran} test(s) of the gate, {where}", flush=True)
 
 
 def tearDownModule():
@@ -2625,5 +2628,5 @@ if __name__ == "__main__":
     ok = result.wasSuccessful() and not unasked
     where = (f"narrowed to the tests named, {len(asked)} of the {len(READERS)} row checks among them" if narrowed
              else "every other test file run in its own process to its end")
-    print(f"gate: {'passed' if ok else 'FAILED'}: {result.testsRun} test(s) of the gate, {where}", flush=True)
+    say_the_end(ok, result.testsRun, where)
     sys.exit(0 if ok else 1)

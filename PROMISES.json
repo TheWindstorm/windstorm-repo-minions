@@ -4805,7 +4805,7 @@
    "codon": "G9.37",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
-   "test": "",
+   "test": "test_G9_37_the_gates_own_line_is_last_and_names_before_it_the_tests_only_for_windows",
    "owner": "maintainer",
    "proven": "",
    "issue": 587,

@@ -132,9 +132,9 @@ def not_for_fault(test: str, system: str, rows: dict) -> str:
 
 
 def gate_faults(text: str, got: dict, owed_tests: set, only_owed: bool) -> list:
-    """The gate's own last line. FAILED is no fault only where each cause it gives is owed: the tests of its own file that
-    failed, and the readers that did not pass."""
-    lines = [x for x in text.replace("\r", "").split("\n") if x.strip() and not x.startswith("not run here: ")]
+    """The gate's own line, the last of its log as it stands (row R339). FAILED is no fault only where each cause it gives
+    is owed: the tests of its own file that failed, and the readers that did not pass."""
+    lines = [x for x in text.replace("\r", "").split("\n") if x.strip()]
     last = lines[-1] if lines else ""
     if last.startswith("gate: passed: "):
         return []
