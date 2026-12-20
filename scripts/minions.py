@@ -6259,7 +6259,7 @@ def record_line(kind: str, records: str) -> str:
 
 # G5.15: read in the job-start hook. "public", "private", or "none" when the event's record names no repository.
 EVENT_PY = ('import json,os\n'
-            'try: r = json.load(open(os.environ["GITHUB_EVENT_PATH"])).get("repository") or dict()\n'
+            'try: r = json.load(open(os.environ["GITHUB_EVENT_PATH"],"rb")).get("repository") or dict()\n'
             'except Exception: r = dict()\n'
             'print("public" if r.get("private") is False or r.get("visibility") == "public" else '
             '"private" if r.get("private") is True else "none")')

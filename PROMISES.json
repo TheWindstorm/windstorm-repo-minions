@@ -4555,7 +4555,7 @@
    "codon": "G5.47",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",
-   "test": "",
+   "test": "test_G5_47_the_job_hook_reads_the_event_file_the_same_in_every_character_set",
    "owner": "maintainer",
    "proven": "",
    "issue": 601,
