@@ -7684,6 +7684,54 @@ class G1Unread(unittest.TestCase):
                     self.assertEqual(raws[0].getvalue().decode(charset), f"ok {want}{os.linesep}")
                     self.assertEqual(raws[1].getvalue().decode(charset), want)
 
+    def test_G1_40_a_name_goes_back_to_github_whole_whatever_the_terminal_shows(self):
+        # R354: a name read right (an environment's, a branch's, a workflow file's) goes into the path of a later call. In a
+        # character set that is not UTF-8 a program's words take other bytes, or none at all, so the path goes out as its
+        # UTF-8 bytes, each with a percent sign, as a web address has them; a path in plain letters goes out as it is.
+        sent = []
+
+        def gh_hears(argv, **kw):
+            sent.append(argv[argv.index("GET") + 1])
+            return subprocess.CompletedProcess(argv, 0, "HTTP/2.0 200 OK\r\n\r\n{}", "")
+        gh = M.GitHub(M.Host())
+        gh._gate = ""
+        from urllib.parse import unquote
+        for name in ("\u4fee \U0001f680", "caf\u00e9", "prod", "a%20b"):
+            path = f"repos/{REPO}/environments/{name}/secrets?per_page=100"
+            with self.subTest(name=name), mock.patch.object(M.subprocess, "run", gh_hears):
+                self.assertEqual(gh.api("GET", path)[0], 200, gh.why)
+                self.assertTrue(sent[-1].isascii(), sent[-1])
+                if name.isascii():
+                    self.assertEqual(sent[-1], path)
+                else:
+                    self.assertEqual(unquote(sent[-1]), path)
+
+    @waits_for_windows("R284")
+    def test_G1_40_a_whole_look_on_a_terminal_that_cannot_show_a_name_ends_as_it_does_elsewhere(self):
+        # R354, the owner's words: the command ends with its own exit code, the rest of the line is whole, and the question
+        # mark is in the print alone: the call that asks for this environment's secrets carries its whole name.
+        name = "\u4fee \U0001f680 caf\u00e9"
+        asked = ("GET", f"repos/{REPO}/environments/{name}/secrets?per_page=100")
+        seen = {}
+        for charset in ("utf-8", "gbk", "iso8859-1"):
+            gh = StandIn(load("look-recent-runs.jsonl"), overrides={
+                ("GET", f"repos/{REPO}/environments?per_page=100"): (200, {"total_count": 1, "environments": [{"name": name}]}),
+                asked: (200, {"total_count": 1, "secrets": [{"name": "PROD_DB"}]})})
+            raw = io.BytesIO()
+            term = io.TextIOWrapper(raw, encoding=charset, errors="strict", write_through=True)
+            err = io.TextIOWrapper(io.BytesIO(), encoding=charset, errors="strict", write_through=True)
+            with mock.patch.object(M.sys, "stdout", term), mock.patch.object(M.sys, "stderr", err):
+                code = M.main(["look", REPO], host=linux_host(), gh=gh)
+            self.assertIn(asked, gh.calls)
+            seen[charset] = (code, raw.getvalue().decode(charset).splitlines())
+        code, lines = seen["utf-8"]
+        self.assertEqual(len([x for x in lines if f"PROD_DB (environment {name})" in x]), 1, lines)
+        for charset in ("gbk", "iso8859-1"):
+            with self.subTest(charset=charset):
+                shown = [x.encode(charset, "replace").decode(charset) for x in lines]
+                self.assertNotEqual(shown, lines)
+                self.assertEqual(seen[charset], (code, shown))
+
     @waits_for_windows("R284")
     def test_G1_39_an_answer_with_no_text_by_its_nature_stays_an_answer(self):
         base = f"repos/{REPO}"
