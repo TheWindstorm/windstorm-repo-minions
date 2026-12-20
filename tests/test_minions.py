@@ -16161,6 +16161,54 @@ class P1a(unittest.TestCase):
         self.assertTrue(all(re.fullmatch(r"\S+ [0-9]+ 77 1 \? j", x) for x in kept.splitlines()), kept)
 
 
+    @only_on_windows("or where PowerShell is found, and this computer has neither powershell nor pwsh",
+                     when=not (shutil.which("powershell") or shutil.which("pwsh")))
+    def test_G5_38_on_windows_the_job_hook_reads_the_event_file_with_or_without_a_bom(self):
+        # R321: a file that could not be read as GitHub wrote it counts as "names no repository", and then a fresh read by
+        # the watch lets the job run. So a mark at its start, or the computer's own code page, could hide "public".
+        top = tempfile.mkdtemp(dir=TMP)
+        recs, seen, hook, event = (os.path.join(top, x) for x in ("records", "seen", "start.ps1", "event.json"))
+        os.mkdir(recs)
+        with open(seen, "w", encoding="utf-8") as f:
+            f.write(str(int(time.time())))  # the watch read it private just now
+        whole = M.job_started_ps1(recs, seen, hold_wait_s=0).decode("utf-8")
+        name = "example-org/caf\u00e9-\u65e5\u672c"
+        read = "[IO.File]::ReadAllText($env:GITHUB_EVENT_PATH)"
+        self.assertEqual(whole.count("GITHUB_EVENT_PATH"), 1, "the hook reads the event file in one place")
+        self.assertIn(read, whole)
+        says = "    if (($r.private -is [bool]"
+        self.assertEqual(whole.count(says), 1)
+        # the same hook, which also says the name it read, each letter by its number, so no console can change it
+        tells = whole.replace(says, "    [Console]::Out.WriteLine('name=' + (($r.full_name.ToCharArray() | ForEach-Object "
+                                    "{ [int]$_ }) -join ','))\r\n" + says)
+        # the fault itself: a reader that takes each byte for a letter, as a code page does
+        page = "[Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($env:GITHUB_EVENT_PATH))"
+        numbers = "name=" + ",".join(str(ord(x)) for x in name)
+
+        def run(shell, script, says_public, mark):
+            with open(event, "w", encoding="utf-8-sig" if mark else "utf-8") as f:
+                json.dump({"repository": {"full_name": name, "private": not says_public,
+                                          "visibility": "public" if says_public else "private"}}, f, ensure_ascii=False)
+            with open(hook, "wb") as f:
+                f.write(script.encode("utf-8"))
+            env = dict(os.environ, GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="j", GITHUB_EVENT_PATH=event,
+                       PSExecutionPolicyPreference="RemoteSigned", POWERSHELL_TELEMETRY_OPTOUT="1", POWERSHELL_UPDATECHECK="Off")
+            r = subprocess.run([shell, "-command", f". '{hook}'"], env=env, capture_output=True, text=True, timeout=120,
+                               encoding="utf-8", errors="replace")
+            return r.returncode, r.stdout + r.stderr
+        for shell in [x for x in ("powershell", "pwsh") if shutil.which(x)]:
+            for mark in (False, True):
+                with self.subTest(shell=shell, byte_order_mark=mark):
+                    code, out = run(shell, whole, True, mark)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("GitHub's own record of this event says the repository is not private", out)
+                    self.assertEqual(run(shell, whole, False, mark)[0], 0)
+                    self.assertIn(numbers, run(shell, tells, False, mark)[1].split())
+                with self.subTest(shell=shell, byte_order_mark=mark, control="a reader that takes bytes for letters"):
+                    self.assertNotIn(numbers, run(shell, tells.replace(read, page), False, mark)[1].split())
+            with self.subTest(shell=shell, control="with the mark, that reader hides that the repository is public"):
+                self.assertEqual(run(shell, whole.replace(read, page), True, True)[0], 0)
+
     @only_on_windows("the hook deletes with Windows' own command")
     def test_G5_36_on_windows_what_stays_after_a_job_is_said(self):
         # R308, R306's promise in the Windows hook: "emptied" only after the folder was read empty. Run by the runner's own words.

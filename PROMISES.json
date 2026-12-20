@@ -4595,7 +4595,7 @@
    "codon": "G5.38",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
-   "test": "",
+   "test": "test_G5_38_on_windows_the_job_hook_reads_the_event_file_with_or_without_a_bom",
    "owner": "maintainer",
    "proven": "",
    "issue": null,
