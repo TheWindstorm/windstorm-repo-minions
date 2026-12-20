@@ -1871,6 +1871,25 @@ def load_tests(loader, tests, pattern):
             self.assertNotIn("for t in tests/test_*.py", jobs[job_name], job_name)
         self.assertEqual(re.findall(r"(?m)^ *continue-on-error:.*$", text), [])
 
+    def test_G9_37_the_gates_own_line_is_last_and_names_before_it_the_tests_only_for_windows(self):
+        # Row R339: on the 0.2.0 tree the tests only for Windows were named after the gate's own line, at exit, where every
+        # Linux job of that day read the last line: red on a passing tree. The gate's real end is run here in a child, with
+        # one such test, named twice as when two reads of the same file both met it.
+        planted = "test_x.py: test_y (a planted reason)"
+        for ok, word in ((True, "passed"), (False, "FAILED")):
+            code = ("import sys; sys.path.insert(0, sys.argv[1]); import test_strand as s; "
+                    f"s.NOT_RUN_HERE.extend([{planted!r}] * 2); s.say_the_end({ok}, 1, 'here')")
+            with self.subTest(end=word):
+                r = subprocess.run([sys.executable, "-c", code, TESTS], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True, encoding="utf-8", timeout=120)
+                self.assertEqual(r.stdout.splitlines(), ["not run here: " + planted, f"gate: {word}: 1 test(s) of the gate, here"])
+        # a job takes the last line as it stands: nothing is set aside to find the gate's own
+        own, got = "gate: passed: 1 test(s) of the gate", {"failed": []}
+        for name, text, faults in (("last", f"not run here: {planted}\n{own}\n", 0), ("a line after it", f"{own}\nnot run here: {planted}\n", 1),
+                                   ("another line after it", f"{own}\nwords\n", 1), ("not there", f"not run here: {planted}\n", 1)):
+            with self.subTest(log=name):
+                self.assertEqual(len(ci_job.gate_faults(text, got, set(), False)), faults)
+
     def test_no_codon_is_used_twice_in_the_plan(self):
         seen = collections.Counter(re.findall(r"^\| ((?:G|INV)[0-9.]+) \|", plan_text(), re.M))
         self.assertEqual([c for c, n in seen.items() if n > 1], [], "a codon is used for two claims")
