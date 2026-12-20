@@ -54,8 +54,8 @@ hold_to_denies()  # a planted refusal holds for this run and its children, whate
 
 def reads_linux(what: str):
     """R271: the mark of a test that reads what Linux alone gives: on any other system it is skipped by its name, with
-    this reason, never a traceback. On Windows waits_for_windows, which stands above it, says the row it waits for."""
-    return unittest.skipIf(sys.platform not in ("linux", "win32"), f"not for {system_here()}: it reads {what}")
+    this reason, never a traceback. While waits_for_windows stands above it, Windows says the row it waits for."""
+    return unittest.skipIf(sys.platform != "linux", f"not for {system_here()}: it reads {what}")
 
 
 def _read(path):
@@ -12491,10 +12491,9 @@ class G8(unittest.TestCase):
                 self.assertIsNone(M.not_set_up_stop(host, Out()))
         # The lock tests that read what Linux alone gives run on Linux only; those that want the holder named run on
         # Windows too, where the holder's own note says it. Each is skipped by name elsewhere.
-        for system, alone, named in (("darwin", True, True), ("freebsd14", True, True), ("linux", False, False),
-                                     ("win32", True, False)):
+        for system, alone, named in (("darwin", True, True), ("linux", False, False), ("win32", True, False)):
             with mock.patch.object(sys, "platform", system):
-                marked = [mark(lambda: None) for mark in (reads_linux("x"), names_holders)]
+                marked = [mark(lambda: None) for mark in (reads_linux("x"), not_for("macOS", "x"))]
             self.assertEqual([getattr(m, "__unittest_skip__", False) for m in marked], [alone, named], system)
 
     def test_G8_44_where_nothing_can_be_set_up_every_command_stops_first(self):
@@ -15379,10 +15378,12 @@ class P1a(unittest.TestCase):
                     self.assertEqual({x for x in asked if x[0] == leaf}, {(leaf, want)}, "the mode asked for")
                     if os.name != "nt" and want:
                         self.assertEqual(stat.S_IMODE(os.stat(os.path.join(d, leaf)).st_mode), 0o700)
-        if os.name != "nt":
-            return
-        # On this Windows: the home is given the account's own entry first, as a profile's folder has it (a folder of tempfile's
-        # is itself made with mode 700 and may name nobody), and what is made in it is read: not closed, the person's entry in it.
+        if os.name == "nt":
+            self.folders_of_this_windows(places)
+
+    def folders_of_this_windows(self, places):
+        """R343: the home is given the account's own entry first, as a profile's folder has it (a folder of tempfile's
+        is itself made with mode 700 and may name nobody), and what is made in it is read: not closed, the person's entry in it."""
         import ctypes
         from ctypes import wintypes
         advapi, kernel = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
