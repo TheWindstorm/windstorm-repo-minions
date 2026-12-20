@@ -8004,6 +8004,9 @@ def github_job(gh: GitHub, repo: str, rec: dict, runner_name: str) -> dict | Non
     return best[1] if best else None
 
 
+NOTES_TRIES = 12  # R345: about an hour of the watch's passes; a login may never be allowed to read a job's notes
+
+
 def judge_cut(job: dict, notes: list[str], start: dict, end: dict | None, until: int, here: dict,
               oom_after: int | None) -> tuple[str, str] | None:
     """G5.7, G5.14: a job is named only when BOTH sides agree. GitHub: the job failed. This computer: its memory
@@ -8043,6 +8046,7 @@ def name_cut_jobs(gh: GitHub, host: Host, repo: str, mine: dict, data: dict, rer
     waiting = False
     keys = {f"{j['start']['run']}/{j['start']['attempt']}/{j['start']['t']}" for j in recs}
     settled = {k: v for k, v in ((mine.get("settled_jobs") or {}).items()) if k in keys}
+    tries = {k: v for k, v in (mine.get("notes_unread") or {}).items() if k in keys}  # R345: how often each job's notes were not read
     fresh_settled = len(settled) != len(mine.get("settled_jobs") or {})
     for i, j in enumerate(recs):
         nxt = recs[i + 1]["start"] if i + 1 < len(recs) else None
@@ -8079,7 +8083,9 @@ def name_cut_jobs(gh: GitHub, host: Host, repo: str, mine: dict, data: dict, rer
                 verdict = judge_cut(g, [n.get("message") or "" for n in notes] if read else [], j["start"], j["end"], until, here, oom_after)
                 if verdict is None and not read and str(g["id"]) not in (data.get("named") or {}):
                     could = judge_cut(g, [CANCELED], j["start"], j["end"], until, here, oom_after)
-                    if could:  # R345: the notes could decide it, so it stays unjudged and is read again
+                    if could and tries.get(key, 0) + 1 < NOTES_TRIES:  # R345: the notes could decide it, so it stays unjudged
+                        tries[key] = tries.get(key, 0) + 1
+                        fresh_settled = True
                         g["workflow"] = workflow_of_run(gh, repo, j["start"]["run"])
                         when = hms(dt.datetime.fromtimestamp(j["start"]["t"], dt.timezone.utc))
                         lines.append(("warn", f"whether {stopped_job_words(g, j['start']['run'], when)} was cut by {could[1]} could not be read: "
@@ -8087,11 +8093,13 @@ def name_cut_jobs(gh: GitHub, host: Host, repo: str, mine: dict, data: dict, rer
                                               + ("its answer was not a list of notes" if s == 200 else f"HTTP {s}: {answer_named(s, gh)}")
                                               + "). They are read again at the next status or watch pass"))
                         continue
+                    verdict = ("unread", could[1]) if could else None  # the last try: named, with what was not read
             kept = (data.get("named") or {}).get(str(g["id"]))
             if verdict is None and kept:
                 verdict = (kept["kind"], kept["why"])  # named once, while this computer still had its record
             if verdict is not None:
                 g["workflow"] = workflow_of_run(gh, repo, j["start"]["run"])  # G5.18 (R118): which of the person's jobs
+            tries.pop(key, None)
             settled[key] = {"id": g["id"], "name": g.get("name"), "workflow": g.get("workflow"),
                             "verdict": list(verdict) if verdict else None}
             fresh_settled = True
@@ -8122,6 +8130,9 @@ def name_cut_jobs(gh: GitHub, host: Host, repo: str, mine: dict, data: dict, rer
                                   f"this computer's memory limit{' (' + gb(int(lim)) + ')' if lim else ''}, not by your "
                                   "code failing; GitHub shows it as failed. The one way to change the limit: "
                                   f"{C0}setup {repo_word(repo)} --limits PROCESSORS,PERCENT{C1}, {LIMITS_WORDS}.{again}"))
+        elif verdict[0] == "unread":
+            lines.append(("warn", f"{which} failed, and {verdict[1]} came while it ran, so that may have cut it. Whether it did could not be read: "
+                                  f"GitHub gave no notes on that job in {NOTES_TRIES} tries, and it is not asked again.{again}"))
         else:
             lines.append(("warn", f"{which} was cut by "
                                   f"{verdict[1]}, not a failing test of yours; GitHub shows it as failed.{again}"))
@@ -8129,8 +8140,9 @@ def name_cut_jobs(gh: GitHub, host: Host, repo: str, mine: dict, data: dict, rer
         fresh = load_state(host)  # never write back an older copy of what other steps saved meanwhile
         if repo in (fresh.get("runners") or {}):
             fresh["runners"][repo]["settled_jobs"] = settled
+            fresh["runners"][repo]["notes_unread"] = tries
             save_state(host, fresh)
-        mine["settled_jobs"] = settled
+        mine["settled_jobs"], mine["notes_unread"] = settled, tries
     if here.get("late"):  # R266: said whether or not a job waits on it, so a late read is never silence
         lines.append(("warn", f"{'; '.join(here['late'])}: " + (
             "a job that ended since the last read is not judged now (whether a stop, a restart or a sleep cut it), "

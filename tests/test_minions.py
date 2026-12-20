@@ -6576,6 +6576,17 @@ class G5(unittest.TestCase):
                 asked = len(gh.asked)
                 said()
                 self.assertEqual(len(gh.asked), asked, "a settled job is not asked about again")
+        with self.subTest("an end to the tries: the job is named, with what could not be read"):
+            host, gh, said = world((403, None))
+            for n in range(M.NOTES_TRIES - 1):
+                run_cmd(M.watch, host=host, gh=gh)
+            self.assertNotIn("named", M.load_state(host))
+            want = (f"warn {which} failed, and a stop of this computer's runner service came while it ran, so that may have cut it. Whether it did "
+                    f"could not be read: GitHub gave no notes on that job in {M.NOTES_TRIES} tries, and it is not asked again. To run it again, "
+                    f"once: `status {REPO} --rerun 9001`.")
+            self.assertEqual(said(), [want])
+            self.assertEqual((said(), len(gh.asked)), ([want], M.NOTES_TRIES), "said each time, asked no more")
+            self.assertEqual(M.load_state(host)["runners"][REPO]["notes_unread"], {})
         with self.subTest("nothing here cut it, so the notes could change nothing"):
             host, gh, said = world((403, None), here=None, record=start + f"end {t0 + 70} 555 1 0 check\n")
             self.assertEqual((said(), len(gh.asked)), ([], 1))
