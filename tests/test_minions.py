@@ -7708,7 +7708,7 @@ class G1Unread(unittest.TestCase):
 
     @waits_for_windows("R284")
     def test_G1_40_a_whole_look_on_a_terminal_that_cannot_show_a_name_ends_as_it_does_elsewhere(self):
-        # R354, the owner's words: the command ends with its own exit code, the rest of the line is whole, and the question
+        # R354: the command ends with its own exit code, the rest of the line is whole, and the question
         # mark is in the print alone: the call that asks for this environment's secrets carries its whole name.
         name = "\u4fee \U0001f680 caf\u00e9"
         asked = ("GET", f"repos/{REPO}/environments/{name}/secrets?per_page=100")
