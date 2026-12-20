@@ -6533,6 +6533,58 @@ class G5(unittest.TestCase):
     CUT_STEPS = [{"name": "Set up job", "conclusion": "success"}, {"name": "Run tests", "conclusion": "cancelled"}]
 
     @waits_for_windows("R284")
+    def test_G5_45_a_failed_job_whose_notes_could_not_be_read_is_said_and_read_again(self):
+        # Row R345, read 2026-12-20 in the code: a failed read of GitHub's notes on a job was taken as "no notes", and the job was
+        # settled for good. Here the service stopped during the job, and the notes alone say on GitHub's side that it was cut.
+        t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
+        start = f"start {t0} 555 1 0 check\n"
+        failed = {"conclusion": "failure", "steps": [{"name": "Run tests", "conclusion": "failure"}]}
+        stopped = {("systemctl", "show", "actions.runner.example-org-example-repo.minions-box-1.service", "-p",
+                    "ActiveEnterTimestamp"): (0, "ActiveEnterTimestamp=@%d\nInactiveEnterTimestamp=@%d\n" % (t0 + 30, t0 + 20))}
+
+        def world(answer, here=stopped, record=start, job=failed):
+            host, gh, _ = self._named(record, job, here, notes=[M.CANCELED])
+            gh.say, was = answer, gh.api
+            gh.asked = []
+
+            def api(method, path, body=None):
+                if path.endswith("/annotations"):
+                    gh.asked.append(path)
+                    if gh.say is not None:
+                        return gh.say
+                return was(method, path, body)
+            gh.api = api
+            return host, gh, lambda: [x for x in run_cmd(M.status, REPO, host=host, gh=gh)[1] if "job 'check'" in x or "notes" in x]
+        which = "job 'check' of .github/workflows/ci.yml (run 555, started 22:40:00Z)"
+        for answer, words in (((403, {"message": "Resource not accessible by personal access token"}), "HTTP 403: GitHub refused this login"),
+                              ((502, None), "HTTP 502: an answer from GitHub's own side"), ((200, {"message": "odd"}), "not a list of notes")):
+            with self.subTest(answer=answer[0]):
+                host, gh, said = world(answer)
+                for again in range(2):  # said each time, asked each time
+                    got = said()
+                    self.assertEqual(len(got), 1, got)
+                    self.assertTrue(got[0].startswith(f"warn whether {which} was cut by a stop of this computer's runner service could not be "
+                                                      "read: GitHub's notes on that job were not read (" + words), got)
+                    self.assertTrue(got[0].endswith("They are read again at the next status or watch pass."), got)
+                    self.assertEqual(len(gh.asked), again + 1)
+                self.assertEqual(M.load_state(host)["runners"][REPO].get("settled_jobs") or {}, {})
+                self.assertNotIn("named", M.load_state(host))
+                run_cmd(M.watch, host=host, gh=gh)  # the watch reads it again too, and settles nothing
+                self.assertEqual(len(gh.asked), 3)
+                gh.say = None  # GitHub answers: the job is named, and settled
+                self.assertTrue(said()[0].startswith(f"warn {which} was cut by a stop of this computer's runner service, not a failing test"))
+                asked = len(gh.asked)
+                said()
+                self.assertEqual(len(gh.asked), asked, "a settled job is not asked about again")
+        with self.subTest("nothing here cut it, so the notes could change nothing"):
+            host, gh, said = world((403, None), here=None, record=start + f"end {t0 + 70} 555 1 0 check\n")
+            self.assertEqual((said(), len(gh.asked)), ([], 1))
+            self.assertEqual((said(), len(gh.asked)), ([], 1), "settled: not asked again")
+        with self.subTest("its steps show the cut, so the notes are not needed"):
+            host, gh, said = world((403, None), job={"conclusion": "failure", "steps": self.CUT_STEPS})
+            self.assertIn("was cut by a stop of this computer's runner service, not a failing test", said()[0])
+
+    @waits_for_windows("R284")
     def test_G5_7_a_job_cut_by_a_restart_is_named_and_offered_again(self):
         t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
         start = f"start {t0} 555 1 0 check\n"
