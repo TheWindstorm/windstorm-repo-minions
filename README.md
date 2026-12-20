@@ -109,8 +109,9 @@ installing a Python just to run the line. Type these lines in PowerShell, as giv
 place of Python. These lines are for PowerShell. In Command Prompt, open PowerShell first (type powershell and press
 Enter). A `python3` line typed on Windows, with its file missing or with no file at all, can make Python's
 install manager install a Python by itself (seen on Windows 11). `py` comes first because python.org's installer, with
-its defaults ("Install Now"), puts `py` on the path and leaves `python` off it, and there `python` and `python3` reach
-the Microsoft Store's stand-in, which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop).
+its defaults ("Install Now"), puts `py` on the path and leaves `python` off it. There `python` and `python3` either reach
+the Microsoft Store's stand-in, which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop), or
+are not recognized at all (seen at another Windows 11 desktop); either way the next step is the same: the `py -3 -I` line.
 Only for a Python that is on the path, use `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` instead. Where Python
 is not installed, the line never reaches the tool. With the Python install manager, python.org's download for Windows
 today, and no Python installed through it, it stops with "No runtimes are installed. Try running "py install default"
@@ -201,6 +202,11 @@ The one command that takes them off, on Linux, in your own terminal:
 - While your computer is off, asleep or held, your checks wait.
 - GitHub cancels a check that has waited 24 hours.
 - A job cut by a restart or a sleep shows on GitHub as failed. `status` names it as cut, never as your test failing.
+- The last line of `status` is the outcome: GREEN, each job that asks for this computer is taken within 30 minutes; RED,
+  with each job that is not and why, or what would keep the next one from landing here; or "could not be read", with
+  what was not read. A script reads it from the exit code: 5 for RED and 6 for not read, where no other line of
+  `status` sets one. A job that GitHub cancelled after it waited 24 hours is RED for a day, except one of a run made
+  more than three days ago and run again.
 - If nothing runs: `status` shows whether the runner is connected and waiting, and when GitHub last handed it a
   job. A job GitHub has not handed over is on GitHub's side: a schedule there can be late, or not come.
 - When a scheduled chore starts is GitHub's doing, not the runner's: GitHub starts a workflow's `schedule` when it
@@ -246,7 +252,10 @@ The one command that takes them off, on Linux, in your own terminal:
   alone. What `look` reads there was read on Windows 10 and 11 laptops. Of this project's own tests, those that hold what
   this version does on Windows (its help and version, the stop of every command, its output in UTF-8) run on GitHub's
   `windows-2025` image, and each test that waits for Windows support is skipped there by its name, with the row of
-  [`PROMISES.json`](PROMISES.json) it waits for, and counts as not run, never as passed.
+  [`PROMISES.json`](PROMISES.json) it waits for, and counts as not run, never as passed. The job that runs them all
+  there lists them by row on every run, and is red only for a fault. The check that each promise there is kept by a
+  test that passed does not run on Windows yet, so on Windows no promise of this project is checked by its tests;
+  that check comes with Windows support in 0.2.0 (row R288).
 
 **Known limits.**
 - On Windows this version sets no processor or memory limit and does not hold off sleep while a job runs; `setup` says

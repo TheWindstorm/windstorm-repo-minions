@@ -17,11 +17,13 @@ run it with `python3 -I`. On Windows every command of the tool runs too. Run it 
 (in Git Bash, which Claude Code's Bash tool runs there, `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I`),
 so that Python's install manager installs no Python just to run it. Type these lines in PowerShell, as given: each starts with `cd ~`, because the Command Prompt looks for
 `py` in the folder it is in before anywhere else, so in a folder somebody else wrote it could start their program in
-place of Python. These lines are for PowerShell. In Command Prompt, open PowerShell before typing them (type powershell
-and press Enter). A `python3` line typed on Windows, with its file missing or with no file at all, can make Python's install manager
+place of Python. These lines are for PowerShell. In
+Command Prompt, open PowerShell before typing them (type powershell and press Enter). A `python3` line typed on Windows,
+with its file missing or with no file at all, can make Python's install manager
 install a Python by itself (seen on Windows 11). `py` leads because python.org's installer, with its defaults, puts
-`py` on the path and leaves `python` off it, and there `python` and `python3` reach the Microsoft Store's stand-in,
-which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop);
+`py` on the path and leaves `python` off it; there `python` and `python3` either reach the Microsoft Store's stand-in,
+which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop), or are not recognized at all
+(seen at another Windows 11 desktop), and either way the next step is the same, the `py -3 -I` line;
 `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path. Where Python is not installed,
 the line never reaches the tool: with the Python install manager (python.org's download for Windows today) and no
 Python installed through it, it stops with "No runtimes are installed" (seen on Windows 11 over ssh), and where there
@@ -50,7 +52,8 @@ there, as one word. The tool refuses OWNER/REPO itself, so a step run as written
    terminal it shows them what they must read before anything changes, and goes on only when they press Enter.
 4. **move**: `minions.py move OWNER/REPO`.
 5. **verify**: after the person merged, `minions.py move OWNER/REPO --verify`.
-6. **status**: `minions.py status OWNER/REPO`, whenever the person asks how it is doing.
+6. **status**: `minions.py status OWNER/REPO`, whenever the person asks how it is doing. Its last line is the outcome:
+   GREEN, RED with why, or could not be read. Begin with that line when you tell the person, and never call "could not be read" well.
 
 To pause it: `minions.py drain OWNER/REPO` holds the runner and waits until no job runs (nothing is cut);
 `minions.py resume OWNER/REPO` lets jobs land again. Before a restart or an update of the computer, drain before anything else.
@@ -89,6 +92,8 @@ The exit code is the worst line's:
 | 2 | a `stop` line |
 | 3 | a `need you` line and no `stop` (also the start test's yes, which comes before the other lines) |
 | 4 | a `waiting` line and neither of those |
+| 5 | `status` only: its last line, the outcome, says RED: a job for this computer is not taken, and why |
+| 6 | `status` only: the outcome could not be read; never tell the person that all is well |
 | 1 | the tool itself failed; its `stop` line names the error and the last step it wrote down |
 | 64 | the command was typed wrong |
 | 130 | the person interrupted it; the journal says which step it was on |

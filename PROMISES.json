@@ -1326,7 +1326,7 @@
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
    "test": "test_G4_2_the_runner_runs_low_and_capped",
-   "proven": "2026-11-23, one stock Ubuntu 24.04.5 virtual machine with a swap file and the private proof repository, seen once, nothing steered, on this change's code before its swap read-back was added: `setup` wrote the slice and systemd read `MemoryHigh=infinity`, `MemoryMax=4996160716`, `MemorySwapMax=0`. A job holding 6 GB of random bytes was killed when it reached the cap (the run started 13:48:51Z and was read failed at 13:49:28Z, UTC), and `status` said `warn job 'j' (run 45187630529, ...) was stopped by this computer's memory limit (4.7 GB), not by your code failing ...`; a 3 GB job passed. GitHub, read through its API (the job's steps and annotations, not the page in a browser), showed the job's run step as failed with the annotation `Process completed with exit code 137.` and nothing naming memory. The read-back, seen once each, nothing steered, on the merged code: on a stock Ubuntu 24.04.5 virtual machine `setup` said `ok jobs are kept out of this computer's swap, read back from the running slice` (the file read 0) and `doctor` said `ok every promise of the install read back as kept`; on a stock Ubuntu 20.04.6 virtual machine (the older mixed control-group layout) `setup` said `warn could not read whether jobs are kept out of swap: /sys/fs/cgroup/minions.slice/memory.swap.max is not there ...` and did not say or record it kept (that computer is now refused before any step, row R95). Not seen: the \"not kept\" answer (tested only).",
+   "proven": "2026-11-23, one stock Ubuntu 24.04.5 virtual machine with a swap file and the private proof repository, seen once, nothing steered, on this change's code before its swap read-back was added: `setup` wrote the slice and systemd read `MemoryHigh=infinity`, `MemoryMax=4996160716`, `MemorySwapMax=0`. A job holding 6 GB of random bytes was killed when it reached the cap (the run started 13:48:51Z and was read failed at 13:49:28Z, UTC), and `status` said `warn job 'j' (run 45187630529, ...) was stopped by this computer's memory limit (4.7 GB), not by your code failing ...`; a 3 GB job passed. GitHub, read through its API (the job's steps and annotations, not the page in a browser), showed the job's run step as failed with the annotation `Process completed with exit code 137.` and nothing naming memory. The read-back, seen once each, nothing steered, on the merged code: on a stock Ubuntu 24.04.5 virtual machine `setup` said `ok jobs are kept out of this computer's swap, read back from the running slice` (the file read 0) and `doctor` said `ok every promise of the install read back as kept`; on a stock Ubuntu 20.04.6 virtual machine (the older mixed control-group layout) `setup` said `warn could not read whether jobs are kept out of swap: /sys/fs/cgroup/minions.slice/memory.swap.max is not there ...` and did not say or record it kept (that computer is now refused before any step, row R95). The \"not kept\" answer: 2026-12-15 (UTC), at the released tag v0.1.4 (887ed61), on a stock Ubuntu 24.04.5 virtual machine set up by the tool, with the private proof repository, seen once, steered on the maintainer's word: the running slice's swap cap, read 0 while systemd held `MemorySwapMax=0`, was written by hand to 67108864. `doctor` then said `warn TheWindstorm/zz-proof-repo-minions-2: this computer did not keep jobs out of swap: the running slice reads 67108864 for its swap cap, not 0, though setup read it kept: the command below writes it again`; with 0 written back by hand, no line of it said not kept.",
    "issue": 207,
    "moved_why": "",
    "moved_by_person": ""
@@ -2253,7 +2253,7 @@
    "ship_in": "0.1.0",
    "test": "test_G1_19_a_login_the_watch_cannot_read_stops_before_the_first_write",
    "owner": "maintainer",
-   "proven": "2026-11-24, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at 55babf6, 174 commits before v0.1.0, seen once, steered and partial, not seen at the tag's code. Steered: a keyring started by hand, and the step `gh auth login --insecure-storage` made with a token on standard input, not as printed. With the login kept in the keyring, `look` stopped, exit 2, naming where it is kept, the one step and five things to hear first (the promise's six were not all there at that head); `setup` stopped, exit 2, for there being no look yet. Nothing was made on the computer or on GitHub, read before and after. After the step `look` and `setup` ended 3 and 0, and the watch's pass after `setup` ran whole; after a real restart the two passes that followed ran without a session bus and read the login. Not seen: a desktop login, the three states of the watch (no login, no answer, an answer), and the stop of setup on its own read of the login.",
+   "proven": "2026-11-24, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at 55babf6, 174 commits before v0.1.0, seen once, steered and partial, not seen at the tag's code. Steered: a keyring started by hand, and the step `gh auth login --insecure-storage` made with a token on standard input, not as printed. With the login kept in the keyring, `look` stopped, exit 2, naming where it is kept, the one step and five things to hear first (the promise's six were not all there at that head); `setup` stopped, exit 2, for there being no look yet. Nothing was made on the computer or on GitHub, read before and after. After the step `look` and `setup` ended 3 and 0, and the watch's pass after `setup` ran whole; after a real restart the two passes that followed ran without a session bus and read the login. The rest, 2026-12-15 (UTC), at the released tag v0.1.4 (887ed61), on a stock Ubuntu 24.04.5 virtual machine set up by the tool, with the private proof repository, each seen once. The watch under its own timer, gh and the tool untouched: with gh's login file moved aside, as for a person with no login, its pass said `could not read your GitHub login: gh has none for github.com that it can read when nobody is logged in` with the step `gh auth login --insecure-storage`, and `status` stopped for the same reason and said that nothing GitHub would say is read in it; with the machine's network link off for 19 minutes, three passes said `GitHub gave no answer: error connecting to api.github.com` and to check this computer's network, and the third said the job hook refuses each job before its first step; with the file back the next pass said `online, not busy`, and so did the first pass after the link came back. On the same kind of machine with Ubuntu's minimal desktop added and the person logged in at its login screen (the person's commands typed over ssh with that session's bus and runtime folder): with the login given to gh in that session, which kept it in the keyring, `setup` by itself stopped, exit 2, on its own read of the login (`gh keeps it in this computer's keyring, which only a logged-in session can open`), printed `gh auth login --insecure-storage` and six things to hear first, and made nothing on the computer or on GitHub; `look` stopped the same way and kept only its own record. With these, each part named not seen above is seen once.",
    "issue": 347,
    "moved_why": "",
    "moved_by_person": ""
@@ -3227,7 +3227,7 @@
    "ship_in": "0.1.2",
    "test": "test_G6_46_the_holder_is_named_when_one_read_of_the_list_of_locks_missed_it",
    "owner": "maintainer",
-   "proven": "2026-12-08 (UTC), seen once, partial: the holder named at the first reads, steered only as the walk's script types (each command as printed), on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt) with the private proof repository, the released tag v0.1.2 itself, in the noble walk of 0.1.2's sitting 8b (its log as kept: sha256 1d690d4355cc2454c9cacd33742d21b7fa080df8c825a219501f46a45c53fc5a, 974 lines). The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine and at the tag v0.1.2 (7e9deae). Seen (lines 812-856): a look stopped by its exact process while the kernel's list showed it holding this home's lock, with two helpers taking and freeing locks of their own beside it, held 940 s across three firings of the watch's real timer (read first as a number, 250 s): status named the holder in 23 of 23 reads and could not name it in 0; the journal shows 3 skipped passes, each naming the look, 0 naming no holder; the look's end line counts the same and carries the sentence about three passes; the watch's next pass read again by itself. Not seen by us: a list that misses the held lock on its first reads (a race this walk did not meet), and five reads without it. Held by test_G6_46.",
+   "proven": "2026-12-08 (UTC), seen once, partial: the holder named at the first reads, steered only as the walk's script types (each command as printed), on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, gh 2.45.0 from apt) with the private proof repository, the released tag v0.1.2 itself, in the noble walk of 0.1.2's sitting 8b (its log as kept: sha256 1d690d4355cc2454c9cacd33742d21b7fa080df8c825a219501f46a45c53fc5a, 974 lines). The tool: scripts/minions.py, sha256 9896bda2ae7c900a0493e8ee9684bba1cd6d60eaf000b2a518267324c97334fa, the same on the machine and at the tag v0.1.2 (7e9deae). Seen (lines 812-856): a look stopped by its exact process while the kernel's list showed it holding this home's lock, with two helpers taking and freeing locks of their own beside it, held 940 s across three firings of the watch's real timer (read first as a number, 250 s): status named the holder in 23 of 23 reads and could not name it in 0; the journal shows 3 skipped passes, each naming the look, 0 naming no holder; the look's end line counts the same and carries the sentence about three passes; the watch's next pass read again by itself. A list that misses the held lock on its first reads, and five reads without it: 2026-12-15 (UTC), at the released tag v0.1.4 (887ed61), on a stock Ubuntu 24.04.5 virtual machine set up by the tool, with the private proof repository, seen once each, steered on the maintainer's word: for the tool's process only, the kernel's list of locks was given first reads that come empty, while another process held this home's lock. With none empty `status` named the holder after 1 read of the list, with 2 empty after 3 reads, and with 99 empty it said `this tool's record is held by another process, which this tool could not name` after 5 reads; each said it saved nothing. The half second after which no read begins is held by test_G6_46 alone.",
    "issue": 429,
    "moved_why": "",
    "moved_by_person": ""
@@ -3369,7 +3369,7 @@
   {
    "id": "R239",
    "seen": "2026-12-03, Windows 11 (build 26300) with Python 3.14.2 installed at C:\\Python314, on a test laptop: every command of 0.1.1 tried (look, --version) ended in Python's own traceback at the script's first lines, \"No module named 'fcntl'\", before any word of the tool; nothing was made. scripts/minions.py imports fcntl, grp and pwd at its top, and Python on Windows has none of them. 2026-12-09: on build-0.1.3 at 1a200c5 (CI run 48353368418) the whole suite on windows-2025 ended 292 tests, 22 failures and 578 errors, as at 78094cf before it (289 tests, 19 failures, 564 errors): a job red by design hides the next new red. 2026-12-09: on build-0.1.3 at 2b5f4a8 (CI run 48386715515) the windows-promise leg passed, each test read by its own line ending in ok: Python 3.9.13 on the image windows-2025-vs2026 20261129.326.1 (job 148599094255) and Python 3.14.10 on the image windows-2025-vs2026 20261207.335.1 (job 148599094191), two image builds for the two legs. The inventory, on Python 3.13.17 and the image windows-2025-vs2026 20261129.326.1, ended as at d4eb90d: 293 tests, 22 failures, 579 errors.",
-   "promise": "On Windows, every command of the tool runs to its first act and says there, in its own words, what does not work on Windows yet and the version it is planned for, and makes nothing, on this computer or on GitHub. The README's 'What you need' and the skill's description say, part by part, what works on Windows and what does not yet; WSL is named as its own world, not yet walked. On GitHub's own Windows runner (windows-2025), with a native Windows Python (GitHub's setup-python build), not WSL, at 3.9 (below the tool's floor: the Windows stop comes first) and the newest, a leg that must pass runs this promise's test and the version line's (-h) by name, and reads each one's own line; the whole suite runs there too, as an inventory named for what it is that never makes the run red, its totals read at every push: its Linux-only tests stay red there until 0.2.0 marks them. Two tests send os.kill and are skipped on Windows with that reason printed (on Windows, os.kill(pid, 0) is CTRL_C_EVENT to the whole console): test_G4_4_no_sleep_during_a_job and test_G6_36_no_program_the_tool_starts_holds_the_lock; the skip is not their proof there: native setup's pid check (0.2.0: OpenProcess and GetExitCodeProcess, three answers: alive, gone, could not be read) brings a Windows twin of each. A test runs the tool with the Unix-only modules hidden and reads the words, through main() and as the script a person types (python -I scripts/minions.py), in an empty home that is also every place a Windows Python reads as home or temporary (USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP); it is red before the cure.",
+   "promise": "On Windows, every command of the tool runs to its first act and says there, in its own words, what does not work on Windows yet and the version it is planned for, and makes nothing, on this computer or on GitHub. The README's 'What you need' and the skill's description say, part by part, what works on Windows and what does not yet; WSL is named as its own world, not yet walked. On GitHub's own Windows runner (windows-2025), with a native Windows Python (GitHub's setup-python build), not WSL, at 3.9 (below the tool's floor: the Windows stop comes first) and the newest, a leg that must pass runs this promise's test and the version line's (-h) by name, and reads each one's own line; the whole suite runs there too, as an inventory named for what it is, its totals read at every push and its red the run's own, for a fault only (row R341): its Linux-only tests are skipped there by name until 0.2.0 brings them. Two tests send os.kill and are skipped on Windows with that reason printed (on Windows, os.kill(pid, 0) is CTRL_C_EVENT to the whole console): test_G4_4_no_sleep_during_a_job and test_G6_36_no_program_the_tool_starts_holds_the_lock; the skip is not their proof there: native setup's pid check (0.2.0: OpenProcess and GetExitCodeProcess, three answers: alive, gone, could not be read) brings a Windows twin of each. A test runs the tool with the Unix-only modules hidden and reads the words, through main() and as the script a person types (python -I scripts/minions.py), in an empty home that is also every place a Windows Python reads as home or temporary (USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP); it is red before the cure.",
    "codon": "G8.29",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
@@ -3379,7 +3379,8 @@
    "filed": "",
    "issue": 447,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "promise_changed": "Its clause on the whole suite's job on Windows (\"never makes the run red\") changed on 2026-12-20 with row R341, by the maintainer's ruling: a job that can fail without the run being red hid a gate that said FAILED."
   },
   {
    "id": "R240",
@@ -3520,7 +3521,7 @@
    "ship_in": "0.1.3",
    "test": "test_G9_26_the_gates_limit_stops_every_process_a_test_file_started",
    "owner": "maintainer",
-   "proven": "2026-12-09, seen once on each machine named here. Windows, GitHub's stock windows-2025 image (windows-2025-vs2026 20261129.326.1), CI run 48425989754 at 08757c9: G9_26 by name passed in the must-pass windows-promise leg on CPython 3.9.13 and on CPython 3.14.10, and in the Windows inventory job on CPython 3.13.17. Windows, a test laptop (Windows 11, its own Python 3.14.2; not a stock machine), at 3d96c51: G9_26 passed as built; with the group's stop taken out it failed because a process the test file started was still running after the limit, and with only the call that stops the job taken out it failed on time (65 seconds for a 5-second limit). The red was seen on the laptop and the Mac only, never on a stock image. Linux, the same CI run: G9_26 passed on GitHub's stock Ubuntu 24.04 (ubuntu-24.04 20261129.29.1) with CPython 3.10.22, 3.11.18, 3.12.16, 3.13.18 and 3.14.10, and on Ubuntu 26.04.1 with its own python3 3.14.4. macOS 13.7.8 (a test account on an Intel iMac, not a stock machine), at 08757c9: G9_26 passed and its red showed (with the group's stop taken out, a process the test file started was still running after the limit) with Homebrew's Python 3.14.7 as CI runs it, and with Apple's Python 3.9.6 only under -I (without it the gate stops before any test, see row R263).",
+   "proven": "2026-12-09, seen once on each machine named here. Windows, GitHub's stock windows-2025 image (windows-2025-vs2026 20261129.326.1), CI run 48425989754 at 08757c9: G9_26 by name passed in the must-pass windows-promise leg on CPython 3.9.13 and on CPython 3.14.10, and in the Windows inventory job on CPython 3.13.17. Windows, a test laptop (Windows 11, its own Python 3.14.2; not a stock machine), at 3d96c51: G9_26 passed as built; with the group's stop taken out it failed because a process the test file started was still running after the limit, and with only the call that stops the job taken out it failed on time (65 seconds for a 5-second limit). The red was seen on the laptop and the Mac only, never on a stock image. Linux, the same CI run: G9_26 passed on GitHub's stock Ubuntu 24.04 (ubuntu-24.04 20261129.29.1) with CPython 3.10.22, 3.11.18, 3.12.16, 3.13.18 and 3.14.10, and on Ubuntu 26.04.1 with its own python3 3.14.4. macOS 13.7.8 (a test account on an Intel iMac, not a stock machine), at 08757c9: G9_26 passed and its red showed (with the group's stop taken out, a process the test file started was still running after the limit) with Homebrew's Python 3.14.7 as CI runs it, and with Apple's Python 3.9.6 only under -I (without it the gate stops before any test, see row R263). The branch where it cannot: 2026-12-15 (UTC), on a stock Ubuntu 24.04.5 virtual machine with its own Python 3.12.3, seen once, steered on the maintainer's word: the whole gate of this repository's main at b074c00, run under a systemd filter that refuses setsid, said of test_minions.py and of test_skill.py `the gate could not start it at the head of a group of its own here (PermissionError: [Errno 1] Operation not permitted), so none of its tests counts as passed (R249)` and ended 1.",
    "issue": 461,
    "moved_why": "",
    "moved_by_person": ""
@@ -3558,7 +3559,8 @@
   {
    "id": "R252",
    "seen": "2026-12-05, seen through a command on a Linux machine of ours, not a stock one, with Python 3.12.3 and 3.9.25: a stop line printed while whatever reads the output has already stopped reading (`look OWNER/REPO | head -c 0`; below the tool's Python floor, `look o/n | head -c 0`) ended in a BrokenPipeError traceback and exit 120, where the stop promises its own words and exit 2 (5 of 5 runs, and 3 of 3); nothing was made. The same was seen with the released v0.1.1; the same printing, with no catch outside a report, was read in v0.1.0's code and on the 0.1.2 line, so the fault is in every release since 0.1.0. Lines printed outside a report (the Windows floor, the Python floor, the placeholder stop, the interrupted and tool-failed lines, the lock's waiting line) catch nothing; a report's own printing catches BrokenPipeError only. On Windows a write to a closed pipe raised OSError [Errno 22] in this repository's CI, which that catch does not take; the Windows floor's line to a reader that stopped was read in the code there, not yet seen. G8.13 promises no traceback for this; the floor and stop lines break it. On Windows, 0.1.2 stops at its first import (R239, due 0.1.3) and no Windows job runs yet, so the Windows half of this row's test runs in 0.1.3, alone by node id. Also on 2026-12-05, a stream closed before the run was read (`doctor >&-`, standard input a terminal, the admin ask): Python starts with that stream None, and after the person's step the next round wrote to it itself and ended in \"the tool itself failed\", exit 1, where its stop promises 2; v0.1.1 also gave 1; nothing was made. With that stream closed the help printed itself whole on stderr.",
-   "promise": "Every line the tool prints, in a report or outside one, may go to a reader that has stopped reading. When it has (a broken pipe, or on Windows an invalid argument on the write), the tool stops printing, finishes the command, and ends with that command's own exit code, at most one line on stderr and no traceback, on every system; Python's own flush of the output at exit included. Its test pipes each kind of line (a stop, a need-you, a success, the floor) into a reader that has stopped, through the command as a person runs it, and reads the exit code and what was printed to stderr, on Linux and on the Windows leg.",
+   "promise": "Every line the tool prints, in a report or outside one, may go to a reader that has stopped reading. When it has (a broken pipe, or on Windows an invalid argument on the write), the tool stops printing, finishes the command, and ends with that command's own exit code, at most one line on stderr and no traceback, on every system; Python's own flush of the output at exit included. Its test pipes each kind of line (a stop, a need-you, a success, the floor) into a reader that has stopped, through the command as a person runs it, and reads the exit code and what was printed to stderr, on Linux.",
+   "promise_changed": "Its Windows clause (\"and on the Windows leg\", at the end) changed on 2026-12-17 by the maintainer's ruling: its test is skipped on Windows until R287 (0.2.0); the clause was untrue from 0.1.2.",
    "codon": "G8.36",
    "first_ship_in": "0.1.2",
    "ship_in": "0.1.2",
@@ -3879,8 +3881,7 @@
    "issue": 514,
    "moved_why": "",
    "moved_by_person": ""
-  }
-,
+  },
   {
    "id": "R276",
    "seen": "2026-12-11, in this repository's CI, not on a person's computer: main's run 48736526619, job test (3.13). Row R261's test placed a gh that cannot be started in a temporary folder whose random name held \"401\", and the watch's line for a pass that could not read the repository told the person to log in to GitHub again, where it should say to make gh reachable. The watch took the login step when its reason held \"401\" anywhere, before its test for a gh not found or not started, and those reasons name gh's path. Every real refusal of the login is said with \"HTTP 401\" (\"(HTTP 401)\", or the watch's \"GitHub answered HTTP 401\"). Only the words were wrong: the count of passes and the job hook's hold are the same. Its kind is FALSE (the maintainer's ruling, 2026-12-11).",
@@ -3890,12 +3891,11 @@
    "ship_in": "0.1.4",
    "test": "test_G7_29_a_401_in_the_path_of_gh_is_never_read_as_a_refused_login",
    "owner": "maintainer",
-   "proven": "2026-12-13 (UTC), at v0.1.4 (887ed61), on a stock Ubuntu 24.04.5 virtual machine: seen once, steered: the computer was planted (a kept record, not a setup), the watch was run by hand, and there was no runner and no login. A gh that cannot be started, in a folder named build401: the watch said that gh was found with this PATH (/opt/build401/gh) but could not be started, so it could not be asked for its login, and its way out was to make gh reachable; the same pass at 23a58cb, the commit before the cure, said gh auth login. Not seen on a computer, held by the row's test alone: a gh that is not found, and the watch under its own service.",
+   "proven": "2026-12-13 (UTC), at v0.1.4 (887ed61), on a stock Ubuntu 24.04.5 virtual machine: seen once, steered: the computer was planted (a kept record, not a setup), the watch was run by hand, and there was no runner and no login. A gh that cannot be started, in a folder named build401: the watch said that gh was found with this PATH (/opt/build401/gh) but could not be started, so it could not be asked for its login, and its way out was to make gh reachable; the same pass at 23a58cb, the commit before the cure, said gh auth login. A gh that is not found, under the watch's own service: 2026-12-15 (UTC), at the released tag v0.1.4 (887ed61), on a stock Ubuntu 24.04.5 virtual machine set up by the tool, with the private proof repository, seen once, steered: gh's one file, /usr/bin/gh, moved aside by hand for one pass of the service as setup wrote it (its PATH /usr/sbin:/usr/bin); the pass said that the GitHub CLI (gh) could not be found with this PATH, so it could not be asked for its login, and its way out was to make gh reachable; with gh back, the next pass said `online, not busy`.",
    "issue": 516,
    "moved_why": "rides with R278, which holds 0.1.4; built and tested",
    "moved_by_person": ""
-  }
-,
+  },
   {
    "id": "R277",
    "seen": "2026-12-11, read in the code (scripts/minions.py, the runs-on label test in plan_job), not seen on a machine: a job is left as asking for a GPU when any of its runs-on labels holds the letters \"gpu\" anywhere, so a label such as nogpu is read as asking for one. A job the person meant to move is left where it is; nothing is lost and nothing is run. Its kind is MISS (the maintainer's ruling, 2026-12-11).",
@@ -3910,8 +3910,7 @@
    "issue": 517,
    "moved_why": "",
    "moved_by_person": ""
-  }
-,
+  },
   {
    "id": "R278",
    "seen": "2026-12-11, read in the code and run through plan_job as look runs it (on Linux, x86_64), not seen on a machine: a job whose runs-on labels are [ubuntu-latest, gpu] is left with the words \"asks for a GPU (ubuntu-latest)\": the line names the job's first label, not the one that asks for the GPU; [ubuntu-24.04, linux-gpu] gave \"(ubuntu-24.04)\" and [ubuntu-latest, gpu, nvidia-gpu] gave \"(ubuntu-latest)\". The line is the same in look's line for the job and in the pull request that move opens. A job with [self-hosted, gpu] never reaches it: it is left as asking for a runner that is not ours, with all its labels named. Nothing is lost and nothing is run. Its kind is FALSE (the maintainer's ruling, 2026-12-11).",
@@ -3925,8 +3924,7 @@
    "issue": 518,
    "moved_why": "",
    "moved_by_person": ""
-  }
-,
+  },
   {
    "id": "R279",
    "seen": "2026-12-11, read in the code and run through plan_job and look's line as look runs them (on Linux, x86_64), not seen on a machine, while row R278 was cured: four more lines that leave or judge a job named the job's first label, not the label that made the judgement. [ubuntu-latest, linux-arm64] and [ubuntu-latest, linux-arm, linux-arm64] gave \"asks for an ARM machine (ubuntu-latest)\"; [ubuntu-latest, 32-cores] gave \"asks for 32 cores (ubuntu-latest)\"; [large, macos-latest] on Linux gave \"asks for GitHub's large; this computer is Linux, so it stays on GitHub\"; [large, ubuntu-latest] with sudo gave \"on GitHub's large now; uses sudo, ...\". Each is the same in look's line and in the pull request that move opens; where the matching label comes first or is the only one, as in GitHub's own ubuntu-24.04-arm and ubuntu-latest-32-cores, the line is right. Nothing is lost and nothing is run. Its kind is FALSE (the maintainer's ruling, 2026-12-11).",
@@ -3950,7 +3948,7 @@
    "ship_in": "0.1.5",
    "test": "test_G8_39_the_windows_python_lines_say_what_was_seen_and_never_make_the_manager_install",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-16, seen once, on a stock Windows 11 Pro lab seat (build 26300), an ordinary account, at a desktop logon over Remote Desktop and then at an ssh logon, read clean before and after, at ff349b3. Steered: every click in the installer's window was ours, each made from a screenshot read first. python.org's installer python-3.14.11-amd64.exe (signature valid, the Python Software Foundation) opened its own window; as found, the box \"Use admin privileges when installing py.exe\" was unticked and \"Add python.exe to PATH\" was unticked; Install Now, then Close on \"Setup was successful\", with no request for admin rights. py went to this account only (the installer's log: InstallLauncherAllUsers set to 0, launcher_JustForMe applied), and the account's PATH gained py's launcher folder only. Then at a new desktop logon, and again over ssh, the same each time: the README's py -3 -I lines with -h printed the tool's help in PowerShell, in the Command Prompt and in Git Bash; with look OWNER/NAME, the tool's stop for Windows; py -3 --version printed Python 3.14.11; python and python3 were not recognized, so python stayed off the path. With Git installed for all users and on no PATH (where.exe git: \"Could not find files\"), Claude Code's own claude plugin marketplace add said \"Failed to clone marketplace repository: Command 'git' not found or is in an unsafe location (current directory)\", exit 1. All of it was undone: no product left, the account's PATH as before. Not seen: the Microsoft Store's stand-in (here python and python3 said \"not recognized\" at the desktop too); py for all users; Install Now with the PATH box ticked; the install manager's road; Windows 10; a Home edition.",
    "issue": 525,
    "moved_why": "",
    "moved_by_person": ""
@@ -3978,7 +3976,7 @@
    "ship_in": "0.1.5",
    "test": "test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_never_counts",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-17, on the same guest and clone as R283's line, STEERED: the v0.1.5 gate was run by root's systemd-run as the guest's user in a unit whose filter refuses setsid (SystemCallFilter=~setsid), so the system refused each test file a group of its own. The gate named test_minions.py and test_skill.py, each with \"could not start it at the head of a group of its own here (PermissionError: [Errno 1] Operation not permitted), so none of its tests counts as passed\", counted none of their tests as passed, printed \"gate: FAILED\" and ended 1. Not seen: a system that refuses it unsteered, and macOS.",
    "issue": 532,
    "moved_why": "",
    "moved_by_person": ""
@@ -3992,7 +3990,7 @@
    "ship_in": "0.1.5",
    "test": "test_G9_32_a_gate_stopped_by_hand_or_by_its_own_error_leaves_nothing_of_its_test_file",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-17, on a stock Ubuntu 24.04.5 server guest (Python 3.12.3), by ssh as the guest's own user, in a fresh clone of the v0.1.5 tag (commit fca0e41) made from a bundle of that tag: the tag's own gate was stopped twice while its test file test_minions.py was at the head of a group and a session of its own, with 2 processes in that group. SIGINT to the gate's whole group, as Ctrl-C in its terminal sends it: the gate ended 130, and read 2 s after its end, no process of that file's group or session was left. SIGTERM to the gate's pid alone: it ended 143, and the same read found none left. Not steered. Not seen here: macOS, and the test's other stop roads.",
    "issue": 534,
    "moved_why": "",
    "moved_by_person": ""
@@ -4070,7 +4068,7 @@
   {
    "id": "R289",
    "seen": "2026-12-12, in this repository's CI (main 31f3560, the Windows inventory job: GitHub's windows-2025 image, Python 3.13.17): the whole suite there is 369 tests, 93 passed, 4 skipped, 272 failed, and no row held any of those 272. The README lists Windows under what is not seen yet and does not say which of this project's tests run there. A job that is red by design also hides the next new failure: its 272 were counted by hand from the log.",
-   "promise": "The README says in one sentence which tests run on Windows and that each test that waits for Windows support is skipped there by its name. Each such skip is a mark on the test itself, never an if inside it, and its reason names the row it waits for and that row's version. A test, red before the cure, reads every mark: its row is there, is not built and is due in the version the tool itself names for Windows, so a mark left behind when its row is built turns the gate red. The Windows inventory job is then green only when every other test passes there, and still never makes the run red.",
+   "promise": "The README says in one sentence which tests run on Windows and that each test that waits for Windows support is skipped there by its name. Each such skip is a mark on the test itself, never an if inside it, and its reason names the row it waits for and that row's version. A test, red before the cure, reads every mark: its row is there, is not built and is due in the version the tool itself names for Windows, so a mark left behind when its row is built turns the gate red. The Windows inventory job is then green only when every other test passes there, or is not for Windows by its own row; its red is the run's own (row R341).",
    "codon": "G9.36",
    "first_ship_in": "0.1.5",
    "ship_in": "0.1.5",
@@ -4079,7 +4077,8 @@
    "proven": "2026-12-13, at main 4f0f7cb, in this repository's CI and not on a person's computer: GitHub's windows-2025 image (20261207.335.1), Python 3.13.17, run 49125198132, job 151115255951, the Windows inventory. It ended green: of test_minions.py's 310 tests 270 were skipped and the rest passed. Its log lists 271 tests not run there, each by its name with its reason: 269 wait for one of the open rows R284 to R288, due in 0.2.0, and two are never run on Windows (row R239). The gate's own last line there is FAILED, by rule, since three of its readers are among the skipped. The README's sentence is the one at that commit.",
    "issue": 542,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "promise_changed": "Its last clause (\"still never makes the run red\") changed on 2026-12-20 with row R341, by the maintainer's ruling: a job that can fail without the run being red hid a gate that said FAILED."
   },
   {
    "id": "R290",
@@ -4090,7 +4089,7 @@
    "ship_in": "0.1.5",
    "test": "test_G8_42_the_readme_says_what_to_do_where_claude_is_not_found_on_windows",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-16, at a Remote Desktop logon on a stock Windows 11 Pro lab seat, in this skill's own walk: Claude Code's native installer 2.1.348 put claude.exe in .local\\bin in the person's own folder, said that this folder is not in the PATH, named the steps to add it and to restart the terminal, and did not add it (the account's user PATH, read after, held no such folder). The README's words say the same in every step a person would act on. test_G8_42 by name ended ok in CI at the v0.1.5 tag's head fca0e41 (run 49144042782, job 151175406727, Python 3.10). Not seen: claude typed by its bare name after that install (the walk ran it by its full path).",
    "issue": 543,
    "moved_why": "",
    "moved_by_person": ""
@@ -4141,7 +4140,7 @@
   {
    "id": "R294",
    "seen": "2026-12-12, read in the code at 31f3560, every background part of this tool one by one; not seen on a machine. status reads the watch's unit and the runner's unit as systemd parsed them. The limits, the job hooks, the runner's user and its credential files are read by doctor alone, and status does not say that it leaves them to doctor. The watch reads none of it, so a change since setup is written nowhere until the person asks.",
-   "promise": "At each pass the watch reads what it can read without admin rights: the two units and the limits as systemd holds them. What is no longer as setup wrote it goes to the line at the start of a session (row R291), with the one next step. A read refused for want of admin rights, or that fails, is said as could not read and names what, never taken for unchanged. status says which parts it leaves to doctor.",
+   "promise": "At each pass the watch reads what it can read without admin rights: the two units and the limits as systemd holds them. What is no longer as setup wrote it goes to the line at the start of a session (row R291), with the one next step. A read refused for want of admin rights, or that fails, is said as could not read and names what, never taken for unchanged. status says which parts it leaves to doctor, in a line marked warn, never ok.",
    "codon": "G5.32",
    "first_ship_in": "0.1.6",
    "ship_in": "0.1.6",
@@ -4178,20 +4177,6 @@
    "owner": "maintainer",
    "proven": "2026-12-13, at main 4f0f7cb, on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3), with no login, the released v0.1.4 run beside it, steered: admin rights were open without a password, and a planted computer (no runner, no setup) whose watch ran under systemd's own timer, every minute. status read that timer each time it ran, and gave the last heartbeat beside it: 'active and enabled'; a moment after the timer was stopped, 'inactive and enabled: the watch is not running now', with sudo systemctl start minions-watch.timer as the way back; switched off for the next start, 'active and disabled', with setup again as the way back. The README's lines were read in the tree of that commit and say the same. Not seen: the hold of drain --restart, which the README names there too.",
    "issue": 549,
-   "moved_why": "",
-   "moved_by_person": ""
-  },
-  {
-   "id": "R297",
-   "seen": "2026-12-12, on a Windows 11 laptop, and on Linux with the road taken away: of the 238 tests of row R284 that met Windows' missing link flag, 67 stopped at one later place: setup hands its lock to the watch pass it starts over a socket that only Linux has (a lock sent as an open file, a path through /proc, the peer read from its control group). Read in the code, not seen: macOS has no such road either. A known after-effect of the new road, seen 2026-12-13 with v0.1.4's own file: its uninstall --all, run later on a home the new version set up, leaves the empty file minions.turn and says it was not written by this tool.",
-   "promise": "The hand-over is the same on every system: two files in the tool's folder, each a lock the system holds and lets go when its process ends, never a lock read from whether a file is there. minions.turn is held by a command from its start to its end; minions.lock by whoever may write the record. A command takes the turn, then the lock; the watch's own pass takes the lock alone. For the pass it starts and waits for, setup lets the lock go, keeps the turn, writes nothing, takes the lock back and reads the record again. No other command of this version runs in between; a watch started by hand meanwhile is skipped. The holder of either file killed lets the next command in with no step by hand. A copy of v0.1.4 or older knows the lock only: run by hand in those seconds it can run between setup's steps; what it wrote stays, and where it took the runner or the folder away, setup stops, says so with the one next step, and makes nothing more. How the watch proves on Windows and on macOS that it is its service's own pass is not built: it comes with their services.",
-   "codon": "G6.50",
-   "first_ship_in": "0.2.0",
-   "ship_in": "0.2.0",
-   "test": "test_G6_50_the_pass_a_command_starts_gets_the_lock_and_no_other_command_gets_in_between",
-   "owner": "maintainer",
-   "proven": "",
-   "issue": 551,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -4262,20 +4247,6 @@
    "owner": "maintainer",
    "proven": "",
    "issue": 560,
-   "moved_why": "",
-   "moved_by_person": ""
-  },
-  {
-   "id": "R303",
-   "seen": "2026-12-13, on a Windows 11 laptop, a standard account, an unreleased build: a save of the record ended in \"Access is denied\" when the new file was to take the old one's place, though nothing of the tool had that file open. Steered there the same day with the cure: another program held the record open for one second while it was saved, and the save went through. No released version runs on Windows.",
-   "promise": "On Windows a save of the record that the system refuses with its error 5 or 32, at the moment the new file takes its place, is tried again for up to 5 seconds; a file marked read-only, any other error and every other system get one try. Still refused, the command stops: the record (or its second copy) could not be saved, by path and the system's own words, never naming a cause; the steps this run had begun by then; one next step. The next run goes on from what it finds and takes nothing that the stopped run made for someone else's.",
-   "codon": "G6.51",
-   "first_ship_in": "0.2.0",
-   "ship_in": "0.2.0",
-   "test": "test_G6_51_a_save_refused_to_the_end_says_what_was_begun_and_the_next_run_goes_on",
-   "owner": "maintainer",
-   "proven": "",
-   "issue": 563,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -4364,6 +4335,162 @@
    "moved_by_person": "the maintainer"
   },
   {
+   "id": "R312",
+   "seen": "2026-12-15, walked on Windows 11 at an ssh logon on Python 3.10.11 and 3.14.11, and read in Python's own source (3.9 to 3.14): Python's own platform module is a road to a program. Its reads of the system (platform.system(), uname(), machine() and the rest) on Windows ask cmd.exe for the version (\"ver\"), on 3.13 and older each time, on 3.14 where its WMI read gives no answer, and Python's subprocess takes ComSpec only when it holds a whole path: set to a bare name, Windows looks for cmd.exe in the folder the command was typed in first, and that folder may be a repository somebody else wrote. 0.1.5 read platform.system() before its Windows stop, in every command and in the session hook, and a cmd.exe planted there ran, on both Pythons. Nothing else of 0.1.5 starts or looks for a program before the stop, and no standard module the tool imports reads platform as it loads (read on 3.10 and 3.14). Its kind is RUNS (the maintainer's ruling, 2026-12-15): a program of the person's folder ran with their rights, through the tool's own first act.",
+   "promise": "On Windows the tool reads that it is on Windows from sys.platform, which starts nothing, and never asks Python's platform module before it stops, every command and the session hook alike, so no program in the folder a command is typed in runs, whatever ComSpec holds. A test runs each command with its system read as Windows, every way Python has to start or look for a program refused, and platform's reads standing in as Windows's own (\"ver\" through the shell), once as Windows sets ComSpec and once set to a bare name beside a cmd.exe, and reads that none was used; a copy with 0.1.5's checks put back is seen to start one. A walk on Windows, on the oldest and the newest Python a person may have there, with ComSpec as Windows sets it, not set, and set to a bare name, and with cmd.exe, gh.exe, whoami.exe, ver.exe and py.exe planted in that folder, reads that none of them ran, and that with 0.1.5's code and ComSpec bare the planted cmd.exe did.",
+   "promise_changed": "From 0.2.0 the commands run on Windows, so the stop this promise speaks of is not there. What it protects stays and is wider: no script and no hook ever asks Python's platform module (row R318), so no program in the folder a command is typed in runs by that read. The test of row R318 holds it.",
+   "codon": "G8.29",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G8_51_no_platform_read_starts_a_program",
+   "owner": "maintainer",
+   "proven": "2026-12-15, walked on a Windows 11 Pro lab laptop (build 26300; the registry's product name says Windows 10), an ordinary account at an ssh logon, with Python 3.10.11 and 3.14.11 (the Python Software Foundation's signed builds). Programs named cmd.exe, gh.exe, whoami.exe, ver.exe and py.exe, each of which only writes down that it ran, were planted in the folder every command was run from. Every command of this version, and its session hook, with ComSpec as Windows set it, not set, and set to the bare name cmd.exe: 66 of 66 runs started none of them, and each command stopped with its own words. The same commands of 0.1.5 with ComSpec set to cmd.exe: its own platform read ran the planted cmd.exe in every one, 20 of 20 on the two Pythons (0.1.5 has no session command, and said so); as set and not set, none of 44. Two controls saw the plant: Command Prompt's own bare gh from that folder ran the planted gh.exe, and with ComSpec set to cmd.exe Python's own read of the Windows version ran the planted cmd.exe, on 3.10 and on 3.14 alike.",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R317",
+   "seen": "2026-12-15, as read in git's source: from git 2.49.0, clone --branch on a tag calls lookup_commit_or_die() (commit.c), which warns \"... is not a commit!\" when the name points at a tag object and not at the commit itself, that is, for every annotated tag; up to 2.48.0 it called lookup_commit_reference(), with no warning. Seen once, local repo, on git 2.56.1: a clone --branch of an annotated tag printed \"warning: refs/tags/... is not a commit!\" and then git's detached-HEAD advice; of a lightweight tag, the advice only. This repository's release steps make an annotated tag, so with git 2.49 or later the README's clone line prints a warning that reads as a failure, though the clone is right (not run by us against this repository's own tags). Its kind is FALSE (the maintainer's ruling, 2026-12-15).",
+   "promise": "From 0.1.6, a version's tag is lightweight, so a clone of it prints no \"is not a commit!\" warning. The release steps make a lightweight tag, the script that runs the suite with the tag at its head makes one and stops on any other kind, and a test reads both.",
+   "codon": "G9.19",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G9_19_the_suite_runs_with_the_tag_at_its_head_before_the_push",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R315",
+   "seen": "2026-12-14, read in the README of the Windows build: the lines given for Windows start Python by the bare name py, and a Command Prompt form was given beside them. In PowerShell a bare name is not looked for in the current folder (Microsoft's documentation of command precedence: \"PowerShell doesn't run executable commands, including PowerShell scripts and native commands, unless the command is located in a path listed in the `$Env:PATH` environment variable.\"); in the Command Prompt it is, first (Microsoft's documentation of the path command: \"The current directory is always searched before the directories specified in the command path.\"), so a py.exe in a folder somebody else wrote runs in place of Python. Not tried by us. Its kind is RUNS (the maintainer's ruling, 2026-12-15).",
+   "promise": "On Windows every line the README and the skill give that starts py comes after `cd ~` in the same step, and the README says to type them in PowerShell, in the home folder, and why. No Command Prompt form is given; a person in the Command Prompt is told to open PowerShell. A test holds that no such line stands without it.",
+   "codon": "G8.65",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.1.6",
+   "test": "test_G8_65_on_windows_every_py_line_the_pages_give_follows_cd_home",
+   "owner": "maintainer",
+   "proven": "2026-12-16, seen once, on a stock Windows 11 Pro lab seat (build 26300), an ordinary account at a network (ssh) logon, read clean before and after, at 3d5b63e. Steered: a py.cmd planted by the walk stood in for a py placed in the folder; it only prints that it ran, and it did so for each of the three argument sets the lines give, before any line was typed. Started in the planted folder: in PowerShell the three py lines the pages give, each after cd ~, said py is not recognized, and the plant did not run; a bare py there said the same. In the Command Prompt a bare py ran the plant, so the danger is real on that seat; the pages' lines ran nothing there, because a \";\" does not split a line in the Command Prompt: each line is one cd whose path is the rest of the line, that cd fails, and py never starts. In the Command Prompt in an empty folder py is not recognized, so no py was on the path. Not seen: a real py.exe planted, a real py on the seat (row R280's walk), and the skill's Git Bash form.",
+   "issue": null,
+   "moved_why": "Moved into 0.1.6 by the maintainer's word, 2026-12-15: the released README and skill give these lines a Command Prompt form, so they are cured in the next version; the rest of Windows waits for 0.2.0.",
+   "moved_by_person": "the maintainer"
+  },
+  {
+   "id": "R330",
+   "seen": "2026-12-16, at a Windows 11 Pro desktop logon, after python.org's 3.14.11 installer with Install Now: python and python3 were not recognized, in PowerShell and in the Command Prompt, at the desktop and over ssh, with no Microsoft Store stand-in there. The README and the skill of 0.1.5 say that there python and python3 reach the Microsoft Store's stand-in, which was seen at another Windows 11 desktop: true where it was seen, and read as what always happens. Its kind is FALSE (the maintainer's ruling, 2026-12-16).",
+   "promise": "Where the README and the skill say why py leads on Windows, they say that python and python3 either reach the Microsoft Store's stand-in, which prints \"Python was not found\", or are not recognized at all, each as seen and where, and that the next step is the same either way: the py -3 -I line. A test holds both pages to it.",
+   "codon": "G8.75",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G8_75_python_off_the_path_is_said_as_both_ways_it_was_seen",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": null
+  },
+  {
+   "id": "R332",
+   "seen": "2026-12-16, on a Linux lab runner (Ubuntu 24.04.5, this version's build of that day), three real jobs, runs 49930239224, 49934195422 and 49936876006: each job's steps ended well, and GitHub marked the job failed. The end hook had ended with exit 1 before its words, and the work folder it promises to empty was neither read nor said. GitHub's runner starts each job hook with /usr/bin/bash --noprofile --norc -e -o pipefail (its own job log), so a command of the hook that answers no ends the hook there; the tests ran the hooks with plain bash, where the same hook ends 0. The line was the end hook's read of whether a disk is mounted in the work folder, whose usual answer, none, is 1: it came with row R306 after 0.1.5 and is in no release. The sweep of both hooks, read in the code and run on the maintainer's computer with the runner's own flags (planted, not on a runner), found two more lines in 0.1.5 and earlier: the line that ends the hold an earlier job left ended the start hook when that job's process had ended, as after a job cut midway, so every later job was refused before its steps with no words and the hold's file stayed; and the end hook's delete ended the hook before its words when anything in the work folder could not be deleted by the runner's own user, so the job was marked failed and the folder not emptied. It also found lines that end a hook on answers a computer that setup made does not usually give: a slice file that is not there, an event reader that answers no, a record that cannot be written, a hold's file gone between the look and the read, a disk read that answers no. Its kind is RUNS (the maintainer's ruling, 2026-12-16). NOT YET SEEN, owed before the tag: on a real runner, a computer that 0.1.5 set up, with a hold left by a job whose process has ended, and with a job that leaves a folder closed to its own user, each then on this version. Not seen: files a container job left as root.",
+   "promise": "Each job hook ends 0 when GitHub's runner runs it, with -e and pipefail, whatever its own reads and deletes answer: nothing mounted in the work folder, a table of mounts that cannot be read, an earlier job's hold whose process has ended or whose file is gone, a slice file that is not there, an event record that cannot be read, a record that cannot be written, the hook's own folder that cannot be made or closed, a hold's file that cannot be written, read or deleted, a delete that leaves things behind, a disk that cannot be read. What it could not do is said in the job's log, one line each, and the job's own result is not changed by it. A hold whose file could not be written is ended at once, since nothing could end it later; a hold's file that is there but cannot be read is said and left as it is, never taken for no hold. The tests run every hook as the runner starts it, and a test holds that.",
+   "codon": "G4.16",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 580
+  },
+  {
+   "id": "R333",
+   "seen": "2026-12-18, read in the code at this version's head: status reads the runner list, the runner's word and the queue of runs that have not begun or are under way. A run that GitHub makes and does not start ends completed with no job, and status never reads it: it says that no job waits and that the runner is idle, both ok, while no job of the person's runs. The check that names such a run (a finished run that ended startup_failure with no job) is made only by look. Met for real on one of our own accounts: GitHub started no job in its private repositories (startup_failure, 0 jobs) while the runner was online and idle. With GitHub Actions turned off for a repository no workflow runs at all, and no command of this tool reads that setting.",
+   "promise": "When GitHub stops starting the person's jobs after setup, status no longer says ok. It names the last finished run of each moved repository that GitHub did not start (one that ended startup_failure with no job), as a stop with look's next step. And it reads whether GitHub Actions is turned on for each moved repository, with three answers: on; off, as a stop that names the step in the repository's Settings, under Actions; and could not be read, said as such and never as ok. Each is held by a test that was red first, on a planted answer.",
+   "codon": "G5.39",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_39_status_says_when_github_starts_no_job",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 581
+  },
+  {
+   "id": "R334",
+   "seen": "2026-12-18, read in the code at 0.1.6's head and run in the heartbeat reader directly: after this computer's clock is set back further than the time since the watch's last pass (a few seconds can do it), status says ok \"heartbeat: the watch ran -1 min ago\" (\"-1440 min ago\" a day back); after it is set a day forward, status and the line at the start of a Claude Code session say \"the watch is not running\" while its timer runs. Both until the watch's next pass, at most 5 minutes. The heartbeat's age was read by the wall clock alone. Already so in 0.1.5. The job hook is not affected: it waits for a fresh read and goes on.",
+   "promise": "status never says a time in the future or \"not running\" because the clock moved. A heartbeat stamped later than the clock, or whose age by the clock disagrees with this computer's waking time since the pass, is said as \"the clock changed since the last pass; the next pass is within 5 min\"; a watch truly silent is still said, by its waking time. Held by a test that was red first, on a test-made clock: set back a few seconds, back a day, forward a day.",
+   "codon": "G5.40",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_40_status_says_the_clock_changed_not_that_the_watch_stopped",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 582
+  },
+  {
+   "id": "R340",
+   "seen": "2026-12-20, read in the code and run on planted answers; not yet seen on a machine; already so in 0.1.5: status prints one line per fact and none says whether each job that asks for this computer is taken by it. A job that has waited an hour while the runner is online and not held is counted in the queue line, marked ok. A job GitHub cancelled after it waited 24 hours is in no queue and no line names it. When GitHub's side could not be read the lines say so, and the command ends 0, which a script reads as all is well. Its kind is FALSE.",
+   "promise": "The last line of status is the outcome, in one of three answers: GREEN, each job that asks for this computer is taken within 30 minutes; RED, naming each job that waits longer and what it waits behind, each job GitHub cancelled in the last day after it waited 24 hours, and, where no job waits, what would keep the next one from landing (GitHub shows the runner offline, its service is stopped, its label is gone, the watch does not run), and any stop above; or could not be read, with what was not read. A part that was not read is never GREEN. RED ends with exit code 5 and not read with 6, where no line above sets a code. A job of a run made more than three days ago and run again is not looked for once GitHub has cancelled it.",
+   "codon": "G5.43",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_43_the_last_line_of_status_is_the_outcome_in_three_answers",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 588
+  },
+  {
+   "id": "R341",
+   "seen": "2026-12-16, in the last run on the main branch: the Windows job that runs the whole suite was green while its gate's last line said FAILED; it is marked never to make the run red. Read in the workflow file on 2026-12-18: a test written first for a promise of a later version turns every Linux job red, though nothing is broken. Its kind is REPORT.",
+   "promise": "A job of this project's checks is red only for a fault: a test of a promise already built that failed or did not run, a test file that ended early, a failing test that no row names, or the gate's own error. What is owed to a later version is printed on every run by its row, with a count, and is not red. A skipped test says why in words the gate reads: the open row it waits for, or that the system it runs on is not one its promise is about. A skip that says neither is a fault, and so is one that says it is not for a system its row names.",
+   "codon": "G9.38",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G9_38_a_job_is_red_for_a_fault_only_and_prints_what_is_owed",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 589
+  },
+  {
+   "id": "R342",
+   "seen": "2026-12-20, read in this version's code and said in its README: on Windows, where every command of this version stops, the plugin can be installed, and at the start of a Claude Code session it says nothing. A person who waits for something to happen there is not told that nothing will. Its kind is REPORT.",
+   "promise": "On Windows, with the plugin installed, one line at the start of a session says that this version does not run on Windows yet and where it does run. It is said once, not at every session, and never in a session with no person in it. Nothing else is written or started.",
+   "promise_changed": "From 0.2.0 this version runs on Windows, so the line is no longer said; what a session is told there is rows R291 and R311. The test now reads that no part of the plugin says it.",
+   "codon": "G5.44",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_44_on_windows_no_session_is_told_that_this_version_does_not_run_there",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 590
+  },
+  {
+   "id": "R297",
+   "seen": "2026-12-12, on a Windows 11 laptop, and on Linux with the road taken away: of the 238 tests of row R284 that met Windows' missing link flag, 67 stopped at one later place: setup hands its lock to the watch pass it starts over a socket that only Linux has (a lock sent as an open file, a path through /proc, the peer read from its control group). Read in the code, not seen: macOS has no such road either. A known after-effect of the new road, seen 2026-12-13 with v0.1.4's own file: its uninstall --all, run later on a home the new version set up, leaves the empty file minions.turn and says it was not written by this tool.",
+   "promise": "The hand-over is the same on every system: two files in the tool's folder, each a lock the system holds and lets go when its process ends, never a lock read from whether a file is there. minions.turn is held by a command from its start to its end; minions.lock by whoever may write the record. A command takes the turn, then the lock; the watch's own pass takes the lock alone. For the pass it starts and waits for, setup lets the lock go, keeps the turn, writes nothing, takes the lock back and reads the record again. No other command of this version runs in between; a watch started by hand meanwhile is skipped. The holder of either file killed lets the next command in with no step by hand. A copy of v0.1.4 or older knows the lock only: run by hand in those seconds it can run between setup's steps; what it wrote stays, and where it took the runner or the folder away, setup stops, says so with the one next step, and makes nothing more. How the watch proves on Windows and on macOS that it is its service's own pass is not built: it comes with their services.",
+   "codon": "G6.50",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G6_50_the_pass_a_command_starts_gets_the_lock_and_no_other_command_gets_in_between",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 551,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R303",
+   "seen": "2026-12-13, on a Windows 11 laptop, a standard account, an unreleased build: a save of the record ended in \"Access is denied\" when the new file was to take the old one's place, though nothing of the tool had that file open. Steered there the same day with the cure: another program held the record open for one second while it was saved, and the save went through. No released version runs on Windows.",
+   "promise": "On Windows a save of the record that the system refuses with its error 5 or 32, at the moment the new file takes its place, is tried again for up to 5 seconds; a file marked read-only, any other error and every other system get one try. Still refused, the command stops: the record (or its second copy) could not be saved, by path and the system's own words, never naming a cause; the steps this run had begun by then; one next step. The next run goes on from what it finds and takes nothing that the stopped run made for someone else's.",
+   "codon": "G6.51",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G6_51_a_save_refused_to_the_end_says_what_was_begun_and_the_next_run_goes_on",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 563,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "R304",
    "seen": "2026-12-12, on a Windows 11 lab laptop, in the Windows build of this tool, not released: a command that waited there for this tool's lock was told only of 'another process, which this tool could not name'. Windows gives no list of who holds a lock, as Linux does in /proc/locks. Read there 2026-12-13, seven checks of seven: a process that writes its number and the time it began into the locked file can be named by them while it runs, and one that ended cannot be taken for it. Its kind is REPORT (the maintainer's ruling, 2026-12-15).",
    "promise": "On Windows the command that holds this tool's lock names itself in that file, from its second byte on: its number, the time it began, its name. A command that waits or stops says that name only while that very process runs; a note left by one that ended, one cut short, or a number given out again names nobody, and the words are then 'another process, which this tool could not name'. Nothing is decided by the note: held or free is the system's own answer.",
@@ -4420,20 +4547,6 @@
    "moved_by_person": ""
   },
   {
-   "id": "R315",
-   "seen": "2026-12-14, read in the README of the Windows build: the lines given for Windows start Python by the bare name py, and a Command Prompt form was given beside them. In PowerShell a bare name is not looked for in the current folder (Microsoft's documentation of command precedence: \"PowerShell doesn't run executable commands, including PowerShell scripts and native commands, unless the command is located in a path listed in the `$Env:PATH` environment variable.\"); in the Command Prompt it is, first (Microsoft's documentation of the path command: \"The current directory is always searched before the directories specified in the command path.\"), so a py.exe in a folder somebody else wrote runs in place of Python. Not tried by us. Its kind is RUNS (the maintainer's ruling, 2026-12-15).",
-   "promise": "On Windows every line the README and the skill give that starts py comes after `cd ~` in the same step, and the README says to type them in PowerShell, in the home folder, and why. No Command Prompt form is given; a person in the Command Prompt is told to open PowerShell. A test holds that no such line stands without it.",
-   "codon": "G8.65",
-   "first_ship_in": "0.2.0",
-   "ship_in": "0.2.0",
-   "test": "test_G8_65_on_windows_every_py_line_the_pages_give_follows_cd_home",
-   "owner": "maintainer",
-   "proven": "",
-   "issue": null,
-   "moved_why": "",
-   "moved_by_person": ""
-  },
-  {
    "id": "R318",
    "seen": "2026-12-15, read in this version's code and in Python's own source (3.9 to 3.14), after 0.1.5's own read was walked on Windows 11 (row R312): Python's own platform module is a road to a program. Its reads of the system (platform.system(), machine(), node(), uname() and the rest) on Windows ask cmd.exe for the version, on 3.13 and older each time, on 3.14 where its WMI read gives no answer, and with ComSpec set to a bare name Windows looks for cmd.exe in the folder the command was typed in first. This version runs on Windows past the stop 0.1.5 had, and asked platform there at every turn: in the stream set-up before any other step, in the language every program is started in, for the system's name at 46 places, for the processor's kind when the runner is downloaded, and for the computer's name the runner is given.",
    "promise": "The tool never asks Python's platform module: no script of the plugin imports it, and no hook names it. It reads the system's name from sys.platform (else the kernel's own, by os.uname), the processor's kind from os.uname or, on Windows, from the computer's own setting in the registry, else the process's own words, and the computer's name from os.uname or, on Windows, socket.gethostname(), each the words platform itself gives, and none starts a program. A test reads every script and the hooks for any way in to platform, is seen to find each way planted, compares the three reads with platform's own on the computer it runs on, and, read as Windows with every read of platform and every start of a program refused and written down, reads that none was used.",
@@ -4451,7 +4564,7 @@
    "id": "R319",
    "seen": "2026-12-15, read in this version's code and in its tests: the test that a job running while setup puts new job hooks in place ends clean (row R307) walks the sh hooks alone; on Windows the hooks are PowerShell scripts, and no test replaces them while a job runs. On two lab laptops (Windows 11 Pro, Windows 10 Home) that test is red, as its words build a Windows path into a pattern's replacement. Its kind is FALSE (the maintainer's ruling, 2026-12-15).",
    "promise": "On Windows, setup run again puts this version's two PowerShell job hooks in place of the old ones in one step each, so a job that is running meets the old one whole or the new one whole and ends with its folder emptied and its result unchanged. A test replaces them while a stand-in job runs, on Windows, and reads both ends.",
-   "codon": "G4.16",
+   "codon": "G4.17",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
    "test": "",
