@@ -493,9 +493,9 @@ class Skill(unittest.TestCase):
                          "another Claude Code hook is in what is released: this test must run it too (row R251)")
         hooks = json.loads(fread(os.path.join(ROOT, "hooks", "hooks.json")))["hooks"]
         self.assertEqual(list(hooks), ["SessionStart"])  # never an event that could swallow a prompt
-        # A Windows without Git Bash gives the line to PowerShell, and there it speaks to nobody (codon G5.31).
-        reader, speaks = {"nt": (["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"], False)}.get(
-            os.name, (["sh", "-c"], True))
+        # A Windows without Git Bash gives the line to PowerShell, which says that this version does not run there (G5.44).
+        reader, step = {"nt": (["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"], "does not run on Windows yet")}.get(
+            os.name, (["sh", "-c"], 'say "minions status" here'))
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}  # no fact of this run's own
         home = tempfile.mkdtemp()
         try:
@@ -513,9 +513,9 @@ class Skill(unittest.TestCase):
                                        env={**env, "HOME": home, "USERPROFILE": home, "CLAUDE_PLUGIN_ROOT": ROOT, **facts})
                     self.assertEqual((r.returncode, r.stderr), (0, ""))
                     said = json.loads(r.stdout) if r.stdout else {}
-                    self.assertEqual(list(said), ["systemMessage"] if person and speaks else [])  # never a word to the model
+                    self.assertEqual(list(said), ["systemMessage"] if person else [])  # never a word to the model
                     if said:  # its step is words to say in the session, never a terminal's command
-                        self.assertIn('say "minions status" here', said["systemMessage"])
+                        self.assertIn(step, said["systemMessage"])
                         self.assertNotRegex(said["systemMessage"], r"sudo |python3 -I|in your own terminal")
         finally:
             shutil.rmtree(home)
