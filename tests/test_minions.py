@@ -1052,7 +1052,6 @@ class G1(unittest.TestCase):
         _, lines = look(StandIn(self.recent), linux_host())
         self.assertTrue(any(x.startswith("need you: say yes to one start test") for x in lines), lines)
 
-    @waits_for_windows("R286")
     def test_G1_28_a_login_question_that_runs_out_of_time_is_said_as_that(self):
         # R254, seen on a stock Ubuntu 24.04 guest (12-06, the second 0.1.2 walk): a look whose gh was held past the
         # tool's time limit was told the GitHub CLI "could not be found or run with this PATH", and that running it
@@ -10723,7 +10722,6 @@ class G6(unittest.TestCase):
             ran_out.clear()
         self.assertEqual(M.settle_first(), old)  # nothing late again: the true case keeps its words
 
-    @waits_for_windows("R286")
     def test_G7_24_a_program_that_did_not_answer_in_time_is_said_so(self):
         # R261, seen 2026-12-08 on a stock Ubuntu 24.04 guest at v0.1.2: a look held still past the tool's time limit
         # was told gh "could not be found or run with this PATH"; one answer was kept for not found, could not start
@@ -17052,7 +17050,6 @@ class G8Words(unittest.TestCase):
                 p.stdout.close()
                 self.assertEqual(p.wait(timeout=60), M.EXIT_USAGE)
 
-    @waits_for_windows("R287")
     def test_G8_36_a_line_printed_to_a_reader_that_stopped_never_ends_in_a_traceback(self):
         # Row R252, seen 2026-12-05 through the command: `look OWNER/REPO | head -c 0` ended in a
         # BrokenPipeError traceback and exit 120, where a stop promises exit 2. Each kind of line, run as a person
@@ -17142,6 +17139,21 @@ class G8Words(unittest.TestCase):
         from unittest import mock
         with mock.patch.object(M.sys, "stdout", Full()), self.assertRaises(OSError):
             M.end_output()
+
+    def test_G8_41_a_reader_that_stopped_is_tried_on_windows_too(self):
+        # Row R287. G8.36's test carries no mark that skips it on Windows, and the way it closes a child's streams
+        # there is one Windows has: a program started with no console (pythonw) gets no streams at all, where
+        # elsewhere both are closed before the child runs. Read here as Python sees it in that child. On Windows no
+        # stream is given: giving one makes the child get this process's other two.
+        src = inspect.getsource(G8Words.test_G8_36_a_line_printed_to_a_reader_that_stopped_never_ends_in_a_traceback)
+        self.assertNotIn("waits_for_windows", src)
+        probe = "import sys; sys.exit(7 if sys.stdout is None and sys.stderr is None else 8)"
+        if os.name == "nt":
+            argv, more = [os.path.join(os.path.dirname(sys.executable), "pythonw.exe"), "-I", "-c", probe], {}
+        else:
+            argv, more = [sys.executable, "-I", "-c", probe], {"stdin": subprocess.DEVNULL,
+                                                                "preexec_fn": lambda: [os.close(fd) for fd in (1, 2)]}
+        self.assertEqual(subprocess.run(argv, timeout=120, **more).returncode, 7)
 
     @not_for("Windows", "the ask is for sudo's password, and no step there uses sudo")
     def test_G7_31_an_admin_ask_at_a_terminal_comes_back_to_a_closed_stream(self):
@@ -18299,7 +18311,6 @@ class MachineGuard(unittest.TestCase):
         FakeHost().run(["sudo", "-n", "true"])  # the stand-in for the machine reaches nothing
         self.assertEqual(machine_guard.seen(), [])
 
-    @waits_for_windows("R286")
     def test_G9_12_each_control_is_seen_to_fail(self):
         # Part 5 of rule 17's guard: planted tests, one of each kind, in a test file of their own that imports the
         # guard. Guarded, each kind fails in its own result with the line that says why (the one that swallowed
@@ -18327,6 +18338,29 @@ class MachineGuard(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr[-3000:])
             self.assertIn("Ran 11 tests", r.stderr)
             self.assertNotIn("rule 17", r.stderr)
+
+    def test_G9_34_the_guard_tells_its_stand_ins_from_the_machine_on_windows(self):
+        # Row R286. A test's own stand-in, first on the PATH it gives, is what runs, on every system (on Windows a
+        # real .exe, since a bare name is started there as NAME.exe only), and the guard counts nothing. The same
+        # bare name started with no stand-in of the test's own is stopped at the call, and only there. Windows looks
+        # a bare name up on this process's own PATH, never on the child's, so the PATH given is this process's too.
+        # G9.12's planted controls run on Windows too (their test carries no mark).
+        with tempfile.TemporaryDirectory(dir=TMP) as d:
+            own = os.path.join(d, "bin")
+            os.mkdir(own)
+            at = machine_guard.stand_in(own, "gh", "print('the stand-in ran')\n")
+            self.assertEqual(os.path.splitext(at)[1], ".exe" if os.name == "nt" else "")
+            before = len(machine_guard.seen())
+            with mock.patch.dict(os.environ, PATH=machine_guard.path_first(own)):
+                r = subprocess.run(["gh", "auth", "token"], env=dict(os.environ), capture_output=True, text=True,
+                                   timeout=60, encoding="utf-8")
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, "the stand-in ran"), r.stderr)
+            self.assertEqual(len(machine_guard.seen()), before)
+            with machine_guard.expect() as caught:
+                with self.assertRaises(machine_guard.MachineReached):
+                    subprocess.run(["gh", "auth", "token"], capture_output=True, timeout=60)
+            self.assertEqual(len(caught), 1, caught)
+            self.assertIn("gh", caught[0])
 
     @waits_for_windows("R288")
     def test_G9_12_where_the_suite_starts_does_not_change_what_it_finds(self):
