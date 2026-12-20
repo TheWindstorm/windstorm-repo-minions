@@ -4491,6 +4491,20 @@
    "issue": 593,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R346",
+   "seen": "2026-12-20, on GitHub itself, in a private test repository: a workflow file that calls another workflow, where the called one asks for more permission than the calling file allows it, gives a run that ends startup_failure with no job and carries that file's path. look, in every version since 0.1.0, takes such a run as a sign that GitHub starts no jobs, says that this is the account's or repository's setting or billing, and setup then stops; status would say it too, with R333. For that person it is false: one file of theirs is at fault, and their other workflows may run. The runs of an account under a billing lock carried the path BuildFailed and no name: one sighting, on one account, 2026-11-22. Its kind: FALSE.",
+   "promise": "A run that GitHub did not start and that carries a workflow file's path is told in one warning that names the file and the run, never as the account's matter; status's outcome is not RED for it. A run with the path BuildFailed keeps the account's words and the stop. With anything else, the tool says that the cause could not be read from it. A file at fault does not hide an older run that shows the account's stop.",
+   "codon": "G1.36",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 594,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
