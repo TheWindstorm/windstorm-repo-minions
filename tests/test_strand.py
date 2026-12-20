@@ -194,7 +194,7 @@ def names_that_ran(tests_dir: str = TESTS) -> set:
         ran |= set(got["passed"])
         for test, why in got["skipped"]:  # an honest skip is "not run here", never a pass
             NOT_RUN_HERE.append(f"{name}: {test} ({why})")
-            if os.name != "nt" and why.startswith(windows_waits.ONLY):
+            if os.name != "nt" and windows_waits.set_aside(why):
                 WINDOWS_ONLY_HERE.add(test)  # a test of Windows' own behavior: set aside here, still not a pass
         LEFT_OPEN.extend(f"{name}: {x}" for x in got.get("left_open", []))  # R177
         for test, where, text, cut in got.get("failed", []):  # R226: why a test of that file did not pass, kept
@@ -987,7 +987,7 @@ class Strand(unittest.TestCase):
             "    @unittest.skip('a planted skip')\n"
             "    def test_probe_skipped(self):\n"
             "        pass\n\n"
-            "    @unittest.skip('only on Windows: a planted one')\n"
+            f"    @unittest.skip('not for {windows_waits.system_here()}: only on Windows: a planted one')\n"
             "    def test_probe_windows_only(self):\n"
             "        pass\n\n"
             "    @unittest.skip('Windows only: other words')\n"
@@ -1013,7 +1013,7 @@ class Strand(unittest.TestCase):
         self.assertEqual(twice, ["test_probe_shadowed"])
         self.assertTrue(any("test_probe_skipped (a planted skip)" in x for x in NOT_RUN_HERE[before:]), NOT_RUN_HERE)
         # a Windows-only skip is set aside off Windows by its mark's first words alone, and is still "not run here"
-        self.assertTrue(any("test_probe_windows_only (only on Windows: a planted one)" in x for x in NOT_RUN_HERE[before:]))
+        self.assertTrue(any(f"test_probe_windows_only (not for {windows_waits.system_here()}: only on Windows: a planted one)" in x for x in NOT_RUN_HERE[before:]))
         want = {"test_probe_windows_only"} if os.name != "nt" else set()
         self.assertEqual(WINDOWS_ONLY_HERE - aside, want)
         del NOT_RUN_HERE[before:]
@@ -1124,7 +1124,7 @@ def load_tests(loader, tests, pattern):
              '[(T.subprocess, "Popen", Child), (T, "lock_result", stop)]', "2 children open"),
             ("P1a", "test_G5_15_the_job_hook_refuses_a_job_without_a_fresh_private_read",
              '[(T.subprocess, "Popen", Child), (T, "time", like(T.time, sleep=stop))]', "1 children open"),
-            ("G6Lock", "test_G6_50_the_socket_an_older_version_left_for_its_pass_is_taken_away",
+            ("G6Lock", "test_G6_36_the_socket_an_older_version_left_for_its_pass_is_taken_away",
              '[(T, "socket", like(T.socket, socket=Socket))]', "1 socket open"))
         for case, name, patches, held in kinds:
             with self.subTest(name), tempfile.TemporaryDirectory() as d:
@@ -1140,7 +1140,7 @@ def load_tests(loader, tests, pattern):
                 self.assertEqual(ran, set())
                 if os.path.exists(said):  # on Windows the hook for a shell and a socket of a path are not there to stop
                     self.assertEqual((failed, left), ([], []))
-                    self.skipTest(f"{name} is not run on this system: {fread(said)}")
+                    self.skipTest(f"not for {windows_waits.system_here()}: {name} is not run there: {fread(said)}")
                 self.assertTrue(any(f"stopped part-way on purpose, {held}" in x for x in failed), failed)
                 self.assertEqual(left, [], "left open by a test that failed part-way")
         # every child of that file starts by the one road that ends it, and every socket is opened in a with
@@ -1853,6 +1853,8 @@ def load_tests(loader, tests, pattern):
                 ("not for a system its row names", one.format('@not_for("Windows", "no")', "test_G1_3_everywhere", "pass"),
                  "row R3 names Windows"),
                 ("not for, and no row", one.format('@not_for("Windows", "no")', "test_plain", "pass"), "no row names it"),
+                ("only on Windows, and its row is about Linux", one.format('@only_on_windows("x")', "test_G1_1_built", "pass"),
+                 "is marked only on Windows: row R1 names Linux"),
                 ("not for no such system", one.format('@not_for("Plan 9", "no")', "test_G1_1_built", "pass"), "its system")):
             with self.subTest(plant=name):
                 got = written_skips({"t.py": text}, there)[1]
@@ -1965,6 +1967,7 @@ NOT_ON_A_JOB = {
     "test_G6_28_the_whole_suite_with_a_warning_at_every_command": "in the second run of the suite, the one it starts",
     "test_rule_31_every_line_every_road_printed": "in a run narrowed by name",
     "test_G9_6_the_gate_counts_only_tests_that_ran": "planted in a class of its own",
+    "test_G9_30_a_test_that_fails_part_way_leaves_nothing_open": "its reason is the second kind, and names the test it would stop",
     "reads_linux": "the mark of a test that reads what Linux alone gives: its reason is the second kind",
 }
 
@@ -1982,6 +1985,11 @@ def written_skips(files: dict, rows: dict) -> tuple:
             own = getattr(top, "name", "the file itself")
             for d in getattr(top, "decorator_list", []):
                 mark = getattr(getattr(d, "func", None), "id", "")
+                if mark == "only_on_windows":  # not run on either of the others, so its row may name neither
+                    marks.append((own, "Windows alone"))
+                    out += [f"{name}: {own} is marked only on Windows: {x}" for x in
+                            (ci_job.not_for_fault(own, s, rows) for s in ("Linux", "macOS")) if x]
+                    continue
                 if mark == "reads_linux":
                     system = "macOS"
                 elif mark == "not_for":

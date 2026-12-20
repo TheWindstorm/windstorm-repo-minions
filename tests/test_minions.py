@@ -38,7 +38,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
-from windows_waits import ELEVATED, ONLY, admins_live, bash_here, git_bash, not_for, only_on_windows, system_here, waits_for_windows  # noqa: E402  R289, R341: the marks of a test not run here
+from windows_waits import bash_here, git_bash, hold_to_denies, not_for, only_on_windows, system_here, waits_for_windows  # noqa: E402  R289, R341: the marks of a test not run here
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -49,25 +49,13 @@ FIX = os.path.join(ROOT, "tests", "fixtures")
 TMP = tempfile.mkdtemp(prefix="minions-test-")
 atexit.register(shutil.rmtree, TMP, True)
 REPO = "example-org/example-repo"
+hold_to_denies()  # a planted refusal holds for this run and its children, whatever the account
 
 
 def reads_linux(what: str):
     """R271: the mark of a test that reads what Linux alone gives: on any other system it is skipped by its name, with
     this reason, never a traceback. On Windows waits_for_windows, which stands above it, says the row it waits for."""
     return unittest.skipIf(sys.platform not in ("linux", "win32"), f"not for {system_here()}: it reads {what}")
-
-
-def not_on_windows(what: str):
-    """R284, R288: the mark of a test whose matter Windows does not have: skipped there by its name for good, with what it is.
-    Never for something this tool does on Windows in a way of its own: that has a test of its own."""
-    return unittest.skipIf(os.name == "nt", f"not a matter of Windows: {what}")
-
-
-def names_holders(test):
-    """R271: the mark of a test that wants the holder of a lock named: Linux lists it (/proc/locks), and on Windows the
-    holder's own note says it. macOS gives neither, so there the test is skipped by its name."""
-    return unittest.skipIf(sys.platform not in ("linux", "win32"), "only where a lock's holder can be named: Linux's "
-                           "/proc/locks or the holder's own note on Windows")(test)
 
 
 def _read(path):
@@ -139,8 +127,6 @@ def no_new_in(folder):
     else:
         if os.name == "nt":
             _icacls(folder, "/remove:d", "*S-1-1-0")
-            if admins_live():
-                raise unittest.SkipTest(f"{ELEVATED}: a folder was made in {folder} past the deny")
         raise AssertionError(f"a folder was made in {folder}")
     return words, lambda: _icacls(folder, "/remove:d", "*S-1-1-0") if os.name == "nt" else os.chmod(folder, 0o700)
 
@@ -3397,7 +3383,7 @@ class G2(unittest.TestCase):
         self.assertEqual(sorted(rows - code), [], "rows on docs/root-steps.md the tool no longer has")
         self.assertIn("nothing a job can write is ever run, sourced or followed by root", " ".join(doc.split()))
 
-    @not_on_windows("the umask; there each folder has an access list of its own (G8.52)")
+    @not_for("Windows", "the umask; there each folder has an access list of its own (G8.52)")
     def test_G2_16_setup_under_umask_000_makes_nothing_another_account_can_write(self):
         # R134 (rule 28, NOTHING A SKILL MAKES IS WRITABLE BY ANOTHER ACCOUNT): a launcher may start the tool with
         # umask 000. main raises it to at least 022 before anything else; every root step that makes something names
@@ -4585,7 +4571,7 @@ class G4(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP)
         self.assertFalse(any(M.CONFIG_SCRIPT in a for a in host2.ran))
 
-    @not_on_windows("the hook written for a shell; the one for PowerShell has its own tests (G5.35, G4.15)")
+    @not_for("Windows", "the hook written for a shell; the one for PowerShell has its own tests (G5.35, G4.15)")
     def test_G4_3_the_disk_never_fills_from_jobs(self):
         # setup names both hooks in the runner's .env, root-owned and 755, read back.
         host, sha = setup_host()
@@ -6557,7 +6543,7 @@ class G5(unittest.TestCase):
             with open(os.path.join(recs, "jobs.log"), encoding="utf-8") as f:
                 self.assertEqual([x.split()[0] for x in f.read().splitlines()], ["start", "end"] * 3 + ["start"])
 
-    @not_on_windows("the job hook written for a shell, and a name with a line feed, which Windows does not allow; the one for PowerShell has its own test (G5.36)")
+    @not_for("Windows", "the job hook written for a shell, and a name with a line feed, which Windows does not allow; the one for PowerShell has its own test (G5.36)")
     def test_G4_14_what_stays_after_a_job_is_said(self):
         # R306, seen 2026-12-13: the hook said that the folder was emptied whatever its delete had done. A job that leaves a
         # folder closed to its own owner (Go's module store does) left files behind, and the line said there were none.
@@ -7003,7 +6989,7 @@ class G5(unittest.TestCase):
         self.assertEqual((code, gh.reruns), (M.EXIT_STOP, [9001]))
         self.assertIn("stop job 1234 is not one this computer cut or its limit stopped: nothing was run again", lines)
 
-    @names_holders
+    @not_for("macOS", "it wants a lock's holder named: Linux lists it in /proc/locks, on Windows its own note says it")
     def test_G6_36_status_rerun_while_another_holds_the_record_asks_github_nothing_and_names_the_holder(self):
         # R208: status, while another of this tool's processes holds the
         # record, reads it and saves nothing (condition d); with --rerun it still asked GitHub to run the job again,
@@ -7147,7 +7133,7 @@ class G5(unittest.TestCase):
         named = [x for x in lines if x.startswith("warn job 'check'")]
         self.assertTrue(named and "which workflow it came from could not be read" in named[0], lines)
 
-    @not_on_windows("the hook written for a shell; the one for PowerShell has its own tests (G5.35, G4.15)")
+    @not_for("Windows", "the hook written for a shell; the one for PowerShell has its own tests (G5.35, G4.15)")
     def test_G5_14_a_job_killed_by_our_limit_is_named_as_such(self):
         t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
         failed = {"conclusion": "failure", "steps": [{"name": "Build", "conclusion": "failure"}]}
@@ -7770,7 +7756,7 @@ class G6(unittest.TestCase):
         self.assertTrue(said[0].startswith(f"warn census: gh's file {path}: not read ('[Errno 13] Permission denied"), said)
         self.assertIn("so whether it holds a login for github.com as plain text is not known", said[0])
 
-    @not_on_windows("the mount table of Linux and its umount lines; uninstall on Windows never enters a junction or a mounted disk (G8.53)")
+    @not_for("Windows", "the mount table of Linux and its umount lines; uninstall on Windows never enters a junction or a mounted disk (G8.53)")
     def test_G6_53_what_is_mounted_in_the_runners_home_stops_uninstall_before_it_deletes(self):
         # R309, seen 2026-12-13 on a stock Ubuntu 24.04.5 (steered): find -xdev goes into a mounted folder of the same disk, so
         # uninstall deleted what a job had made there; `userdel -r`, a line this tool printed, emptied either kind of mount;
@@ -7914,7 +7900,7 @@ class G6(unittest.TestCase):
         self.assertNotIn("command below", said)  # those words name a command line that follows, one each
         self.assertTrue(said.endswith(f"then {rm}"), said)
 
-    @not_on_windows("the runner user's home on Linux and the line that deletes it; uninstall on Windows has its own test (G8.53)")
+    @not_for("Windows", "the runner user's home on Linux and the line that deletes it; uninstall on Windows has its own test (G8.53)")
     def test_G6_53_the_line_that_deletes_a_kept_home_says_what_goes_with_it(self):
         # R309: uninstall left the person's own files in the runner's home and said so; the line setup then gave deleted
         # them, and did not say so. Both forms of the step, with and without a list that an uninstall wrote.
@@ -10672,7 +10658,7 @@ class G6(unittest.TestCase):
         self.assertFalse([x for x in rep.lines if "not running as you" in x or "runner services: none" in x], rep.lines)
         self.assertTrue([x for x in rep.lines if "runner services: not counted whole: systemctl, asked as whom" in x], rep.lines)
 
-    @not_on_windows("sudo's steps and their process groups")
+    @not_for("Windows", "sudo's steps and their process groups")
     def test_G7_30_no_admin_step_is_started_beside_one_still_at_work(self):
         # R300 (seen 2026-12-13 on two stock Ubuntu 24.04.5 guests, steered: sudo 1.9.15p5, a 12.5 s step, a 3 s limit): at
         # its limit the tool ended sudo and went on, and the step was still at work as root (no terminal) or was cut partway
@@ -11066,7 +11052,7 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                         pass
                     os.waitpid(pid, 0)
 
-    @not_on_windows("sudo and its question; there setup asks for a terminal with administrator rights")
+    @not_for("Windows", "sudo and its question; there setup asks for a terminal with administrator rights")
     def test_G7_31_no_admin_step_waits_on_a_question_nobody_sees(self):
         # R302 (seen 2026-12-13 on a stock Ubuntu 24.04.5 guest, steered: a planted package that asks one question): the
         # runner's dependency script runs the system's package manager, a package's question was drawn where nobody sees
@@ -15530,7 +15516,7 @@ class P1a(unittest.TestCase):
         for ps in [x for x in (shutil.which("powershell.exe"), shutil.which("pwsh")) if x]:  # the real one's own words are read
             self.assertNotEqual(M.script_setting(M.Host(), ps)[0], "unread", ps)  # by the tool's own call, its line ends too
 
-    @not_on_windows("the hook written for a shell; the one for PowerShell has its own tests (G5.35, G4.15)")
+    @not_for("Windows", "the hook written for a shell; the one for PowerShell has its own tests (G5.35, G4.15)")
     def test_G5_15_the_job_hook_refuses_a_job_without_a_fresh_private_read(self):
         with tempfile.TemporaryDirectory(dir=TMP) as d:
             folder = os.path.realpath(d)
@@ -15574,14 +15560,13 @@ class P1a(unittest.TestCase):
         for check in ("event=\"$(python3", "refused-public", "refused-stale"):
             self.assertLess(script.index(check), script.index("setsid"), check)
 
+    @only_on_windows("or where PowerShell is found, and this computer has neither powershell nor pwsh",
+                     when=not (shutil.which("powershell") or shutil.which("pwsh")))
     def test_G5_35_on_windows_the_job_hook_refuses_by_its_own_last_word(self):
         # R305, seen 2026-12-13 on a Windows 11 laptop: in PowerShell a command that fails lets the script go on to its end,
         # and that ends 0, which GitHub's runner takes as leave to run the job. The real PowerShell runs the hook here by
         # the runner's own words: Windows' 5.1, and 7 wherever it is found. Where neither is, the test is skipped by name.
         shells = [x for x in ("powershell", "pwsh") if shutil.which(x)]
-        if not shells:
-            self.skipTest(ONLY + "or where PowerShell is found; this computer has neither powershell nor pwsh, so the "
-                          "Windows job hook is not run here")  # the plan's check sets it aside by these first words
         top = tempfile.mkdtemp(dir=TMP)
         recs, seen, hook = os.path.join(top, "o'brien's \u65e5\u672c"), os.path.join(top, "seen"), os.path.join(top, "start.ps1")
         os.mkdir(recs)
@@ -15750,8 +15735,6 @@ class P1a(unittest.TestCase):
                     except PermissionError:
                         pass
                     else:
-                        if admins_live():
-                            self.skipTest(f"{ELEVATED}: this account reads {work} past it")
                         raise AssertionError(f"the planted refusal did not hold: this account reads {work} past a deny")
                     out = run(shell, plant=False)
                 finally:
@@ -15837,7 +15820,7 @@ class P1a(unittest.TestCase):
         self.assertTrue(lines[-2].startswith("stop the watch's first pass could not read whether the repository is "
                                              "private: the GitHub CLI (gh) could not be found"), lines[-1])
 
-    @not_on_windows("systemd's units, and the hooks written for a shell")
+    @not_for("Windows", "systemd's units, and the hooks written for a shell")
     def test_G8_9_every_program_a_service_runs_by_name_is_listed_and_resolved(self):
         import ast
         with open(M.__file__, encoding="utf-8") as f:
@@ -16042,7 +16025,7 @@ class G8Limit(unittest.TestCase):
 
 
 class INV(unittest.TestCase):
-    @not_on_windows("the hook written for a shell; the one for PowerShell has its own tests (G5.35, G4.15)")
+    @not_for("Windows", "the hook written for a shell; the one for PowerShell has its own tests (G5.35, G4.15)")
     def test_INV1_the_job_hook_refuses_once_the_repository_is_read_public(self):
         # On the minion: the job hook refuses before any step once the record says public, or GitHub's own record
         # of the event says not private (the scheduled-run exception is bounded by G5.15's fresh read).
@@ -16390,8 +16373,8 @@ class G8Words(unittest.TestCase):
         with mock.patch.object(M.sys, "stdout", Full()), self.assertRaises(OSError):
             M.end_output()
 
-    @unittest.skipIf(os.name == "nt", "not on Windows: the ask is for sudo's password, and no step there uses sudo")
-    def test_G8_36_an_admin_ask_at_a_terminal_comes_back_to_a_closed_stream(self):
+    @not_for("Windows", "the ask is for sudo's password, and no step there uses sudo")
+    def test_G7_31_an_admin_ask_at_a_terminal_comes_back_to_a_closed_stream(self):
         # A person's step comes back to a stream closed before the run: the round after it prints through the held
         # round's writer (R208 (k)), which wrote to the closed stream itself and ended in "the tool itself failed",
         # exit 1, where the stop promises 2 (seen 2026-12-05, doctor's admin ask, here and in v0.1.1). Here sudo is
@@ -19536,7 +19519,7 @@ class G6Lock(unittest.TestCase):
                 print(f"R208 gap {gap} ms: watch whole {watch['whole']}, skipped {words.count('watch-held')}; "
                       f"look whole {look['whole']}, held answers {look['held']}")
 
-    @names_holders
+    @not_for("macOS", "it wants a lock's holder named: Linux lists it in /proc/locks, on Windows its own note says it")
     def test_G6_36_a_command_longer_than_a_pass_the_watch_skips_says_so_ends_failed_then_reads_again(self):
         # The watch never waits behind a command; each pass skipped is
         # journaled; past SEEN_PASSES in a row it ends failed and says why, naming the holder; after the command
@@ -19570,7 +19553,7 @@ class G6Lock(unittest.TestCase):
         self.assertIn("o/long", rec["moves"])
         self.assertEqual(rec["watch"]["pass"], 1)
 
-    @names_holders
+    @not_for("macOS", "it wants a lock's holder named: Linux lists it in /proc/locks, on Windows its own note says it")
     def test_G6_36_a_command_by_hand_waits_says_what_for_then_stops_naming_the_holder_and_the_step_is_taken(self):
         # Bounded, said after a moment, a stop that changed nothing with the holder's
         # process id and command name (no arguments), and the step taken: the holder ends, the same command again.
@@ -19984,8 +19967,8 @@ class G6Lock(unittest.TestCase):
                 self.assertEqual(code, M.EXIT_OK, lines)
         self.assertGreater(asked, 0, "no refused save came after a step of the setup")
 
-    @unittest.skipIf(os.name == "nt", "not on Windows: v0.1.4 and before never ran there, so none left its socket")
-    def test_G6_50_the_socket_an_older_version_left_for_its_pass_is_taken_away(self):
+    @not_for("Windows", "v0.1.4 and before never ran there, so none left its socket")
+    def test_G6_36_the_socket_an_older_version_left_for_its_pass_is_taken_away(self):
         home = made_home()
         path = os.path.join(home, ".minions", M.LEND_NAME)
         with socket.socket(socket.AF_UNIX) as dead:
@@ -20302,7 +20285,7 @@ class G6Lock(unittest.TestCase):
         self.assertNotIn("skipped since", st.getvalue())
         self.assertNotIn("no whole pass", st.getvalue())
 
-    @names_holders
+    @not_for("macOS", "it wants a lock's holder named: Linux lists it in /proc/locks, on Windows its own note says it")
     def test_G6_36_a_command_whose_own_hold_made_the_watch_skip_says_so_at_its_end(self):
         # The person at the command that held the lock is told, at its end, how many passes its
         # hold made the watch skip, what that meant for jobs past SEEN_PASSES, and that nothing else is theirs to do.
@@ -20682,7 +20665,7 @@ class G6Lock(unittest.TestCase):
         self.assertIn("set /home/user/a`b/.minions/minions.lock aside by hand", M.aside_step("/home/user/a`b/.minions/minions.lock"))
         self.assertIn("aside_step(path)", inspect_source(M.lock_unasked))
 
-    @names_holders
+    @not_for("macOS", "it wants a lock's holder named: Linux lists it in /proc/locks, on Windows its own note says it")
     def test_G6_36_status_never_waits_and_saves_nothing_while_another_holds_the_record(self):
         # Status reads on, says who holds the record, and writes nothing.
         home = made_home()
@@ -21366,7 +21349,7 @@ class G5Voice(unittest.TestCase):
             self.assertEqual((argv[0], argv[1] in ("is-active", "is-enabled")), ("systemctl", True), argv)
         self.assertEqual({n: file_bytes(os.path.join(host.state_dir(), n)) for n in os.listdir(host.state_dir())}, before)
 
-    @not_on_windows("systemctl, and a pipe with a name in the record's place")
+    @not_for("Windows", "systemctl, and a pipe with a name in the record's place")
     def test_G5_31_a_read_that_hangs_ends_in_a_line_before_claude_code_gives_up(self):
         # The hook's own command line, run by a shell as Claude Code runs it, with a systemctl that never answers; then
         # with a record that never ends its read. Each ends 0 with a line, inside the hook's own limit.

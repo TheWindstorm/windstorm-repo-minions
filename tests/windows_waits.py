@@ -29,35 +29,48 @@ def not_for(system: str, why: str, when: bool = True):
     return unittest.skipIf(system_here() == system and when, f"not for {system}: {why}")
 
 
-ELEVATED = "an elevated token passes this deny; not read here"  # a planted refusal this token is not held by
-
-
-def admins_live():
-    """True where the Administrators group is live in this process's own token (an elevated one). False off Windows, and
-    where the group is there only to deny (a terminal without those rights, or runas /trustlevel:0x20000), which a list
-    of the groups or the token's level alone would still call an administrator's."""
+def hold_to_denies():
+    """An administrator's token over ssh has the rights to back up and restore switched on (seen 2026-12-16 on a Windows 11
+    machine), and with them Windows lists and writes a folder past a list that refuses everyone. A test that plants such a
+    refusal then reads nothing of what the tool does there. They are switched off here, in this process's own token, which
+    its children take over; nothing of the account is changed. Off Windows, and where a token has neither, nothing is done."""
     if os.name != "nt":
-        return False
+        return
     import ctypes
     from ctypes import wintypes
-    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
-    sid, size = ctypes.create_string_buffer(68), wintypes.DWORD(68)
-    if not advapi.CreateWellKnownSid(26, None, sid, ctypes.byref(size)):  # 26: WinBuiltinAdministratorsSid
+
+    class OneRight(ctypes.Structure):  # TOKEN_PRIVILEGES with one entry
+        _fields_ = [("count", wintypes.DWORD), ("low", wintypes.DWORD), ("high", wintypes.LONG), ("state", wintypes.DWORD)]
+    k, a = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("advapi32", use_last_error=True)
+    k.GetCurrentProcess.restype = wintypes.HANDLE
+    token = wintypes.HANDLE()
+    if not a.OpenProcessToken(wintypes.HANDLE(k.GetCurrentProcess()), 0x28, ctypes.byref(token)):  # to read and to adjust it
         raise ctypes.WinError(ctypes.get_last_error())
-    member = wintypes.BOOL()
-    if not advapi.CheckTokenMembership(None, sid, ctypes.byref(member)):
-        raise ctypes.WinError(ctypes.get_last_error())
-    return bool(member.value)
+    try:
+        for name in ("SeBackupPrivilege", "SeRestorePrivilege"):
+            one = OneRight(1, 0, 0, 0)  # state 0: switched off
+            if not a.LookupPrivilegeValueW(None, name, ctypes.byref(one, OneRight.low.offset)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if not a.AdjustTokenPrivileges(token, False, ctypes.byref(one), 0, None, None):
+                raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        k.CloseHandle(token)
 
 
 ONLY = "only on Windows: "  # a test of Windows' own behavior; elsewhere "not run here", never a pass and never missing
 
 
-def only_on_windows(why: str):
+def only_on_windows(why: str, when: bool = True):
     """A test of what Windows itself does (a refusal, a command of its own), which no other system can show. Off
     Windows it is skipped by its name with this reason, and the plan's check sets it aside there by the reason's first
-    words: on Windows it runs, and the Windows leg's own report is where it passes or fails."""
-    return unittest.skipIf(os.name != "nt", ONLY + why)
+    words: on Windows it runs, and the Windows leg's own report is where it passes or fails. Its reason is the second kind
+    (not_for), so its row must open with "On Windows"; `when` narrows it to a computer without a program."""
+    return unittest.skipIf(os.name != "nt" and when, f"not for {system_here()}: {ONLY}{why}")
+
+
+def set_aside(reason: str) -> bool:
+    """Whether a skip's reason is the one only_on_windows gives on this system."""
+    return reason.startswith(f"not for {system_here()}: {ONLY}")
 
 
 def git_bash(git=None, system=None, windows=None):
