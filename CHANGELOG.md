@@ -83,7 +83,8 @@ or a job that runs.
   Actions and branches pages on GitHub.
 - Known, to be cured in 0.1.7, planned for 2026-12-26 (row R352, issue #601): on a Linux computer whose system-wide
   `LC_CTYPE` or `LC_ALL` is not a UTF-8 one, the check that refuses jobs from a public repository can miss that it is
-  public, until the watch next reads the repository. Until then set `LC_CTYPE` to a UTF-8 one there, and restart it.
+  public, until the watch next reads the repository. Until then set that one (both, where both are set) to a UTF-8
+  value on the computer that runs your jobs, and restart it.
 
 Every row built for 0.1.6 in `PROMISES.json` has its test, and says whether, where and how it was seen on a real
 machine. R295, due in this version, is filed and not built; its row says what it is. Seen: R312 on a Windows 11 laptop,
