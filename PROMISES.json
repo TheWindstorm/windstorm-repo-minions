@@ -4427,6 +4427,18 @@
    "issue": 602,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R334",
+   "seen": "2026-12-18, read in the code at 0.1.6's head and run in the heartbeat reader directly: after this computer's clock is set back further than the time since the watch's last pass (a few seconds can do it), status says ok \"heartbeat: the watch ran -1 min ago\" (\"-1440 min ago\" a day back); after it is set a day forward, status and the line at the start of a Claude Code session say \"the watch is not running\" while its timer runs. Both until the watch's next pass, at most 5 minutes. The heartbeat's age was read by the wall clock alone. Already so in 0.1.5. The job hook is not affected: it waits for a fresh read and goes on.",
+   "promise": "status never says a time in the future or \"not running\" because the clock moved. A heartbeat stamped later than the clock, or whose age by the clock disagrees with this computer's waking time since the pass, is said as \"the clock changed since the last pass; the next pass is within 5 min\"; a watch truly silent is still said, by its waking time. Held by a test that was red first, on a test-made clock: set back a few seconds, back a day, forward a day.",
+   "codon": "G5.40",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_40_status_says_the_clock_changed_not_that_the_watch_stopped",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 582
   }
  ],
  "declined": []
