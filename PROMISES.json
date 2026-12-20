@@ -4519,6 +4519,34 @@
    "issue": 595,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R350",
+   "seen": "2026-12-20, read in the code and asked of a stand-in for GitHub: when GitHub answers 404 for a repository's list of environments, look takes it for none, and where the repository has no secrets of its own it says \"no Actions secrets a job of this repository can read\". With any other refusal it says that the environments could not be read. So in every version since 0.1.0. A 404 was not seen from GitHub: three repositories without an environment, two private and one public, in an organisation on the free plan, all answered 200 with an empty list, so none is a 200 and a 404 is not known to mean none. Its kind: FALSE.",
+   "promise": "look says that a job can read no Actions secrets only where GitHub gave each list it asks for. A 404 for the list of environments is said as could not be read, as every other refusal is.",
+   "codon": "G1.37",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 598,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R351",
+   "seen": "2026-12-20, read in the code and asked of a stand-in for GitHub: the start test deletes its branch and its run, and reads back whether each is gone, but does not keep GitHub's answer to the delete. Where GitHub refused the delete and the read back gave no clear answer, the tool says \"deleted ..., but GitHub gave no clear answer when asked whether it is gone\". So in every version since 0.1.0; since 0.1.3 also after look --delete-start-test-runs. Not seen from GitHub. Its kind: FALSE.",
+   "promise": "Where the read back of a start test's branch or run gives no clear answer, the words follow what GitHub answered to the delete: it took the delete; it refused it, so the thing is not deleted as far as the tool knows, with GitHub's code and one next step; or it gave no clear answer, so it is not known whether the thing was deleted. A clear read back decides by itself. This holds for the branch, for its run, for a run GitHub made late, and for look --delete-start-test-runs.",
+   "codon": "G1.38",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 599,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
