@@ -18069,6 +18069,64 @@ class Helpers(unittest.TestCase):
                         self.assertIn(i, (None, 1), name)
                         self.assertIn(node, (None, "EXAMPLE_NODE_ID"), name)
 
+    def test_G9_40_no_test_goes_on_over_a_read_its_stand_in_does_not_know(self):
+        # R349: a stand-in for GitHub with no answer says 404, "not there", and a test could go on over it. Small tests of
+        # one read each are run here: every stand-in, an answer taken out, a name that fits, and names that do not.
+        def red(body):
+            class One(unittest.TestCase):
+                def test_one(self):
+                    body(self)
+            result = unittest.TestResult()
+            One("test_one").run(result)
+            return [x.strip().splitlines()[-1] for _, x in result.failures + result.errors]
+
+        new = f"repos/{REPO}/a-read-nobody-answers"
+        stands = {"StandIn": lambda: StandIn([]), "StatusGH": StatusGH, "DrainGH": DrainGH, "MoveGH": lambda: MoveGH(G3.FILES),
+                  "RemoveGH": lambda: remove_setup()[0]}
+        for name, make in stands.items():
+            with self.subTest("a read it does not know is red, and named", stand_in=name):
+                said = red(lambda test: self.assertEqual(make().api("GET", new)[0], 404))
+                self.assertEqual(len(said), 1, said)
+                self.assertIn(f"GET {new}", said[0])
+
+        def without_r340(test):  # the answer R340 needs, taken out of the stand-in: 2026-12-20 two tests of three stayed green
+            class Old(StatusGH):
+                def api(self, method, path, body=None):
+                    return self.unknown(method, path) if "&created=" in path else super().api(method, path, body)
+            run_cmd(M.status, REPO, host=g5_host()[0], gh=Old())
+        with self.subTest("R340's answer taken out"):
+            said = red(without_r340)
+            self.assertEqual(len(said), 1, said)
+            self.assertIn("actions/runs?status=completed&created=SPAN&per_page=100", said[0])
+        with self.subTest("the same status with the answer in"):
+            self.assertEqual(red(lambda test: run_cmd(M.status, REPO, host=g5_host()[0], gh=StatusGH())), [])
+
+        def named(test, names, asks=(new,)):
+            meant_404(test, names)
+            gh = StatusGH()
+            for path in asks:
+                gh.api("GET", path)
+        for what, names, asks, want in (
+                ("named with its reason: green", {("GET", new): "this test wants it"}, (new,), None),
+                ("asked twice: one name is enough", {("GET", new): "this test wants it"}, (new, new), None),
+                ("a name nothing asks for", {("GET", new): "this test wants it"}, (), f"GET {new}"),
+                ("another method", {("DELETE", new): "this test wants it"}, (new,), f"GET {new}"),
+                ("another path", {("GET", new + "?page=2"): "this test wants it"}, (new,), f"GET {new}"),
+                ("no reason given", {("GET", new): " "}, (new,), "why")):
+            with self.subTest(what):
+                said = red(lambda test: named(test, names, asks))
+                self.assertEqual(bool(said), want is not None, said)
+                if want:
+                    self.assertTrue(any(want in x for x in said), said)
+        with self.subTest("a name nothing asks for is red in a test that meets no unknown read at all"):
+            self.assertEqual(len(red(lambda test: meant_404(test, {("GET", new): "this test wants it"}))), 1)
+        with self.subTest("every command runs twice on the same GitHub: the second run meets no unknown read either"):
+            for name, make, run in every_command():
+                host, gh = make()
+                for n in (1, 2):
+                    run(host, gh, Out())
+                    self.assertEqual(gh.misses, [], (name, n))
+
     def test_G9_39_no_recorded_answer_holds_a_token_github_put_in_it(self):
         # R347: the tokens GitHub puts inside its own answers for a private repository (a clone token; one in the link
         # to a file's text). Read in every fixture, then planted in the recorder's and the scrubber's way. A failure
