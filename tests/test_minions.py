@@ -15360,6 +15360,66 @@ class P1a(unittest.TestCase):
             code, said = status(w, gh)
             self.assertTrue([x for x in said.splitlines() if x.startswith("warn ") and "could not be read" in x and folder in x], said)
 
+    def test_G8_78_on_windows_the_tools_folders_take_their_homes_access_list_and_ask_for_no_mode(self):
+        # Row R343, read 2026-12-18 in the code: the tool asked for mode 700. On Windows Python 3.12.4, 3.13.0 and later (and
+        # security releases of older lines) write a closed access list for exactly that mode, with no entry for the person.
+        places = (("the state folder", ".minions", M.ensure_state_dir), ("the record, a text", M.RECORD_NAME, lambda h: h.keep_in_record("x.txt", "x\n")),
+                  ("the record, a private file", M.RECORD_NAME, lambda h: h.keep_private("p.txt", b"x")))
+        for system, want in (("win32", False), ("linux", True)):
+            for name, leaf, make in places:
+                with self.subTest(system=system, place=name), tempfile.TemporaryDirectory(dir=TMP) as d:
+                    asked, mkdir, chmod = [], os.mkdir, os.chmod
+                    host = M.Host()
+                    host.home = lambda d=d: d
+                    with mock.patch.object(M.sys, "platform", system), \
+                            mock.patch.object(M.os, "mkdir", lambda p, mode=0o777, **k: (asked.append((os.path.basename(p), mode == 0o700)), mkdir(p, mode, **k))[1]), \
+                            mock.patch.object(M.os, "chmod", lambda p, mode, **k: (asked.append((os.path.basename(p), mode == 0o700)), chmod(p, mode, **k))[1]):
+                        make(host)
+                    self.assertEqual({x for x in asked if x[0] == leaf}, {(leaf, want)}, "the mode asked for")
+                    if os.name != "nt" and want:
+                        self.assertEqual(stat.S_IMODE(os.stat(os.path.join(d, leaf)).st_mode), 0o700)
+        if os.name != "nt":
+            return
+        # On this Windows: the home is given the account's own entry first, as a profile's folder has it (a folder of tempfile's
+        # is itself made with mode 700 and may name nobody), and what is made in it is read: not closed, the person's entry in it.
+        import ctypes
+        from ctypes import wintypes
+        advapi, kernel = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+
+        def access(path):
+            sd, text = ctypes.c_void_p(), wintypes.LPWSTR()
+            got = advapi.GetNamedSecurityInfoW(wintypes.LPCWSTR(path), 1, 4, None, None, None, None, ctypes.byref(sd))  # a file object, its access list
+            self.assertEqual(got, 0, ("GetNamedSecurityInfoW", path))
+            try:
+                self.assertTrue(advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, 1, 4, ctypes.byref(text), None), ctypes.get_last_error())
+                said = text.value
+                kernel.LocalFree(ctypes.cast(text, ctypes.c_void_p))
+            finally:
+                kernel.LocalFree(sd)
+            flags, entries = re.fullmatch(r"D:([A-Z]*)((?:\(.*\))*)", said).groups()
+            return "P" in flags, re.findall(r"\(A;([A-Z]*);([^;]*);;;([^)]*)\)", entries), said
+
+        me = re.search(r"S-1-5-21-[0-9-]+|S-1-12-1-[0-9-]+", subprocess.run(["whoami.exe", "/user", "/fo", "csv", "/nh"], stdout=subprocess.PIPE, timeout=60).stdout.decode("ascii", "replace"))[0]
+        names = {me, *(["LA"] if me.endswith("-500") else [])}  # such a list writes the built-in administrator by its two letters
+        with tempfile.TemporaryDirectory(dir=TMP) as d:
+            closed = os.path.join(d, "closed")
+            os.mkdir(closed, 0o700)
+            print(f"Python {sys.version.split()[0]} on this Windows: a folder made with mode 700 is {'closed' if access(closed)[0] else 'not closed'}")
+            home = os.path.join(d, "home")
+            os.mkdir(home)
+            _icacls(home, "/grant", f"*{me}:(OI)(CI)(F)")
+            host = M.Host()
+            host.home = lambda: home
+            for name, leaf, make in places:
+                with self.subTest(made=name):
+                    make(host)
+            M.save_state(host, {"runners": {}})  # a file written beside its place and moved in
+            for rel in (".minions", os.path.join(".minions", "minions.json"), M.RECORD_NAME, os.path.join(M.RECORD_NAME, "x.txt"), os.path.join(M.RECORD_NAME, "p.txt")):
+                with self.subTest(read=rel):
+                    shut_off, entries, said = access(os.path.join(home, rel))
+                    self.assertFalse(shut_off, said)
+                    self.assertTrue([x for x in entries if x[2] in names and "ID" in x[0] and x[1] == "FA"], said)
+
     def test_G8_77_on_windows_only_a_name_that_points_elsewhere_is_refused_as_a_link(self):
         # Row R336, read 2026-12-18 in the code: the reparse-point mark alone was taken for a link, and a file or folder a
         # cloud service keeps carries it too. Python's os.lstat page: only name surrogates (links, junctions) point elsewhere.
