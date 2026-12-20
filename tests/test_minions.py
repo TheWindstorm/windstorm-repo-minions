@@ -4652,6 +4652,11 @@ class StatusGH(StandIn):
                 return getattr(self, "finished", (200, {"total_count": 1, "workflow_runs": [
                     {"id": 950, "name": "CI", "path": ".github/workflows/ci.yml", "status": "completed",
                      "conclusion": "success", "created_at": "2026-11-22T22:40:00Z"}]}))
+            m = re.fullmatch(rf"repos/{re.escape(rp)}/actions/runs\?status=completed&created=([^.&]+)\.\.([^.&]+)&per_page=100(?:&page=(\d+))?", path)
+            if method == "GET" and m:  # R340: the finished runs made in a span of time, newest first, a page at a time
+                runs = [x for x in getattr(self, "ended", []) if m[1] <= x["created_at"] <= m[2]]
+                n = 100 * (int(m[3] or 1) - 1)
+                return 200, {"total_count": len(runs), "workflow_runs": runs[n:n + 100]}
             if method == "GET" and path == f"repos/{rp}/actions/runs/950/jobs":  # R333: that run's one job
                 return getattr(self, "finished_jobs", (200, {"total_count": 1, "jobs": [
                     {"id": 9501, "name": "test", "status": "completed", "conclusion": "success"}]}))
@@ -5260,6 +5265,128 @@ class G5(unittest.TestCase):
             self.assertTrue([x for x in lines if x.startswith(f"warn whether GitHub Actions is turned on for {REPO} "
                                                               "could not be read")], (answer, lines))
             self.assertFalse([x for x in lines if "GitHub Actions is turned on for" in x and x.startswith("ok ")], lines)
+
+    @waits_for_windows("R284")
+    def test_G5_43_the_last_line_of_status_is_the_outcome_in_three_answers(self):
+        # Row R340: no line of status said whether the one thing this tool is for happens: the person's jobs are taken
+        # by their own computer. A script that read the exit code took "GitHub could not be read" (0) for well.
+        job = {"id": 1, "name": "check", "status": "queued", "labels": ["minions"], "created_at": "2026-11-22T22:13:00Z"}
+
+        def status(gh, held=False, repos=(REPO,), edit=None, **kw):
+            host, clock = g5_host(repos=repos)
+            data = M.load_state(host)
+            if held:
+                data["runners"][REPO].update(held_for="drain", held_at="2026-11-22T22:10:00Z")
+                gh.r[REPO]["labels"] = ["minions-held"]
+            if edit:
+                edit(data)
+            M.save_state(host, data)
+            code, lines = run_cmd(M.status, None if len(repos) > 1 else REPO, host=host, gh=gh, **kw)
+            self.assertEqual([x for x in lines if "outcome: " in x], lines[-1:], lines)  # once, and last
+            return code, lines[-1]
+
+        # GREEN: nothing waits. It names the window, and the exit code is 0.
+        code, last = status(StatusGH())
+        self.assertTrue(last.startswith("ok outcome: GREEN, read "), last)
+        self.assertIn("each job that asks for this computer is taken within 30 min", last)
+        self.assertEqual(code, M.EXIT_OK)
+        # GREEN still: a job waits, for less than the window, and it is counted.
+        young = dict(job, created_at="2026-11-22T22:50:00Z")
+        code, last = status(StatusGH(queued=[young]))
+        self.assertTrue(last.startswith("ok outcome: GREEN"), last)
+        self.assertIn("1 waits now, for 10 min", last)
+        # RED: the job waits past the window, though the runner is online and not held: before, no line warned of it.
+        code, last = status(StatusGH(queued=[job], busy=True))
+        self.assertTrue(last.startswith("warn outcome: RED, read "), last)
+        self.assertIn(f"job 'check' (CI) of {REPO} has waited 47 min", last)
+        self.assertEqual(code, M.EXIT_RED, "RED is never exit 0")
+        # RED behind our hold names the hold; behind an offline runner, the runner.
+        self.assertIn("behind our hold (drain)", status(StatusGH(queued=[job]), held=True)[1])
+        self.assertIn("behind our runner being offline or asleep", status(StatusGH(queued=[job], status="offline"))[1])
+        # A hold with no job waiting is the person's own: GREEN, and what it means for the next job is said.
+        code, last = status(StatusGH(), held=True)
+        self.assertTrue(last.startswith("ok outcome: GREEN"), last)
+        self.assertIn(f"{REPO} is held (drain), so a new job of it waits", last)
+        # The window is the one the person asks for.
+        self.assertTrue(status(StatusGH(queued=[job]), wait_warn_s=3600)[1].startswith("ok outcome: GREEN"))
+        # Any stop above is RED here, never GREEN under a stop, and the stop's exit code stays.
+        code, last = status(StatusGH(private=False), edit=lambda d: d["runners"][REPO].update(
+            public_stop={"time": "2026-11-22T22:50:00Z", "labels_off": True, "removed": True}))
+        self.assertTrue(last.startswith("warn outcome: RED"), last)
+        self.assertEqual(code, M.EXIT_STOP)
+        # GitHub lists no runner of ours any more while its service runs here: no job can land.
+        self.assertTrue(status(StatusGH(listed=False))[1].startswith("warn outcome: RED"))
+        # No job waits, and the next one could not land here: RED, or not read, never GREEN.
+        unit = ("systemctl", "is-active", "actions.runner.example-org-example-repo.minions-box-1.service")
+        timer = ("systemctl", "is-active", f"{M.WATCH_UNIT}.timer")
+        for what, kw, runs, labels, want in (
+                ("GitHub shows it offline", {"status": "offline"}, {}, None, ("RED", "GitHub shows our runner for")),
+                ("its service stopped", {}, {unit: (3, "inactive\n")}, None, ("RED", "is inactive here")),
+                ("its service not read", {}, {unit: (1, "Failed to connect to bus\n")}, None, ("could not be read", "Failed to connect to bus")),
+                ("its job processes not read", {}, {("pgrep", "-u", "minions-runner", "-f"): (2, "pgrep: refused")}, None,
+                 ("could not be read", "the runner's processes")),
+                ("our label taken off it", {}, {}, ["minions-medium"], ("RED", "lacks the label minions")),
+                ("the watch's timer stopped", {}, {timer: (3, "inactive\n")}, None, ("RED", "the watch is not running now")),
+                ("the watch's timer not read", {}, {timer: (1, "Failed to connect to bus\n")}, None, ("could not be read", "the watch's timer"))):
+            with self.subTest(what):
+                host, _ = g5_host(runs=runs)
+                gh = StatusGH(**kw)
+                gh.r[REPO]["labels"] = labels or gh.r[REPO]["labels"]
+                code, lines = run_cmd(M.status, REPO, host=host, gh=gh)
+                self.assertTrue(lines[-1].startswith("warn outcome: " + want[0]), lines[-1])
+                self.assertIn(want[1], lines[-1])
+                self.assertEqual(code, M.EXIT_RED if want[0] == "RED" else M.EXIT_UNREAD, lines)
+        # GitHub gave up on a job that waited for this computer for 24 hours: it is in no queue any more.
+        run = {"id": 960, "name": "CI", "status": "completed", "conclusion": "cancelled",
+               "created_at": "2026-11-21T20:00:00Z", "updated_at": "2026-11-22T20:00:30Z"}
+        lost = {"id": 9601, "name": "check", "status": "completed", "conclusion": "cancelled", "labels": ["minions"],
+                "runner_name": "", "created_at": "2026-11-21T20:00:00Z", "completed_at": "2026-11-22T20:00:20Z"}
+
+        def gave_up(run=run, jobs=(lost,), newer=()):
+            gh = StatusGH()
+            gh.ended = [*newer, run]
+            gh.jobs[960] = list(jobs)
+            return status(gh)
+        code, last = gave_up()
+        self.assertTrue(last.startswith("warn outcome: RED"), last)
+        self.assertIn(f"GitHub cancelled job 'check' (CI) of {REPO} at 20:00:20Z after it waited 24 hours", last)
+        # However many runs ended since: a repository that cancels its older runs at each push has many, and the one GitHub
+        # gave up on is then far down the list. And the run is not always marked cancelled: another job of it failed.
+        newer = [{"id": 2000 + i, "name": "CI", "status": "completed", "conclusion": "cancelled",
+                  "created_at": "2026-11-21T21:00:00Z", "updated_at": "2026-11-21T21:01:00Z"} for i in range(150)]
+        for what, said in (("150 newer runs", gave_up(newer=newer)), ("another job failed", gave_up(run=dict(run, conclusion="failure")))):
+            self.assertTrue(said[1].startswith("warn outcome: RED"), (what, said[1]))
+        # Not ours, or taken by a runner, or cancelled by a person after a short wait, or more than a day ago: not RED.
+        for other in (dict(lost, labels=["ubuntu-latest"]), dict(lost, runner_name="minions-box-1")):
+            self.assertTrue(gave_up(jobs=[other])[1].startswith("ok outcome: GREEN"), other)
+        self.assertTrue(gave_up(run=dict(run, created_at="2026-11-22T19:00:00Z"))[1].startswith("ok outcome: GREEN"))
+        self.assertTrue(gave_up(run=dict(run, created_at="2026-11-19T20:00:00Z", updated_at="2026-11-20T20:00:30Z"))[1]
+                        .startswith("ok outcome: GREEN"))
+
+        # COULD NOT READ: GitHub's runner list, the queue, or the runs that ended not read. Never GREEN, never exit 0.
+        class Unread(StatusGH):
+            part = ""
+
+            def api(self, method, path, body=None):
+                return (503, {"message": "x"}) if self.part in path else super().api(method, path, body)
+        for part in ("/actions/runners", "status=queued", "&created=", "/actions/permissions", "status=completed&per_page=1"):
+            gh = Unread()
+            gh.part = part
+            code, last = status(gh)
+            self.assertTrue(last.startswith("warn outcome: could not be read"), (part, last))
+            self.assertNotIn("GREEN", last)
+            self.assertEqual(code, M.EXIT_UNREAD, (part, last))
+        # What was read red stays RED beside a part not read, and the part not read is said too.
+        gh = Unread(queued=[job])
+        gh.part = "&created="
+        code, last = status(gh)
+        self.assertTrue(last.startswith("warn outcome: RED"), last)
+        self.assertIn("not read", last)
+        # Two repositories: one line for both, and the one that is RED decides.
+        two = ("example-org/example-repo", "example-org/second-repo")
+        code, last = status(StatusGH(repos=two), repos=two)
+        self.assertTrue(last.startswith("ok outcome: GREEN"), last)
+        self.assertIn("2 repositories", last)
 
     @waits_for_windows("R284")
     def test_G5_40_status_says_the_clock_changed_not_that_the_watch_stopped(self):
