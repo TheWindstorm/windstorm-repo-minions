@@ -248,7 +248,10 @@ jobs:
           # The two that rows R306 and R307 brought: test_G4_15_setup_again... runs the whole of setup, which stops on a
           # Mac; test_G4_15_a_job_that_runs... runs the start hook, whose lock against sleep is taken with setsid, a
           # program of Linux that a Mac does not have. Neither is a fault of the hooks.
-          known="96 1581c40ebdf930d52725dfd5ad3fe9ed5ecf40ac9dd6fc8dac49cd23484dac1b"
+          # R332's test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell runs both hooks under bash, where a Mac's
+          # chmod takes "--" as a file name and there is no /proc/self/mountinfo and no setsid. The reason, as ruled:
+          # red on a Mac until macOS is set up there: R332
+          known="97 74565d3f0cbb9b84c8685609aaf7b0ec01466b247492ee26cba34fe6c0f164bb"
           red=$(grep 'did not pass' "$log" | grep -oE 'test_minions\.py: test_[A-Za-z0-9_]+' | sed 's/^test_minions\.py: //' | LC_ALL=C sort -u || true)
           now="$(grep -c . <<<"$red" || true) $(shasum -a 256 <<<"$red" | cut -d ' ' -f 1)"
           [ "$now" = "$known" ] || { printf 'red on this Mac now:\n%s\n' "$red"; echo "::error::the tests of test_minions.py red on a Mac are not the ones known: now $now, known $known"; exit 1; }
