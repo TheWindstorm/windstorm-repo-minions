@@ -14875,6 +14875,36 @@ class P1a(unittest.TestCase):
             code, said = status(w, gh)
             self.assertTrue([x for x in said.splitlines() if x.startswith("warn ") and "could not be read" in x and folder in x], said)
 
+    def test_G8_77_on_windows_only_a_name_that_points_elsewhere_is_refused_as_a_link(self):
+        # Row R336, read 2026-12-18 in the code: the reparse-point mark alone was taken for a link, and a file or folder a
+        # cloud service keeps carries it too. Python's os.lstat page: only name surrogates (links, junctions) point elsewhere.
+        # The tags are Windows' own: a OneDrive placeholder, a mount point (a junction), a symbolic link.
+        cloud, junction, symlink = 0x9000001A, 0xA0000003, 0xA000000C
+        for attributes, tag, want in ((0x400, junction, True), (0x410, junction, True), (0x400, symlink, True),
+                                      (0x400, cloud, False), (0x410, cloud, False), (0x20, 0, False), (0x400, 0, False)):
+            with self.subTest(attributes=hex(attributes), tag=hex(tag)):
+                self.assertIs(M.names_elsewhere(attributes, tag), want)
+        src = _read(os.path.join(ROOT, "scripts", "minions.py"))
+        self.assertIn("if names_elsewhere(tag[0], tag[1]):", src[src.index("\ndef open_no_link("):].split("\n\n\n")[0])
+        self.assertEqual(len(re.findall(r"& 0x400\b", src)), 1, "the mark is read in one place, beside its tag")
+        real = os.lstat
+        for tag, entered in ((cloud, True), (junction, False)):
+            with self.subTest(emptied=hex(tag)):
+                top = os.path.join(tempfile.mkdtemp(dir=TMP), "runner")
+                kept, inside = os.path.join(top, "work"), os.path.join(top, "work", "a.txt")
+                os.makedirs(kept)
+                with open(inside, "w", encoding="utf-8") as f:
+                    f.write("x")
+
+                def lstat(p, *a, **k):  # this one name as Windows gives it: a folder with the mark and this tag
+                    st = real(p, *a, **k)
+                    return argparse.Namespace(st_mode=st.st_mode, st_ino=st.st_ino, st_dev=st.st_dev, st_nlink=st.st_nlink,
+                                              st_size=st.st_size, st_uid=st.st_uid, st_gid=st.st_gid, st_mtime=st.st_mtime,
+                                              st_file_attributes=0x410, st_reparse_tag=tag) if p == kept else st
+                with mock.patch.object(M.os, "lstat", lstat):
+                    left = M.clear_windows_folder(M.Host(), top, lambda rel: True, "")
+                self.assertEqual(os.path.exists(inside), not entered, left)
+
     def test_G8_49_administrator_rights_and_the_logs_name_are_read_on_windows(self):
         line = '"Mandatory Label\\{0} Mandatory Level","Label","S-1-16-{1}",""\n'
         person = '"BUILTIN\\Administrators","Alias","S-1-5-32-544","Group used for deny only"\n'
