@@ -4819,7 +4819,7 @@
    "codon": "G8.78",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
-   "test": "",
+   "test": "test_G8_78_on_windows_the_tools_folders_take_their_homes_access_list_and_ask_for_no_mode",
    "owner": "maintainer",
    "proven": "",
    "issue": 591,

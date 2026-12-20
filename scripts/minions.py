@@ -1142,6 +1142,16 @@ def earlier_step(host: "Host", name: str, rep: "Report") -> bool:
     return True
 
 
+def home_folder(path: str) -> None:
+    """R343: a folder of this tool's in the person's home, there after this. Theirs alone by its mode, but on Windows no mode
+    is asked for: Python there writes a closed access list for exactly 700, naming the folder's owner and not the person, and
+    what an administrator's window makes is owned by the administrators. Without one it takes the home's own list."""
+    if sys.platform == "win32":
+        os.makedirs(path, exist_ok=True)
+    else:
+        os.makedirs(path, mode=0o700, exist_ok=True)
+
+
 class Host:
     """The computer, read through these few calls so tests can stand in for it."""
 
@@ -1392,14 +1402,14 @@ class Host:
 
     def keep_in_record(self, name: str, text: str, append: bool = True) -> None:
         """Adds `text` to one plain-text file of the record. Raises OSError when it cannot."""
-        os.makedirs(self.record_dir(), mode=0o700, exist_ok=True)
+        home_folder(self.record_dir())
         with open(os.path.join(self.record_dir(), name), "a" if append else "w", encoding="utf-8") as f:
             f.write(text)
 
     def keep_private(self, name: str, data: bytes) -> str:
         """R209: a new file of the person's record, theirs alone from its first byte (600, in a 700 folder), never
         written over (FileExistsError when the name is taken), never through a link. Returns its path."""
-        os.makedirs(self.record_dir(), mode=0o700, exist_ok=True)
+        home_folder(self.record_dir())
         path = os.path.join(self.record_dir(), name)
         fd = open_no_link(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
         try:
@@ -3518,8 +3528,9 @@ def state_path(host: Host) -> str:
 
 def ensure_state_dir(host: Host) -> str:
     d = host.state_dir()
-    os.makedirs(d, mode=0o700, exist_ok=True)
-    os.chmod(d, 0o700)
+    home_folder(d)
+    if sys.platform != "win32":
+        os.chmod(d, 0o700)
     return d
 
 
