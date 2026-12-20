@@ -16764,9 +16764,10 @@ class P1a(unittest.TestCase):
         numbers = "name=" + ",".join(str(ord(x)) for x in name)
 
         def run(shell, script, says_public, mark):
-            with open(event, "w", encoding="utf-8-sig" if mark else "utf-8") as f:
-                json.dump({"repository": {"full_name": name, "private": not says_public,
-                                          "visibility": "public" if says_public else "private"}}, f, ensure_ascii=False)
+            said = json.dumps({"repository": {"full_name": name, "private": not says_public,
+                                              "visibility": "public" if says_public else "private"}}, ensure_ascii=False)
+            with open(event, "wb") as f:
+                f.write((("\ufeff" if mark else "") + said).encode("utf-8"))
             with open(hook, "wb") as f:
                 f.write(script.encode("utf-8"))
             env = dict(os.environ, GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="j", GITHUB_EVENT_PATH=event,
