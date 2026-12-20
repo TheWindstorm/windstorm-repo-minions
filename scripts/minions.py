@@ -1993,13 +1993,33 @@ def token_scopes(host: Host) -> set[str] | None:
 
 # ------------------------------------------------------------------------------------------------------------ G1.4
 
-def classify_run(run: dict | None, jobs: list[dict], repo: str | None = None) -> tuple[str, str]:
-    """What one run says about whether GitHub starts jobs here. Returns (kind, words); kind is ok|stop|broken|warn."""
+LOCKED_PATH = "BuildFailed"  # R346: what the runs of an account under a billing lock carried as their path (one sighting, 2026-11-22)
+
+
+def unstarted_run(run: dict, repo: str | None) -> tuple[str, str]:
+    """R346: whose matter it is that GitHub did not start this run (startup_failure, no job), by the path the run
+    carries, in three answers. "stop": the account's or repository's. "file": the one workflow file it names (seen
+    2026-12-20: a workflow it calls asks for more permission than the file allows it), which says nothing of the other
+    files. "unsaid": neither can be read from it."""
+    path = run.get("path") or ""
+    if path == LOCKED_PATH:
+        return "stop", zero_job_words(repo)
+    page = f"its page on GitHub is where the reason stands: https://github.com/{repo_word(repo)}/actions/runs/{run.get('id')}"
+    if path.startswith(".github/workflows/"):
+        return "file", (f"GitHub did not start your workflow file {path} (run {run.get('id')}) and made no job of it, as when a workflow "
+                        f"that it calls asks for more than the file allows it; {page}. This says nothing of your other workflow files")
+    return "unsaid", (f"why GitHub did not start run {run.get('id')} could not be read from it: it names no workflow file; {page}")
+
+
+def classify_run(run: dict | None, jobs: list[dict], repo: str | None = None, ours: bool = False) -> tuple[str, str]:
+    """What one run says about whether GitHub starts jobs here. Returns (kind, words); kind is
+    ok|stop|broken|file|unsaid|warn. `ours`: the run of the start test's own file, which calls nothing and asks for
+    nothing, so a run of it that GitHub did not start is never that file's fault (R346)."""
     if run is None:
         return "warn", "no run appeared within the time limit, so whether GitHub starts jobs here was not seen"
     conclusion = run.get("conclusion")
     if conclusion == "startup_failure" and not jobs:
-        return "stop", zero_job_words(repo)
+        return ("stop", zero_job_words(repo)) if ours else unstarted_run(run, repo)
     if conclusion == "failure" and not jobs:
         return "broken", f"the workflow file {run.get('path') or run.get('name')} is broken, so GitHub made no job"
     if jobs:
@@ -2017,6 +2037,7 @@ def recent_runs(gh: GitHub, repo: str, rep: Report) -> bool:
     if not runs:
         rep.warn("no runs to read: could not test whether GitHub starts jobs here")
         return True
+    told = False
     for run in runs:
         if run.get("status") != "completed":
             continue
@@ -2033,10 +2054,15 @@ def recent_runs(gh: GitHub, repo: str, rep: Report) -> bool:
             rep.ok(f"jobs start here (last finished run {when}, "
                    f"{f'{part} jobs read: {why}' if part else f'{len(jobs)} job(s)'})")
             return True
-        if kind == "broken":
+        if kind == "unsaid":
             rep.warn(f"the last finished run ({when}): {words}")
             return True
-    rep.warn("no finished run to read: could not test whether GitHub starts jobs here")
+        if kind in ("broken", "file"):  # R346: one file's fault, told once; an older run may still show the account's stop
+            if not told:
+                rep.warn(f"the last finished run ({when}): {words}")
+            told = True
+    if not told:
+        rep.warn("no finished run to read: could not test whether GitHub starts jobs here")
     return True
 
 
@@ -2097,7 +2123,7 @@ def start_test(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int = 90,
             s, d = gh.api("GET", f"repos/{repo}/actions/runs/{run_id}")
             if s == 200:
                 run = d
-        kind, words = classify_run(run, jobs or [], repo)
+        kind, words = classify_run(run, jobs or [], repo, ours=True)
         if run is None and unread:
             rep.warn(f"start test: GitHub's list of runs could not be read (HTTP {0 if unread == 1 else unread}), so "
                      "whether GitHub starts jobs here was not seen. "
@@ -7356,8 +7382,11 @@ def queued_jobs(gh: GitHub, repo: str) -> tuple[list[dict], str]:
 def github_starts(gh: GitHub, repo: str) -> list[tuple[str, str]]:
     """R333 (G5.39): whether GitHub starts this repository's jobs at all, read now, each in three answers. GitHub
     Actions for the repository: on (ok), off (a stop: no workflow runs, here or on GitHub), not read (a warn, never
-    ok). The last finished run: one GitHub did not start (startup_failure with no job, as a billing lock makes) is a
-    stop with look's next step; one not read, or whose jobs were not read, is a warn; any other says nothing here."""
+    ok). The last finished run: one GitHub did not start for the account's or repository's sake (startup_failure with
+    no job, as a billing lock makes) is a stop with look's next step; one not read, or whose jobs were not read, is a
+    warn; any other says nothing here. R346: one that GitHub did not start for its own file's sake is told once
+    ("told", a warn that leaves the outcome as it is) and the run before it is read, up to ten; with none of them
+    left, whether GitHub starts the jobs is not read."""
     out = []
     s, d = gh.api("GET", f"repos/{repo}/actions/permissions")
     on = d.get("enabled") if s == 200 and isinstance(d, dict) else None
@@ -7370,24 +7399,36 @@ def github_starts(gh: GitHub, repo: str) -> list[tuple[str, str]]:
     else:
         out.append(("warn", f"whether GitHub Actions is turned on for {repo} could not be read (HTTP {s}: "
                             f"{answer_named(s, gh)}), so it is not said to be on"))
-    s, d = gh.api("GET", f"repos/{repo}/actions/runs?status=completed&per_page=1")
+    s, d = gh.api("GET", f"repos/{repo}/actions/runs?status=completed&per_page=10")
     runs = d.get("workflow_runs") if s == 200 and isinstance(d, dict) else None
     if not isinstance(runs, list):
         out.append(("warn", f"the last finished run of {repo} could not be read (HTTP {s}: {answer_named(s, gh)}), so "
                             "whether GitHub starts its jobs is not said"))
         return out
-    if not runs:
-        return out
-    run = runs[0]
-    when = run.get("created_at") or "a time not read"
-    if run.get("conclusion") != "startup_failure":
-        return out
-    s, jobs, _, _ = jobs_of(gh, repo, run.get("id"))
-    if jobs is None:
-        out.append(("warn", f"the last finished run of {repo} ({when}) ended startup_failure, and "
-                            + jobs_unread(gh, repo, run.get("id"), s)))
-    elif not jobs:
-        out.append(("stop", f"the last finished run of {repo} ({when}): " + zero_job_words(repo)))
+    told = False
+    for run in runs:
+        when = run.get("created_at") or "a time not read"
+        if run.get("conclusion") == "failure" and run.get("path") and run.get("name") == run.get("path"):
+            continue  # R346: a file GitHub could not read is named by its path and gets no job (docs/CONTRACTS.md, C4)
+        if run.get("conclusion") != "startup_failure":
+            return out
+        s, jobs, _, _ = jobs_of(gh, repo, run.get("id"))
+        if jobs is None:
+            out.append(("warn", f"the last finished run of {repo} ({when}) ended startup_failure, and "
+                                + jobs_unread(gh, repo, run.get("id"), s)))
+            return out
+        if jobs:
+            return out
+        kind, words = unstarted_run(run, repo)
+        if kind != "file":
+            out.append(("stop" if kind == "stop" else "warn", f"the last finished run of {repo} ({when}): {words}"))
+            return out
+        if not told:
+            out.append(("told", f"the last finished run of {repo} ({when}): {words}"))
+        told = True
+    if runs:
+        out.append(("warn", f"none of the last {len(runs)} finished run(s) of {repo} says whether GitHub starts its jobs: each is of "
+                            "a workflow file that GitHub did not start"))
     return out
 
 
@@ -7805,7 +7846,7 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
             rest.append(("warn", f"queue for {rp}: not read whole, so whether {'more jobs wait' if q else 'a job waits'} "
                                  f"for our runner is not known: {q_unread}"))
         for kind, text in github_starts(gh, rp):  # R333: whether GitHub starts jobs at all, read now
-            (first if kind == "stop" else rest).append((kind, text))
+            (first if kind == "stop" else rest).append(("warn" if kind == "told" else kind, text))
             if kind == "warn":
                 unread.append(f"whether GitHub starts the jobs of {rp} (see its line above)")
         lost, lost_unread = given_up(gh, rp, set(mine.get("labels") or ["minions"]), now)

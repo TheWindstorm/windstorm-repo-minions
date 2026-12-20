@@ -1763,7 +1763,7 @@ def setup_gh(sha, overrides=None):
          ("GET", f"repos/{REPO}/actions/runs?status=in_progress&per_page=50"): (200, {"total_count": 0, "workflow_runs": []}),
          # R333: status reads whether GitHub Actions is on and the last finished run (none yet)
          ("GET", f"repos/{REPO}/actions/permissions"): (200, {"enabled": True, "allowed_actions": "all"}),
-         ("GET", f"repos/{REPO}/actions/runs?status=completed&per_page=1"): (200, {"total_count": 0, "workflow_runs": []})}
+         ("GET", f"repos/{REPO}/actions/runs?status=completed&per_page=10"): (200, {"total_count": 0, "workflow_runs": []})}
     o.update(overrides or {})
     return StandIn(setup_rows(sha), o)
 
@@ -4648,7 +4648,7 @@ class StatusGH(StandIn):
                 return 200, {"full_name": rp, "private": self.private, "visibility": "private" if self.private else "public"}
             if method == "GET" and path == f"repos/{rp}/actions/permissions":  # R333: Actions on, unless a test says
                 return getattr(self, "actions", (200, {"enabled": True, "allowed_actions": "all"}))
-            if method == "GET" and path in [f"repos/{rp}/actions/runs?status=completed&per_page={n}" for n in (1, 10)]:  # R333, R346
+            if method == "GET" and path == f"repos/{rp}/actions/runs?status=completed&per_page=10":  # R333, R346
                 return getattr(self, "finished", (200, {"total_count": 1, "workflow_runs": [
                     {"id": 950, "name": "CI", "path": ".github/workflows/ci.yml", "status": "completed",
                      "conclusion": "success", "created_at": "2026-11-22T22:40:00Z"}]}))
@@ -5241,7 +5241,7 @@ class G5(unittest.TestCase):
         self.assertFalse([x for x in lines if x.startswith("stop ")], lines)
         # The last finished run ended startup_failure with no job: a stop, first, with look's next step.
         failed = (200, {"total_count": 1, "workflow_runs": [
-            {"id": 950, "name": "CI", "path": ".github/workflows/ci.yml", "status": "completed",
+            {"id": 950, "name": "", "path": M.LOCKED_PATH, "status": "completed",
              "conclusion": "startup_failure", "created_at": "2026-11-22T22:40:00Z"}]})
         code, lines = status(finished=failed, finished_jobs=(200, {"total_count": 0, "jobs": []}))
         self.assertEqual(code, M.EXIT_STOP, lines)
@@ -5434,7 +5434,7 @@ class G5(unittest.TestCase):
 
             def api(self, method, path, body=None):
                 return (503, {"message": "x"}) if self.part in path else super().api(method, path, body)
-        for part in ("/actions/runners", "status=queued", "&created=", "/actions/permissions", "status=completed&per_page=1"):
+        for part in ("/actions/runners", "status=queued", "&created=", "/actions/permissions", "status=completed&per_page=10"):
             gh = Unread()
             gh.part = part
             code, last = status(gh)
@@ -15083,7 +15083,10 @@ class Helpers(unittest.TestCase):
                          (404, {"message": "x"}))
 
     def test_classify_run_tells_the_four_cases_apart(self):
-        self.assertEqual(M.classify_run({"conclusion": "startup_failure"}, [])[0], "stop")
+        self.assertEqual(M.classify_run({"conclusion": "startup_failure", "path": M.LOCKED_PATH}, [])[0], "stop")
+        self.assertEqual(M.classify_run({"conclusion": "startup_failure", "path": ".github/workflows/x.yml"}, [])[0], "file")
+        self.assertEqual(M.classify_run({"conclusion": "startup_failure", "path": M.START_FILE}, [], ours=True)[0], "stop")
+        self.assertEqual(M.classify_run({"conclusion": "startup_failure"}, [])[0], "unsaid")
         self.assertEqual(M.classify_run({"conclusion": "failure", "path": ".github/workflows/x.yml"}, [])[0], "broken")
         self.assertEqual(M.classify_run({"status": "queued"}, [{"status": "queued"}])[0], "ok")
         self.assertEqual(M.classify_run(None, [])[0], "warn")
