@@ -4811,6 +4811,20 @@
    "issue": 587,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R343",
+   "seen": "2026-12-18, read in this version's code; seen on a Windows 11 virtual machine in a sister tool that asked for the same mode, not yet in this one: the tool made its state folder and the folder of the person's record with the mode 700. On Windows, Python 3.12.4, 3.13.0 and later, and the security releases of older lines, turn exactly that mode into a closed access list that names the system, the administrators and the folder's owner. Made from an administrator's window, as setup's are, the owner is the administrators' group, and the same person's ordinary window could not read them: no status, no line at a session's start, no reading of their own record. No released version makes a folder on Windows. Its kind: RUNS.",
+   "promise": "On Windows the tool asks for no folder mode: its folders take the access list of the home they are made in, which names the person, so what an administrator's window made is read by the same person's ordinary window. On Linux its folders stay the person's alone (mode 700). A test reads the mode asked for at each place, and on Windows the access list of what was made.",
+   "codon": "G8.78",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 591,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
