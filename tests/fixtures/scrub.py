@@ -7,6 +7,8 @@ What is scrubbed:
 - every e-mail address becomes person@example.invalid;
 - a person's name or login found in the fields GitHub uses for people (author, committer, actor,
   triggering_actor, sender) becomes Example Person / example-person;
+- every token GitHub puts in its own answers (a field named token or ending in _token, such as temp_clone_token; a
+  token in a link, such as a private file's download_url) becomes RECORDED-TOKEN-REMOVED (G9.39);
 - every account object (one with a `login`: a person, an organisation, an owner) loses its number: `id` becomes
   EXAMPLE_ACCOUNT_ID, `node_id` EXAMPLE_NODE_ID, `avatar_url` a numberless one, `gravatar_id` empty. A login is
   scrubbed, but the number GitHub gives an account names it just as surely (it leads back to the login).
@@ -23,6 +25,11 @@ import re
 import sys
 
 TOKENISH = re.compile(r"(gh[opsu]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN)")
+REMOVED = "RECORDED-TOKEN-REMOVED"
+TOKEN_FIELD = re.compile(r"(\w*_)?token", re.I)
+TOKEN_LINK = re.compile(r"([?&]token=)[^&\"\\\s]+", re.I)
+# what is refused if it is left: the same two places, also inside a text, where the quotes are escaped
+TOKEN_LEFT = re.compile(r"""(\\*"(\w*_)?token\\*"\s*:\s*\\*"|[?&]token=)(?!""" + REMOVED + r""")[^"\\&\s]""", re.I)
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 PEOPLE_FIELDS = ("author", "committer", "actor", "triggering_actor", "sender")
 NOT_PEOPLE = {"GitHub", "web-flow", "github-actions", "dependabot"}
@@ -95,7 +102,17 @@ def accounts(obj):
     return obj
 
 
+def tokens(obj):
+    """Every token GitHub put in its own answer is blanked; a field with nothing in it stays."""
+    if isinstance(obj, dict):
+        return {k: REMOVED if v and isinstance(v, str) and TOKEN_FIELD.fullmatch(k) else tokens(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [tokens(v) for v in obj]
+    return TOKEN_LINK.sub(r"\1" + REMOVED, obj) if isinstance(obj, str) else obj
+
+
 def scrub_rows(rows: list, repo: str) -> list:
+    rows = tokens(rows)
     names, logins = set(), set()
     for r in rows:
         people(r, names, logins)
@@ -107,7 +124,7 @@ def main():
     rows = [json.loads(x) for x in open(path, encoding="utf-8")]
     for r in scrub_rows(rows, repo):
         line = json.dumps(r, sort_keys=True)
-        if TOKENISH.search(line):
+        if TOKENISH.search(line) or TOKEN_LEFT.search(line):
             sys.exit("token-shaped text left; not writing the fixture")
         print(line)
 
