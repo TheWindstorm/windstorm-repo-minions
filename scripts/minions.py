@@ -7400,15 +7400,16 @@ def given_up(gh: GitHub, repo: str, labels: set, now: dt.datetime) -> tuple[list
     a, b = (stamp(now - dt.timedelta(seconds=x)) for x in (3 * 86400, GAVE_UP_S))
     s, runs, part, why = read_on(gh, f"repos/{repo}/actions/runs?status=completed&created={a}..{b}&per_page=100", "workflow_runs", 100)
     if runs is None:
-        return [], f"the runs of {repo} that ended in the last days (HTTP {s})"
+        return [], f"the runs of {repo} that ended in the last days (HTTP {s}: {answer_named(s, gh)})"
     said, unread = [], f"the runs of {repo} that ended in the last days ({part} read: {why})" if part else ""
     for run in runs:
         made, done = parse_stamp(run.get("created_at")), parse_stamp(run.get("updated_at"))
         if not made or not done or (done - made).total_seconds() < GAVE_UP_S or (now - done).total_seconds() > 86400:
             continue
-        s, jobs, part, _ = read_on(gh, f"repos/{repo}/actions/runs/{run.get('id')}/jobs?filter=all&per_page=100", "jobs", 100)
+        s, jobs, part, why = read_on(gh, f"repos/{repo}/actions/runs/{run.get('id')}/jobs?filter=all&per_page=100", "jobs", 100)
         if jobs is None or part:
-            unread = unread or f"the jobs of run {run.get('id')} of {repo} (HTTP {s})"
+            unread = unread or (f"the jobs of run {run.get('id')} of {repo} "
+                                + (f"(HTTP {s}: {answer_named(s, gh)})" if jobs is None else f"({part} read: {why})"))
         for j in jobs or []:
             a, b = parse_stamp(j.get("created_at")), parse_stamp(j.get("completed_at"))
             if (j.get("conclusion") == "cancelled" and not j.get("runner_name") and set(j.get("labels") or []) & labels
@@ -7726,7 +7727,7 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
             first.append(("warn", f"GitHub could not be read for {rp}'s runners now "
                                   f"({getattr(gh, 'why', '') or 'HTTP 0' if not s_r else 'HTTP ' + str(s_r)}): what this says "
                                   "of GitHub's side is not read; status again later"))
-            unread.append(f"{rp}'s runners (HTTP {s_r})")
+            unread.append(f"{rp}'s runners (HTTP {s_r}: {answer_named(s_r, gh)})")
         elif r is None:
             red.append(f"GitHub lists no runner of ours for {rp}, so no job of it lands here")
             if mine.get("gone_on_github") or active in ("active", "activating"):

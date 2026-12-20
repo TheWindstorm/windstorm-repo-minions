@@ -13225,8 +13225,9 @@ class P1a(unittest.TestCase):
         host, gh, _ = G5._named(G5(), f"start {t0} 555 1 0 check\nend {t0 + 70} 555 1 1 check\n", failed,
                                      notes=["Process completed with exit code 137."])
         lines = run_cmd(M.status, REPO, host=host, gh=gh)[1]
-        self.assertEqual(lines[-2], "tell the person 1 of 1: " + M.MEMORY_TRADE_OFF, lines)
-        self.assertTrue(lines[-1].startswith("----- end of the lines for the person"), lines)
+        self.assertEqual(lines[-3], "tell the person 1 of 1: " + M.MEMORY_TRADE_OFF, lines)
+        self.assertTrue(lines[-2].startswith("----- end of the lines for the person"), lines)
+        self.assertRegex(lines[-1], "^(ok|warn) outcome: ")  # R340: the outcome is status' last line
         self.assertNotIn("than that", M.MEMORY_TRADE_OFF)  # it stands alone now, away from the limits line
 
     @waits_for_windows("R284")
