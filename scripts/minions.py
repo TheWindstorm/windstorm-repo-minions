@@ -8075,8 +8075,18 @@ def name_cut_jobs(gh: GitHub, host: Host, repo: str, mine: dict, data: dict, rer
             verdict = None
             if g.get("conclusion") == "failure":
                 s, notes = gh.api("GET", f"repos/{repo}/check-runs/{g['id']}/annotations")
-                msgs = [n.get("message") or "" for n in (notes if s == 200 and isinstance(notes, list) else [])]
-                verdict = judge_cut(g, msgs, j["start"], j["end"], until, here, oom_after)
+                read = s == 200 and isinstance(notes, list)
+                verdict = judge_cut(g, [n.get("message") or "" for n in notes] if read else [], j["start"], j["end"], until, here, oom_after)
+                if verdict is None and not read and str(g["id"]) not in (data.get("named") or {}):
+                    could = judge_cut(g, [CANCELED], j["start"], j["end"], until, here, oom_after)
+                    if could:  # R345: the notes could decide it, so it stays unjudged and is read again
+                        g["workflow"] = workflow_of_run(gh, repo, j["start"]["run"])
+                        when = hms(dt.datetime.fromtimestamp(j["start"]["t"], dt.timezone.utc))
+                        lines.append(("warn", f"whether {stopped_job_words(g, j['start']['run'], when)} was cut by {could[1]} could not be read: "
+                                              "GitHub's notes on that job were not read ("
+                                              + ("its answer was not a list of notes" if s == 200 else f"HTTP {s}: {answer_named(s, gh)}")
+                                              + "). They are read again at the next status or watch pass"))
+                        continue
             kept = (data.get("named") or {}).get(str(g["id"]))
             if verdict is None and kept:
                 verdict = (kept["kind"], kept["why"])  # named once, while this computer still had its record

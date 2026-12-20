@@ -4485,7 +4485,7 @@
    "codon": "G5.45",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",
-   "test": "",
+   "test": "test_G5_45_a_failed_job_whose_notes_could_not_be_read_is_said_and_read_again",
    "owner": "maintainer",
    "proven": "",
    "issue": 593,

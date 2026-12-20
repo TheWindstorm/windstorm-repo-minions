@@ -6557,7 +6557,7 @@ class G5(unittest.TestCase):
             return host, gh, lambda: [x for x in run_cmd(M.status, REPO, host=host, gh=gh)[1] if "job 'check'" in x or "notes" in x]
         which = "job 'check' of .github/workflows/ci.yml (run 555, started 22:40:00Z)"
         for answer, words in (((403, {"message": "Resource not accessible by personal access token"}), "HTTP 403: GitHub refused this login"),
-                              ((502, None), "HTTP 502: an answer from GitHub's own side"), ((200, {"message": "odd"}), "not a list of notes")):
+                              ((502, None), "HTTP 502: an answer from GitHub's own side"), ((200, {"message": "odd"}), "its answer was not a list of notes")):
             with self.subTest(answer=answer[0]):
                 host, gh, said = world(answer)
                 for again in range(2):  # said each time, asked each time
@@ -6565,7 +6565,7 @@ class G5(unittest.TestCase):
                     self.assertEqual(len(got), 1, got)
                     self.assertTrue(got[0].startswith(f"warn whether {which} was cut by a stop of this computer's runner service could not be "
                                                       "read: GitHub's notes on that job were not read (" + words), got)
-                    self.assertTrue(got[0].endswith("They are read again at the next status or watch pass."), got)
+                    self.assertTrue(got[0].endswith("They are read again at the next status or watch pass"), got)
                     self.assertEqual(len(gh.asked), again + 1)
                 self.assertEqual(M.load_state(host)["runners"][REPO].get("settled_jobs") or {}, {})
                 self.assertNotIn("named", M.load_state(host))
