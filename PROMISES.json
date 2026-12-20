@@ -4565,11 +4565,11 @@
   {
    "id": "R354",
    "seen": "2026-12-20, on Linux, with this version's reader and a stand-in for the GitHub CLI: GitHub writes its answers in UTF-8, and the tool read them in the computer's own character set. With a real GBK or Big5 language setting, one run with Chinese characters and a quotation mark in its title made the whole list unreadable (said to be not read since row R353, taken for an empty list before); an answer that can be read gives its names in other characters. Beside it, the same day: on a terminal set to GBK or EUC-JP, printing an emoji ends a Python program in an error, so a name read right would end the command. A person's computer with such a setting was not seen. Its kind: FALSE.",
-   "promise": "GitHub's answer is read as UTF-8 on every computer, whatever its character set. On Linux and macOS, a character the terminal cannot show is printed as a question mark, and never ends the command in an error. A test asks with the same answer in eight character sets and reads the same list each time, and prints to terminals that cannot show it.",
+   "promise": "GitHub's answer is read as UTF-8 on every computer, whatever its character set. On Linux and macOS, a character the terminal cannot show is printed as a question mark, and never ends the command in an error; the question mark is in the print alone, and a name that goes back to GitHub goes back whole. A test asks with the same answer in eight character sets and reads the same list each time, and prints to terminals that cannot show it.",
    "codon": "G1.40",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",
-   "test": "",
+   "test": "test_G1_40_githubs_answer_is_read_the_same_in_every_character_set",
    "owner": "maintainer",
    "proven": "",
    "issue": 603,

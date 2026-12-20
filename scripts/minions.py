@@ -1373,7 +1373,9 @@ class GitHub:
             self.why = limit_words(self.limited_until)
             return 429, {"message": self.why}
         # R144: github.com, as the login gh saved, whatever the shell exports (GH_HOST, GH_TOKEN, ...)
-        argv = ["gh", "api", "-i", "-X", method, path, "-H", "Accept: application/vnd.github+json",
+        # R354: a name in the path (an environment's, a branch's) as its UTF-8 bytes, each with a percent sign
+        sent = re.sub(r"[^\x00-\x7f]+", lambda m: "".join(f"%{b:02X}" for b in m[0].encode("utf-8", "surrogateescape")), path)
+        argv = ["gh", "api", "-i", "-X", method, sent, "-H", "Accept: application/vnd.github+json",
                 "--hostname", "github.com"]
         stdin = None
         if body is not None:
@@ -1383,8 +1385,9 @@ class GitHub:
                else gh_environ(os.environ, gh_config_dir(os.environ, os.path.expanduser("~"))))
         self.late = 0  # R261: this call's own answer, whatever an earlier call got
         try:
-            p = subprocess.run(argv, input=stdin, capture_output=True, text=True, errors="surrogateescape", timeout=60,
-                               env=env)
+            # R354: GitHub writes UTF-8, whatever this computer's own character set is
+            p = subprocess.run(argv, input=stdin, capture_output=True, encoding="utf-8", errors="surrogateescape",
+                               timeout=60, env=env)
             raw = p.stdout
         except subprocess.TimeoutExpired:  # R261: gh gave no answer in time: said as that, never as could not be run
             self.late = 60
@@ -12225,15 +12228,18 @@ def streams_utf8() -> None:
     another script ends the command in Python's own encoding error. It runs before the Windows stop (R239) and the
     Python version check (R95), so the floor's own words pass through it: getattr and a try, the grammar of the
     oldest Python the floor check reads. A stream with no way to be changed so (one a caller replaced) is left as it
-    is, and nothing raises. Elsewhere nothing is changed."""
-    if sys.platform != "win32":  # R312: never platform.system() before the Windows stop (see main())
-        return
+    is, and nothing raises. Elsewhere the encoding is never changed; R354: one that would raise on a character it
+    cannot write (a name on GitHub, on a terminal that is not UTF-8) writes a question mark for it."""
+    windows = sys.platform == "win32"  # R312: never platform.system() before the Windows stop (see main())
     for stream in (sys.stdout, sys.stderr):
         change = getattr(stream, "reconfigure", None)
         if change is None:
             continue
         try:
-            change(encoding="utf-8", errors="replace")
+            if windows:
+                change(encoding="utf-8", errors="replace")
+            elif getattr(stream, "errors", None) == "strict":
+                change(errors="replace")
         except Exception:  # R258: whatever a stream that is not Python's own raises, it is left as it is
             pass
 
