@@ -297,8 +297,9 @@ The one command that takes them off, on Linux, in your own terminal:
 - A step that needs admin rights and takes longer than the tool's time limit (10 minutes for nearly all of them, 15 for
   the runner's dependency script) is never ended by the tool. The command stops, names the step and how to see when it
   is through, and a later command starts nothing beside it. The same if you press Ctrl-C or close the terminal while the
-  tool waits for such a step: the tool stops, and the step goes on to its own end. Should it never end, a restart of the
-  computer ends it, and the same command then goes on.
+  tool waits for such a step: the tool stops, and the step goes on to its own end. A step that is asking you something
+  at that terminal, as sudo does for your password, ends when the terminal closes; what to do next is the same. Should a
+  step never end, a restart of the computer ends it, and the same command then goes on.
 
 ## What GitHub charges
 

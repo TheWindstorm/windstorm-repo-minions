@@ -37,7 +37,9 @@ or a job that runs.
   at the repository's Settings, Actions, Runners, and remove a runner of this computer that is still listed. It was read
   in the code and made to happen in tests; a real connection that ends inside an answer was not seen (row R353).
 - An admin step is never cut at a time limit. At the limit the tool stops waiting, says so, and the next command knows
-  that the step may still be at work (row R300). No admin step waits on a question you cannot see (row R302).
+  that the step may still be at work (row R300). Closing the terminal does not end such a step either, unless it is
+  asking you something at that terminal, as sudo does for your password; the tool's line says that closing the terminal
+  may not end it. No admin step waits on a question you cannot see (row R302).
 - Setup writes down what it is about to make before it makes it, so a setup that was cut knows its own user and packages
   on the next run (row R301).
 - Each job hook ends well when GitHub's runner starts it, as it does, with `bash -e -o pipefail`, whatever its own reads
