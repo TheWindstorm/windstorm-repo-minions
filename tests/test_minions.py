@@ -35,6 +35,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
+import ci_job  # noqa: E402  R341: what is a fault and what is owed, for the suite run again inside one test
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
 from windows_waits import not_for, system_here, waits_for_windows  # noqa: E402  R289, R341: the two marks of a test not run here
 
@@ -119,6 +120,18 @@ def nested_red_message(stderr: str) -> str:
     close = ("the nested run's tests that did not pass: " + ("; ".join(heads[:NESTED_HEADS]) or "none named")
              + (f"; and {more} more" if more > 0 else ""))
     return "\n".join(stderr.splitlines()[-40:] + [close])
+
+
+def nested_fault(stderr: str, code: int, rows: dict, now: tuple, system: str) -> str:
+    """R341: what is wrong with a nested run of this file, read as the jobs read one ("" when nothing is): a test of it
+    that failed and is owed to a later version is not a fault of the run around it. Its skips are judged where the file
+    itself is run. Each line of it is marked, so no reader of the outer log takes an inner failure for one of its own."""
+    got = ci_job.read_log(stderr, code)
+    wrong = got["problems"] + [what for kind, what in (ci_job.sort(t, None, rows, now, system) for t in got["failed"] if t)
+                               if kind == "fault"]
+    if code != 0 and not got["failed"] and not wrong:
+        wrong = [f"exit {code}, though its summary names no failure"]
+    return "\n".join("| " + x for x in wrong + nested_red_message(stderr).splitlines()) if wrong else ""
 
 
 def unfold(lines):
@@ -11528,11 +11541,10 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
         # R168: every test of this file run again with every answer on its own stream and a warning line on standard
         # error at every command: each world the suite has, the same end.
         env = dict(os.environ, MINIONS_TEST_STREAMS="1")
-        p = subprocess.run([sys.executable, "-m", "unittest", "test_minions"], cwd=os.path.dirname(
+        p = subprocess.run([sys.executable, "-m", "unittest", "-v", "test_minions"], cwd=os.path.dirname(
             os.path.abspath(__file__)), env=env, capture_output=True, text=True, timeout=900)
-        last = [x for x in p.stderr.splitlines() if x.strip()][-3:]
-        self.assertEqual(p.returncode, 0, nested_red_message(p.stderr))
-        self.assertTrue(last and last[-1].startswith("OK"), last)
+        wrong = nested_fault(p.stderr, p.returncode, *ci_job.promises(ROOT), system_here())
+        self.assertFalse(wrong, wrong)
 
     def test_G6_28_b_a_red_nested_run_names_its_inner_tests_last(self):
         # R226: the red nested run's names stand in the message's last line, past a failure block of 60 lines
@@ -11551,6 +11563,33 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
         self.assertTrue(nested_red_message(many).endswith("FAIL: test_n9 (test_minions.X.test_n9); and 3 more"))
         self.assertNotIn("test_n10", nested_red_message(many).splitlines()[-1])
         self.assertEqual(nested_red_message("OK\n").splitlines()[-1], "the nested run's tests that did not pass: none named")
+
+    def test_G6_28_c_a_nested_run_is_red_for_a_fault_only(self):
+        # R341: a test written first for a later version is red in the nested run too, and that is owed, not a fault of
+        # the run around it; whatever is a fault there is one here, and its lines are never counted as the outer file's
+        rows = {"R1": {"id": "R1", "codon": "G1.1", "ship_in": "0.1.0", "test": "test_G1_1_built"},
+                "R2": {"id": "R2", "codon": "G1.2", "ship_in": "0.3.0", "test": ""}}
+        def ran(*names, end=None, body="AssertionError: planted"):
+            blocks = [x for n in names for x in ("=" * 70, f"FAIL: {n} (test_minions.T.{n})", "-" * 70, body, "")]
+            return "\n".join(["test_x (test_minions.T.test_x) ... ok", ""] + blocks + ["-" * 70, "Ran 9 tests in 1.0s", "",
+                             end or (f"FAILED (failures={len(names)})" if names else "OK"), ""])
+        def read(text, code):
+            return nested_fault(text, code, rows, (0, 1, 7), "Linux")
+        self.assertEqual(read(ran(), 0), "")
+        self.assertEqual(read(ran("test_G1_2_later"), 1), "")
+        for name, text, code, want in (
+                ("a built row's", ran("test_G1_1_built"), 1, "test_G1_1_built failed: row R1 is built"),
+                ("owed beside a fault", ran("test_G1_2_later", "test_G1_1_built"), 1, "row R1 is built"),
+                ("no row's", ran("test_plain"), 1, "test_plain failed: no row names it"),
+                ("ended early", "test_x (test_minions.T.test_x) ... ok\n", 0, "ended without its runner's summary (exit 0)"),
+                ("one not named", ran("test_G1_2_later", end="FAILED (failures=2)"), 1, "counts 2 failed, and 1 could be read"),
+                ("an exit nothing explains", ran(), 3, "exit 3, though its summary names no failure")):
+            with self.subTest(world=name):
+                got = read(text, code)
+                self.assertIn(want, got)
+                outer = ran("test_G6_28_outer", body="AssertionError: " + got)
+                self.assertEqual(ci_job.read_log(outer, 1)["failed"], ["test_G6_28_outer"])
+                self.assertEqual(ci_job.read_log(outer, 1)["problems"], [])
 
     def test_G6_27_stopped_is_said_only_from_a_word_seen_after_a_real_stop(self):
         # R167 (rule 30): after the stop and no process left, the service's is-active word decides: "inactive" (every
