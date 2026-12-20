@@ -1045,6 +1045,112 @@ class G1(unittest.TestCase):
         look(gh, linux_host(), start=True)
         self.assertLess(gh.calls.index(("GET", listing)), gh.calls.index(("POST", f"repos/{REPO}/git/blobs")))
 
+    def test_G1_37_environments_answered_404_are_not_told_as_no_secrets(self):
+        # R350: GitHub answers a repository with no environment 200 and an empty list (seen on three, 2026-12-20), so a 404
+        # is not known to mean none: it is said as every other refusal is, beside secrets that were read or not.
+        secrets_ = ("GET", f"repos/{REPO}/actions/secrets?per_page=100")
+        envs = ("GET", f"repos/{REPO}/environments?per_page=100")
+        none = (200, {"total_count": 0, "secrets": []})
+        ends = "; this tool does not know whether a job of this repository can read a secret"
+        for given, want in ((none, "warn could not read: environments" + ends),
+                            ((404, {"message": "Not Found"}), "warn could not read: repository secrets, environments" + ends)):
+            with self.subTest(secrets=given[0]):
+                _, lines = look(StandIn(self.recent, overrides={envs: (404, {"message": "Not Found"}), secrets_: given}), linux_host())
+                self.assertFalse([x for x in lines if x.startswith("ok no Actions secrets")], lines)
+                self.assertIn(want, lines)
+        with self.subTest("a secret that was read is named, and the environments are said as not read beside it"):
+            one = (200, {"total_count": 1, "secrets": [{"name": "DEPLOY_KEY"}]})
+            _, lines = look(StandIn(self.recent, overrides={envs: (404, {}), secrets_: one}), linux_host())
+            self.assertTrue([x for x in lines if x.startswith("warn 1 secret(s) a job") and "DEPLOY_KEY" in x], lines)
+            self.assertIn("warn could not read: environments", lines)
+
+    def test_G1_38_a_delete_github_refused_is_not_told_as_done(self):
+        # R351: GitHub's answer to a delete was not kept, so a refused one was said as "deleted ..., but GitHub gave no
+        # clear answer when asked whether it is gone". Four deletes: the start test's branch, its run, a run GitHub made
+        # late, and look --delete-start-test-runs. Each with every kind of answer to the delete and to the read back.
+        base, branch = f"repos/{REPO}", M.START_BRANCH_PREFIX + "0a1b2c3d"
+        rec = load("look-late-start-run.jsonl")
+        late = rec[0]["data"]["workflow_runs"][0]
+        runs = ("GET", f"{base}/actions/runs?branch=BRANCH&per_page=5")
+
+        def said(place, delete, back):
+            gone = {"n": 0}  # the read back's answers begin once the delete was asked
+
+            def read(body):
+                return back if gone["n"] else (200, {"status": "completed"})
+
+            def deleted(body):
+                gone["n"] += 1
+                gh.why = "the delete's own reason" if delete[0] == 0 else ""
+                return delete
+            over = {("GET", f"{base}/git/ref/heads/BRANCH"): (404, {}), ("DELETE", f"{base}/git/refs/heads/BRANCH"): (204, None),
+                    runs: (200, {"workflow_runs": []})}
+            rid = late["id"] if place == "yes" else 777
+            path = f"{base}/actions/runs/{rid}"
+            if place == "branch":
+                over[("GET", f"{base}/git/ref/heads/BRANCH")], over[("DELETE", f"{base}/git/refs/heads/BRANCH")] = read, deleted
+            else:
+                over[("GET", path)], over[("DELETE", path)], over[("POST", path + "/cancel")] = read, deleted, (202, {})
+            if place == "late run":
+                over[runs] = (200, {"workflow_runs": [{"id": 777}]})
+            gh, out = StandIn(rec if place == "yes" else [], overrides=over), Out()
+            gh.why, real = "", gh.api
+
+            def api(method, p, body=None):
+                if method == "GET" and gone["n"]:
+                    gh.why = "the read back's reason"
+                return real(method, p, body)
+            gh.api = api
+            if place == "yes":
+                M.late_start_runs(gh, linux_host(), REPO, M.Report(out), True)
+            else:
+                M.cleanup_start_test(gh, linux_host(), REPO, None if place == "run" else branch, 777 if place == "run" else None,
+                                     M.Report(out))
+            self.assertEqual((gone["n"], gh.misses), (1, []), place)
+            return [x for x in out.getvalue().splitlines() if "GitHub may still make a run of it later" not in x]
+
+        unknown = "it is not known whether it was deleted: GitHub gave no clear answer to the delete"
+        kinds = [((204, None), "GitHub took the delete")]
+        kinds += [((s, {"message": "x"}), f"it is not deleted as far as this tool knows: GitHub refused the delete (HTTP {s}: ")
+                  for s in (401, 403, 409, 422, 429)]
+        kinds += [((s, {"message": "x"}), f"{unknown} (HTTP {s}: ") for s in (404, 500, 502, 504)] + [((0, None), f"{unknown} (HTTP 0: ")]
+        where = {"branch": f"https://github.com/{REPO}/branches"}
+        for place in ("branch", "run", "late run", "yes"):
+            what = f"branch {branch}" if place == "branch" else f"run {late['id'] if place == 'yes' else 777}"
+            for delete, want in kinds:
+                for back in ((502, {}), (403, {}), (0, None)):
+                    with self.subTest(place=place, delete=delete[0], read_back=back[0]):
+                        lines = said(place, delete, back)
+                        warned = [x for x in lines if x.startswith("warn start test: ") and what in x]
+                        self.assertEqual(len(warned), 1, lines)
+                        self.assertIn(want, warned[0])
+                        self.assertIn("gave no clear answer when asked whether it is gone (three tries)", warned[0])
+                        self.assertTrue(warned[0].endswith(
+                            f"look for it on {where.get(place, f'https://github.com/{REPO}/actions')}, and delete it there if it is "
+                            "still there"), warned[0])
+                        self.assertNotIn("start test: deleted", warned[0])
+                        self.assertNotIn("the read back's reason", warned[0])  # each answer is named by its own reason
+                        self.assertEqual("the delete's own reason" in warned[0], delete[0] == 0, warned[0])
+                        self.assertFalse([x for x in lines if x.startswith("ok ") and "run" in x and place != "branch"], lines)
+                # A clear read back decides by itself, whatever GitHub answered to the delete.
+                with self.subTest(place=place, delete=delete[0], read_back="gone"):
+                    lines = said(place, delete, (404, {}))
+                    self.assertTrue(any(x.startswith("ok start test: ") and "read back gone" in x for x in lines), lines)
+                    self.assertFalse([x for x in lines if x.startswith("warn")], lines)
+                with self.subTest(place=place, delete=delete[0], read_back="still there"):
+                    lines = said(place, delete, (200, {"status": "completed"}))
+                    self.assertTrue(any(x.startswith(("warn start test: could not remove ", "warn start test: still there after its "
+                                                      "delete: ")) and what in x and "by hand" in x for x in lines), lines)
+                    self.assertFalse([x for x in lines if "read back gone" in x and place != "late run"], lines)
+
+    def test_G1_4_a_repository_with_no_runs_yet_is_said_as_not_tested(self):
+        # Read and none, without the start test's yes: nothing shows whether GitHub starts jobs here, and look says so.
+        gh = StandIn(self.recent, overrides={("GET", f"repos/{REPO}/actions/runs?per_page=10"):
+                                             (200, {"total_count": 0, "workflow_runs": []})})
+        _, lines = look(gh, linux_host())
+        self.assertIn("warn no runs to read: could not test whether GitHub starts jobs here", lines)
+        self.assertFalse([x for x in lines if "jobs start here" in x or "could not read the repository's runs" in x], lines)
+
     def test_G1_32_the_start_workflow_names_no_time_for_the_delete(self):
         """Row R259. The workflow file the start test commits is shown by GitHub in that commit: its comment names no
         time for the delete of the branch or the run. Any word that names a time is a fault, not only R256's two
