@@ -4620,8 +4620,8 @@
   },
   {
    "id": "R358",
-   "seen": "2026-12-21, read in this line's code and run on Linux with Python told it was on Windows (a stand-in): every command stops first on Windows (exit 2), but a line with no command, a command this version does not know, or an option it does not have (--version) gets the usage text and exit code 64 before that stop, so a person who types no command is not told that this version does not run on Windows yet. Nothing is changed either way. Not seen on a Windows computer. Its kind: REPORT.",
-   "promise": "On Windows, the stop that says this version does not run there comes before the parser, for every form of the line: no command, an unknown command, an unknown option. The help (-h) stays as it is. A test holds every form.",
+   "seen": "2026-12-21, read in this line's code and run on Linux with Python told it was on Windows (a stand-in): every command stops first on Windows (exit 2), but a line the parser refuses (no command, a command this version does not know, an option it does not have such as --version, or a command without the repository it needs, such as look alone, or with one it does not take, such as watch OWNER/NAME) gets the usage text and exit code 64 before that stop, so a person who types no command is not told that this version does not run on Windows yet. Nothing is changed either way. Not seen on a Windows computer. Its kind: REPORT.",
+   "promise": "On Windows, the stop that says this version does not run there comes before the parser, for every form of the line: no command, an unknown command or option, a command without the repository it needs or with one it does not take. The help (-h) stays as it is. A test holds every form.",
    "codon": "G8.79",
    "first_ship_in": "0.1.8",
    "ship_in": "0.1.8",

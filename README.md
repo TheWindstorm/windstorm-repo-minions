@@ -306,10 +306,11 @@ The one command that takes them off, on Linux, in your own terminal:
   tool waits for such a step: the tool stops, and the step goes on to its own end. A step that is asking you something
   at that terminal, as sudo does for your password, ends when the terminal closes; what to do next is the same. Should a
   step never end, a restart of the computer ends it, and the same command then goes on.
-- On Windows, a line with no command, with a command this version does not know, or with an option it does not have
-  (`--version`, for one) gets the usage text and exit code 64 before the stop that says this version does not run on
-  Windows yet. Nothing is changed either way; `look OWNER/NAME` gives that stop. Due 0.1.8: the stop comes first for
-  every form of the line (row R358, issue #607).
+- On Windows, a line that the tool's parser refuses gets the usage text and exit code 64 before the stop that says
+  this version does not run on Windows yet: no command, a command this version does not know, an option it does not
+  have (`--version`, for one), or a command without the repository it needs (`look` alone) or with one it does not
+  take. Nothing is changed either way; `look OWNER/NAME` gives that stop. Due 0.1.8: the stop comes first for every
+  form of the line (row R358, issue #607).
 
 ## What GitHub charges
 
