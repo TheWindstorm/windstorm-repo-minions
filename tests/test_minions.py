@@ -2511,11 +2511,12 @@ class G2(unittest.TestCase):
         self.assertIsNone(M.runner_release(StandIn(rows), REPO, linux_host(), rep))
         said = folded(rep.lines)[-1]
         for want in ("came back empty", "names no computer at all", "GitHub's answer for", REPO,
-                     "not a fact about this computer", "Nothing was downloaded", "run setup again",
+                     "not a fact about this computer", "Nothing was downloaded", "Run setup again later; if it stops the same way",
                      "the cause lies with GitHub for that repository", "open an issue on this project",
                      "no keys or tokens"):
             self.assertIn(want, said)
-        for never in ("no runner of GitHub's for this computer", "no step to take", "Actions is on"):
+        # waiting is not seen to help (12-21: 15 reads over 2 h 20 min stayed empty), so no step promises it does
+        for never in ("no runner of GitHub's for this computer", "no step to take", "Actions is on", "few minutes", "Wait"):
             self.assertNotIn(never, said)
         # a list with entries and none for this computer keeps its own words
         rows = load("setup-release.jsonl")

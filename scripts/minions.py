@@ -5322,8 +5322,8 @@ def runner_release(gh: GitHub, repo: str, host: Host, rep: Report) -> dict | Non
         return None
     if not d:  # R356: a list that names no computer at all says nothing about this one
         rep.stop(f"GitHub's list of runners to download for {repo} came back empty: it names no computer at all, so this "
-                 "is GitHub's answer for that repository, not a fact about this computer. Nothing was downloaded. Wait a "
-                 "few minutes and run setup again; if it stops the same way, the cause lies with GitHub for that "
+                 "is GitHub's answer for that repository, not a fact about this computer. Nothing was downloaded. Run setup "
+                 "again later; if it stops the same way, the cause lies with GitHub for that "
                  "repository and is not known to this tool: open an issue on this project, with no keys or tokens in it")
         return None
     if not pick:
