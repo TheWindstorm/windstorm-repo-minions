@@ -4631,6 +4631,34 @@
    "issue": 607,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R359",
+   "seen": "2026-12-21, on a stock Ubuntu 24.04 guest: 0.1.6 set up once and a real job ran, then setup of the 0.1.7 candidate said that 0.1.6's own start hook \"is not as this tool wrote it\", left it and stopped; the step it gave moves that hook aside. 0.1.7 changed the start hook (row R352), and its list of released hooks, known by their shape, held only those of 0.1.0 to 0.1.5. Not on a person's computer: 0.1.7 is not released. Its kind: LOSES (the road from one version to the next), with false words in the stop.",
+   "promise": "A version whose job hooks differ from the last release's knows that release's hooks by their shape: on a computer the last release set up, setup puts this version's hooks in their place and says so. The last release is the newest heading of CHANGELOG.md below this version; its two hooks are kept as test fixtures made by that release's own code. A test finds their shapes in the list and, where git holds that release's tag (always in the project's CI), compares them with what the tag's own code writes.",
+   "codon": "G4.18",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G4_18_the_last_released_versions_job_hooks_are_known_by_their_shape",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 608,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R360",
+   "seen": "2026-12-21, on the same guest and read in the code: a first setup records the shape of each job hook it writes on the entry it is setting up, and the end of setup keeps only env_sum and env_aside of that entry, so after a first setup the record is gone; had it been kept, the 0.1.7 candidate would have known 0.1.6's start hook by it (row R359). Reasoned, not seen: the record began in 0.1.6 (row R307), and in 0.1.6 a lost record matters only at a setup of a later version whose hooks differ; 0.1.7 is the first, and it knows 0.1.6's hooks by their shape, so 0.1.6 is not changed. Its kind: LOSES.",
+   "promise": "A first setup keeps the record of its job hooks' shapes. A later version whose hooks differ reads the recorded ones as an older version's, even when it knows no released hook. A test sets up once and reads the record; another sets up once, puts 0.1.6's hooks in place with the record as 0.1.6's one setup left it, and sees setup put this version's hooks there with no stop.",
+   "codon": "G4.19",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G4_19_a_fresh_setup_keeps_the_shapes_of_the_hooks_it_wrote",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 609,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

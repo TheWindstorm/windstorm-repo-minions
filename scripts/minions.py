@@ -5982,7 +5982,7 @@ def setup_writes(gh: GitHub, host: Host, repo: str, folder: str, labels: list[st
                                                                            "swap_kept") if k in lim},
                                             "time": host.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
                                             **{k: v for k, v in ((data.get("setting_up") or {}).get(repo) or {}).items()
-                                               if k in ("env_sum", "env_aside")}}  # R209
+                                               if k in ("env_sum", "env_aside", "hook_sums")}}  # R209, R360
     (data.get("setting_up") or {}).pop(repo, None)
     if "setting_up" in data and not data["setting_up"]:
         data.pop("setting_up")
@@ -6484,9 +6484,10 @@ def path_for(found: dict) -> str:
 
 # the two job hooks, and each one's name while a later setup writes it beside the old (R307)
 HOOK_FILES = {x: "file" for n in ("job-started.sh", "job-completed.sh") for x in (n, n + ".new")}
-# R307: the hooks as versions 0.1.0 to 0.1.5 wrote them, by the sum of their shape (hook_shape): setup puts this
+# R307: the hooks as versions 0.1.0 to 0.1.6 wrote them, by the sum of their shape (hook_shape): setup puts this
 # version's in the place of one of these, or of one whose sum is in the record; never in the place of another text.
-RELEASED_HOOKS = {"565aa1b680f207a5", "8f7c75765e0256ff", "d5b47581124c0c9c"}
+# R359: each release's are added when it is tagged; a test reads the newest tag's own hooks and finds them here.
+RELEASED_HOOKS = {"565aa1b680f207a5", "8f7c75765e0256ff", "d5b47581124c0c9c", "272002adba5e8707", "a1c7fef8ee8aeecb"}
 
 
 def hook_shape(text: str, folder: str) -> str:

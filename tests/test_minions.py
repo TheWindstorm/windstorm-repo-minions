@@ -6546,9 +6546,9 @@ class G5(unittest.TestCase):
         self.assertNotIn("the job hooks are this version's now", "\n".join(lines))
         # Each released version's two hooks, as a computer set up by it holds them: known by their shape, without a record.
         # Their texts are the versions' own (tests/fixtures), and no version between had another: 0.1.0 and 0.1.1 wrote the
-        # first start hook, 0.1.2 to 0.1.5 the second; all of them one completed hook.
-        shapes, start_is = set(), M.hook_shape(now[start], FOLDER)
-        for first, last in (("0.1.1", "0.1.5"), ("0.1.5", "0.1.5")):
+        # first start hook, 0.1.2 to 0.1.5 the second, 0.1.6 the third; 0.1.0 to 0.1.5 one completed hook, 0.1.6 the next.
+        shapes = set()
+        for first, last in (("0.1.1", "0.1.5"), ("0.1.5", "0.1.5"), ("0.1.6", "0.1.6")):
             for path, name in ((start, f"job-started-{first}.sh"), (done, f"job-completed-{last}.sh")):
                 with open(os.path.join(FIX, name), encoding="utf-8") as f:
                     host.files[path] = f.read().replace("/home/minions-runner/runners/example-org-example-repo", FOLDER)
@@ -6557,14 +6557,16 @@ class G5(unittest.TestCase):
             data["runners"][REPO].pop("hook_sums", None)  # as those versions left the record
             M.save_state(host, data)
             with self.subTest(hooks_of=first):
-                # the start hook's words have not changed since 0.1.2
-                older = ["job-completed.sh"] if M.hook_shape(host.files[start], FOLDER) == start_is else \
-                    ["job-started.sh", "job-completed.sh"]
+                older = [n for n, x in (("job-started.sh", start), ("job-completed.sh", done))
+                         if M.hook_shape(host.files[x], FOLDER) != M.hook_shape(now[x], FOLDER)]
+                self.assertTrue(older)
                 self.assertEqual(M.hooks_read(host, REPO, data["runners"][REPO]), ("older", " and ".join(older)))
+                # written: each whose text is not this one's, its PATH line too
+                written = [n for n, x in (("job-started.sh", start), ("job-completed.sh", done)) if host.files[x] != now[x]]
                 code, lines, _, _ = again()
                 self.assertEqual(code, M.EXIT_OK, lines[-1])
                 self.assertEqual({x: host.files[x] for x in (done, start)}, now)
-                self.assertIn("ok the job hooks are this version's now (job-started.sh, job-completed.sh): the next job that "
+                self.assertIn(f"ok the job hooks are this version's now ({', '.join(written)}): the next job that "
                               "starts or ends runs them", lines)
         self.assertEqual(shapes, M.RELEASED_HOOKS)
         with open(os.path.join(FIX, "job-completed-0.1.5.sh"), encoding="utf-8") as f:
@@ -6599,6 +6601,99 @@ class G5(unittest.TestCase):
         code, lines, ran, _ = again()
         self.assertEqual((code, ran), (M.EXIT_STOP, []))
         self.assertIn(f"could not read {done} ", lines[-1])
+
+    def test_G4_18_the_last_released_versions_job_hooks_are_known_by_their_shape(self):
+        # R359: a version whose job hooks differ from the last release's knows that release's by their shape, or a computer
+        # set up by it stops at the next setup with words that call its own hook a stranger's (seen 2026-12-21: 0.1.6, then
+        # the 0.1.7 candidate). The last release is the newest heading of CHANGELOG.md below this VERSION; its two hooks
+        # are fixtures made by that release's own code, and where git holds the release's tag (always in CI) they are
+        # compared with what the tag's own code writes, so no text or sum of it is typed in here.
+        with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
+            heads = re.findall(r"(?m)^## (\d+)\.(\d+)\.(\d+) ", f.read())
+        here = tuple(int(x) for x in M.VERSION.split("."))
+        last = ".".join(map(str, max(v for v in (tuple(map(int, h)) for h in heads) if v < here)))
+        texts = {}
+        for name in ("job-started.sh", "job-completed.sh"):
+            fix = os.path.join(FIX, name.replace(".sh", f"-{last}.sh"))
+            self.assertTrue(os.path.isfile(fix), f"no fixture of {last}'s {name}: make it from that release's own code")
+            with open(fix, encoding="utf-8", newline="") as f:
+                texts[name] = f.read()
+            with self.subTest(release=last, hook=name):
+                self.assertIn(M.hook_shape(texts[name], FOLDER), M.RELEASED_HOOKS)
+        tag = f"v{last}"
+        src = subprocess.run(["git", "show", f"{tag}:scripts/minions.py"], cwd=ROOT, capture_output=True) \
+            if os.path.exists(os.path.join(ROOT, ".git")) else None
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            self.assertTrue(src is not None and src.returncode == 0,
+                            f"CI could not read {tag}: its checkout needs the whole history (fetch-depth: 0)")
+        if src is None or src.returncode != 0:
+            return  # a copy without git history (a release archive): the fixtures above stand alone
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "released_minions.py")
+            with open(path, "wb") as f:
+                f.write(src.stdout)
+            spec = importlib.util.spec_from_file_location("released_minions", path)
+            old = importlib.util.module_from_spec(spec)
+            sys.modules["released_minions"], was = old, sys.dont_write_bytecode
+            sys.dont_write_bytecode = True
+            try:
+                spec.loader.exec_module(old)
+            finally:
+                sys.modules.pop("released_minions", None)
+                sys.dont_write_bytecode = was
+        kw = {"path": "/usr/bin:/bin"}
+        if "every_s" in inspect.signature(old.job_started_script).parameters:
+            kw["every_s"] = old.WATCH_EVERY_S
+        made = {"job-started.sh": old.job_started_script(FOLDER, **kw),
+                "job-completed.sh": old.job_completed_script(FOLDER, path="/usr/bin:/bin")}
+        for name in made:
+            with self.subTest(tag=tag, hook=name):
+                self.assertEqual(texts[name].replace("/home/minions-runner/runners/example-org-example-repo", FOLDER),
+                                 made[name])
+
+    @waits_for_windows("R284")
+    def test_G4_19_a_fresh_setup_keeps_the_shapes_of_the_hooks_it_wrote(self):
+        # R360: up to 0.1.6 a fresh setup recorded its hooks' shapes on the entry it was setting up, and the end of setup
+        # kept only env_sum and env_aside of that entry, so the record that tells this tool's own hooks from a stranger's
+        # was not there until a second setup. A later version whose hooks differ reads the recorded ones as an older
+        # version's, also when it knows no released hook at all.
+        host, sha = setup_host()
+        fresh_look(host)
+        self.assertEqual(run_setup(setup_gh(sha), host)[0], M.EXIT_OK)
+        start, done = f"{M.hook_dir(REPO)}/job-started.sh", f"{M.hook_dir(REPO)}/job-completed.sh"
+        data = M.load_state(host)
+        self.assertNotIn("setting_up", data)
+        mine = data["runners"][REPO]
+        self.assertEqual(mine.get("hook_sums"), {"job-started.sh": M.hook_shape(host.files[start], FOLDER),
+                                                 "job-completed.sh": M.hook_shape(host.files[done], FOLDER)})
+        now = M.job_started_script
+        with mock.patch.object(M, "RELEASED_HOOKS", set()), \
+                mock.patch.object(M, "job_started_script", lambda *a, **k: now(*a, **k) + "# a later version\n"):
+            self.assertEqual(M.hooks_read(host, REPO, mine), ("older", "job-started.sh"))
+            self.assertEqual(M.hooks_read(host, REPO, {k: v for k, v in mine.items() if k != "hook_sums"})[0], "other")
+
+    @waits_for_windows("R284")
+    def test_G4_19_an_upgrade_from_a_fresh_0_1_6_setup_reads_its_hooks_as_an_older_versions(self):
+        # Seen 2026-12-21 on a stock guest: 0.1.6 set up once, then the 0.1.7 candidate's setup called 0.1.6's own start
+        # hook "not as this tool wrote it" and stopped. 0.1.6's hooks, with the record as its one setup left it.
+        host, sha = setup_host()
+        fresh_look(host)
+        self.assertEqual(run_setup(setup_gh(sha), host)[0], M.EXIT_OK)
+        start, done = f"{M.hook_dir(REPO)}/job-started.sh", f"{M.hook_dir(REPO)}/job-completed.sh"
+        now = {x: host.files[x] for x in (start, done)}
+        for path, name in ((start, "job-started-0.1.6.sh"), (done, "job-completed-0.1.6.sh")):
+            with open(os.path.join(FIX, name), encoding="utf-8") as f:
+                host.files[path] = f.read().replace("/home/minions-runner/runners/example-org-example-repo", FOLDER)
+        data = M.load_state(host)
+        data["runners"][REPO].pop("hook_sums", None)
+        M.save_state(host, data)
+        older = [n for n, x in (("job-started.sh", start), ("job-completed.sh", done))
+                 if M.hook_shape(host.files[x], FOLDER) != M.hook_shape(now[x], FOLDER)]
+        self.assertEqual(M.hooks_read(host, REPO, data["runners"][REPO]), ("older", " and ".join(older)))
+        code, lines = run_setup(setup_gh(sha), host)
+        self.assertEqual(code, M.EXIT_OK, lines[-1])
+        self.assertEqual({x: host.files[x] for x in (start, done)}, now)
+        self.assertFalse([x for x in lines if "is not as this tool wrote it" in x])
 
     @waits_for_windows("R284")
     def test_G4_3_below_the_floor_the_watch_holds_and_lifts_by_itself(self):

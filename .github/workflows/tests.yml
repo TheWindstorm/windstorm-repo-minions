@@ -24,6 +24,8 @@ jobs:
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # R359: test_G4_18 reads the last release's tag
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
@@ -40,6 +42,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # R359: test_G4_18 reads the last release's tag
       - run: |
           set -o pipefail
           py=$(command -v python3) || { echo "::error::this image has no python3"; exit 1; }
@@ -210,6 +214,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # R359: test_G4_18 reads the last release's tag
       - run: |
           set -o pipefail
           py=/usr/bin/python3
@@ -241,7 +247,8 @@ jobs:
           # R332's test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell runs both hooks under bash, where a Mac's
           # chmod takes "--" as a file name and there is no /proc/self/mountinfo and no setsid. The reason, as ruled:
           # red on a Mac until macOS is set up there: R332
-          known="97 74565d3f0cbb9b84c8685609aaf7b0ec01466b247492ee26cba34fe6c0f164bb"
+          # R360's two test_G4_19 run the whole of setup, which stops on a Mac, as test_G4_15_setup_again... does.
+          known="99 5e17d74947c3711c0dcb9d94fc4d081e7c4dff4feaf0f770c2ffbb29d6f01062"
           red=$(grep 'did not pass' "$log" | grep -oE 'test_minions\.py: test_[A-Za-z0-9_]+' | sed 's/^test_minions\.py: //' | LC_ALL=C sort -u || true)
           now="$(grep -c . <<<"$red" || true) $(shasum -a 256 <<<"$red" | cut -d ' ' -f 1)"
           [ "$now" = "$known" ] || { printf 'red on this Mac now:\n%s\n' "$red"; echo "::error::the tests of test_minions.py red on a Mac are not the ones known: now $now, known $known"; exit 1; }
@@ -293,6 +300,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # R359: test_G4_18 reads the last release's tag
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
