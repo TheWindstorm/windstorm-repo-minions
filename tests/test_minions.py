@@ -19492,6 +19492,9 @@ class G5Voice(unittest.TestCase):
                 for words in ("Repo Minions: this version does not run on Windows yet", "sets nothing up here",
                               "it runs on Linux with systemd", f"Windows is planned for {M.WINDOWS_PLANNED}"):
                     self.assertIn(words, said["systemMessage"])
+                # R357: the one note the line names is the one thing kept, beside the words that say so
+                self.assertIn(self.WINDOWS_NOTE_WORDS, said["systemMessage"])
+                self.assertEqual(os.listdir(data), ["windows-said"])
             with self.subTest(reader=reader[0], case="once: a later session is not told again"):
                 self.assertIsNone(run(reader, data))
                 self.assertEqual(len(os.listdir(data)), 1)
@@ -19504,6 +19507,22 @@ class G5Voice(unittest.TestCase):
                 self.assertIsNone(run(reader, None, root=os.path.join(data, "gone")))
         for reader in powershell:  # PowerShell on another system is told nothing of Windows
             self.assertIsNone(run(reader, None, system=None))
+
+    WINDOWS_NOTE_WORDS = ("It sets nothing up here and writes nothing but one note in its own data folder, so that this is "
+                          "said once.")
+
+    def test_G5_48_the_windows_line_names_the_one_note_the_hook_writes(self):
+        # Row R357: the line said the hook "changes nothing" while the same hook writes one file in the plugin's own
+        # data folder, so that the line is said once. Both roads (the shell's and PowerShell's) carry the line as
+        # written text; each names the note, neither says it changes nothing, and they say the same words.
+        with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
+            line = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        said = re.findall(r'\{"systemMessage": "(Repo Minions: this version does not run on Windows yet[^"]*)"\}', line)
+        self.assertEqual(len(said), 2, "one line on each road")
+        self.assertEqual(said[0], said[1], "the two roads say the same words")
+        self.assertIn(self.WINDOWS_NOTE_WORDS, said[0])
+        self.assertNotIn("changes nothing", line)
+        self.assertEqual(line.count("windows-said"), 4, "the note's one name: read and written on each road")
 
     def test_G5_31_on_windows_the_hook_says_nothing_and_does_not_fail(self):
         with mock.patch.object(M.sys, "platform", "win32"):

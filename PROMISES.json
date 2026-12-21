@@ -4603,6 +4603,34 @@
    "issue": 605,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R357",
+   "seen": "2026-12-21, read in this line's code (row R342's hook, not yet released): on Windows, the line at the start of a session said that the plugin \"sets nothing up here and changes nothing\", while the same hook writes one file, windows-said, in the plugin's own data folder, so that the line is said once. Not seen on a person's computer. Its kind: FALSE.",
+   "promise": "On Windows, the line at the start of a session says what the hook does: \"It sets nothing up here and writes nothing but one note in its own data folder, so that this is said once.\" Both of the hook's roads (the shell's and PowerShell's) say the same words, and no line says the hook changes nothing. A test reads the words beside the note on both roads; where the note cannot be written, the line is said and nothing is kept.",
+   "codon": "G5.48",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_48_the_windows_line_names_the_one_note_the_hook_writes",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 606,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R358",
+   "seen": "2026-12-21, read in this line's code and run on Linux with Python told it was on Windows (a stand-in): every command stops first on Windows (exit 2), but a line with no command, a command this version does not know, or an option it does not have (--version) gets the usage text and exit code 64 before that stop, so a person who types no command is not told that this version does not run on Windows yet. Nothing is changed either way. Not seen on a Windows computer. Its kind: REPORT.",
+   "promise": "On Windows, the stop that says this version does not run there comes before the parser, for every form of the line: no command, an unknown command, an unknown option. The help (-h) stays as it is. A test holds every form.",
+   "codon": "G8.79",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.8",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 607,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
