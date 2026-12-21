@@ -4575,6 +4575,20 @@
    "issue": 603,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R355",
+   "seen": "2026-12-20, seen once: on Linux with Python 3.10, in the gate's own run of every test file, the test of row R300 ran an admin step within its limit, found no copy of the record the step should have made, and ended in an error on reading nothing (TypeError: the JSON object must be str, bytes or bytearray, not NoneType). It did not say whether the step failed, ran over its limit, or ran and left no copy. The same test passed in the same leg's direct run of that file, and with Python 3.11, 3.12, 3.13 and 3.14 on the same version. Not seen again in 50 runs of the test alone (Python 3.10) or in 3 runs of the whole gate (Python 3.10, on another Linux computer). Its cause is not read. Not seen on a person's computer: this is a test of this repository.",
+   "promise": "Where the test of row R300 finds a copy missing after an admin step run within its limit, it says why before it reads one: the step's exit code, how long it took against its limit, what sudo said, the step's output, which copies are there, and what the tool had recorded of the step before and after. So the next red names its own cause; where that cause is in the tool, a row follows that names it.",
+   "codon": "G7.32",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G7_30_no_admin_step_is_started_beside_one_still_at_work",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 604,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

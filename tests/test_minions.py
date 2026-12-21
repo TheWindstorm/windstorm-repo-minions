@@ -11041,7 +11041,15 @@ class G6(unittest.TestCase):
             M._LOCK["fd"] = fd
             try:
                 # within its limit: in the record before it starts, with its process while it is at work, and gone at its end
-                rc, _ = M.sudo(host, ["sh", "-c", f"cp {record} {copy}-0; sleep 1; cp {record} {copy}"], timeout=30)
+                t0 = time.monotonic()
+                step_before = repr(M._STEP)
+                rc, out = M.sudo(host, ["sh", "-c", f"cp {record} {copy}-0; sleep 1; cp {record} {copy}"], timeout=30)
+                # R355 (seen once 2026-12-20, cause not read): where a copy is missing, the cause is said BEFORE a copy is read
+                self.assertTrue(rc == 0 and host.read(copy + "-0") is not None and host.read(copy) is not None,
+                                f"rc {rc}; took {time.monotonic() - t0:.2f} s of its limit 30; sudo_said "
+                                f"{getattr(out, 'sudo_said', None)!r}; out {str(out)!r}; err {getattr(out, 'err', '')!r}; "
+                                f"copy-0 there {os.path.exists(copy + '-0')}; copy there {os.path.exists(copy)}; "
+                                f"_STEP before {step_before}; _STEP after {M._STEP!r}")
                 first, was = (json.loads(host.read(x))["begun"]["step"] for x in (copy + "-0", copy))
                 self.assertEqual(rc, 0)
                 self.assertTrue(was["what"].startswith("sudo sh -c 'cp ") and was["start"] and was["boot"] and was["pid"], was)
