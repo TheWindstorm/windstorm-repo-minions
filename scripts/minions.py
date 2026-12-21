@@ -5320,6 +5320,12 @@ def runner_release(gh: GitHub, repo: str, host: Host, rep: Report) -> dict | Non
     if s != 200 or not isinstance(d, list):  # R230: a list that was not read offers nothing and refuses nothing
         rep.stop(f"could not read GitHub's list of runners to download (HTTP {s}): " + github_next(s, repo, gh=gh))
         return None
+    if not d:  # R356: a list that names no computer at all says nothing about this one
+        rep.stop(f"GitHub's list of runners to download for {repo} came back empty: it names no computer at all, so this "
+                 "is GitHub's answer for that repository, not a fact about this computer. Nothing was downloaded. Wait a "
+                 "few minutes and run setup again; if it stops the same way, the cause lies with GitHub for that "
+                 "repository and is not known to this tool: open an issue on this project, with no keys or tokens in it")
+        return None
     if not pick:
         rep.stop(f"GitHub's list of runners was read and offers none for {system} {arch}: there is no runner of GitHub's "
                  "for this computer, so there is no step to take here. Nothing was downloaded")

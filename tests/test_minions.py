@@ -2501,6 +2501,41 @@ class G2(unittest.TestCase):
         self.assertIn("chmod 750 /home/person", lines[-1])
 
     @waits_for_windows("R284")
+    def test_G2_34_an_empty_runner_list_is_said_as_githubs_answer(self):
+        # R356 (seen 2026-12-21 with 0.1.5 on a fresh virtual machine): GitHub answered the list of runners to download with
+        # an empty list, and setup said there is no runner of GitHub's for this computer and no step to take. A list that
+        # names no computer says nothing about this one. Two cases, held apart: an empty list, and a list without this one.
+        rows = load("setup-release.jsonl")
+        rows[0]["data"] = []
+        rep = M.Report(Out())
+        self.assertIsNone(M.runner_release(StandIn(rows), REPO, linux_host(), rep))
+        said = folded(rep.lines)[-1]
+        for want in ("came back empty", "names no computer at all", "GitHub's answer for", REPO,
+                     "not a fact about this computer", "Nothing was downloaded", "run setup again",
+                     "the cause lies with GitHub for that repository", "open an issue on this project",
+                     "no keys or tokens"):
+            self.assertIn(want, said)
+        for never in ("no runner of GitHub's for this computer", "no step to take", "Actions is on"):
+            self.assertNotIn(never, said)
+        # a list with entries and none for this computer keeps its own words
+        rows = load("setup-release.jsonl")
+        rows[0]["data"] = [x for x in rows[0]["data"] if x.get("os") != "linux"]
+        self.assertTrue(rows[0]["data"])
+        rep = M.Report(Out())
+        self.assertIsNone(M.runner_release(StandIn(rows), REPO, linux_host(), rep))
+        said = folded(rep.lines)[-1]
+        self.assertIn("offers none for linux x64", said)
+        self.assertIn("no runner of GitHub's for this computer", said)
+        self.assertNotIn("came back empty", said)
+        # through a whole setup: it stops, and nothing is downloaded
+        host, sha = setup_host()
+        fresh_look(host)
+        code, lines = run_setup(setup_gh(sha, {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, [])}), host)
+        self.assertEqual(code, M.EXIT_STOP)
+        self.assertTrue([x for x in lines if "came back empty" in x], lines)
+        self.assertFalse([x for x in lines if "no step to take" in x], lines)
+
+    @waits_for_windows("R284")
     def test_G2_3_the_runner_release_is_checked_before_use(self):
         rep = M.Report(Out())
         rel = M.runner_release(StandIn(load("setup-release.jsonl")), REPO, linux_host(), rep)
@@ -10072,6 +10107,11 @@ class G6(unittest.TestCase):
         # Read, and the answer is the cause: then, and only then, it is said.
         with self.subTest(stop="read, and the cause is what was read"):
             gh, rep = StandIn([], {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, [])}), M.Report(Out())
+            self.assertIsNone(M.runner_release(gh, REPO, linux_host(), rep))
+            # R356: an empty list is GitHub's answer for the repository, never a fact about this computer
+            self.assertIn(f"GitHub's list of runners to download for {REPO} came back empty", folded(rep.lines)[-1])
+            mac_only = [{"os": "osx", "architecture": "arm64", "filename": "actions-runner-osx-arm64-2.338.2.tar.gz"}]
+            gh, rep = StandIn([], {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, mac_only)}), M.Report(Out())
             self.assertIsNone(M.runner_release(gh, REPO, linux_host(), rep))
             self.assertIn("GitHub's list of runners was read and offers none for linux x64", folded(rep.lines)[-1])
             gh, rep = StandIn([], {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, {"message": "x"})}), M.Report(Out())

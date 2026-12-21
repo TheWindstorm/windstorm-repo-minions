@@ -4597,7 +4597,7 @@
    "codon": "G2.34",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",
-   "test": "",
+   "test": "test_G2_34_an_empty_runner_list_is_said_as_githubs_answer",
    "owner": "maintainer",
    "proven": "",
    "issue": 605,
