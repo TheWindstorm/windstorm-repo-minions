@@ -4,7 +4,8 @@ Owner: Windstorm Pitboard. 2026-12-22. The alarm program that reads these files 
 **What it is.** When a skill's program cannot do its work and only a person can end that, it leaves one small file. A plain program on a timer
 reads the files and tells the person. No agent and no tokens are needed on either side.
 
-**Where.** `~/.windstorm/holds/` on Linux, macOS and Windows (`%USERPROFILE%\.windstorm\holds\`), the user's own, mode 700, files 600.
+**Where.** `~/.windstorm/holds/` on Linux, macOS and Windows (`%USERPROFILE%\.windstorm\holds\`), the user's own. On Linux and macOS: mode 700,
+files 600. On Windows no mode is asked for: the folder keeps the access list it gets from the user's own profile.
 It is not in Claude's folder, because one person can have several of those. Tests set `WINDSTORM_HOME`.
 **Name.** `<skill>.<id>.json`; both of small letters, digits and dashes. The id is the same at every run for the same hold. A hold about one
 session has its own file, and its id ends in the first eight signs of the session's id. The id is never shown; put no session name in it.
