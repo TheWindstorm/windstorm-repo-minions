@@ -137,8 +137,8 @@ folder).
 - **A yes to updates.** Where `status` or setup says that updates of this skill are off, ask whether Claude Code may
   update it by itself. Say that the switch counts for every plugin from the same catalog. Only on their yes in words,
   give them the setup command with `--updates-on` at its end: it writes that one word in their Claude Code settings,
-  after a copy, and `uninstall --all` puts back what was there. Never write it yourself. Without the yes, change
-  nothing.
+  after a copy, and `uninstall --all` puts back what was there, unless another plugin from that catalog is installed
+  then: the switch stays on, and it says so. Never write it yourself. Without the yes, change nothing.
 - **The start test's yes.** Before `--start-test`, say what it does, in look's own words: one temporary branch
   with one workflow file, a job that runs on no machine; the branch is deleted when the test ends, and its run too
   once GitHub has made it; a run GitHub makes later can stay, waiting for a machine that never comes, until GitHub

@@ -4784,6 +4784,20 @@
    "issue": 619,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R371",
+   "seen": "2026-12-22, read in the code of the 0.1.7 line before its release: the switch for Claude Code's updates belongs to a catalog, and one catalog can hold several plugins. Where setup switched it on by the person's word (row R368), uninstall --all puts it back off, also when another plugin from the same catalog is still installed, which then gets no more updates by itself, and nothing says so. Today this skill's own catalog holds this one plugin, so nobody meets it there. Its kind: REPORT.",
+   "promise": "Before uninstall --all puts the switch back, it reads Claude Code's own list of installed plugins. Where another plugin from the same catalog is there, or the list could not be read, the switch stays on, and the person is told so with the one step that switches it off. Only where ours was the last one does it put back what was there. A test holds a neighbour, an unread list and a plugin of another catalog.",
+   "codon": "G2.35",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.8",
+   "test": "test_G2_35_setup_switches_updates_on_only_by_the_persons_word_and_uninstall_puts_it_back",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 620,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
