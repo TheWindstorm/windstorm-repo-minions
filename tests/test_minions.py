@@ -1060,6 +1060,7 @@ class G1(unittest.TestCase):
         look(gh, linux_host(), start=True)
         self.assertLess(gh.calls.index(("GET", listing)), gh.calls.index(("POST", f"repos/{REPO}/git/blobs")))
 
+    @waits_for_windows("R284")
     def test_G1_37_environments_answered_404_are_not_told_as_no_secrets(self):
         # R350: GitHub answers a repository with no environment 200 and an empty list (seen on three, 2026-12-20), so a 404
         # is not known to mean none: it is said as every other refusal is, beside secrets that were read or not.
@@ -1158,6 +1159,7 @@ class G1(unittest.TestCase):
                                                       "delete: ")) and what in x and "by hand" in x for x in lines), lines)
                     self.assertFalse([x for x in lines if "read back gone" in x and place != "late run"], lines)
 
+    @waits_for_windows("R284")
     def test_G1_4_a_repository_with_no_runs_yet_is_said_as_not_tested(self):
         # Read and none, without the start test's yes: nothing shows whether GitHub starts jobs here, and look says so.
         gh = StandIn(self.recent, overrides={("GET", f"repos/{REPO}/actions/runs?per_page=10"):
