@@ -7762,7 +7762,8 @@ def updates_switch(host: Host, src: dict) -> tuple[str, str]:
     autoUpdate on the catalog's entry in a settings file, the company's before the person's; then on its entry in the
     list of catalogs; then the default: off for a catalog the person added, on for one of claude.ai, not known for a
     source of another kind. Reads only. A project's own settings are not read: status does not know
-    in which project the person works."""
+    in which project the person works. R373: what a company sends over the network stands above every file; the form of
+    Claude Code's copy of it is not on its page, so a copy that can bear on updates makes the answer "unread"."""
     catalog = src["plugin"].rsplit("@", 1)[1]
     env = host.environ()
     known = known_catalogs(src)
@@ -7775,6 +7776,15 @@ def updates_switch(host: Host, src: dict) -> tuple[str, str]:
                  if x.endswith(".json") and not x.startswith(".")]
         files += [f"{MANAGED_SETTINGS}/managed-settings.json", persons_settings(host, src)]
         settings = [(f, d) for f in files if (d := json_there(host, f)) is not None]
+        company = [f for f, _ in settings if f.startswith(MANAGED_SETTINGS)]
+        sent = os.path.join(os.path.dirname(files[-1]), "remote-settings.json")
+        text, why = host.read_checked(sent)
+        if why:
+            raise ValueError(f"{sent} could not be read ({why})")
+        if (text or "").strip() not in ("", "{}") and (company or any(
+                x in text for x in (catalog, "extraKnownMarketplaces", UPDATES_FORCED_BY, *UPDATES_OFF_BY))):
+            raise ValueError(f"{sent} holds settings that a company sends to Claude Code here, and this tool does not read "
+                             "what they say on updates")
         given = [(f, part_of(d, "env", f)) for f, d in settings] + [("the environment of this command", env)]
 
         def switched(name: str) -> str | None:
@@ -7786,6 +7796,8 @@ def updates_switch(host: Host, src: dict) -> tuple[str, str]:
             return "off", (f"for every catalog, by {' and '.join(f'{n} ({w})' for n, w in off_by)}. While that is set, "
                            "Claude Code hides its own switch too")
         places = [(f, part_of(part_of(d, "extraKnownMarketplaces", f), catalog, f)) for f, d in settings]
+        ruled = [(f, e) for f, e in places if e and f in company][:1]  # R373: the last one's entry replaces the others' whole
+        places = ruled + [(f, e) for f, e in places if f not in company]
         listed = json_there(host, known) or {}
         entry = part_of(listed, catalog, known)
         for where, e in [*places, (known, entry)]:
@@ -7827,7 +7839,8 @@ def updates_line(host: Host, data: dict) -> tuple[str, str] | None:
     if answer == "off":
         return "warn", (f"updates of this skill: off, {words}, so this version stays until you update it yourself"
                         + ("" if words.startswith("for every catalog") else f". {step}"))
-    return "warn", f"updates of this skill: whether they are on could not be read: {words}"
+    return "warn", (f"updates of this skill: whether they are on could not be read: {words}. In Claude Code: type /plugin, open "
+                    f"the Marketplaces tab, choose {src['plugin'].rsplit('@', 1)[1]}; the line there says whether its updates are on")
 
 
 def updates_ask(host: Host, yes: bool) -> list[str]:

@@ -2341,6 +2341,50 @@ class G2(unittest.TestCase):
             self.assertTrue(line().startswith(start), line())
 
     @waits_for_windows("R284")
+    def test_G5_52_what_a_company_sends_claude_code_is_never_said_as_nobody_switched_it(self):
+        # Row R373 (read 2026-12-22 on Claude Code's page on managed settings): settings that a company sends over the
+        # network stand above every file, and Claude Code keeps its copy of them beside the person's settings. Status
+        # read past that copy. And of two company files that name one catalog, the later one's entry counts whole.
+        host, sha = doctor_world()
+        base = "/home/you/.claude"
+        plugins, managed, sent = f"{base}/plugins", "/etc/claude-code/managed-settings", f"{base}/remote-settings.json"
+        name, lst = "windstorm-repo-minions@the-catalog", f"{plugins}/installed_plugins.json"
+        host.environ = lambda: {"PATH": "/usr/bin", "HOME": "/home/you"}
+        entry = lambda **kw: {"extraKnownMarketplaces": {"the-catalog": {"source": {"source": "github", "repo": "x/y"}, **kw}}}
+        host.files[lst] = json.dumps({"version": 2, "plugins": {name: [{"scope": "user", "installPath": "/x", "version": M.VERSION}]}})
+        host.files[f"{plugins}/known_marketplaces.json"] = json.dumps(entry()["extraKnownMarketplaces"])
+        data = M.load_state(host)
+        data["skill_from"] = {"plugin": name, "list": lst}
+        M.save_state(host, data)
+        line = lambda: next(x for x in run_cmd(M.status, REPO, host=host, gh=setup_gh(sha))[1] if "updates of this skill" in x)
+        nobody = "warn updates of this skill: off, for the catalog the-catalog: nobody switched them on"
+        self.assertTrue(line().startswith(nobody), line())
+        for what, text in (("the catalog", json.dumps(entry(autoUpdate=True))), ("in a form not known", '{"x": {"the-catalog": 1}}'),
+                           ("a variable", '{"env": {"DISABLE_AUTOUPDATER": "a-secret"}}'), ("cut", '{"env": {"FORCE_AUTOUPDATE_PLUGINS"')):
+            with self.subTest(what=what):
+                host.files[sent] = text
+                said = line()
+                self.assertTrue(said.startswith(f"warn updates of this skill: whether they are on could not be read: {sent}"), said)
+                self.assertIn("type /plugin, open the Marketplaces tab", said)
+                self.assertNotIn("a-secret", said)
+        for text in ("", "{}", '{"model": "opus"}'):  # what the company sends says nothing on updates: read on
+            host.files[sent] = text
+            self.assertTrue(line().startswith(nobody), line())
+        # but where it sends anything, Claude Code can leave the company's files here out: which counts is not known
+        host.files[f"{managed}.json"] = json.dumps(entry(autoUpdate=True))
+        self.assertIn(f"could not be read: {sent}", line())
+        host.files[sent] = "{}"
+        self.assertIn(f"on, for the catalog the-catalog, as {managed}.json says", line())
+        host.unreadable = (sent,)
+        self.assertIn(f"could not be read: {sent}", line())
+        host.unreadable = ()
+        del host.files[sent]
+        # two company files name the catalog: the later one's entry replaces the earlier one's whole
+        host.dirs[f"{managed}.d"] = ["10-a.json"]
+        host.files[f"{managed}.d/10-a.json"] = json.dumps(entry())
+        self.assertTrue(line().startswith(nobody), line())
+
+    @waits_for_windows("R284")
     def test_G4_10_doctor_and_status_name_an_older_copy_running_the_watch(self):
         # Found 2026-11-23 (row R101): after the plugin updates, the watch runs the copy setup installed until setup
         # runs again; nothing said so.
