@@ -2962,6 +2962,53 @@ class G2(unittest.TestCase):
             M.save_state(host, data)
             self.assertTrue(line().startswith(start), line())
 
+    def test_G5_52_what_a_company_sends_claude_code_is_never_said_as_nobody_switched_it(self):
+        # Row R373 (read 2026-12-22 on Claude Code's page on managed settings): settings that a company sends over the
+        # network stand above every file, and Claude Code keeps its copy of them beside the person's settings. Status
+        # read past that copy. And of two company files that name one catalog, the later one's entry counts whole.
+        host, sha = doctor_world()
+        base = "/home/you/.claude"
+        plugins, managed, sent = f"{base}/plugins", "/etc/claude-code/managed-settings", f"{base}/remote-settings.json"
+        name, lst = "windstorm-repo-minions@the-catalog", f"{plugins}/installed_plugins.json"
+        host.environ = lambda: {"PATH": "/usr/bin", "HOME": "/home/you"}
+        entry = lambda **kw: {"extraKnownMarketplaces": {"the-catalog": {"source": {"source": "github", "repo": "x/y"}, **kw}}}
+        host.files[lst] = json.dumps({"version": 2, "plugins": {name: [{"scope": "user", "installPath": "/x", "version": M.VERSION}]}})
+        host.files[f"{plugins}/known_marketplaces.json"] = json.dumps(entry()["extraKnownMarketplaces"])
+        data = M.load_state(host)
+        data["skill_from"] = {"plugin": name, "list": lst}
+        M.save_state(host, data)
+        line = lambda: next(x for x in run_cmd(M.status, REPO, host=host, gh=setup_gh(sha))[1] if "updates of this skill" in x)
+        nobody = "warn updates of this skill: off, for the catalog the-catalog: nobody switched them on"
+        self.assertTrue(line().startswith(nobody), line())
+        for what, text in (("the catalog", json.dumps(entry(autoUpdate=True))), ("in a form not known", '{"x": {"the-catalog": 1}}'),
+                           ("a variable", '{"env": {"DISABLE_AUTOUPDATER": "a-secret"}}'), ("cut", '{"env": {"FORCE_AUTOUPDATE_PLUGINS"')):
+            with self.subTest(what=what):
+                host.files[sent] = text
+                said = line()
+                self.assertTrue(said.startswith(f"warn updates of this skill: whether they are on could not be read: {sent}"), said)
+                self.assertIn("type /plugin, open the Marketplaces tab", said)
+                self.assertNotIn("a-secret", said)
+        for text in ("", "{}", '{"model": "opus"}'):  # what the company sends says nothing on updates: read on
+            host.files[sent] = text
+            self.assertTrue(line().startswith(nobody), line())
+        # but where it sends anything, Claude Code can leave the company's files here out: which counts is not known
+        host.files[f"{managed}.json"] = json.dumps(entry(autoUpdate=True))
+        self.assertIn(f"could not be read: {sent}", line())
+        host.files[sent] = "{}"
+        self.assertIn(f"on, for the catalog the-catalog, as {managed}.json says", line())
+        host.unreadable = (sent,)
+        self.assertIn(f"could not be read: {sent}", line())
+        host.unreadable = ()
+        del host.files[sent]
+        # a Mac's profile and the Windows registry can hold them too, and neither is read
+        for system in ("Darwin", "Windows"):
+            with unittest.mock.patch.object(host, "system", lambda: system):
+                self.assertEqual(M.updates_switch(host, {"plugin": name, "list": lst})[0], "unread")
+        # two company files name the catalog: the later one's entry replaces the earlier one's whole
+        host.dirs[f"{managed}.d"] = ["10-a.json"]
+        host.files[f"{managed}.d/10-a.json"] = json.dumps(entry())
+        self.assertTrue(line().startswith(nobody), line())
+
     def test_G4_10_doctor_and_status_name_an_older_copy_running_the_watch(self):
         # Found 2026-11-23 (row R101): after the plugin updates, the watch runs the copy setup installed until setup
         # runs again; nothing said so.
@@ -3690,7 +3737,7 @@ class G2(unittest.TestCase):
         self.assertIn("--updates-on is not there on Windows yet", said)
         self.assertIn('choose "Turn on auto-update"', said)
         src = {"plugin": "windstorm-repo-minions@the-catalog", "list": "C:\\x\\installed_plugins.json"}
-        self.assertEqual(M.updates_switch(host, src), ("unread", "on Windows this version does not read every place where that is set"))
+        self.assertEqual(M.updates_switch(host, src), ("unread", "on this system this tool does not read every place where a company can set that"))
         self.assertEqual(M.updates_ask(host, False), [])
 
     def test_G2_35_a_persons_file_is_written_whole_with_its_mode_and_through_its_link(self):
@@ -19300,6 +19347,38 @@ class RuleTwo(unittest.TestCase):
         lines = run_cmd(M.status, REPO, host=host, gh=Unread())[1]
         self.assertFalse(any("does not list it" in x for x in lines), lines)
         self.assertTrue(any("GitHub not read (at " in x for x in lines), lines)
+
+    def test_G8_84_a_spent_limit_is_named_with_its_time_at_the_first_question_too(self):
+        # Row R374 (FALSE, against R68's promise): with the limit spent, GitHub refuses the login question, the first one
+        # of look and setup, and the line blamed a proxy or GitHub's status and gave no time.
+        now = M.dt.datetime.now(M.dt.timezone.utc)
+        reset = int((now + M.dt.timedelta(minutes=30)).timestamp())
+        until = (now + M.dt.timedelta(minutes=30)).strftime("%H:%MZ")
+        body = '{"message": "API rate limit exceeded for user ID 1.", "status": "403"}'
+        spent = f"HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: {reset}\r\n\r\n{body}"
+        soon = "HTTP/2.0 429 Too Many Requests\r\nRetry-After: 1800\r\n\r\n{}"
+        for what, out in (("the limit of an hour", spent), ("the second limit, which names seconds", soon)):
+            for command in ("look", "setup"):
+                with self.subTest(what=what, command=command):
+                    if command == "look":
+                        host = linux_host(runs={("gh", "api", "-i", "user"): (1, out)})
+                        host.now = lambda: now
+                        code, lines = look(StandIn(load("look-recent-runs.jsonl")), host)
+                    else:
+                        host, sha = setup_host()
+                        fresh_look(host)
+                        host.now = lambda: now
+                        host.runs[("gh", "api", "-i", "user")] = (1, out)
+                        code, lines = run_setup(setup_gh(sha), host)
+                    self.assertEqual(code, M.EXIT_STOP)
+                    said = lines[-1]
+                    self.assertTrue(said.startswith(f"stop GitHub's API limit for this login is spent until {until}"), said)
+                    self.assertIn(f"Your next step: wait until {until} first; then run the same command again", said)
+                    self.assertIn("Nothing was changed", said)
+                    self.assertNotRegex(said, r"proxy|githubstatus|gh auth|log ?in\b(?! is spent)|logout|refresh|rate limit exceeded")
+        # a refusal with no limit in it is still the third answer, by GitHub's own words
+        host = linux_host(runs={("gh", "api", "-i", "user"): (1, 'HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 9\r\n\r\n{"message": "blocked"}')})
+        self.assertIn("could not be asked whether gh's saved login", look(StandIn(load("look-recent-runs.jsonl")), host)[1][0])
 
     def test_G1_18_the_login_read_has_three_answers(self):
         # R146 (family rule 6): logged in / no saved login / could not be read, each as Ubuntu's own gh 2.45.0 said it

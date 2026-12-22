@@ -5204,6 +5204,34 @@
    "moved_by_person": ""
   },
   {
+   "id": "R374",
+   "seen": "2026-12-22, with a stand-in for gh that gives GitHub's answer for a spent limit, on v0.1.5 and on the 0.1.7 line; the same line is in the code since v0.1.0: GitHub refuses the first question of look and setup too, whether the saved login works, and the line there said that GitHub could not be asked and that a proxy, a network setting or GitHub's side must be put right first. None of that is the cause, and the time was not said, against row R68. Not seen with a real spent limit. Its kind: FALSE.",
+   "promise": "Where GitHub refuses the login question for a spent limit (403 or 429), look and setup say that the limit is spent, until when, and to run the same command again then. They name no proxy and no login step. A refusal with no limit in it is still said in GitHub's own words.",
+   "codon": "G8.84",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.8",
+   "test": "test_G8_84_a_spent_limit_is_named_with_its_time_at_the_first_question_too",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 623,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R373",
+   "seen": "2026-12-22, read on Claude Code's own page on managed settings and in the code of the 0.1.7 line: settings that a company sends over the network stand above every settings file, and Claude Code keeps its copy of them beside the person's own. Status did not read that copy, so where a company switches updates on or off that way the line could say the opposite, with \"nobody switched them on\". Of two company files on the computer that name one catalog, the later one's entry counts whole, and status also took a word from the earlier one. Not seen on a company's computer. Its kind: FALSE.",
+   "promise": "Where the copy of a company's settings names updates or the catalog, or stands beside a company's settings files, status answers that it could not be read, with the file and the place in Claude Code that shows it: never on or off, and never a value from the file. Of two company files that name the catalog, the later one's entry counts alone.",
+   "codon": "G5.52",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.8",
+   "test": "test_G5_52_what_a_company_sends_claude_code_is_never_said_as_nobody_switched_it",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 622,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "R372",
    "seen": "2026-12-22, read in the code of the 0.1.7 line: the README says that the line at the start of a session comes once in a session. The tool keeps which line a session has had for the newest 50 sessions only, and sessions that start at the same moment each write that file as they had read it, so an entry can be lost. Where more than 50 sessions are used in one home, or many start together after a restart of the computer, a session can get the same line again after a compaction. What the line says is right each time. Its kind: FALSE.",
    "promise": "The newest 500 sessions are kept, in one file under 100 kB, and one session writes it at a time. A session waits at most one second for another one and then goes on; the line is never kept back for it. A test holds 200 sessions in turn, 24 that start at the same moment, a full file, and a file that another one holds.",

@@ -2066,6 +2066,9 @@ def check_github_cli(host: Host, rep: Report, repo: str | None = None) -> bool:
     return check_gh_road(host, rep, repo)
 
 
+SPENT = "GitHub's API limit for this login is spent"  # R374: login_read's words for a refusal for the limit
+
+
 def login_read(host: Host) -> tuple[str, str | None, str]:
     """G1.18 (R146, family rule 6: AN EXIT CODE CAN SAY "NO" FOR "COULD NOT ASK"): whether gh's saved login for
     github.com works, in three answers, from one `gh api -i user`. `gh auth status` cannot tell them apart: seen on
@@ -2081,6 +2084,8 @@ def login_read(host: Host) -> tuple[str, str | None, str]:
         return "yes", name if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9-]+", name) else None, ""
     if status == 401:
         return "no", None, "GitHub refuses the login gh saved for github.com (HTTP 401)"
+    if until := rate_limited_until(out, status, data, host.now()):  # R374: GitHub refuses this first question too
+        return "unread", None, f"{SPENT} until {until.strftime('%H:%MZ')}"
     if not status and rc == 4:
         return "no", None, "gh has no saved login for github.com"
     # gh's own lines about logging in, out or refreshing are not passed on: this answer is "could not ask", not "no"
@@ -2294,6 +2299,11 @@ def check_gh_road(host: Host, rep: Report, repo: str | None = None) -> bool:
     answer, name, why = login_read(host)
     if answer == "no":
         rep.need(f"log in to GitHub: run {C0}gh auth login{C1} and follow its steps ({why}). {GH_ONLY}{unused}")
+        return False
+    if answer == "unread" and why.startswith(SPENT):
+        rep.stop(f"{why}, and it comes back by itself then. Every program logged in as this account shares that limit. "
+                 f"Running it before then changes nothing. {nothing_changed()}. Your next step: wait until "
+                 f"{why.rsplit(' ', 1)[1]} first; then run the same command again.{unused}")
         return False
     if answer == "unread":
         rep.stop(f"GitHub could not be asked whether gh's saved login for github.com works: {why}. "
@@ -10021,9 +10031,10 @@ def updates_switch(host: Host, src: dict) -> tuple[str, str]:
     autoUpdate on the catalog's entry in a settings file, the company's before the person's; then on its entry in the
     list of catalogs; then the default: off for a catalog the person added, on for one of claude.ai, not known for a
     source of another kind. Reads only. A project's own settings are not read: status does not know
-    in which project the person works."""
-    if host.system() == "Windows":  # R367: a company's settings have other places there, one of them the registry
-        return "unread", "on Windows this version does not read every place where that is set"
+    in which project the person works. R373: what a company sends over the network stands above every file; the form of
+    Claude Code's copy of it is not on its page, so a copy that can bear on updates makes the answer "unread"."""
+    if host.system() != "Linux":  # R373: a Mac's profile and the Windows registry can hold a company's settings
+        return "unread", "on this system this tool does not read every place where a company can set that"
     catalog = src["plugin"].rsplit("@", 1)[1]
     env = host.environ()
     known = known_catalogs(src)
@@ -10036,6 +10047,15 @@ def updates_switch(host: Host, src: dict) -> tuple[str, str]:
                  if x.endswith(".json") and not x.startswith(".")]
         files += [f"{MANAGED_SETTINGS}/managed-settings.json", persons_settings(host, src)]
         settings = [(f, d) for f in files if (d := json_there(host, f)) is not None]
+        company = [f for f, _ in settings if f.startswith(MANAGED_SETTINGS)]
+        sent = os.path.join(os.path.dirname(files[-1]), "remote-settings.json")
+        text, why = host.read_checked(sent)
+        if why:
+            raise ValueError(f"{sent} could not be read ({why})")
+        if (text or "").strip() not in ("", "{}") and (company or any(
+                x in text for x in (catalog, "extraKnownMarketplaces", UPDATES_FORCED_BY, *UPDATES_OFF_BY))):
+            raise ValueError(f"{sent} holds settings that a company sends to Claude Code here, and this tool does not read "
+                             "what they say on updates")
         given = [(f, part_of(d, "env", f)) for f, d in settings] + [("the environment of this command", env)]
 
         def switched(name: str) -> str | None:
@@ -10047,6 +10067,8 @@ def updates_switch(host: Host, src: dict) -> tuple[str, str]:
             return "off", (f"for every catalog, by {' and '.join(f'{n} ({w})' for n, w in off_by)}. While that is set, "
                            "Claude Code hides its own switch too")
         places = [(f, part_of(part_of(d, "extraKnownMarketplaces", f), catalog, f)) for f, d in settings]
+        ruled = [(f, e) for f, e in places if e and f in company][:1]  # R373: the last one's entry replaces the others' whole
+        places = ruled + [(f, e) for f, e in places if f not in company]
         listed = json_there(host, known) or {}
         entry = part_of(listed, catalog, known)
         for where, e in [*places, (known, entry)]:
@@ -10088,7 +10110,8 @@ def updates_line(host: Host, data: dict) -> tuple[str, str] | None:
     if answer == "off":
         return "warn", (f"updates of this skill: off, {words}, so this version stays until you update it yourself"
                         + ("" if words.startswith("for every catalog") else f". {step}"))
-    return "warn", f"updates of this skill: whether they are on could not be read: {words}"
+    return "warn", (f"updates of this skill: whether they are on could not be read: {words}. In Claude Code: type /plugin, open "
+                    f"the Marketplaces tab, choose {src['plugin'].rsplit('@', 1)[1]}; the line there says whether its updates are on")
 
 
 def updates_ask(host: Host, yes: bool) -> list[str]:
