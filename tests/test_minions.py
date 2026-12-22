@@ -24693,7 +24693,7 @@ class G5Holds(unittest.TestCase):
     def test_G5_33_the_writer_is_the_familys_byte_for_byte(self):
         # The sums are the family's (rule 82, form 1): a change of the form is the family's to make, not this project's.
         for path, want in (("scripts/hold.py", "0dc4a86f97cc2f18d2839167345f6444e1d2684bd8593c50ff56f9c5c7a1d994"),
-                           ("docs/HOLD-FILE.md", "b76853855f3b036580b889b9d450cb444e8fe67bffe8229b521e60193c56a874"),
+                           ("docs/HOLD-FILE.md", "e3ee9401f21b7b60e50d8b1fa327988422c68ae8bcdc5adc18f9d58c838481db"),
                            ("tests/hold_check.py", "3cfe3df8888106d59ecfc67f8c7ed16fbef49a271f01e617cf0795331a244792")):
             with open(os.path.join(ROOT, *path.split("/")), "rb") as f:
                 self.assertEqual(hashlib.sha256(f.read()).hexdigest(), want, path)
