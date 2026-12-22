@@ -548,19 +548,27 @@ def spent(gh, s: int) -> bool:
     return s in (403, 429) and getattr(gh, "limited_until", None) is not None
 
 
-GAVE_NONE = "GitHub gave no answer: "  # R377: how GitHub.api's why begins when gh ran and no HTTP answer came
+# R377: gh ran and no HTTP answer came. These are the words a person reads, and how a reason of that kind begins
+# (answer_kind reads it from there): one text, so the mark and the printed words cannot part.
+GAVE_NONE = "GitHub did not answer (no HTTP reply)"
+BOTH_SIDES = "trouble on GitHub's side or on the road to it"  # R377: the two causes, the same words at every place
+
+
+def gave_none(own: str) -> str:
+    """R377: the reason for a call that got no answer, with gh's own last words where it wrote any (hidden() first)."""
+    return GAVE_NONE + (f"; gh's own words: {own}" if own else "")
 
 
 def no_reply(gh=None) -> str:
     """R377: gh ran and ended with no HTTP answer. Never as a number of GitHub's, and with gh's own last words."""
-    own = (getattr(gh, "why", "") or "")[len(GAVE_NONE):]
-    return "GitHub did not answer (no HTTP reply)" + (f"; gh's own words: {own}" if own and own != "no words" else "")
+    why = getattr(gh, "why", "") or ""
+    return why if why.startswith(GAVE_NONE) else GAVE_NONE
 
 
 def no_road() -> str:
     """R377: no answer came. The road to GitHub is as likely as GitHub's own side, and both are said, in the same words
     where the login is asked (check_gh_road) and at every later call."""
-    return came_back("GitHub", "trouble on GitHub's side or on the road to it often clears within minutes",
+    return came_back("GitHub", f"{BOTH_SIDES} often clears within minutes",
                      "this computer's road to GitHub (its network, a proxy) must let gh through, or GitHub's side must be "
                      "up again (https://www.githubstatus.com says when)")
 
@@ -608,7 +616,7 @@ def answer_named(s: int, gh=None) -> str:
             "login": "GitHub refused the login gh saved for this tool",
             "access": "not there for this login: no access to it, or it was renamed or removed",
             "rights": "GitHub refused this login: the account gh is logged in as lacks the rights for it",
-            "none": no_reply(gh),  # R377
+            "none": f"{no_reply(gh)}; that is {BOTH_SIDES}",  # R377: never as gh's own words
             "unasked": "GitHub was not asked: " + getattr(gh, "why", ""),  # R377
             "late": getattr(gh, "why", ""),  # R261
             "unread": getattr(gh, "why", ""),  # R353
@@ -1489,7 +1497,7 @@ class GitHub:
             self.why = f"the GitHub CLI could not be run: {e}"
             return 0, {"message": self.why}
         status, data = parse_include(raw)
-        self.why = "" if status else GAVE_NONE + (hidden(tail(p.stderr or "", 2)) or "no words")
+        self.why = "" if status else gave_none(hidden(tail(p.stderr or "", 2)))
         until = rate_limited_until(raw, status, data, self.host.now())
         if until is not None:
             self.limited_until = until
@@ -1765,7 +1773,10 @@ def login_read(host: Host) -> tuple[str, str | None, str]:
     # gh's own lines about logging in, out or refreshing are not passed on: this answer is "could not ask", not "no"
     said_ = [x.strip(BLANKS) for x in lines_of(said(out))  # R168: words shown, gh's standard error too
              if x.strip(BLANKS) and not re.search(r"gh auth|log ?in|log ?out|refresh", x, re.I)]
-    return "unread", None, (f"HTTP {status}: " if status else "") + (hidden(" / ".join(said_[-2:])) or f"gh exit {rc}, no words")
+    own = hidden(" / ".join(said_[-2:]))
+    if not status and rc != 127:  # R377: gh ran and no HTTP answer came: the words of every later call (127: gh was not
+        return "unread", None, gave_none(own)  # started or ran out of time, and its reason has its own words)
+    return "unread", None, (f"HTTP {status}: " if status else "") + (own or f"gh exit {rc}, no words")
 
 
 NO_LOGIN = "could not read your GitHub login"
@@ -2497,9 +2508,9 @@ def check_secrets(gh: GitHub, repo: str, owner_kind: str | None, rep: Report) ->
 
     def names(path: str, key: str, what: str) -> list | None:
         """R237: the list read to its end, within the bound; what was not read of it is named in unread."""
-        _, got, part, why = read_on(gh, path, key, 100)
+        s, got, part, why = read_on(gh, path, key, 100)
         if got is None:  # R350: a 404 too; GitHub gives a repository with no environment 200 and an empty list
-            unread.append(what)
+            unread.append(f"{what} ({answer_told(s, gh)})")  # R377: with GitHub's answer, or that none came
             return None
         if part:
             unread.append(f"{what} beyond the {part} read ({why})")
@@ -5445,8 +5456,12 @@ def runner_release(gh: GitHub, repo: str, host: Host, rep: Report) -> dict | Non
     version = m.group(1)
     s, notes = gh.api("GET", f"repos/actions/runner/releases/tags/v{version}")
     key = f"{system}-{arch}"
+    if s != 200:  # R377: never "carry no checksum" of notes that were not read
+        rep.stop(f"could not read the release notes of runner {version} on GitHub ({code_said(s, gh)}), where its second "
+                 "checksum is: nothing was downloaded. " + github_next(s, "actions/runner", gh=gh))
+        return None
     mm = re.search(rf"<!-- BEGIN SHA {re.escape(key)} -->([0-9a-f]{{64}})<!-- END SHA {re.escape(key)} -->",
-                   (notes or {}).get("body", "") if s == 200 else "")
+                   (notes or {}).get("body") or "")
     if not mm:
         rep.stop(f"the release notes of runner {version} carry no checksum for {key}: nothing was downloaded. Run the same command again later; if it stops here again, do not go on: open an issue on this tool's repository with this line")
         return None
@@ -9053,9 +9068,10 @@ def watch_one(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> tup
     if s == 200 and d is not None and d.get("private") is True:
         why = write_seen(host, mine, str(int(host.now().timestamp())))
     else:
-        why = gh.why or (f"GitHub answers that {repo} is not there for this login (HTTP 404): it was renamed or "
-                         "deleted, or the login lost its access to it" if s == 404 else
-                         f"GitHub answered HTTP {s} for the repository: {answer_named(s, gh)}" if s else answer_named(0, gh))  # R231
+        why = answer_named(0, gh) if answer_kind(s, gh) == "none" else gh.why or (  # R377: no answer: both causes, as elsewhere
+            f"GitHub answers that {repo} is not there for this login (HTTP 404): it was renamed or deleted, or the login "
+            "lost its access to it" if s == 404 else
+            f"GitHub answered HTTP {s} for the repository: {answer_named(s, gh)}")  # R231
     s_r, r = read_runner(gh, repo, mine["name"])
     if r is not None and not r.get("busy"):
         name_cut_jobs(gh, host, repo, mine, data, None)  # named and kept now, while this computer has its record

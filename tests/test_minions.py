@@ -1070,8 +1070,10 @@ class G1(unittest.TestCase):
         envs = ("GET", f"repos/{REPO}/environments?per_page=100")
         none = (200, {"total_count": 0, "secrets": []})
         ends = "; this tool does not know whether a job of this repository can read a secret"
-        for given, want in ((none, "warn could not read: environments" + ends),
-                            ((404, {"message": "Not Found"}), "warn could not read: repository secrets, environments" + ends)):
+        gone = "HTTP 404: not there for this login: no access to it, or it was renamed or removed"
+        for given, want in ((none, f"warn could not read: environments ({gone})" + ends),  # R377: with GitHub's answer
+                            ((404, {"message": "Not Found"}), f"warn could not read: repository secrets ({gone}), "
+                                                              f"environments ({gone})" + ends)):
             with self.subTest(secrets=given[0]):
                 _, lines = look(StandIn(self.recent, overrides={envs: (404, {"message": "Not Found"}), secrets_: given}), linux_host())
                 self.assertFalse([x for x in lines if x.startswith("ok no Actions secrets")], lines)
@@ -1080,7 +1082,7 @@ class G1(unittest.TestCase):
             one = (200, {"total_count": 1, "secrets": [{"name": "DEPLOY_KEY"}]})
             _, lines = look(StandIn(self.recent, overrides={envs: (404, {}), secrets_: one}), linux_host())
             self.assertTrue([x for x in lines if x.startswith("warn 1 secret(s) a job") and "DEPLOY_KEY" in x], lines)
-            self.assertIn("warn could not read: environments", lines)
+            self.assertIn(f"warn could not read: environments ({gone})", lines)
 
     def test_G1_38_a_delete_github_refused_is_not_told_as_done(self):
         # R351: GitHub's answer to a delete was not kept, so a refused one was said as "deleted ..., but GitHub gave no
@@ -1099,7 +1101,7 @@ class G1(unittest.TestCase):
 
             def deleted(body):
                 gone["n"] += 1
-                gh.why = "GitHub gave no answer: the delete's own reason" if delete[0] == 0 else ""
+                gh.why = "GitHub did not answer (no HTTP reply); gh's own words: the delete's own reason" if delete[0] == 0 else ""
                 return delete
             over = {("GET", f"{base}/git/ref/heads/BRANCH"): (404, {}), ("DELETE", f"{base}/git/refs/heads/BRANCH"): (204, None),
                     runs: (200, {"workflow_runs": []})}
@@ -1131,7 +1133,8 @@ class G1(unittest.TestCase):
         kinds = [((204, None), "GitHub took the delete")]
         kinds += [((s, {"message": "x"}), f"it is not deleted as far as this tool knows: GitHub refused the delete (HTTP {s}: ")
                   for s in (401, 403, 409, 422, 429)]
-        kinds += [((s, {"message": "x"}), f"{unknown} (HTTP {s}: ") for s in (404, 500, 502, 504)] + [((0, None), f"{unknown} ({M.answer_told(0)}")]
+        kinds += [((s, {"message": "x"}), f"{unknown} (HTTP {s}: ") for s in (404, 500, 502, 504)] + [
+            ((0, None), f"{unknown} ({M.GAVE_NONE}; gh's own words: the delete's own reason; that is {M.BOTH_SIDES}")]  # R377
         where = {"branch": f"https://github.com/{REPO}/branches"}
         for place in ("branch", "run", "late run", "yes"):
             what = f"branch {branch}" if place == "branch" else f"run {late['id'] if place == 'yes' else 777}"
@@ -1196,7 +1199,8 @@ class G1(unittest.TestCase):
         line = [x for x in lines if "secret(s) a job" in x][0]
         for n in ("DEPLOY_KEY", "NPM_TOKEN", "PROD_DB (environment prod)"):
             self.assertIn(n, line)
-        self.assertIn("warn could not read: organisation secrets", lines)
+        self.assertIn("warn could not read: organisation secrets (HTTP 403: GitHub refused this login: the account gh is logged "
+                      "in as lacks the rights for it)", lines)  # R377: with GitHub's answer
         _, lines = look(StandIn(self.recent), linux_host())
         self.assertIn("ok no Actions secrets a job of this repository can read", lines)
 
@@ -1219,7 +1223,7 @@ class G1(unittest.TestCase):
             ("GET", f"repos/{REPO}/environments/prod/secrets?per_page=100"): (403, {"message": "no"})})
         _, lines = look(gh, linux_host())
         self.assertFalse([x for x in lines if x.startswith("ok no Actions secrets")], lines)
-        self.assertTrue([x for x in lines if x.startswith("warn could not read: environment prod; this tool does not know")],
+        self.assertTrue([x for x in lines if x.startswith("warn could not read: environment prod (HTTP 403: ") and "; this tool does not know" in x],
                         lines)
         # found somewhere and a list not read: the lines stay as they were (G1.5's test reads them)
 
@@ -6322,7 +6326,8 @@ class G5(unittest.TestCase):
         class Unread(StatusGH):
             def api(self, method, path, body=None):
                 return (0, None) if "/actions/runners" in path else super().api(method, path, body)
-        self.assertIn("(GitHub not read now (GitHub did not answer (no HTTP reply)): from the watch's pass)",
+        self.assertIn("(GitHub not read now (GitHub did not answer (no HTTP reply); that is trouble on GitHub's side or on the road "
+                      "to it): from the watch's pass)",
                       run_cmd(M.status, REPO, host=host, gh=Unread(private=False))[1][0])
 
     @waits_for_windows("R284")
@@ -8610,6 +8615,92 @@ class ThroughGH(M.GitHub):
             return subprocess.CompletedProcess(argv, rc, f"HTTP/2.0 {status} Example\r\nDate: x\r\n\r\n{text}", "")
         with mock.patch.object(M.subprocess, "run", run):
             return super().api(method, path, body)
+
+
+class LosingGH(M.GitHub):
+    """R377: the tool's own GitHub.api over the stand-in `inner`, with the calls whose numbers `lost(n)` names ending in
+    one of three ways: "none" (gh ran and no HTTP answer came), "not started" (no gh), "no login" (gh has none)."""
+
+    def __init__(self, inner, host, lost, way="none"):
+        super().__init__(host)
+        self._gate, self.inner, self.lost, self.way, self.asked = "", inner, lost, way, []
+
+    def __getattr__(self, name):  # what a stand-in holds beside its answers
+        if "inner" not in self.__dict__:
+            raise AttributeError(name)
+        return getattr(self.__dict__["inner"], name)
+
+    def api(self, method, path, body=None):
+        self.asked.append(f"{method} " + re.sub(r"(?<=start-test-)[0-9a-f]{8}", "X", path)
+                          .replace(f"repos/{REPO}", "").replace("/actions", ""))
+        lose = self.lost(len(self.asked))
+        self._gate = f"{M.NO_LOGIN}: gh has none here" if lose and self.way == "no login" else ""
+
+        def run(argv, **kw):
+            if lose and self.way == "not started":
+                raise FileNotFoundError(2, "No such file or directory", "gh")
+            if lose:
+                return subprocess.CompletedProcess(argv, 1, "", "error connecting to api.github.com " + "gh" + "o_A1b2")
+            status, data = self.inner.api(method, path, body)
+            return subprocess.CompletedProcess(argv, 0 if status < 400 else 1, f"HTTP/2.0 {status} Example\r\n\r\n"
+                                               + ("" if data is None else json.dumps(data)), "")
+        with mock.patch.object(M.subprocess, "run", run):
+            return super().api(method, path, body)
+
+
+def losing_worlds():
+    """R377: each command that asks GitHub, in a world where it goes well: {name: go(lost, way) -> (gh, code, lines)}."""
+    def ran(gh, got):
+        return gh, got[0], got[1]
+
+    def g5(fn, *a, held=False):
+        def go(lost, way):
+            host, _ = g5_host()
+            inner = StatusGH()
+            if held:
+                M.drain(REPO, host=host, gh=inner, out=Out())
+            gh = LosingGH(inner, host, lost, way)
+            return ran(gh, run_cmd(fn, *a, host=host, gh=gh))
+        return go
+
+    def looking(start):
+        def go(lost, way):
+            host = linux_host()
+            gh = LosingGH(StandIn(load("look-start-test.jsonl" if start else "look-recent-runs.jsonl")), host, lost, way)
+            return ran(gh, look(gh, host, start))
+        return go
+
+    def setting_up(lost, way):
+        host, sha = setup_host()
+        fresh_look(host)
+        gh = LosingGH(setup_gh(sha), host, lost, way)
+        return ran(gh, run_setup(gh, host))
+
+    def doctoring(lost, way):
+        host, sha = doctor_world()
+        gh = LosingGH(setup_gh(sha), host, lost, way)
+        return ran(gh, run_cmd(M.doctor, REPO, host=host, gh=gh))
+
+    def moving(verify):
+        def go(lost, way):
+            host, inner = move_host(), MoveGH({".github/workflows/ci.yml": CI_YML})
+            if verify:
+                run_move(inner, host)
+                job = {"runner_name": OURS, "labels": ["minions"], "conclusion": "success", "html_url": "https://example.invalid/j"}
+                inner = MoveGH({".github/workflows/ci.yml": inner.blobs()[0]}, pr_state="closed", merged_at="2026-11-22T23:00:00Z",
+                               runs=[{"id": 5, "wf": "ci.yml", "status": "completed", "created_at": "2026-11-22T23:10:00Z"}],
+                               jobs={5: [dict(job, name="Unit tests"), dict(job, name="build")]})
+            gh = LosingGH(inner, host, lost, way)
+            return ran(gh, run_move(gh, host, verify=verify))
+        return go
+
+    def taking_off(lost, way):
+        inner, _, host = remove_setup()
+        gh = LosingGH(inner, host, lost, way)
+        return ran(gh, run_uninstall(gh, host))
+    return {"look": looking(False), "look --start-test": looking(True), "setup": setting_up, "doctor": doctoring,
+            "status": g5(M.status, REPO), "watch": g5(M.watch), "drain": g5(M.drain, REPO), "resume": g5(M.resume, REPO, held=True),
+            "move": moving(False), "move --verify": moving(True), "uninstall": taking_off}
 
 
 RUNNERS_PATH = f"repos/{REPO}/actions/runners?per_page=100"
@@ -14898,7 +14989,7 @@ class P1a(unittest.TestCase):
         self.assertTrue(lines[0].startswith(f"stop the watch could not read whether {REPO} is still private, 3 pass"))
         # A logged-out gh gets its own way out.
         host2, _ = g5_host()
-        lines = run_cmd(M.watch, host=host2, gh=BlindGH(why="GitHub gave no answer: To get started with GitHub CLI, "
+        lines = run_cmd(M.watch, host=host2, gh=BlindGH(why="GitHub did not answer (no HTTP reply); gh's own words: To get started with GitHub CLI, "
                                                             "please run:  gh auth login"))[1]
         # R160: its step keeps the login where the watch can read it (`gh auth login` alone can put it back in a
         # keyring, and the watch goes blind again), with look first to say what that keeps where
@@ -16351,7 +16442,7 @@ class RuleTwo(unittest.TestCase):
         self.assertNotIn("network", lines[-1])
         # no answer at all: the network
         host, clock = g5_host()
-        lines = run_cmd(M.watch, host=host, gh=BlindGH(why="GitHub gave no answer: dial tcp: lookup api.github.com: "
+        lines = run_cmd(M.watch, host=host, gh=BlindGH(why="GitHub did not answer (no HTTP reply); gh's own words: dial tcp: lookup api.github.com: "
                                                            "no such host"))[1]
         self.assertIn("Your way out: check this computer's network", lines[-1])
         # status: a runner list that was not read is never "does not list it"
@@ -16438,7 +16529,7 @@ class RuleTwo(unittest.TestCase):
             gh.api = api
             return gh
         states = (("no answer", {"why": why}, "GitHub did not answer (no HTTP reply); gh's own words: error connecting"),
-                  ("no words", {"why": "GitHub gave no answer: no words"}, "GitHub did not answer (no HTTP reply). "),
+                  ("no words", {"why": "GitHub did not answer (no HTTP reply)"}, "GitHub did not answer (no HTTP reply). "),
                   ("late", {"why": late, "late": 60}, "gave no answer within 60 seconds"),
                   ("not read", {"why": unread, "unread": True}, "GitHub answered HTTP 200"),
                   ("not asked", {"why": unasked}, "GitHub was not asked: the GitHub CLI (gh) could not be found"))
@@ -16483,6 +16574,12 @@ class RuleTwo(unittest.TestCase):
         later = M.github_next(0, REPO, gh=StandIn([]))
         self.assertIn(later[later.index("A second run reads GitHub again"):], said)
         self.assertNotIn("A1b2", said)
+        self.assertRegex(said, r"works: GitHub did not answer \(no HTTP reply\); gh's own words: (.* / )?error connecting to "
+                               r"api\.github\.com \*\*\*")  # another line of gh's before it: the run with a warning at every command
+        host.runs[("gh", "api", "-i", "user")] = (127, "[Errno 2] No such file or directory: 'gh'")  # not started: its own words
+        said = look(StandIn(load("look-recent-runs.jsonl")), host)[1][-1]
+        self.assertRegex(said, r"works: (.* / )?\[Errno 2\] No such file or directory: 'gh'( / .*)?\.")
+        self.assertNotIn("did not answer", said)
         # A runner GitHub still lists after its removal: GitHub did answer then.
         rows = {("GET", f"{base}/actions/runners?per_page=100"): (200, {"total_count": 1, "runners": [
             {"id": 9, "name": "minions-x", "status": "offline", "busy": False, "labels": []}]}),
@@ -16498,11 +16595,52 @@ class RuleTwo(unittest.TestCase):
         self.assertEqual(raw, ["e.status", "s", "status"])  # e.status: GitHub's own answer that names a scope
 
     @waits_for_windows("R284")
+    def test_G8_85_b_each_call_that_loses_its_answer_is_said_in_the_same_words(self):
+        # Row R377, the promise held at every place a person can read such an answer, not at places named one by one: each
+        # call of each command loses its answer in turn, alone and with every later one. Seen red on 2026-12-22 at the
+        # first question, the watch, every warning (no cause named), look's lists of secrets and setup's second checksum.
+        said, both = "GitHub did not answer (no HTTP reply); gh's own words: error connecting to api.github.com ***", \
+            "trouble on GitHub's side or on the road to it"
+        never = "HTTP 0|A1b2|GitHub refused|carry no checksum"
+        # The only calls after whose silence no line says so: status says it for the watch's two (R361); each other one
+        # is asked again, or what it asked for is read back, and that answer came.
+        silent = {"watch": {"GET /permissions", "GET /runs?status=completed&per_page=10"}}
+        run, branch, ours = "/runs/45056299416", "/heads/minions-start-test-X", "GET /runners?per_page=100"
+        again = {"watch": silent["watch"], "setup": {ours, "POST /runners/registration-token"}, "drain": {ours}, "resume": {ours},
+                 "uninstall": {ours, "POST /runners/remove-token"},
+                 "look --start-test": {"GET /runs?branch=minions-start-test-X&per_page=5", f"GET {run}", f"GET {run}/jobs",
+                                       f"POST {run}/cancel", f"DELETE {run}", f"DELETE /git/refs{branch}", f"GET /git/ref{branch}"}}
+        quiet = {}
+        for name, go in losing_worlds().items():
+            whole, code, well = go(lambda n: False, "none")
+            self.assertTrue(whole.asked, (name, well))
+            self.assertIn(code, (M.EXIT_OK, M.EXIT_NEED, M.EXIT_WAIT), (name, well))
+            for i, call in enumerate(whole.asked, 1):
+                for how, lost in (("alone", lambda n: n == i), ("and every later one", lambda n: n >= i)):
+                    with self.subTest(command=name, call=f"{i} {call}", lost=how):
+                        text = "\n".join(go(lost, "none")[2])
+                        self.assertNotRegex(text, never)
+                        if said in text:
+                            self.assertIn(both, text)
+                        elif how == "alone":
+                            quiet.setdefault(name, set()).add(call)
+                        else:
+                            self.assertIn(call, silent.get(name, ()), text)
+                for way, own in (("not started", "GitHub CLI (gh) (could not be|was) found with this PATH"),
+                                 ("no login", f"{M.NO_LOGIN}: gh has none here")):  # the controls: their own words
+                    with self.subTest(command=name, call=f"{i} {call}", lost=way):
+                        text = "\n".join(go(lambda n: n >= i, way)[2])
+                        self.assertNotRegex(text, never + "|GitHub did not answer")
+                        if call not in silent.get(name, ()):
+                            self.assertRegex(text, own.replace("(gh)", r"\(gh\)"))
+        self.assertEqual(quiet, again)
+
+    @waits_for_windows("R284")
     def test_G2_36_the_registration_token_is_asked_for_again_when_nothing_answered(self):
         # Row R378 (MISS): the token is asked for after the runner's user, folder and files are made, and one silent
         # moment stopped setup there. With no answer at all it is asked for twice more; any other answer decides at once.
         token = ("POST", f"repos/{REPO}/actions/runners/registration-token")
-        silent = {"why": "GitHub gave no answer: error connecting to api.github.com"}
+        silent = {"why": "GitHub did not answer (no HTTP reply); gh's own words: error connecting to api.github.com"}
 
         def ran(answers):
             """setup with the token's answers in turn (None: GitHub's real one), the asks counted, the waits read."""
@@ -16573,7 +16711,8 @@ class RuleTwo(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP)
         self.assertEqual(len(lines), 1, lines)
         self.assertTrue(lines[0].startswith("stop GitHub could not be asked whether gh's saved login for github.com "
-                                            "works: Get \"https://api.github.com/user\""), lines)
+                                            "works: GitHub did not answer (no HTTP reply); gh's own words: "
+                                            "Get \"https://api.github.com/user\""), lines)
         self.assertIn("if these same lines come back, running it again changes nothing: this computer's road to GitHub", lines[0])
         self.assertNotRegex(lines[0], r"gh auth|log in|logout|refresh")
         host, sha = setup_host()
@@ -17232,7 +17371,7 @@ class Rule31(unittest.TestCase):
         # its login step in minions.json; status, a later process with marks of its own, prints it.
         host, clock = g5_host()
         for _ in range(3):
-            run_cmd(M.watch, host=host, gh=BlindGH(why="GitHub gave no answer: To get started with GitHub CLI, "
+            run_cmd(M.watch, host=host, gh=BlindGH(why="GitHub did not answer (no HTTP reply); gh's own words: To get started with GitHub CLI, "
                                                        "please run:  gh auth login"))
             clock.sleep(300)
         with open(M.state_path(host), encoding="utf-8") as f:

@@ -4862,7 +4862,7 @@
    "codon": "G8.85",
    "first_ship_in": "0.1.8",
    "ship_in": "0.1.8",
-   "test": "test_G8_85_a_call_with_no_answer_says_so_with_ghs_own_words_and_never_http_0",
+   "test": "test_G8_85_b_each_call_that_loses_its_answer_is_said_in_the_same_words",
    "owner": "maintainer",
    "proven": "",
    "issue": 626,
