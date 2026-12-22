@@ -12798,7 +12798,8 @@ def streams_utf8() -> None:
 # hooks/hooks.json runs this when a Claude Code session starts, and gives it 10 seconds. Claude Code throws away the
 # words of a hook that runs longer, which would be a silence, so the tool's own ends come before that one.
 SESSION_READS_S, SESSION_ONE_READ_S, SESSION_ALL_S = 5, 2, 8
-SESSION_KEPT = 50  # sessions whose last line is kept, the newest ones
+SESSION_KEPT = 500  # sessions whose last line is kept, the newest ones (R372): one home can hold a hundred open ones
+SESSION_LOCK_S = 1  # the longest wait for another session that writes there at the same moment
 SAY = "Your next step: say \"{}\" here"
 
 
@@ -12996,7 +12997,30 @@ def session_said(folder: str | None, session: str, line: str, day: str = "") -> 
     back: it comes again."""
     if not folder or not session:
         return False
-    path = os.path.join(folder, "session-lines.json")
+    path, fd = os.path.join(folder, "session-lines.json"), None
+    if not line and not os.path.lexists(path):
+        return False  # nothing said and nothing to say: nothing is made
+    try:
+        os.makedirs(folder, exist_ok=True)
+        fd = os.open(os.path.join(folder, "session-lines.lock"), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        end = time.monotonic() + SESSION_LOCK_S
+        while time.monotonic() < end:  # R372: sessions that start together write one after the other
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                time.sleep(0.02)
+    except OSError:
+        pass  # no lock is no reason to keep a line back
+    try:
+        return session_kept(path, session, line, day)
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def session_kept(path: str, session: str, line: str, day: str) -> bool:
+    """session_said's file, read and written by one session at a time."""
     try:
         with open(path, encoding="utf-8") as f:
             kept = json.load(f)
@@ -13012,7 +13036,6 @@ def session_said(folder: str | None, session: str, line: str, day: str = "") -> 
     kept = ([x for x in kept if x[0] != session] + [[session, mark]])[-SESSION_KEPT:]
     tmp = f"{path}.{os.getpid()}"
     try:
-        os.makedirs(folder, exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(kept, f)
         os.replace(tmp, path)

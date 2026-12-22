@@ -4798,6 +4798,20 @@
    "issue": 620,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R372",
+   "seen": "2026-12-22, read in the code of the 0.1.7 line: the README says that the line at the start of a session comes once in a session. The tool keeps which line a session has had for the newest 50 sessions only, and sessions that start at the same moment each write that file as they had read it, so an entry can be lost. Where more than 50 sessions are used in one home, or many start together after a restart of the computer, a session can get the same line again after a compaction. What the line says is right each time. Its kind: FALSE.",
+   "promise": "The newest 500 sessions are kept, in one file under 100 kB, and one session writes it at a time. A session waits at most one second for another one and then goes on; the line is never kept back for it. A test holds 200 sessions in turn, 24 that start at the same moment, a full file, and a file that another one holds.",
+   "codon": "G5.51",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.8",
+   "test": "test_G5_51_each_of_many_sessions_has_the_line_once_also_when_they_start_together",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 621,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

@@ -318,7 +318,7 @@ The one command that takes them off, on Linux, in your own terminal:
   stopped, held, not read or behind there, since when, and what to say next. It comes once in a session, and again only
   when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. It
   reads that computer only: it asks GitHub nothing and uses no login. The one thing it keeps is which line each session
-  has had, in the folder Claude Code gives this plugin for its data. It needs the plugin: the skill taken from a clone
+  has had (the newest 500 sessions), in the folder Claude Code gives this plugin for its data. It needs the plugin: the skill taken from a clone
   has no such line. On Windows, where this version sets nothing up, it says so a single time and then nothing more; that it
   was said is kept in that same folder. It says nothing in a session with no person in it (Claude Code's print mode, its
   SDK). That GitHub does not start your jobs is read every half hour, so the line can come up to half an hour late.

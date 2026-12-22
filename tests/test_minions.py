@@ -17239,9 +17239,11 @@ for name, make, run in runs:
                         name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
                         if name in ("dump", "state_path"):
                             where.setdefault(name, set()).add(fn.name)
-        # R291: session_said writes which line a session has had, in the plugin's own data folder, never the record:
+        # R291, R372: session_kept, which session_said alone calls, writes which line a session has had, in the
+        # plugin's own data folder, never the record:
         # it has no host and calls nothing that knows the record's path
-        self.assertEqual(where.get("dump"), {"save_state", "session_said"})
+        self.assertEqual(where.get("dump"), {"save_state", "session_kept"})
+        self.assertEqual(src.count("session_kept("), 2)
         (said,) = [fn for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef) and fn.name == "session_said"]
         self.assertEqual([a.arg for a in said.args.args], ["folder", "session", "line", "day"])
         self.assertEqual({n.value for n in ast.walk(said) if isinstance(n, ast.Constant) and isinstance(n.value, str)
@@ -20167,6 +20169,43 @@ class G5Voice(unittest.TestCase):
             f.write("x")
         for _ in range(2):  # a folder that cannot be made: the line comes each time
             self.assertIn("the watch is stopped", self.line(host, folder=blocked))
+
+    @waits_for_windows("R284")
+    def test_G5_51_each_of_many_sessions_has_the_line_once_also_when_they_start_together(self):
+        # R372: until 0.1.7 the newest 50 sessions were kept, and sessions that started at the same moment each wrote
+        # the file as they had read it, so one took the other's place in it away.
+        folder, line = os.path.join(tempfile.mkdtemp(dir=TMP), "data"), "Repo Minions: the watch is stopped"
+        many = [f"s{i}" for i in range(200)]
+        for again in (False, True):  # the second time is each session's own compaction or resume
+            self.assertEqual({M.session_said(folder, s, line) for s in many}, {again})
+        together, gate, said = os.path.join(tempfile.mkdtemp(dir=TMP), "data"), threading.Barrier(24), []
+
+        def start(name):
+            gate.wait(30)
+            said.append(M.session_said(together, name, line))
+
+        for again in (False, True):
+            said.clear()
+            threads = [threading.Thread(target=start, args=(f"t{i}",)) for i in range(24)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(30)
+            self.assertEqual(said, [again] * 24)
+        # the file has an end: the oldest go first, and a full one is still small
+        with open(os.path.join(folder, "session-lines.json"), "w", encoding="utf-8") as f:
+            json.dump([[f"{i:036d}", "0" * 64] for i in range(M.SESSION_KEPT)], f)
+        self.assertFalse(M.session_said(folder, "new", line))
+        with open(os.path.join(folder, "session-lines.json"), encoding="utf-8") as f:
+            kept = [x[0] for x in json.load(f)]
+        self.assertEqual((len(kept), kept[0], kept[-1]), (M.SESSION_KEPT, f"{1:036d}", "new"))
+        self.assertLess(os.path.getsize(os.path.join(folder, "session-lines.json")), 100_000)
+        # another start holds the file and does not end: the line comes, soon, and never waits for it
+        with open(os.path.join(folder, "session-lines.lock"), "a", encoding="utf-8") as held:
+            M.fcntl.flock(held, M.fcntl.LOCK_EX)
+            begun = time.monotonic()
+            self.assertFalse(M.session_said(folder, "waits", line))
+            self.assertLess(time.monotonic() - begun, 2)
 
     @waits_for_windows("R284")
     def test_G5_31_it_reads_this_computer_only_and_changes_nothing(self):
