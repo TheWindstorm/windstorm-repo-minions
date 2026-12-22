@@ -318,7 +318,9 @@ The one command that takes them off, on Linux, in your own terminal:
   when `drain` failed, or the disk is low or the computer is on battery and `status` does not say "held for", run
   `drain OWNER/REPO`, which asks GitHub again; when it is over, run `resume OWNER/REPO`, for such a hold does not lift
   by itself. The same the other way: when GitHub answers an error to `resume`, its line says that the runner is still
-  held, which can be false; `status` says how it is (row R379, issue #628). This is so in every version since 0.1.0.
+  held, which can be false; `status` says how it is. On battery, `resume` says that the hold lifts by itself once the
+  computer is plugged in; that is so only for the hold the battery itself caused. After a `drain`, plug it in and run
+  `resume` again (rows R379 and R381, issues #628 and #630). This is so in every version since 0.1.0.
 - A runner can stay held after a restart that you prepared with `drain --restart`, and its jobs then wait. It happens
   when that command stopped at a refusal of GitHub's, or ended while a job still ran, and the computer was restarted
   without it being run again. Until 0.1.7, planned for 2026-12-26: run `drain --restart` again until it says "safe to
