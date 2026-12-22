@@ -14677,7 +14677,7 @@ class G8Limit(unittest.TestCase):
         # Row R370 (FALSE): the line said "at most 2 more for each job that ends here"; G8.80's test counts 3 for one
         # that status can explain, and the same 3 again at up to 12 passes where GitHub refuses its notes (R345).
         words = M.limit_words(M.parse_stamp("2026-12-22T05:20:27Z"))
-        self.assertIn("about 24 calls an hour of it, and a few more for each job that ends here", words)
+        self.assertIn(f"about {M.WATCH_CALLS_PER_HOUR} calls an hour of it, and a few more for each job that ends here", words)
         self.assertNotIn("at most", words)
 
 
