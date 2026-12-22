@@ -4745,6 +4745,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "R368",
+   "seen": "2026-12-22, read on Claude Code's own pages: a plugin is not updated by itself until the person switches that on for its catalog. Setup neither said so nor offered it, so a person who follows our steps keeps the version of that day. Its kind: REPORT.",
+   "promise": "Where Claude Code's own updates of this skill are off, setup says so before anything changes. Only by the person's word (--updates-on) and Enter it switches them on, in their own settings and after a copy, and uninstall --all puts back what was there. Another catalog, a company's settings and Claude Code's own list are never written.",
+   "codon": "G2.35",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G2_35_setup_switches_updates_on_only_by_the_persons_word_and_uninstall_puts_it_back",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 616,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "R369",
    "seen": "2026-12-22, read in the code of every version since 0.1.0 and made to happen on the tests' stand-in computer with a made-up key: when uninstall or setup keeps a runner's settings file (.env) that is not as this tool left it, the line it prints and the journal it keeps name the file's \"variable names\", and it takes for a name whatever stands before a \"=\". The last line of a key of several lines can be letters that end in \"=\", and that piece of the person's key was printed and journaled as a name. Row R209 had promised that none of the file's lines is. Not seen on a real machine. Its kind: FALSE.",
    "promise": "A runner's settings file that this tool keeps is named by its path and its line count only: no word of its lines, a variable's name included, is printed, logged or journaled. A line that an earlier version wrote with such words in the journal is named by uninstall, by its file and its number, with no word of it, and is the person's to take out: this tool never edits it.",

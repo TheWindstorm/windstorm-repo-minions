@@ -1191,6 +1191,41 @@ class Host:
         with os.fdopen(fd, "rb") as f:
             return f.read()
 
+    def read_whole(self, path: str) -> bytes | None:
+        """R368: a file's own bytes; None when it is not there; OSError when it could not be read."""
+        try:
+            with open(path, "rb") as f:
+                return f.read()
+        except FileNotFoundError:
+            if os.path.islink(path):
+                raise OSError(errno.ENOENT, "a link to a file that is not there", path) from None
+            return None
+
+    def write_persons(self, path: str, data: bytes) -> None:
+        """R368: a file that is the person's, whole by one rename, with the mode it has (600 for a new one). A link
+        stays a link: the file it leads to is written."""
+        real = os.path.realpath(path)
+        try:
+            mode = stat.S_IMODE(os.stat(real).st_mode)
+        except FileNotFoundError:
+            mode = 0o600
+        tmp = f"{real}.{os.getpid()}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            os.chmod(tmp, mode)
+            os.replace(tmp, real)
+        except BaseException:
+            if os.path.lexists(tmp):
+                os.unlink(tmp)
+            raise
+
+    def delete_persons(self, path: str) -> None:
+        os.unlink(path)
+
     def record_count(self) -> tuple[int, int] | None:
         """(files, lines) in the record; (0, 0) when there is none; None when it could not be read (rule 6)."""
         d = self.record_dir()
@@ -4385,6 +4420,7 @@ RECORD_NAMES = r"README\.txt|journal\.log|jobs-[A-Za-z0-9_.-]+\.log|kept-env-[A-
 # a name of this form into this tool's folder, and a leave deletes by the same form what a cut download left.
 RUNNER_ARCHIVE = r"actions-runner-(?:linux|osx)-[a-z0-9]+-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz"
 STATE_NAMES = (r"minions(\.copy)?\.json(\.tmp(-\d+-[0-9a-f]{8})?)?|minions\.(lock|lend)|journal\.log|"  # R205, R208
+               r"claude-settings-\d{8}T\d{6}Z\.json|"  # R368
                + RUNNER_ARCHIVE)
 
 
@@ -5842,7 +5878,8 @@ def no_systemd_words(where: str) -> str:
 @where_set_up
 @record_guard
 def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=None,
-          interactive: bool | None = None, limits: tuple[int, int] | None = None, beside_live: bool = False) -> int:
+          interactive: bool | None = None, limits: tuple[int, int] | None = None, beside_live: bool = False,
+          updates: bool = False) -> int:
     host = host or Host()
     gh = gh or GitHub(host)
     rep = Report(out)
@@ -5888,8 +5925,9 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
         return rep.code()
     if interactive is None:
         interactive = host.isatty()
-    flags = (f" --limits {limits[0]},{limits[1]}" if limits else "") + (" --beside-live-too" if beside_live else "")
-    if not persons_own_eyes(host, rep, setup_lines(repo, survey_, lim), interactive,
+    flags = (f" --limits {limits[0]},{limits[1]}" if limits else "") + (" --beside-live-too" if beside_live else "") \
+        + (" --updates-on" if updates else "")
+    if not persons_own_eyes(host, rep, setup_lines(repo, survey_, lim) + updates_ask(host, updates), interactive,
                             f"{C0}python3 -I {shlex.quote(tool_path())} setup {repo}{flags}{C1}"):
         return rep.code()
     if not ask_admin_once(host, rep, interactive):
@@ -5916,13 +5954,18 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
         if not remove_one(gh, host, repo, known, rep, DRAIN_WAIT_S, 10, f"setup {repo}"):
             return rep.code()
     if left.get("unit") and limits is not None:  # R92: an installed runner's limits change in place
-        return change_limits(host, repo, known, lim, rep)
+        code = change_limits(host, repo, known, lim, rep)
+        if code == EXIT_OK:
+            updates_on(host, rep, updates)
+        return rep.code()
     if left.get("unit"):  # G4.10 (R101): an installed runner: this version's copy for the watch, nothing else touched
         if install_watch(host, rep, repo=repo):
             kind, words = copy_version_line(host, repo)
             (rep.ok if kind == "ok" else rep.warn)(words + "; the runner, its service, its limits and a running job "
                                                    "were not touched")
             refresh_hooks(host, repo, runner_folder(repo), rep)
+            if rep.code() == EXIT_OK:
+                updates_on(host, rep, updates)
         return rep.code()
     folder = runner_folder(repo)
     labels = runner_labels(survey_)
@@ -5938,6 +5981,8 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
             say_what_setup_left(gh, host, repo, rep)
         return rep.code()
     both_sides(gh, host, repo, runner_name, unit_of(host, repo), labels, rep)
+    if not rep.stopped and not rep.blocked:
+        updates_on(host, rep, updates)
     return rep.code()
 
 
@@ -7688,6 +7733,18 @@ def switch_set(name: str, value) -> bool:
     raise ValueError(f"{name} is set to a value that Claude Code's page on its variables does not name")
 
 
+def persons_settings(host: Host, src: dict) -> str:
+    """The person's own settings file of Claude Code, beside the plugins or where CLAUDE_CONFIG_DIR says."""
+    return os.path.join(host.environ().get("CLAUDE_CONFIG_DIR") or os.path.dirname(os.path.dirname(src["list"])),
+                        "settings.json")
+
+
+def known_catalogs(src: dict) -> str:
+    """Claude Code's own list that names the plugin's catalog."""
+    return os.path.join(os.path.dirname(src["list"]), "known_marketplaces_claudeai.json"
+                        if src["plugin"].rsplit("@", 1)[1].startswith(FROM_CLAUDE_AI) else "known_marketplaces.json")
+
+
 def updates_switch(host: Host, src: dict) -> tuple[str, str]:
     """R367 (family rule 83 (c)): whether Claude Code updates this plugin by itself, as its own files here say it now:
     "on", "off" or "unread", and the words. The order is Claude Code's own (its page on how plugins load, read
@@ -7696,11 +7753,9 @@ def updates_switch(host: Host, src: dict) -> tuple[str, str]:
     list of catalogs; then the default: off for a catalog the person added, on for one of claude.ai, not known for a
     source of another kind. Reads only. A project's own settings are not read: status does not know
     in which project the person works."""
-    base = os.path.dirname(os.path.dirname(src["list"]))
     catalog = src["plugin"].rsplit("@", 1)[1]
     env = host.environ()
-    known = os.path.join(os.path.dirname(src["list"]), "known_marketplaces_claudeai.json" if catalog.startswith(FROM_CLAUDE_AI)
-                         else "known_marketplaces.json")
+    known = known_catalogs(src)
     try:
         more = host.listdir_or_none(f"{MANAGED_SETTINGS}/managed-settings.d")
         if more is None:
@@ -7708,8 +7763,7 @@ def updates_switch(host: Host, src: dict) -> tuple[str, str]:
         # the first that says something counts: the company's files, the last one first, then the person's
         files = [f"{MANAGED_SETTINGS}/managed-settings.d/{x}" for x in sorted(more, reverse=True)
                  if x.endswith(".json") and not x.startswith(".")]
-        files += [f"{MANAGED_SETTINGS}/managed-settings.json",
-                  os.path.join(env.get("CLAUDE_CONFIG_DIR") or base, "settings.json")]
+        files += [f"{MANAGED_SETTINGS}/managed-settings.json", persons_settings(host, src)]
         settings = [(f, d) for f in files if (d := json_there(host, f)) is not None]
         given = [(f, part_of(d, "env", f)) for f, d in settings] + [("the environment of this command", env)]
 
@@ -7764,6 +7818,150 @@ def updates_line(host: Host, data: dict) -> tuple[str, str] | None:
         return "warn", (f"updates of this skill: off, {words}, so this version stays until you update it yourself"
                         + ("" if words.startswith("for every catalog") else f". {step}"))
     return "warn", f"updates of this skill: whether they are on could not be read: {words}"
+
+
+def updates_ask(host: Host, yes: bool) -> list[str]:
+    """R368 (family rule 83 (b)): setup's own line on updates, read by the person before anything changes. With the yes
+    in words (--updates-on) it says what will be written; without it, where updates are off, how to say yes."""
+    src = skill_from(__file__)
+    if not src.get("plugin") or updates_switch(host, src)[0] != "off":
+        return []
+    catalog, path = src["plugin"].rsplit("@", 1)[1], persons_settings(host, src)
+    if yes:
+        return [f"By your word --updates-on, setup switches on Claude Code's own updates for the catalog {catalog}: it "
+                f"writes \"autoUpdate\": true on that catalog's entry in {path}, after a copy of that file. It counts for "
+                f"every plugin you have from {catalog}, not this skill alone. {C0}uninstall --all{C1} puts back what was there."]
+    return ["Claude Code does not update this skill by itself here: updates are off for the catalog it came from, "
+            f"{catalog}. Setup leaves that as it is. If you want them on, press Ctrl-C and give the same command with "
+            "--updates-on at its end."]
+
+
+def persons_json(host: Host, path: str) -> tuple[bytes | None, dict]:
+    """R368: (the file's bytes, what it says) for a file that is written back: read strictly, so that nothing in it is
+    lost. ValueError, with why, never a value from the file."""
+    try:
+        raw = host.read_whole(path)
+    except OSError as e:
+        raise ValueError(f"{path} could not be read ({e.strerror or type(e).__name__})") from None
+    if raw is None:
+        return None, {}
+
+    def once(pairs):  # a key given twice would lose one of its two values
+        if len({k for k, _ in pairs}) != len(pairs):
+            raise ValueError
+        return dict(pairs)
+    try:
+        d = json.loads(raw.decode("utf-8"), object_pairs_hook=once)
+    except ValueError:
+        d = None
+    if not isinstance(d, dict):
+        raise ValueError(f"{path} is not in the form Claude Code writes")
+    return raw, d
+
+
+def persons_json_out(host: Host, path: str, was: bytes | None, d: dict) -> None:
+    """R368: written only over the bytes that were read: Claude Code writes this file too."""
+    if host.read_whole(path) != was:
+        raise ValueError(f"{path} changed while this tool worked on it")
+    text = json.dumps(d, indent=2, ensure_ascii=False) + "\n"
+    host.write_persons(path, (text.replace("\n", "\r\n") if b"\r\n" in (was or b"") else text).encode("utf-8"))
+
+
+def updates_on(host: Host, rep: Report, yes: bool) -> None:
+    """R368 (family rule 83 (b)): the last act of a setup that ended well, only on --updates-on. It writes one word on
+    this catalog's entry in the person's own settings file; the list of catalogs is Claude Code's and is never written."""
+    if not yes:
+        return
+    src = skill_from(__file__)
+    left = "updates of this skill: setup did not switch them on"
+    if not src.get("plugin"):
+        rep.warn(f"{left}: this copy came from no catalog of Claude Code, so there is nothing to switch on")
+        return
+    answer, words = updates_switch(host, src)
+    if answer == "on":
+        rep.ok(f"updates of this skill: on already, {words}; nothing was written")
+        return
+    catalog, path = src["plugin"].rsplit("@", 1)[1], persons_settings(host, src)
+    if answer == "unread" or words.startswith("for every catalog") or MANAGED_SETTINGS in words:
+        rep.warn(f"{left}: " + ("whether they are on could not be read: " if answer == "unread" else "they are off ") + words)
+        return
+    try:
+        raw, d = persons_json(host, path)
+        extra = part_of(d, "extraKnownMarketplaces", path)
+        ours = part_of(extra, catalog, path)
+        source = ours.get("source") or part_of(json_there(host, known_catalogs(src)) or {}, catalog,
+                                                known_catalogs(src)).get("source")
+        if not isinstance(source, dict):
+            raise ValueError(f"where the catalog {catalog} comes from is not said in {known_catalogs(src)}")
+        if raw is not None:
+            copy = os.path.join(host.state_dir(), f"claude-settings-{host.now().strftime('%Y%m%dT%H%M%SZ')}.json")
+            with os.fdopen(os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as f:
+                f.write(raw)
+        data = load_state(host)  # before the write, so that a cut between the two still leaves the way back
+        data["updates_on"] = {"file": path, "catalog": catalog, "made_file": raw is None,
+                              "had_list": "extraKnownMarketplaces" in d, "had_entry": catalog in extra,
+                              **({"was": ours["autoUpdate"]} if "autoUpdate" in ours else {})}
+        save_state(host, data)
+        journal(host, "write", f"autoUpdate true for the catalog {catalog} in {path}")
+        d["extraKnownMarketplaces"] = {**extra, catalog: {"source": source, **ours, "autoUpdate": True}}
+        persons_json_out(host, path, raw, d)
+    except (OSError, ValueError) as e:
+        rep.warn(f"{left}: {e if isinstance(e, ValueError) else e.strerror or type(e).__name__}. {path} is as it was. The "
+                 f"same switch in Claude Code: type /plugin, open the Marketplaces tab, choose {catalog}, choose "
+                 "\"Turn on auto-update\"")
+        return
+    answer, words = updates_switch(host, src)
+    (rep.ok if answer == "on" else rep.warn)(
+        f"updates of this skill: {'could not be read back' if answer == 'unread' else answer}, {words}"
+        + (f". It counts for every plugin from {catalog}; {C0}uninstall --all{C1} puts back what was there"
+           if answer == "on" else ""))
+
+
+def updates_back(host: Host, data: dict, rep: Report) -> None:
+    """R368: uninstall --all puts back what stood there before setup wrote: no word, false, or no entry at all. What the
+    person set since is theirs and stays. Then the switch is read again and said as read: Claude Code keeps a word of
+    its own in its list of catalogs, which this tool never writes."""
+    kept = data.get("updates_on")
+    if not kept:
+        return
+    path, catalog = kept["file"], kept["catalog"]
+    by_hand = (f"In Claude Code: type /plugin, open the Marketplaces tab, choose {catalog}; the line there says whether its "
+               "updates are on, and switches them")
+    try:
+        raw, d = persons_json(host, path)
+        extra = part_of(d, "extraKnownMarketplaces", path)
+        ours = part_of(extra, catalog, path)
+        if ours.get("autoUpdate") is not True:
+            rep.ok(f"Claude Code's updates for the catalog {catalog}: left as {path} has them now; setup's word is no longer there")
+            return
+        if "was" in kept:
+            ours["autoUpdate"] = kept["was"]
+        else:
+            del ours["autoUpdate"]
+        if not kept["had_entry"] and set(ours) <= {"source"}:
+            del extra[catalog]
+        if not kept["had_list"] and not extra:
+            d.pop("extraKnownMarketplaces", None)
+        journal(host, "write", f"autoUpdate for the catalog {catalog} in {path} put back as it was before setup")
+        if kept["made_file"] and not d:
+            if host.read_whole(path) != raw:
+                raise ValueError(f"{path} changed while this tool worked on it")
+            host.delete_persons(path)
+        else:
+            persons_json_out(host, path, raw, d)
+    except (OSError, ValueError) as e:
+        rep.warn(f"Claude Code's updates for the catalog {catalog}, which setup switched on, were not put back: "
+                 f"{e if isinstance(e, ValueError) else e.strerror or type(e).__name__}. {by_hand}")
+        return
+    src = {"plugin": kept_skill_from(data).get("plugin") or f"this@{catalog}",
+           "list": kept_skill_from(data).get("list") or os.path.join(os.path.dirname(path), "plugins", "installed_plugins.json")}
+    answer, words = updates_switch(host, src)
+    if answer == "off":
+        rep.ok(f"Claude Code's updates for the catalog {catalog} are put back as they were before setup, in {path}, and "
+               "read off now")
+    else:
+        rep.warn(f"{path} is put back as it was before setup, and Claude Code's updates for the catalog {catalog} "
+                 + (f"still read on, {words}" if answer == "on" else f"could not be read: {words}") + f". {by_hand}")
 
 
 def watch_timer_now(host: Host) -> tuple[str, str, str, str]:
@@ -12012,6 +12210,7 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
                      "step: settle what the line above says, or put those lines back by hand on GitHub; then run the same command again. "
                      "The lines: " + "; ".join(lines_before_move(data["moves"][rp]) for rp in owed))
             return rep.code()
+        updates_back(host, data, rep)  # R368: while the record of what was there still stands
         journal_copy_removal(host)  # it asks as root, so a late step before it stops here and the record stays (R300)
         journal(host, "delete", f"{host.state_dir()} (the last step but the tool's copy)")
         if keep_journal_record(host, rep):  # G6.10: the journal is the person's record; not kept, not deleted
@@ -12305,6 +12504,8 @@ def parser() -> Parser:
                     help="what jobs here may use (default: half the processors and 60 %% of the memory)")
     st.add_argument("--beside-live-too", dest="beside_live", action="store_true",
                     help="your word to run jobs on a computer that serves something live")
+    st.add_argument("--updates-on", dest="updates", action="store_true",
+                    help="your word that Claude Code may update this skill, and all else from its catalog, by itself")
     mv = sub.add_parser("move", help="open a pull request that moves the jobs this computer can take; never merges")
     mv.add_argument("repo", type=repo_arg, help="owner/name; needs a fresh look and a runner of ours online")
     mv.add_argument("--verify", action="store_true", help="after your merge: see one real run finish here")
@@ -12705,7 +12906,7 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
             return look(a.repo, a.start_test, host=host, gh=gh, out=out, show_names=a.show_names,
                         delete_start_runs=a.delete_start_runs)
         if a.cmd == "setup":
-            return setup(a.repo, host=host, limits=a.limits, beside_live=a.beside_live)
+            return setup(a.repo, host=host, limits=a.limits, beside_live=a.beside_live, updates=a.updates)
         if a.cmd == "drain":
             if not a.repo and not a.restart:
                 parser().error("drain needs owner/name, or --restart")

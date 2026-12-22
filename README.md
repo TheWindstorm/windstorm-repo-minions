@@ -102,6 +102,8 @@ The tool the skill runs is `scripts/minions.py`. It uses only Python's standard 
 - a yes before the tool sends one test job that runs on no machine: its branch is deleted when the test ends, and
   its run too once GitHub has made it (a run GitHub makes later can stay, waiting for a machine that never comes,
   until GitHub ends it on its own);
+- a yes in words if Claude Code may update this skill by itself: `setup` says when that is off, and with `--updates-on`
+  it switches it on, for every plugin of the same catalog; `uninstall --all` puts back what was there;
 - merging the pull request that moves your jobs (the tool never merges);
 - a yes for each job that publishes or deploys, if you want it moved too.
 
@@ -183,10 +185,11 @@ nothing on this computer refuses a job, and a job already running finishes.
 
 In your own home folder it uses only these: the clone you made in step 1 (`~/windstorm-repo-minions`), the GitHub
 CLI's own login (`~/.config/gh`, written when you run `gh auth login`), `~/.minions`, your record
-(`~/repo-minions-record`, after leaving, or when `setup` kept a runner's settings file for you), and, where the skill is
-a plugin, a note of which line each session has had, in the folder Claude Code gives the plugin for its data. It changes
-no other file of yours. It reads Claude Code's own settings and its lists of plugins and catalogs, to say whether this
-skill is still installed there and whether its updates are on. Installing the plugin is Claude Code's own act: it writes only Claude
+(`~/repo-minions-record`, after leaving, or when `setup` kept a runner's settings file for you), and, where the skill
+is a plugin, a note of which line each session has had, in the folder Claude Code gives the plugin for its data. Only
+on your yes (`setup` with `--updates-on`) it writes one word in your Claude Code settings. It changes no other file of
+yours. It reads Claude Code's own settings and its lists of plugins and catalogs, to say whether this skill is still
+installed there and whether its updates are on. Installing the plugin is Claude Code's own act: it writes only Claude
 Code's plugin places. The skill itself makes nothing until you ask it to set runners up.
 
 The admin password is used to make the user, to run the runner's own dependency script, to install the service, its
