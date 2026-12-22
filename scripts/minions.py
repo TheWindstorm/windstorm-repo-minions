@@ -1497,7 +1497,6 @@ def record_answer(path: str, row: dict) -> None:
 
 
 WATCH_CALLS_PER_HOUR = 28  # G8.14: one pass reads the repository and its runners (2 calls), every 5 minutes, and R361 2 more each half hour
-WATCH_CALLS_PER_JOB = 2  # R90: and each job that ends here is read once (its record, and its notes if it failed)
 
 
 def rate_limited_until(raw: str, status: int, data: object, now: dt.datetime) -> dt.datetime | None:
@@ -1522,7 +1521,7 @@ def rate_limited_until(raw: str, status: int, data: object, now: dt.datetime) ->
 def limit_words(until: dt.datetime) -> str:
     return (f"GitHub's API limit for this login is spent until {until.strftime('%H:%MZ')}, and it comes back by itself "
             "then. Every program logged in as this account shares that limit; this tool's watch uses about "
-            f"{WATCH_CALLS_PER_HOUR} calls an hour of it, and at most {WATCH_CALLS_PER_JOB} more for each job that ends here")
+            f"{WATCH_CALLS_PER_HOUR} calls an hour of it, and a few more for each job that ends here")  # R370: up to 3, counted in the README
 
 
 class Unread(dict):
