@@ -771,6 +771,17 @@ class Skill(unittest.TestCase):
                "stopped, status keeps saying it for up to\n  15 minutes of waking time. The hold's line is not read from the timer.")
         self.assertEqual(len(timer_unread_words(old)), 3)
 
+    def test_G9_8_b_the_pages_name_no_version_as_to_come_that_is_this_one_or_before_it(self):
+        # A limit cured in this version leaves the README with it: "Until 0.1.7" in 0.1.7's own README would be untrue.
+        tool = fread(os.path.join(ROOT, "scripts", "minions.py"))
+        here = re.search(r'(?m)^VERSION = "(\d+\.\d+\.\d+)"$', tool).group(1)
+        for name, page in (("README.md", fread(os.path.join(ROOT, "README.md"))), ("SKILL.md", text())):
+            self.assertEqual(said_to_come(page, here), [], name)
+        # its control: each form is found, one broken over two lines too, and a later version's is not
+        planted = ("- A. Until 0.1.7, planned for 2026-12-26, do it by hand.\n- B. Until\n  0.1.7 (row R1).\n- C. Due 0.1.6 (row R2).\n"
+                   "- D. Cured in 0.1.7. Due 0.1.8. Windows is planned for 0.2.0.\n")
+        self.assertEqual(said_to_come(planted, "0.1.7"), ["Until 0.1.7", "Until 0.1.7", "Due 0.1.6", "Cured in 0.1.7"])
+
     def test_G8_81_the_pages_name_every_place_in_the_home_that_the_tool_keeps_something(self):
         # Row R364, read in the code 2026-12-22: both pages said "uses only these" and left out the note that the line at
         # a session's start keeps in the folder Claude Code gives the plugin (new in 0.1.6). And no page, nor the tool,
@@ -826,6 +837,13 @@ def blocks(t: str) -> list:
 def timer_unread_words(t: str) -> list:
     """Row R296: each place that says the watch's timer is not read, or that its stop goes unsaid for a while."""
     return re.findall(r"not from its timer|not read from the timer|keeps saying it for up to", flat(t))
+
+
+def said_to_come(page: str, here: str) -> list:
+    """Every place a page names a version as still to come that is `here` or before it."""
+    of = lambda v: tuple(int(x) for x in v.split("."))
+    return [m.group(0) for m in re.finditer(r"(?i)\b(?:until|due(?: in)?|cured in|planned for|comes (?:in|with)) v?(\d+\.\d+\.\d+)\b", flat(page))
+            if of(m.group(1)) <= of(here)]
 
 
 def claude_lines_alone(t: str, said: str, there: str) -> list:
