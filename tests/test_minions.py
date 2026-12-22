@@ -15978,7 +15978,7 @@ class RuleTwo(unittest.TestCase):
         # gives, put it on GitHub's side alone, and kept gh's own words back. Here gh is a program that ends so.
         tmp = tempfile.mkdtemp(dir=TMP)
         key, secret = "gh" + "o_" + "A1b2" * 9, "me:" + "hush"
-        with open(os.path.join(tmp, "gh"), "w") as f:
+        with open(os.path.join(tmp, "gh"), "w", encoding="utf-8") as f:
             f.write("#!/bin/sh\necho \"error connecting to api.github.com $GH_SAYS\" >&2\nexit 1\n")
         os.chmod(os.path.join(tmp, "gh"), 0o755)
 
