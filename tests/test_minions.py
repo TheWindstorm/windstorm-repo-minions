@@ -6912,6 +6912,47 @@ class G5(unittest.TestCase):
             self.assertIn("was cut by a stop of this computer's runner service, not a failing test", said()[0])
 
     @waits_for_windows("R284")
+    def test_G8_80_the_readme_counts_the_calls_an_ended_job_costs(self):
+        # Row R363, read in the code 2026-12-22: the README said "one call for each job that has ended". A pass of the
+        # watch, each GitHub call counted: 2 at rest, and once for each ended job 1 more when it did not fail, 2 when
+        # it failed, 3 when this computer's side names why.
+        t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
+        ended = f"start {t0} 555 1 0 check\nend {t0 + 60} 555 1 0 check\n"
+        killed = f"start {t0} 555 1 0 check\nend {t0 + 60} 555 1 1 check\n"
+        for what, records, job, calls in (("no job", "", {"conclusion": "success"}, 2),
+                                          ("went well", ended, {"conclusion": "success"}, 3),
+                                          ("failed", ended, {"conclusion": "failure"}, 4),
+                                          ("killed by the limit", killed, {"conclusion": "failure"}, 5)):
+            with self.subTest(what):
+                host, gh, _ = self._named(records, job)
+                run_cmd(M.watch, host=host, gh=gh)
+                self.assertEqual(len(gh.calls), calls, gh.calls)
+                gh.calls.clear()
+                run_cmd(M.watch, host=host, gh=gh)
+                self.assertEqual(len(gh.calls), 2, gh.calls)  # an ended job is read once
+        with self.subTest("cut here, and GitHub refuses the notes (row R345)"):
+            stopped = {("systemctl", "show", "actions.runner.example-org-example-repo.minions-box-1.service", "-p",
+                        "ActiveEnterTimestamp"): (0, "ActiveEnterTimestamp=@%d\nInactiveEnterTimestamp=@%d\n" % (t0 + 30, t0 + 20))}
+            host, gh, _ = self._named(f"start {t0} 555 1 0 check\n", {"conclusion": "failure"}, stopped, notes=[M.CANCELED])
+            was, asked, passes = gh.api, [], []
+
+            def api(method, path, body=None):
+                asked.append(path)
+                return (403, None) if path.endswith("/annotations") else was(method, path, body)
+            gh.api = api
+            for n in range(M.NOTES_TRIES + 2):
+                asked.clear()
+                run_cmd(M.watch, host=host, gh=gh)
+                passes.append(len(asked))
+            self.assertEqual((passes, M.NOTES_TRIES), ([5] * 12 + [2] * 2, 12))
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "README.md"), encoding="utf-8") as f:
+            readme = " ".join(f.read().split())
+        self.assertIn("2 calls a pass (it reads the repository and its runners), 24 an hour, 576 a day for one "
+                      "repository. Each job that has ended adds one call, once; one that failed adds two, or three "
+                      "when `status` can say why it was stopped. Where this computer stopped while a job ran and GitHub "
+                      "refuses its notes on that job, those three are spent again at each check, for 12 checks at most.", readme)
+
+    @waits_for_windows("R284")
     def test_G5_7_a_job_cut_by_a_restart_is_named_and_offered_again(self):
         t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
         start = f"start {t0} 555 1 0 check\n"
@@ -8746,7 +8787,7 @@ class G6(unittest.TestCase):
         self.assertEqual(rec, "/home/person/repo-minions-record")
         self.assertEqual(host.files[f"{rec}/jobs-{os.path.basename(FOLDER)}.log"], lines_)
         self.assertIn(" delete ", host.files[f"{rec}/journal.log"])  # the journal, to its last step
-        self.assertIn("Nothing secret is in here", host.files[f"{rec}/README.txt"])
+        self.assertIn("No login or key of this tool's own is in here.", host.files[f"{rec}/README.txt"])
         self.assertFalse(any(RM_TOKEN in v for k, v in host.files.items() if k.startswith(rec)))  # INV2
         self.assertNotIn(M.RECORDS_ROOT, world.paths)  # moved, then deleted: nothing of the tool left installed
         self.assertFalse(os.path.isdir(host.state_dir()))
@@ -17329,6 +17370,43 @@ class G6Env(unittest.TestCase):
                          + "".join(v for k, v in host.files.items() if k.endswith("journal.log")))
         self.assertIn(("sudo", "-n", "-u", "minions-runner", "--", "cat", f"{FOLDER}/.env"), host.ran, "as the runner user")
         self.assertNotIn(("sudo", "-n", "cat", f"{FOLDER}/.env"), host.ran, "never as root")
+
+    @waits_for_windows("R284")
+    def test_G6_59_the_record_says_that_a_kept_settings_file_can_hold_a_key(self):
+        # Row R362, read in the code 2026-12-22: the record's README.txt said "Nothing secret is in here", and
+        # uninstall keeps the person's own .env lines in that same folder. The made key below is in the kept file alone.
+        key = "DEPLOY_KEY=made-key-r362\n"
+        gh, world, host = env_world(TOOLS_ENV + key, M.env_sum(TOOLS_ENV))
+        code, lines = run_uninstall(gh, host)
+        self.assertEqual(code, M.EXIT_OK, lines)
+        (path,), rec = kept_of(host), host.record_dir()
+        self.assertIn(key, host.files[path])
+        about = host.files[f"{rec}/README.txt"]
+        self.assertNotIn("othing secret", about)
+        self.assertIn("No login or key of this tool's own is in here.\n", about)
+        self.assertIn("kept-env-*: there only if this tool kept a runner's settings file (.env) for you. It holds that "
+                      "file's lines as they were, your own too, and such a line can be a key or a password. Read it "
+                      "before you share this folder or put it in a backup.\n", about)
+        self.assertNotIn("made-key-r362", "\n".join(lines) + "".join(v for k, v in host.files.items()
+                                                                       if k not in (path, f"{FOLDER}/.env")))
+        # uninstall's last line names the file and says the same, once
+        warned = (f"It holds {os.path.basename(path)}, with the lines of a runner's settings file, your own "
+                  "too, and such a line can be a key or a password: read it before you share or back up that folder")
+        self.assertEqual([warned in x for x in lines], [False] * (len(lines) - 1) + [True], lines)
+        # nothing kept: the folder's words are the same and true, and the last line says nothing of such a file
+        gh, world, host = env_world(TOOLS_ENV, M.env_sum(TOOLS_ENV))
+        _, lines = run_uninstall(gh, host, repo=None, everything=True)
+        self.assertEqual(kept_of(host), {}, lines)
+        self.assertTrue(lines[-1].startswith("ok census: your record of what this tool did: "), lines)
+        self.assertNotIn("password", lines[-1])
+        self.assertEqual(host.files[f"{host.record_dir()}/README.txt"], M.RECORD_README)
+        # an earlier version's words are replaced as soon as a file is kept there, by setup too
+        host = linux_host(runs={("sudo", "-n", "-u", "minions-runner", "--", "sha256sum", f"{FOLDER}/.env"): (
+            0, f"{M.env_sum(key)}  {FOLDER}/.env\n")})
+        host.files[f"{host.record_dir()}/README.txt"] = "Nothing secret is in here.\n"
+        kept, why = M.keep_copy(host, REPO, f"{FOLDER}/.env", key, M.env_sum(key))
+        self.assertEqual((host.files.get(kept), why), (key, ""))
+        self.assertEqual(host.files[f"{host.record_dir()}/README.txt"], M.RECORD_README)
 
     @waits_for_windows("R284")
     def test_G6_37_a_env_as_the_tool_left_it_goes_with_the_folder_and_one_with_no_sum_on_record_is_kept(self):

@@ -761,6 +761,36 @@ class Skill(unittest.TestCase):
                "stopped, status keeps saying it for up to\n  15 minutes of waking time. The hold's line is not read from the timer.")
         self.assertEqual(len(timer_unread_words(old)), 3)
 
+    def test_G8_81_the_pages_name_every_place_in_the_home_that_the_tool_keeps_something(self):
+        # Row R364, read in the code 2026-12-22: both pages said "uses only these" and left out the note that the line at
+        # a session's start keeps in the folder Claude Code gives the plugin (new in 0.1.6). And no page, nor the tool,
+        # says that the person's record holds nothing secret (row R362).
+        readme, skill = flat(fread(os.path.join(ROOT, "README.md"))), flat(text())
+        tool = fread(os.path.join(ROOT, "scripts", "minions.py"))
+        self.assertIn('environ().get("CLAUDE_PLUGIN_DATA")', tool)  # the note's place, as the tool has it
+        for name, page, start in (("README.md", readme, "In your own home folder it uses only these:"),
+                                  ("SKILL.md", skill, "In the person's home folder this skill uses only these:")):
+            self.assertEqual(page.count(start), 1, name)
+            said = page.split(start)[1].split("Installing the plugin is Claude Code's own act")[0]
+            for place in ("~/windstorm-repo-minions", "~/.config/gh", "~/.minions", "~/repo-minions-record",
+                          "the folder Claude Code gives the plugin for its data"):
+                self.assertIn(place, said, name)
+            self.assertNotIn("nothing secret", page.lower(), name)
+        self.assertNotIn("Nothing secret is in here", tool)
+        self.assertIn("a runner's settings file (`.env`) that was kept for you there holds your own lines, and such a "
+                      "line can be a key or a password", readme)
+
+    def test_G8_82_the_install_steps_say_that_updates_are_off_until_the_person_switches_them_on(self):
+        # Row R365: Claude Code leaves auto-update off for a catalog a person adds (its page "Discover plugins", read
+        # 2026-12-22), so the install steps themselves say it, with the one step, and never when an update comes.
+        readme = flat(fread(os.path.join(ROOT, "README.md")))
+        steps = readme.split("If you are the agent that was sent here:")[1].split("If you are an agent setting this up")[0]
+        self.assertIn("Claude Code does not update this plugin by itself until you switch that on. The step is theirs: type "
+                      "`/plugin`, open the Marketplaces tab, choose the catalog this plugin came from, and choose the line "
+                      "that turns auto-update on. It counts for every plugin of that catalog. A clone is never updated by "
+                      "itself.", steps)
+        self.assertNotIn("within the hour", readme)
+
     def test_G8_64_no_line_the_pages_give_joins_two_commands_with_and_and(self):
         # R314, seen 2026-12-14 from a test lane's report: the clone was "cd ~ && git clone ...", and the README says to
         # run it in PowerShell on Windows, where Windows PowerShell 5.1 (a stock Windows has no other) refuses "&&".

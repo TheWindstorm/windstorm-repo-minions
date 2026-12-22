@@ -4659,6 +4659,62 @@
    "issue": 609,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R362",
+   "seen": "2026-12-22, read in the code of 0.1.6 before its release and of every version since 0.1.0, and made to happen on the tests' stand-in computer with a made-up key: uninstall keeps a runner's settings file (.env) that is not as this tool left it in the person's record, ~/repo-minions-record, with the person's own lines, and the README.txt it writes into that folder says \"Nothing secret is in here\"; the README said \"nothing secret\" of it too. Such a line can be a key. A person can share or back up the folder because these words said it was safe. Not seen on a real machine. Its kind: FALSE.",
+   "promise": "The record's folder says what can stand in it: no login or key of this tool's own; and, where a runner's settings file was kept, that its lines can be a key or a password, to be read before the folder is shared or backed up. These words are written again whenever a file is kept there, also over an earlier version's. uninstall's last line names the file and says the same. No page says that the record holds nothing secret.",
+   "codon": "G6.59",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G6_59_the_record_says_that_a_kept_settings_file_can_hold_a_key",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 610,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R363",
+   "seen": "2026-12-22, read in the code of 0.1.6 before its release, and counted on the tests' stand-in for GitHub: the README said that the check every 5 minutes spends one GitHub call for each job that has ended. That is true for a job that went well; one that failed costs two (its notes are read), and three when status can say why it was stopped (its workflow is read too). The count this README rested on was made with jobs that went well (row R68). Its kind: FALSE.",
+   "promise": "The README says what an ended job costs of the person's GitHub allowance: one call, once; two for one that failed; three when status can say why it was stopped. A test counts each GitHub call of a pass of the watch for all four cases, and again in the next pass.",
+   "codon": "G8.80",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G8_80_the_readme_counts_the_calls_an_ended_job_costs",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 611,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R364",
+   "seen": "2026-12-22, read in the code of 0.1.6 before its release: the README and the skill list what the tool uses in the person's home folder and say \"uses only these\". The line at the start of a Claude Code session, new in 0.1.6 (rows R291 to R294), keeps a note of which line each session has had, in the folder Claude Code gives the plugin for its data, which is in the home folder. The README's Known limits name it; the list did not. Its kind: FALSE.",
+   "promise": "The README and the skill name every place in the person's home folder where the tool keeps something, the note of the line at a session's start with them, and a test holds both lists to it.",
+   "codon": "G8.81",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G8_81_the_pages_name_every_place_in_the_home_that_the_tool_keeps_something",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 612,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R365",
+   "seen": "2026-12-22, read on Claude Code's own page about plugins: automatic updates are off for most catalogs a person adds, ours among them, and a catalog cannot turn them on. The README's install steps did not say so, and a person who follows them keeps the version of that day until they update by hand. Nothing the README said was false; the sentence was missing.",
+   "promise": "The README's install steps say that Claude Code does not update this plugin by itself until the person switches that on, give the one step, and say that a clone is never updated by itself.",
+   "codon": "G8.82",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G8_82_the_install_steps_say_that_updates_are_off_until_the_person_switches_them_on",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 613,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
