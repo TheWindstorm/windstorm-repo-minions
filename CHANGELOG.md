@@ -118,6 +118,11 @@ or a job that runs.
   says held, the watch does not ask again, and jobs go on landing here. `status` says "held for" only when GitHub lists
   the runner as held. Where it does not, and jobs should wait, run `drain OWNER/REPO`, which asks GitHub again, and
   `resume OWNER/REPO` when it is over.
+- Known, to be cured in 0.1.7, planned for 2026-12-26 (row R380, issue #629; so in every version since 0.1.0): when
+  `drain --restart` stopped at a refusal of GitHub's, or ended while a job still ran, and the computer was restarted
+  without it being run again, the runners it had held stay held, and their jobs wait. Run it again until it says "safe
+  to restart now". After such a restart, `status` names each runner that is held; `resume OWNER/REPO` lets its jobs land
+  again.
 
 Every row built for 0.1.6 in `PROMISES.json` has its test, and says whether, where and how it was seen on a real
 machine. R295, due in this version, is filed and not built; its row says what it is. Seen: R312 on a Windows 11 laptop,

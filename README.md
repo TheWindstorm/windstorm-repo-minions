@@ -318,6 +318,12 @@ The one command that takes them off, on Linux, in your own terminal:
   failed, or the disk is low or the computer is on battery and `status` does not say "held for", run `drain OWNER/REPO`,
   which asks GitHub again; when it is over, run `resume OWNER/REPO`, for such a hold does not lift by itself (row R379,
   issue #628). This is so in every version since 0.1.0.
+- A runner can stay held after a restart that you prepared with `drain --restart`, and its jobs then wait. It happens
+  when that command stopped at a refusal of GitHub's, or ended while a job still ran, and the computer was restarted
+  without it being run again. Until 0.1.7, planned for 2026-12-26: run `drain --restart` again until it says "safe to
+  restart now"; those holds are then lifted after the restart as its line says. If you have restarted already, or do not
+  restart after all, `status` names each runner that is held: run `resume OWNER/REPO` for each one that should take jobs
+  (row R380, issue #629). This is so in every version since 0.1.0.
 - If GitHub gives no answer at the one moment `setup` asks it for a registration token, `setup` stops half-way and says
   what it left on your computer. Run the same `setup` command again: it goes on from there (row R378, issue #627). This
   is so in every version since 0.1.0; due 0.1.8.
