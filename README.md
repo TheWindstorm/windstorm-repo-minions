@@ -181,10 +181,10 @@ nothing on this computer refuses a job, and a job already running finishes.
 - **A check every 5 minutes.** It reads that the repository is still private, holds the runner when the disk is low or
   a laptop runs on battery, takes it off a repository that was made public, and writes down what it read for `status`.
   It has no admin rights, so it cannot start a runner that stopped.
-- **A folder of notes**, `~/.minions`.
+- **A folder of notes**, `~/.minions`, and small files that say what waits for you, in `~/.windstorm/holds`.
 
 In your own home folder it uses only these: the clone you made in step 1 (`~/windstorm-repo-minions`), the GitHub
-CLI's own login (`~/.config/gh`, written when you run `gh auth login`), `~/.minions`, your record
+CLI's own login (`~/.config/gh`, written when you run `gh auth login`), `~/.minions`, `~/.windstorm/holds`, your record
 (`~/repo-minions-record`, after leaving, or when `setup` kept a runner's settings file for you), and, where the skill
 is a plugin, a note of which line each session has had, in the folder Claude Code gives the plugin for its data. Only
 on your yes (`setup` with `--updates-on`) it writes one word in your Claude Code settings. It changes no other file of
@@ -234,10 +234,13 @@ The one command that takes them off, on Linux, in your own terminal:
   can, sometimes late, and in a new or quiet repository it may not start it at all; a runner here takes the job only
   once GitHub has started it.
 - The check every 5 minutes runs as you and spends your own GitHub allowance: 2 calls a pass (it reads the
-  repository and its runners), 24 an hour, 576 a day for one repository. Each job that has ended adds one call, once; one
+  repository and its runners), and 2 more every half hour (whether GitHub starts its jobs): 28 an hour, 672 a day for
+  one repository. Each job that has ended adds one call, once; one
   that failed adds two, or three when `status` can say why it was stopped. Where this computer stopped while a job ran
-  and GitHub refuses its notes on that job, those three are spent again at each check, for 12 checks at most. Measured on a test computer over one hour at
-  the default 5-minute beat, with jobs that went well; the calls of a failed job are counted in a test.
+  and GitHub refuses its notes on that job, those three are spent again at each check, for 12 checks at most. A run that
+  GitHub did not start adds one or two each half hour, for as long as it is the last. The 2 calls a pass were measured
+  on a test computer over one hour at the default 5-minute beat, with jobs that went well; the others are counted in a
+  test.
 - Seen running for 12 hours on a test computer: the runner's own memory was still rising slowly at the end (about
   half a megabyte an hour). A longer run is due before this README says it can be left running for weeks.
 
@@ -317,7 +320,11 @@ The one command that takes them off, on Linux, in your own terminal:
   has had, in the folder Claude Code gives this plugin for its data. It needs the plugin: the skill taken from a clone
   has no such line. On Windows, where this version sets nothing up, it says so a single time and then nothing more; that it
   was said is kept in that same folder. It says nothing in a session with no person in it (Claude Code's print mode, its
-  SDK). On a computer where nobody opens Claude Code, the refused job, red on GitHub, is the one voice.
+  SDK). That GitHub does not start your jobs is read every half hour, so the line can come up to half an hour late.
+- Where nobody opens Claude Code: a refused job is red on GitHub, and that is the one thing that reaches you from this
+  tool alone. Beside it, the check leaves one small file for each thing that waits for you, in `~/.windstorm/holds`, and
+  takes it away once it is over. The files are for a program that tells you; this tool sends no notice of its own. Their
+  form, and how to read them in one command, is in [docs/HOLD-FILE.md](docs/HOLD-FILE.md).
 - A login without GitHub's workflow permission: look says your login may not change workflow files, so a workflow
   cannot be moved to your runner until it has it, and names gh's manual page for adding a permission
   (https://cli.github.com/manual/gh_auth_refresh); it does not stop setup. A token whose scopes cannot be read (a
@@ -373,8 +380,10 @@ places it makes, so you can look by hand:
 - the watch, `minions-watch.timer` and `minions-watch.service`, in `/etc/systemd/system/`;
 - the job hooks and the copy of this tool the watch runs, in `/usr/local/lib/windstorm-repo-minions/`;
 - each job's start and end, and when the watch last read the repository private, in `/var/lib/windstorm-repo-minions/`;
-- in your own home: `~/.minions/` (the record, its copy, the journal and the lock its commands take turns by) and
-  `~/repo-minions-record/` (your record of what it did, which is yours and stays).
+- in your own home: `~/.minions/` (the record, its copy, the journal and the lock its commands take turns by),
+  `~/repo-minions-record/` (your record of what it did, which is yours and stays), and the files
+  `repo-minions.*.json` in `~/.windstorm/holds/` (what waits for you; other Windstorm skills keep theirs in the same
+  folder, and `uninstall --all` takes only this tool's).
 
 A runner's settings file (`.env` in its folder) that holds lines you added is not deleted with the runner: it is
 kept in `~/repo-minions-record/`, readable by your account and this computer's administrators, and the command

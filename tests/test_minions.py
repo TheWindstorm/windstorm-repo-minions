@@ -432,9 +432,9 @@ class FakeHost(M.Host):
     def run(self, argv, timeout=20):
         self.ran.append(tuple(argv))
         rc, out = self.warned(argv, *self.answer_marked(argv))
-        if rc == 0 and argv[:3] == ["sudo", "-n", "install"] and argv[-1] == M.TOOL_COPY:  # G4.10: the copy is there
+        if rc == 0 and argv[:3] == ["sudo", "-n", "install"] and argv[-1] in (M.TOOL_COPY, M.HOLD_COPY):  # G4.10: the copy is there
             with open(argv[-2], encoding="utf-8") as f:
-                self.files[M.TOOL_COPY] = f.read()
+                self.files[argv[-1]] = f.read()
         if rc == 0 and list(argv[:4]) == ["sudo", "-n", "mv", "-f"] and argv[-2] in self.files:  # R306: one step
             self.files[argv[-1]] = self.files.pop(argv[-2])
         return rc, out
@@ -490,6 +490,9 @@ class FakeHost(M.Host):
 
     def home(self):
         return "/home/person"
+
+    def holds_dir(self):  # R295: real files, beside this stand-in's record and never inside it
+        return os.path.join(self._state + "-windstorm", "holds")
 
     # G6.10: the person's record, kept in the stand-in's files, never in a real home.
     def keep_in_record(self, name, text, append=True):
@@ -2359,6 +2362,7 @@ class G2(unittest.TestCase):
             # The step that line names is true: setup again on the installed runner puts this version's copy in
             # place and touches nothing else (no download, no registration, no service change).
             newer = os.path.join(TMP, "minions-99.py")
+            shutil.copy(os.path.join(ROOT, "scripts", "hold.py"), TMP)  # beside the planted newer tool, as in every copy
             with open(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8") as f:
                 text = f.read().replace(f'VERSION = "{M.VERSION_ON_DISK}"', 'VERSION = "99.0.0"', 1)
             with open(newer, "w", encoding="utf-8") as f:
@@ -2882,7 +2886,8 @@ class G2(unittest.TestCase):
         source = {"source": "github", "repo": "x/y"}
         kept_list = json.dumps({"the-catalog": {"source": source, "installLocation": "/x", "lastUpdated": "x"}})
         os.makedirs(os.path.dirname(tool))
-        shutil.copy(os.path.join(ROOT, "scripts", "minions.py"), tool)
+        for name in ("minions.py", "hold.py"):
+            shutil.copy(os.path.join(ROOT, "scripts", name), os.path.dirname(tool))
 
         def as_plugin():
             """The tool runs from Claude Code's cache."""
@@ -7243,6 +7248,10 @@ class G5(unittest.TestCase):
         t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
         ended = f"start {t0} 555 1 0 check\nend {t0 + 60} 555 1 0 check\n"
         killed = f"start {t0} 555 1 0 check\nend {t0 + 60} 555 1 1 check\n"
+
+        def each(paths):  # R361: the two calls of each half hour are counted apart, below
+            return [x for x in paths if not re.search(r"/actions/(permissions|runs\?status=completed&per_page=10)$", str(x if isinstance(x, str) else x[1]))]
+
         for what, records, job, calls in (("no job", "", {"conclusion": "success"}, 2),
                                           ("went well", ended, {"conclusion": "success"}, 3),
                                           ("failed", ended, {"conclusion": "failure"}, 4),
@@ -7250,10 +7259,15 @@ class G5(unittest.TestCase):
             with self.subTest(what):
                 host, gh, _ = self._named(records, job)
                 run_cmd(M.watch, host=host, gh=gh)
-                self.assertEqual(len(gh.calls), calls, gh.calls)
+                self.assertEqual(len(each(gh.calls)), calls, gh.calls)
                 gh.calls.clear()
                 run_cmd(M.watch, host=host, gh=gh)
                 self.assertEqual(len(gh.calls), 2, gh.calls)  # an ended job is read once
+        with self.subTest("an hour with no job"):
+            host, gh, _ = self._named("", {"conclusion": "success"})
+            for _ in range(12):
+                run_cmd(M.watch, host=host, gh=gh)
+            self.assertEqual((len(gh.calls), len(each(gh.calls)), 24 * len(gh.calls)), (M.WATCH_CALLS_PER_HOUR, 24, 672))
         with self.subTest("cut here, and GitHub refuses the notes (row R345)"):
             stopped = {("systemctl", "show", "actions.runner.example-org-example-repo.minions-box-1.service", "-p",
                         "ActiveEnterTimestamp"): (0, "ActiveEnterTimestamp=@%d\nInactiveEnterTimestamp=@%d\n" % (t0 + 30, t0 + 20))}
@@ -7267,12 +7281,12 @@ class G5(unittest.TestCase):
             for n in range(M.NOTES_TRIES + 2):
                 asked.clear()
                 run_cmd(M.watch, host=host, gh=gh)
-                passes.append(len(asked))
+                passes.append(len(each(asked)))
             self.assertEqual((passes, M.NOTES_TRIES), ([5] * 12 + [2] * 2, 12))
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "README.md"), encoding="utf-8") as f:
             readme = " ".join(f.read().split())
-        self.assertIn("2 calls a pass (it reads the repository and its runners), 24 an hour, 576 a day for one "
-                      "repository. Each job that has ended adds one call, once; one that failed adds two, or three "
+        self.assertIn("2 calls a pass (it reads the repository and its runners), and 2 more every half hour (whether "
+                      "GitHub starts its jobs): 28 an hour, 672 a day for one repository. Each job that has ended adds one call, once; one that failed adds two, or three "
                       "when `status` can say why it was stopped. Where this computer stopped while a job ran and GitHub "
                       "refuses its notes on that job, those three are spent again at each check, for 12 checks at most.", readme)
 
@@ -12617,6 +12631,7 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
         os.makedirs(os.path.join(version, "scripts"))
         planted = os.path.join(version, "scripts", "minions.py")
         shutil.copyfile(M.__file__, planted)
+        shutil.copy(os.path.join(ROOT, "scripts", "hold.py"), os.path.dirname(planted))
         host, sha = setup_host()
         fresh_look(host)
         with mock.patch.object(M, "__file__", planted):
@@ -14630,7 +14645,7 @@ class G8Limit(unittest.TestCase):
             s, d = gh.api("GET", f"repos/{REPO}")
             self.assertEqual((s, len(calls)), (429, 1))
             self.assertIn("GitHub's API limit for this login is spent until 05:20Z", d["message"])
-            self.assertIn("this tool's watch uses about 24 calls an hour", d["message"])
+            self.assertIn(f"this tool's watch uses about {M.WATCH_CALLS_PER_HOUR} calls an hour", d["message"])
             clock.sleep(420)
             self.assertEqual(gh.api("GET", f"repos/{REPO}")[0], 200)
             self.assertEqual(len(calls), 2)
@@ -14668,7 +14683,7 @@ class G8Limit(unittest.TestCase):
                                "started_at": M.stamp(M.dt.datetime.fromtimestamp(1795400000 + 60 * k, M.dt.timezone.utc))}]
                    for k in range(13)}
         run_cmd(M.watch, host=host, gh=gh)
-        self.assertEqual(len(gh.calls), 2 + 13)
+        self.assertEqual(len(gh.calls), 2 + 13 + 2)  # R361: and the two of each half hour, at the first pass
         gh.calls.clear()
         run_cmd(M.watch, host=host, gh=gh)
         self.assertEqual(len(gh.calls), 2, gh.calls)
@@ -19731,6 +19746,205 @@ class G6Lost(unittest.TestCase):
                 self.assertTrue(run.startswith(run_w), run)
                 self.assertTrue(boot.startswith(boot_w), boot)
                 self.assertEqual(live, live_w)
+
+class G5Holds(unittest.TestCase):
+    """Rows R295 and R361: what waits for the person is in one small file each, for the family's alarm (HOLD-FILE.md)."""
+
+    def files(self, host):
+        d = host.holds_dir()
+        out = {}
+        for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            with open(os.path.join(d, n), encoding="ascii") as f:
+                text = f.read()
+            self.assertEqual(text.count("\n"), 1, n)
+            out[n] = json.loads(text)
+        return out
+
+    def watch(self, host, gh=None, code=None):
+        out = Out()
+        got = M.watch(host=host, gh=gh or StatusGH(), out=out)
+        if code is not None:
+            self.assertEqual(got, code, out.getvalue())
+        return self.files(host)
+
+    def set(self, host, **fields):
+        data = M.load_state(host)
+        data["runners"][REPO].update(fields)
+        for k in [k for k, v in fields.items() if v is None]:
+            del data["runners"][REPO][k]
+        M.save_state(host, data)
+
+    def test_G5_33_the_writer_is_the_familys_byte_for_byte(self):
+        # The sums are the family's (rule 82, form 1): a change of the form is the family's to make, not this project's.
+        for path, want in (("scripts/hold.py", "513e9e154d67402c7ce53276c373854152d12a9675ae298566007e984bedd365"),
+                           ("docs/HOLD-FILE.md", "b76853855f3b036580b889b9d450cb444e8fe67bffe8229b521e60193c56a874"),
+                           ("tests/hold_check.py", "00bee8adeb28323b5103fc1a729abb4afda981a657cffdfacf0bb2635fa61474")):
+            with open(os.path.join(ROOT, *path.split("/")), "rb") as f:
+                self.assertEqual(hashlib.sha256(f.read()).hexdigest(), want, path)
+        p = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tests", "hold_check.py"), os.path.join(ROOT, "scripts")],
+                           capture_output=True, text=True, timeout=120, env=dict(os.environ, TMPDIR=TMP, TEMP=TMP, TMP=TMP))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(p.stdout.startswith("hold.py ok on "), p.stdout)
+
+    @waits_for_windows("R284")
+    def test_G5_33_what_waits_for_the_person_is_in_a_hold_file_until_it_is_over(self):
+        host, clock = g5_host()
+        files = self.watch(host, code=M.EXIT_OK)  # nothing waits: the file that says the watch ran, alone
+        self.assertEqual(list(files), ["repo-minions.ran.json"])
+        self.assertEqual([files["repo-minions.ran.json"][k] for k in ("form", "kind", "skill", "version", "every_s")],
+                         [1, "ran", "repo-minions", M.VERSION, 300])
+        self.set(host, held_for="drain", held_at="2026-11-22T22:50:00Z")
+        name = f"repo-minions.held-{M.hold_tag(REPO)}.json"
+        first = self.watch(host)[name]
+        self.assertEqual([first[k] for k in ("kind", "scope", "session", "ends", "count", "tell_after_h")],
+                         ["hold", "other", None, None, 1, 24])
+        # the repository's name stands in the detail alone: the cause and the step can show on a locked screen
+        self.assertIn(REPO, " ".join(first["detail"]))
+        for k in ("cause", "step", "id"):
+            self.assertNotIn("/", first[k])
+            self.assertNotIn(REPO.split("/")[1], first[k])
+        path = os.path.join(host.holds_dir(), name)
+        with open(path, "w", encoding="ascii") as f:
+            f.write(json.dumps(dict(first, since="2026-11-20T00:00:00Z")) + "\n")
+        self.assertEqual(self.watch(host)[name]["since"], "2026-11-20T00:00:00Z")  # a later pass never moves it
+        # Not read this time (systemd gives no answer on the runner): the file stays as it is, unstamped.
+        kept = dict(first, since="2026-11-20T00:00:00Z", stamped="2026-11-20T00:05:00Z")
+        with open(path, "w", encoding="ascii") as f:
+            f.write(json.dumps(kept) + "\n")
+        self.set(host, held_for=None, held_at=None)
+        was = host.runs[("systemctl", "is-active")]
+        host.runs[("systemctl", "is-active")] = (1, "")
+        self.assertEqual(self.watch(host)[name], kept)
+        host.runs[("systemctl", "is-active")] = was
+        # Another skill's file is never touched; ours goes in the pass that sees the hold is over.
+        other = os.path.join(host.holds_dir(), "pit-stop.load.json")
+        with open(other, "w", encoding="ascii") as f:
+            f.write("{}\n")
+        self.assertEqual(list(self.watch(host)), ["pit-stop.load.json", "repo-minions.ran.json"])
+
+    @waits_for_windows("R284")
+    def test_G5_33_every_kind_a_session_is_told_of_has_its_words_and_the_two_agree(self):
+        since = "2026-11-22T20:00:00Z"
+        kinds = {"held": {"held_for": "low disk", "held_at": since}, "gone": {"gone_on_github": since},
+                 "public": {"public_stop": {"time": since}}, "offline": {"offline_since": since},
+                 "memory": {"memory_held": {"passes": M.HELD_PASSES}}}
+        for kind, fields in kinds.items():
+            with self.subTest(kind=kind):
+                host, _ = g5_host()
+                self.set(host, **fields)
+                data = M.load_state(host)
+                self.assertEqual(M.write_holds(host, data), "")
+                files = self.files(host)
+                (name,) = [n for n in files if n != "repo-minions.ran.json"]
+                self.assertEqual(name, f"repo-minions.{kind}-{M.hold_tag(REPO)}.json")
+                said = M.session_runner(host, data, REPO, data["runners"][REPO], host.now())
+                self.assertEqual(" ".join(files[name]["detail"]), said[0][1])
+        for kind, (cause, step) in M.HOLD_SAYS.items():
+            self.assertLessEqual(len(cause), 120, kind)
+            self.assertLessEqual(len(step), 160, kind)
+            self.assertRegex(f"{kind}-0123abcd", r"^[a-z0-9][a-z0-9-]{0,63}$")
+
+    @waits_for_windows("R284")
+    def test_G5_33_a_pass_that_cannot_go_on_says_so_and_touches_no_other_hold(self):
+        host, _ = g5_host()
+        self.set(host, held_for="drain", held_at="2026-11-22T22:50:00Z")
+        before = self.watch(host)
+        with open(M.state_path(host), "w") as f:
+            f.write("{half")
+        files = self.watch(host, code=M.EXIT_STOP)
+        self.assertEqual(sorted(files), sorted([*before, "repo-minions.record.json"]))
+        held = f"repo-minions.held-{M.hold_tag(REPO)}.json"
+        self.assertEqual(files[held], before[held])
+
+    @waits_for_windows("R284")
+    def test_G5_33_a_folder_that_cannot_be_written_never_fails_a_pass(self):
+        host, _ = g5_host()
+        os.makedirs(os.path.dirname(host.holds_dir()))
+        with open(host.holds_dir(), "w"):
+            pass  # a file stands where the folder goes
+        out = Out()
+        self.assertEqual(M.watch(host=host, gh=StatusGH(), out=out), M.EXIT_OK, out.getvalue())
+        with open(os.path.join(host.state_dir(), "journal.log"), encoding="utf-8") as f:
+            self.assertIn("what waits for you could not be written to", f.read())
+
+    @waits_for_windows("R284")
+    def test_G5_33_setup_puts_the_writer_beside_the_watchs_copy_first(self):
+        # First, so the watch's copy of the tool never stands there without the file it loads; and a computer that
+        # refuses that copy gets a stop, with no newer tool beside an absent writer.
+        host, sha = setup_host()
+        fresh_look(host)
+        code, lines = run_setup(setup_gh(sha), host)
+        self.assertEqual(code, M.EXIT_OK, lines)
+        put = [a[-1] for a in host.ran if a[:3] == ("sudo", "-n", "install") and a[-1].endswith(".py")]
+        self.assertEqual(put[:2], [M.HOLD_COPY, M.TOOL_COPY])
+        self.assertEqual(os.path.dirname(M.HOLD_COPY), os.path.dirname(M.TOOL_COPY))
+        self.assertEqual(host.files[M.HOLD_COPY], _read(os.path.join(ROOT, "scripts", "hold.py"), encoding="utf-8"))
+
+    @waits_for_windows("R284")
+    def test_G5_33_uninstall_takes_its_own_hold_files_and_no_other_skills(self):
+        for other in (True, False):
+            with self.subTest(another_skills_file=other):
+                host, _ = g5_host()
+                self.watch(host)
+                theirs = os.path.join(host.holds_dir(), "pit-stop.load.json")
+                with open(os.path.join(host.holds_dir(), "repo-minions.ran.json.4711.tmp"), "w"):
+                    pass  # what a pass killed in the middle of a write leaves
+                if other:
+                    with open(theirs, "w") as f:
+                        f.write("{}\n")
+                rep = M.Report(out := Out())
+                M.take_holds_away(host, rep)
+                self.assertEqual(os.path.exists(theirs), other, out.getvalue())
+                self.assertEqual(os.path.isdir(os.path.dirname(host.holds_dir())), other)
+                self.assertFalse([n for n in self.files(host) if n.startswith("repo-minions.")])
+
+    @waits_for_windows("R284")
+    def test_G5_50_the_watch_says_when_github_does_not_start_the_jobs(self):
+        # Row R361 (FALSE): status said it when asked (R333); nobody was told who did not ask. Three answers.
+        failed = (200, {"total_count": 1, "workflow_runs": [
+            {"id": 950, "name": "", "path": M.LOCKED_PATH, "status": "completed",
+             "conclusion": "startup_failure", "created_at": "2026-11-22T22:40:00Z"}]})
+        name = f"repo-minions.unstarted-{M.hold_tag(REPO)}.json"
+
+        def six(host, gh):  # it is asked at every sixth pass; the five between make no call for it
+            n = len([1 for c in gh.calls if "actions/permissions" in c[1]])
+            for _ in range(M.STARTS_EVERY):
+                self.watch(host, gh)
+            self.assertEqual(len([1 for c in gh.calls if "actions/permissions" in c[1]]), n + 1)
+            data = M.load_state(host)
+            return self.files(host), [x[1] for x in M.session_runner(host, data, REPO, data["runners"][REPO], host.now())]
+
+        host, _ = g5_host()
+        gh = StatusGH()
+        files, said = six(host, gh)  # started: nothing
+        self.assertNotIn(name, files)
+        self.assertEqual(said, [])
+        gh.finished, gh.finished_jobs = failed, (200, {"total_count": 0, "jobs": []})
+        files, said = six(host, gh)  # not started: the file, and the line at a session's start
+        self.assertIn(name, files)
+        self.assertIn(f"GitHub did not start the last finished run of {REPO}", said[0])
+        since = M.load_state(host)["watch"]["starts"][REPO]["since"]
+        gh.finished = (500, {"message": "x"})
+        files, said = six(host, gh)  # not read after that: what was read stands, never taken back
+        self.assertIn(name, files)
+        self.assertEqual(M.load_state(host)["watch"]["starts"][REPO], {"answer": "stop", "since": since})
+        del gh.finished, gh.finished_jobs
+        files, said = six(host, gh)  # started again: both go
+        self.assertNotIn(name, files)
+        self.assertEqual(said, [])
+        gh.actions = (200, {"enabled": False})
+        files, said = six(host, gh)
+        self.assertIn(name, files)
+        self.assertIn(f"GitHub Actions is turned off for {REPO}", said[0])
+        # never read: said as that after three such reads, and no hold file is made of it
+        host, _ = g5_host()
+        gh = StatusGH()
+        gh.finished = (500, {"message": "x"})
+        for want in ([], [], ["could not read whether GitHub starts the jobs"]):
+            files, said = six(host, gh)
+            self.assertNotIn(name, files)
+            self.assertEqual([x[:len(want[0])] for x in said] if want else said, want)
+
 
 class G5Voice(unittest.TestCase):
     """Rows R291 and R292: one line at the start of a Claude Code session, by the plugin's hook. Three answers for each

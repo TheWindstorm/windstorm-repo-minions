@@ -25,6 +25,7 @@ import functools
 import getpass
 import hashlib
 import html
+import importlib.util
 import json
 import os
 import platform
@@ -37,6 +38,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 import unicodedata
@@ -1139,6 +1141,10 @@ class Host:
     def home(self) -> str:
         return os.path.expanduser("~")
 
+    def holds_dir(self) -> str:
+        """R295: the folder every Windstorm skill keeps its hold files in (docs/HOLD-FILE.md); nothing is made here."""
+        return os.path.join(os.environ.get("WINDSTORM_HOME") or os.path.join(self.home(), ".windstorm"), "holds")
+
     def user(self) -> str:
         return getpass.getuser()
 
@@ -1490,7 +1496,7 @@ def record_answer(path: str, row: dict) -> None:
         f.write(json.dumps(without_tokens(row)) + "\n")
 
 
-WATCH_CALLS_PER_HOUR = 24  # G8.14: one pass reads the repository and its runners (2 calls), every 5 minutes
+WATCH_CALLS_PER_HOUR = 28  # G8.14: one pass reads the repository and its runners (2 calls), every 5 minutes, and R361 2 more each half hour
 WATCH_CALLS_PER_JOB = 2  # R90: and each job that ends here is read once (its record, and its notes if it failed)
 
 
@@ -3792,6 +3798,7 @@ def watch_held(host: Host, out, fd: int, lend_why: str = "") -> int:
         pass
     n = held_passes(host)
     if n >= SEEN_PASSES:
+        write_holds(host, None, "lock", f"Held by {who}, for {n} passes in a row, since {last_whole_pass(host)}.")
         rep.stop(f"the watch has had no whole pass for {n} passes in a row, since its last at {last_whole_pass(host)}: "
                  f"each found this tool's record held by another of its commands, now {who}, so it read nothing for "
                  f"the runners here. While this stands, the job hook here refuses each job once the watch's last read "
@@ -4054,6 +4061,7 @@ def record_guard(fn=None, *, read: bool = True):
         since = journal_size(host) if fn.__name__ != "watch" else None  # R208 (o, 3): what this hold made skipped
         if fn.__name__ == "watch" and read and not os.path.lexists(state_path(host)):
             _GUARD["depth"] -= 1
+            write_holds(host, None, "record", f"{state_path(host)} is not there.")
             return watch_no_record(host, real)
         try:
             for _ in range(ASK_ROUNDS):
@@ -4066,6 +4074,8 @@ def record_guard(fn=None, *, read: bool = True):
                         return copy_only_stop(host, real, path)  # R205: the record gone and its copy there is never a fresh home
                     _, why = read_record_file(path) if read else (None, None)
                     if why:
+                        if fn.__name__ == "watch":
+                            write_holds(host, None, "record", f"{path}: {why}")
                         return record_stop(host, real, path, why, fn.__name__, begun=False)
                     steps_afresh()  # R300
                     if read:
@@ -7362,6 +7372,7 @@ WATCH_EVERY_S = 300  # G5.3: the watch's default interval
 WATCH_PASS_S = 240  # R208 (o): a pass ends within this (systemd ends it), so no pass holds the lock past one interval
 WATCH_UNIT = "minions-watch"
 TOOL_COPY = f"{HOOKS_ROOT}/minions.py"  # the copy the watch runs: root's, so neither the runner nor a job can change it
+HOLD_COPY = f"{HOOKS_ROOT}/hold.py"  # R295: the family's writer of hold files, beside the copy that loads it
 WATCH_START = f"/usr/bin/python3 -I {TOOL_COPY} watch"  # R147, R190: the watch's start line, its words as written
 GAVE_UP_S = 84600  # R340: 23 h 30 min: a job that waited this long and got no runner was given up by GitHub (24 h)
 WAIT_WARN_S = 1800  # G5.13: a job waiting longer than this behind our hold is a `warn`, first
@@ -8617,6 +8628,7 @@ def watch(host: Host | None = None, gh: GitHub | None = None, out=None) -> int:
         said.append(words)
         if why_blind:
             blind[rp] = why_blind
+    starts = watch_starts(gh, host, data, blind, said)
     lift_after_restart(gh, host, data, rep)
     data = load_state(host)
     old = (data.get("watch") or {}).get("blind") or {}
@@ -8633,6 +8645,8 @@ def watch(host: Host | None = None, gh: GitHub | None = None, out=None) -> int:
             step = login_step(host)  # R160: as this gh can take it
             for b in w["blind"].values():
                 b["step"] = step
+    if starts:
+        w["starts"] = starts
     cost_weekly(host, data)
     gone = skill_folder_line(host, data)  # G6.12: said in the watch's own log when it changes
     w["skill_folder"] = gone[1] if gone else ""
@@ -8646,10 +8660,154 @@ def watch(host: Host | None = None, gh: GitHub | None = None, out=None) -> int:
         said += [f"could not read {x}" for x in w["set_up"]["unread"]]
     data["watch"] = w
     save_state(host, data)
+    why = write_holds(host, data)
+    if why:
+        said.append(why)
     journal(host, "watch", "; ".join(said) or "no runner of ours here")
     for rp, b in (w.get("blind") or {}).items():
         rep.stop(blind_words(rp, b, w["every_s"]))
     return rep.code()
+
+
+STARTS_EVERY = 6  # R361: whether GitHub starts the jobs is asked at every sixth pass, each half hour: two calls more
+
+
+def watch_starts(gh: GitHub, host: Host, data: dict, blind: dict, said: list[str]) -> dict:
+    """R361: whether GitHub started each repository's last finished run, in three answers, as status reads it (R333).
+    Started: nothing is kept. Not started, or GitHub Actions turned off: kept with the time it was first read so. Not
+    read: kept with the count of such reads, and what was read before it is not taken back. Between two reads the last
+    answer stands. A repository the watch could not read at all, or read public, is not asked about."""
+    w = data.get("watch") or {}
+    kept = {rp: x for rp, x in (w.get("starts") or {}).items() if rp in (data.get("runners") or {})}
+    if int(w.get("pass") or 0) % STARTS_EVERY:
+        return kept
+    now = stamp(host.now())
+    for rp, mine in sorted((data.get("runners") or {}).items()):
+        if rp in blind or mine.get("public_stop"):
+            continue
+        was, found = kept.get(rp) or {}, github_starts(gh, rp)
+        stops = [text for kind, text in found if kind == "stop"]
+        if stops:
+            off = stops[0].startswith("GitHub Actions is turned off")
+            if was.get("answer") != "stop":
+                said.append(f"GitHub Actions is turned off for {rp}" if off else f"GitHub did not start the last finished run of {rp}")
+                was = {"since": now}
+            kept[rp] = {"answer": "stop", "since": was["since"], **({"off": True} if off else {})}
+        elif not any(kind == "warn" for kind, _ in found):
+            if was:
+                said.append(f"whether GitHub starts the jobs of {rp} was read again: it does")
+            kept.pop(rp, None)
+        elif was.get("answer") != "stop":
+            kept[rp] = {"answer": "unread", "since": was.get("since") or now, "reads": was.get("reads", 0) + 1}
+    return kept
+
+
+# R295 (family rule 82): what waits here for the person, for a program that tells them where nobody opens Claude Code.
+# The form of the file is docs/HOLD-FILE.md, its writer scripts/hold.py, both the family's, the same bytes in each skill.
+HOLDS_NAME = "repo-minions"
+HOLD_SAYS = {  # cause (120 characters at most) and step (160): no name of a repository, a person or a computer in them
+    "public": ("A runner is stopped: its repository was read as public", "In Claude Code on that computer, say: minions status"),
+    "gone": ("GitHub no longer lists a runner of this computer, so its jobs wait",
+             "In Claude Code on that computer, say: minions status. It names the repository to set up again"),
+    "held": ("The jobs of a repository are held on this computer", "In Claude Code on that computer, say: minions status"),
+    "stopped": ("A runner is stopped on this computer, so its jobs wait",
+                "In Claude Code on that computer, say: minions status. It names the repository to set up again"),
+    "blind": ("A repository could not be read on GitHub, so its jobs are refused here",
+              "In Claude Code on that computer, say: minions status"),
+    "offline": ("GitHub shows a runner of this computer offline, so its jobs wait",
+                "In Claude Code on that computer, say: minions status"),
+    "unstarted": ("GitHub does not start the jobs of a repository",
+                  "In Claude Code on that computer, say: minions status. It says whose matter it is"),
+    "memory": ("A job is held at this computer's memory limit", "In Claude Code on that computer, say: minions status"),
+    "set-up": ("Part of the setup for repository jobs was changed on this computer",
+               "In Claude Code on that computer, say: minions doctor"),
+    "record": ("The program that looks after repository jobs cannot read its own record, so it does nothing",
+               "In Claude Code on that computer, say: minions status"),
+    "lock": ("The program that looks after repository jobs waits for another of its commands to end",
+             "In Claude Code on that computer, say: minions status"),
+}
+
+
+def hold_writer(host: Host):
+    """The family's hold.py, from the folder this file is in, never by its name on a path. Raises where it is not there."""
+    spec = importlib.util.spec_from_file_location("windstorm_hold", os.path.join(os.path.dirname(os.path.abspath(__file__)), "hold.py"))
+    mod, was = importlib.util.module_from_spec(spec), sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.dont_write_bytecode = was
+    mod.folder = host.holds_dir
+    return mod
+
+
+def hold_tag(repo: str) -> str:
+    return hashlib.sha256(repo.encode("utf-8", "surrogatepass")).hexdigest()[:8]
+
+
+def hold_files(host: Host) -> list[str]:
+    """The ids of the hold files that carry this skill's name; another skill's are never touched."""
+    try:
+        names = os.listdir(host.holds_dir())
+    except FileNotFoundError:
+        return []
+    return sorted(m.group(1) for m in (re.fullmatch(rf"{HOLDS_NAME}\.([a-z0-9-]+)\.json", n) for n in names) if m)
+
+
+def write_holds(host: Host, data: dict | None, alone: str = "", words: str = "") -> str:
+    """R295: one file for each thing that waits for the person, at the end of every pass of the watch, and the file that
+    says the watch ran. A hold that is over goes; one whose part was not read this time stays as it is, unstamped.
+    `alone` is the one kind that stands when the pass could not go on (data is None): the other files stay as they are.
+    Returns what could not be done, or "": a hold file that cannot be written never fails a pass."""
+    try:
+        h = hold_writer(host)
+        now, want, unsure = host.now(), {}, set()
+        w = (data or {}).get("watch") or {}
+        every = int(w.get("every_s") or WATCH_EVERY_S)
+        if data is None:
+            want[alone] = words
+        for rp, mine in sorted(((data or {}).get("runners") or {}).items()):
+            found = runner_finding(host, data, rp, mine, now)
+            if found and found[0] == "unread":
+                unsure.add(hold_tag(rp))
+            elif found:
+                want[f"{found[0]}-{hold_tag(rp)}"] = found[2]
+        s = w.get("set_up") or {}
+        if s.get("differ"):
+            want["set-up"] = "Not as setup wrote it: " + "; ".join(s["differ"])
+        elif s.get("unread"):
+            unsure.add("up")
+        for ident, text in want.items():
+            kind = ident if ident in HOLD_SAYS else ident.rsplit("-", 1)[0]
+            h.hold(HOLDS_NAME, VERSION, ident, 1, *HOLD_SAYS[kind], every, "other", detail=textwrap.wrap(plain(text)[0], 118))
+        for ident in hold_files(host) if data is not None else []:
+            if ident != "ran" and ident not in want and ident.rsplit("-", 1)[-1] not in unsure:
+                h.end(HOLDS_NAME, ident)
+        h.ran(HOLDS_NAME, VERSION, every)
+    except (OSError, ValueError, SyntaxError, AttributeError) as e:
+        return f"what waits for you could not be written to {host.holds_dir()} ({type(e).__name__}: {e})"
+    return ""
+
+
+def take_holds_away(host: Host, rep: Report) -> None:
+    """R295: uninstall takes this skill's own hold files, and then the two folders only where nothing else is in them."""
+    folder = host.holds_dir()
+    try:
+        names = [f"{HOLDS_NAME}.{ident}.json" for ident in hold_files(host)]
+        parts = [n for n in (os.listdir(folder) if os.path.isdir(folder) else [])  # one a killed pass left half written
+                 if re.fullmatch(rf"{HOLDS_NAME}\.[a-z0-9-]+\.json\.[0-9]+\.tmp", n)]
+        for n in names + parts:
+            os.unlink(os.path.join(folder, n))
+    except OSError as e:
+        rep.warn(f"this tool's own files in {folder} could not be taken away ({e}): they are {HOLDS_NAME}.*.json, and yours to delete")
+        return
+    for path in (folder, os.path.dirname(folder)):
+        try:
+            os.rmdir(path)
+        except OSError:  # not there, or another skill's files are in it
+            break
+    if names:
+        rep.ok(f"this tool's {len(names)} file(s) in {folder} are taken away; another skill's there stay")
 
 
 def write_seen(host: Host, mine: dict, value: str) -> str:
@@ -9216,9 +9374,12 @@ def install_watch(host: Host, rep: Report, every_s: int = WATCH_EVERY_S, src: st
     if why:
         rep.stop(why)
         return False
-    journal(host, "write", f"{TOOL_COPY}, /etc/systemd/system/{WATCH_UNIT}.service and .timer")
+    journal(host, "write", f"{TOOL_COPY}, {HOLD_COPY}, /etc/systemd/system/{WATCH_UNIT}.service and .timer")
     sudo(host, ["install", "-d", "-o", "root", "-g", "root", "-m", "0755", HOOKS_ROOT])
-    rc, out = sudo(host, ["install", "-o", "root", "-g", "root", "-m", "0755", src, TOOL_COPY])
+    beside = os.path.join(os.path.dirname(src), "hold.py")
+    rc, out = sudo(host, ["install", "-o", "root", "-g", "root", "-m", "0644", beside, HOLD_COPY])  # R295: first, so
+    if rc == 0:  # the tool's copy never stands there without the file it loads
+        rc, out = sudo(host, ["install", "-o", "root", "-g", "root", "-m", "0755", src, TOOL_COPY])
     if rc != 0:
         rep.stop(f"could not copy the tool for the watch: {tail(out)}. Settle what it says, then run the same command again: what was done is read back, never done twice")
         return False
@@ -10121,7 +10282,7 @@ def leave_folders(host: Host, rep: Report | None = None) -> list[tuple[str, str,
     out += [(SEEN_ROOT, "tool", {b: "file" for b in sorted(known)})]
     out += [(RECORDS_ROOT, "tool", {"seen": "dir", **{b: "dir" for b in bases}})]
     out += [(f"/home/{RUNNER_USER}", "runner", {})]
-    out += [(HOOKS_ROOT, "tool", {"minions.py": "file", **{b: "dir" for b in bases}})]
+    out += [(HOOKS_ROOT, "tool", {"minions.py": "file", "hold.py": "file", **{b: "dir" for b in bases}})]
     units = {(r or {}).get("unit") for r in (load_state(host).get("runners") or {}).values()}
     out += [(unit_path(u) + ".d", "tool", {DROPIN: "file"}) for u in sorted(x for x in units if x)]
     return out
@@ -12191,6 +12352,8 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
         return rep.code()
     if everything and not watch_off(host, rep):
         return rep.code()
+    if everything:
+        take_holds_away(host, rep)  # R295: the watch is read stopped, so nothing writes one again
     for rp in repos:
         if not remove_one(gh, host, rp, data, rep, wait_s, poll_s, next_cmd):
             return rep.code()
@@ -12641,38 +12804,52 @@ def session_watch(host: Host, data: dict, now: dt.datetime) -> list[tuple[int, s
     return []
 
 
-def session_runner(host: Host, data: dict, repo: str, mine: dict, now: dt.datetime) -> list[tuple[int, str]]:
-    """One runner: the first of these that is so. What GitHub showed is said from the watch's own record of it."""
+def runner_finding(host: Host, data: dict, repo: str, mine: dict, now: dt.datetime) -> tuple[str, int, str] | None:
+    """One runner: the first of these that is so, as (kind, rank, words), or None. What GitHub showed is said from the
+    watch's own record of it. The line at a session's start and the hold files (R295) both read it here, so the two
+    never say different things. A kind of HOLD_SAYS waits for the person; "unread" is one that was not read."""
     status_ = SAY.format("minions status")
     w = data.get("watch") or {}
     every = int(w.get("every_s") or WATCH_EVERY_S)
     if mine.get("public_stop"):
-        return [(0, f"{repo} was read public {since_words(now, mine['public_stop'].get('time'))}, so its runner here is "
-                 f"stopped. {status_}")]
+        return ("public", 0, f"{repo} was read public {since_words(now, mine['public_stop'].get('time'))}, so its runner here is "
+                 f"stopped. {status_}")
     if mine.get("gone_on_github"):
-        return [(0, f"GitHub no longer lists this computer's runner for {repo}, {since_words(now, mine['gone_on_github'])}. "
-                 + SAY.format(f"minions setup {repo}"))]
+        return ("gone", 0, f"GitHub no longer lists this computer's runner for {repo}, {since_words(now, mine['gone_on_github'])}. "
+                 + SAY.format(f"minions setup {repo}"))
     if mine.get("held_for"):
-        return [(1, f"jobs of {repo} are held here for {mine['held_for']} {since_words(now, mine.get('held_at'))}. "
-                 + SAY.format("minions status"))]
+        return ("held", 1, f"jobs of {repo} are held here for {mine['held_for']} {since_words(now, mine.get('held_at'))}. "
+                 + SAY.format("minions status"))
     rc, out = host.run(systemctl("is-active", mine.get("unit") or ""))
     word = (words_of(out) or [""])[0]
     if word in ("inactive", "failed"):
-        return [(0, f"the runner for {repo} is stopped on this computer (systemd reads it {word}), so its jobs wait. "
-                 + SAY.format(f"minions setup {repo}"))]
+        return ("stopped", 0, f"the runner for {repo} is stopped on this computer (systemd reads it {word}), so its jobs wait. "
+                 + SAY.format(f"minions setup {repo}"))
     if word not in RUNNING_STATES:
-        return [(2, f"could not read whether the runner for {repo} runs ({first_words(rc, out)}). {status_}")]
+        return ("unread", 2, f"could not read whether the runner for {repo} runs ({first_words(rc, out)}). {status_}")
     blind = (w.get("blind") or {}).get(repo)
     if blind and blind.get("passes", 0) >= SEEN_PASSES:
-        return [(0, f"the watch could not read {repo} on GitHub {since_words(now, blind.get('since'))}, so the job "
-                 f"hook here refuses its jobs {HOOK_CAVEAT}. {status_}")]
+        return ("blind", 0, f"the watch could not read {repo} on GitHub {since_words(now, blind.get('since'))}, so the job "
+                 f"hook here refuses its jobs {HOOK_CAVEAT}. {status_}")
     off = parse_stamp(mine.get("offline_since"))
     if off and (now - off).total_seconds() > 2 * every:
-        return [(0, f"GitHub showed the runner for {repo} offline at each pass of the watch "
-                 f"{since_words(now, mine['offline_since'])}, so its jobs wait. {status_}")]
+        return ("offline", 0, f"GitHub showed the runner for {repo} offline at each pass of the watch "
+                 f"{since_words(now, mine['offline_since'])}, so its jobs wait. {status_}")
     if (mine.get("memory_held") or {}).get("passes", 0) >= HELD_PASSES:
-        return [(1, f"a job of {repo} is held at this computer's memory limit. {status_}")]
-    return []
+        return ("memory", 1, f"a job of {repo} is held at this computer's memory limit. {status_}")
+    starts = (w.get("starts") or {}).get(repo) or {}  # R361: what the watch last read of it, in three answers
+    if starts.get("answer") == "stop":
+        return ("unstarted", 0, (f"GitHub Actions is turned off for {repo}" if starts.get("off") else
+                f"GitHub did not start the last finished run of {repo}") + f", read so {since_words(now, starts.get('since'))}. "
+                + SAY.format(f"minions look {repo}"))
+    if starts.get("answer") == "unread" and starts.get("reads", 0) >= SEEN_PASSES:
+        return ("unread", 2, f"could not read whether GitHub starts the jobs of {repo} {since_words(now, starts.get('since'))}. "
+                + status_)
+    return None
+
+
+def session_runner(host: Host, data: dict, repo: str, mine: dict, now: dt.datetime) -> list[tuple[int, str]]:
+    return [x[1:] for x in [runner_finding(host, data, repo, mine, now)] if x]
 
 
 def session_set_up(data: dict, now: dt.datetime) -> list[tuple[int, str]]:

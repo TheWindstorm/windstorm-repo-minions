@@ -4158,16 +4158,15 @@
   {
    "id": "R295",
    "seen": "2026-12-12, read in the code at 31f3560, every background part of this tool one by one; not seen on a machine. The line at the start of a Claude Code session (row R291) does not reach a computer where nobody opens Claude Code. There the red run on GitHub is the one voice, and it needs a job to come. No hold that went unheard that way has been reported.",
-   "promise": "On a computer where nobody opens Claude Code, what is held, stopped or behind is said at login by one message file that setup writes as root, named in the README's list of what setup makes and taken away by uninstall. Not built: it adds a step as root.",
+   "promise": "On a computer where nobody opens Claude Code, what waits for the person can still reach them. For each thing that is held, stopped, gone, not read for long, not started by GitHub or not as setup wrote it, the watch keeps one small file in ~/.windstorm/holds/, in the one form every Windstorm skill uses (docs/HOLD-FILE.md), for a program that tells the person; and one that says the watch ran. No name of a repository, a person or a computer stands in the lines that can show on a locked screen. A file goes in the pass that sees the thing is over, and stays as it is when that was not read. Uninstall takes this tool's own files and no other skill's. This tool sends no notice itself.",
    "codon": "G5.33",
    "first_ship_in": "0.1.6",
-   "ship_in": "0.1.6",
-   "test": "",
+   "ship_in": "0.1.8",
+   "test": "test_G5_33_what_waits_for_the_person_is_in_a_hold_file_until_it_is_over",
    "owner": "maintainer",
    "proven": "",
-   "filed": "By the maintainer's word, 2026-12-12: waits for a real report, a computer where nobody opens Claude Code and where a hold went unheard. Until then the red run on GitHub is the voice there, and the README says so with row R291.",
    "issue": 548,
-   "moved_why": "",
+   "moved_why": "It was filed on 2026-12-12 to wait for a real report, as a message at login needed a step as root. On 2026-12-22 the Windstorm skills agreed on one form of file that needs none, so it is built in the version made next.",
    "moved_by_person": ""
   },
   {
@@ -4769,6 +4768,20 @@
    "owner": "maintainer",
    "proven": "",
    "issue": 617,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R361",
+   "seen": "2026-12-22, read in the code: since row R333 status says when GitHub does not start the jobs of a repository, or when GitHub Actions is turned off for it, but only to a person who runs status. The watch, which reads GitHub every 5 minutes, never asks it, and the line at the start of a Claude Code session is silent, while the README says that no line means that every part was read and is well. GitHub not starting the jobs was met for real on one of our own accounts (row R333). Its kind: FALSE.",
+   "promise": "The watch asks each half hour whether GitHub starts the jobs of each repository, and the line at the start of a session and the files of row R295 say when it does not, since when, and the one next step. Three answers: it does, it does not, and could not be read, which is said after three such reads and never taken for well. A read that fails does not take back what was read before.",
+   "codon": "G5.50",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.8",
+   "test": "test_G5_50_the_watch_says_when_github_does_not_start_the_jobs",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 619,
    "moved_why": "",
    "moved_by_person": ""
   }
