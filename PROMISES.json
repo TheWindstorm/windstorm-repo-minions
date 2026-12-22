@@ -5286,6 +5286,34 @@
    "issue": 618,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R377",
+   "seen": "2026-12-22, on a throwaway virtual machine on v0.1.6's build, and read in the code of every version since 0.1.0: one call to GitHub ended with no answer, and setup stopped with \"GitHub gave no registration token (HTTP 0)\", a number GitHub never gives, and with trouble on GitHub's side as the only cause. The same call was answered a minute later. The words the GitHub CLI (gh) had written were kept back, and the road between the computer and GitHub was not named. The same words stood at more than 50 places of setup, look, move, drain, resume, status, the watch and uninstall. With no answer, move also said that GitHub refused a changed file or a commit, and uninstall that GitHub did not remove the runner, which nobody had read. Its kind: FALSE.",
+   "promise": "Where no answer came, a line says \"GitHub did not answer (no HTTP reply)\", then gh's own words with any token and any proxy password hidden, then both causes, GitHub's side and the road to it, in the same words at the first question and at every later call. No line says \"HTTP 0\", and nothing is said to be refused or not done that was not read. Where gh was not started or has no login, the line says that GitHub was not asked, and why.",
+   "codon": "G8.85",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.8",
+   "test": "test_G8_85_a_call_with_no_answer_says_so_with_ghs_own_words_and_never_http_0",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 626,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R378",
+   "seen": "2026-12-22, on a throwaway virtual machine on v0.1.6's build: setup had made the runner's user, folder and files, its one call for a registration token got no answer, and it stopped there. The same call was answered a minute later. Read in the code of every version since 0.1.0: the token is asked for once. Nothing was lost, as setup says what it left and a second setup goes on from there, but the person has to come back. Its kind: MISS.",
+   "promise": "Where nothing at all answered the call for the registration token, setup asks again after 5 seconds and after 15 more, and only then stops, and says that it asked three times. Any answer of GitHub's, a refusal too, decides at once, and so does a call that ran out of time, an answer that could not be read, or a call never sent.",
+   "codon": "G2.36",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.8",
+   "test": "test_G2_36_the_registration_token_is_asked_for_again_when_nothing_answered",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 627,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
