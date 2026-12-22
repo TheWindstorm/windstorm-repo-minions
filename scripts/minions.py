@@ -11268,7 +11268,7 @@ HOLD_SAYS = {  # cause (120 characters at most) and step (160): no name of a rep
     "held": ("The jobs of a repository are held on this computer", "In Claude Code on that computer, say: minions status"),
     "stopped": ("A runner is stopped on this computer, so its jobs wait",
                 "In Claude Code on that computer, say: minions status. It names the repository to set up again"),
-    "blind": ("A repository could not be read on GitHub, so its jobs are refused here",
+    "blind": ("A repository could not be read on GitHub, so its jobs can fail here until it is read again",
               "In Claude Code on that computer, say: minions status"),
     "offline": ("GitHub shows a runner of this computer offline, so its jobs wait",
                 "In Claude Code on that computer, say: minions status"),
