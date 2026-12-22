@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.6 (2026-12-21)
+## 0.1.6 (2026-12-24)
 
 If a runner is set up on your computer already, run `minions setup OWNER/REPO` once for each repository after this
 update: the job hooks are files that setup writes, and this version's do more. It does not touch the runner, its service
@@ -87,6 +87,16 @@ or a job that runs.
 - Not yet, due 0.1.7 (row R334, issue #582): after this computer's clock is changed (a day forward or back), status
   can say the watch ran "-N min ago" or that it is not running, for up to 5 minutes, until its next pass. Run status
   again after 5 minutes.
+- Known, due 0.1.8 (row R374, issue #623; so in every version since 0.1.0): if `look` or `setup` says that GitHub could
+  not be asked, with "API rate limit exceeded" or "HTTP 429" in the line, wait up to an hour and run it again; nothing on
+  your computer needs a change.
+- Known, due 0.1.8 (row R377, issue #626; so in every version since 0.1.0): where a line of this tool says "HTTP 0", it
+  read no answer from GitHub, which never gives that number. The cause can be GitHub's side, or your own network or
+  proxy: check those and https://www.githubstatus.com, then run the same command again. The words around it, such as
+  that GitHub refused a change or did not remove the runner, were not read from GitHub then.
+- Known, due 0.1.8 (row R378, issue #627; so in every version since 0.1.0): if GitHub gives no answer at the one moment
+  `setup` asks it for a registration token, `setup` stops half-way and says what it left on your computer. Run the same
+  `setup` command again: it goes on from there.
 - Known, due 0.1.7 (row R346, issue #594; so in every version since 0.1.0): if GitHub refuses to start one workflow
   file of yours (seen with a file that calls another workflow which asks for more than the file allows it) and that was
   the last run to finish, `look` says that this is the account's or repository's setting or billing, and `setup` then
@@ -103,6 +113,18 @@ or a job that runs.
   `LC_CTYPE` or `LC_ALL` is not a UTF-8 one, the check that refuses jobs from a public repository can miss that it is
   public, until the watch next reads the repository. Until then set that one (both, where both are set) to a UTF-8
   value on the computer that runs your jobs, and restart it.
+- Known, to be cured in 0.1.7, planned for 2026-12-26 (rows R379 and R381, issues #628 and #630; so in every version
+  since 0.1.0): when GitHub refuses a hold of the runner (for `drain`, for low disk or on battery) or does not answer,
+  our record still says held, the watch does not ask again, and jobs go on landing here. `status` says "held for" only
+  when GitHub lists the runner as held. Where it does not, and jobs should wait, run `drain OWNER/REPO`, which asks
+  GitHub again, and `resume OWNER/REPO` when it is over. When GitHub answers an error to `resume`, its line "the
+  runner is still held" can be false too; `status` says how it is. On battery, `resume` says that any hold lifts by
+  itself once the computer is plugged in; after a `drain` it does not: plug it in and run `resume` again.
+- Known, to be cured in 0.1.7, planned for 2026-12-26 (row R380, issue #629; so in every version since 0.1.0): when
+  `drain --restart` stopped at a refusal of GitHub's, or ended while a job still ran, and the computer was restarted
+  without it being run again, the runners it had held stay held, and their jobs wait. Run it again until it says "safe
+  to restart now". After such a restart, `status` names each runner that is held; `resume OWNER/REPO` lets its jobs land
+  again.
 
 Every row built for 0.1.6 in `PROMISES.json` has its test, and says whether, where and how it was seen on a real
 machine. R295, due in this version, is filed and not built; its row says what it is. Seen: R312 on a Windows 11 laptop,

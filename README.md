@@ -310,6 +310,40 @@ The one command that takes them off, on Linux, in your own terminal:
   `LANG` alone does not cause it: setup gives the runner a UTF-8 one. Until 0.1.7, planned for 2026-12-26, set that one
   (both, where both are set) to a UTF-8 value on the computer that runs your jobs, and restart it (row R352, issue
   #601).
+- When `uninstall`, or a `setup` run again after one that was cut, keeps a runner's settings file (`.env`) for you, it
+  names the file, its number of lines and what it takes for the names of its variables, on the screen and in its
+  journal. It takes for a name whatever stands before a "=". The last line of a key of several lines can be letters that
+  end in "=", so that piece of your key can stand there. This is so in every version since 0.1.0. Until 0.1.7, planned
+  for 2026-12-26: keep no key of several lines in that file. If one was there, look for the line with `kept-env-` in
+  `~/.minions/journal.log`, and after `uninstall --all` in `~/repo-minions-record/journal.log`, and take that line out;
+  leave it out of any output you share, too (row R369, issue #617).
+- If `look` or `setup` says that GitHub could not be asked, with "API rate limit exceeded" or "HTTP 429" in the line,
+  wait up to an hour and run it again; nothing on your computer needs a change (row R374, issue #623). This is so in
+  every version since 0.1.0; due 0.1.8.
+- Where a line of this tool says "HTTP 0", it read no answer from GitHub, which never gives that number. The cause can
+  be GitHub's side, or your own network or proxy: check those and https://www.githubstatus.com, then run the same
+  command again. The words around it, such as that GitHub refused a change or did not remove the runner, were not read
+  from GitHub then (row R377, issue #626). This is so in every version since 0.1.0; due 0.1.8.
+- "Held" can be false, and jobs of yours then go on landing here. When this tool holds the runner (for `drain`, for
+  low disk or on battery) and GitHub refuses that or does not answer, our record still says held. The watch then does
+  not ask again, though its line says that it will, and `doctor` and the line at the start of a Claude Code session
+  can say that jobs are held. After a `drain` that failed this way, the watch takes no hold for low disk or battery
+  either. `status` says "held for" only when GitHub lists the runner as held. Until 0.1.7, planned for 2026-12-26:
+  when `drain` failed, or the disk is low or the computer is on battery and `status` does not say "held for", run
+  `drain OWNER/REPO`, which asks GitHub again; when it is over, run `resume OWNER/REPO`, for such a hold does not lift
+  by itself. The same the other way: when GitHub answers an error to `resume`, its line says that the runner is still
+  held, which can be false; `status` says how it is. On battery, `resume` says that the hold lifts by itself once the
+  computer is plugged in; that is so only for the hold the battery itself caused. After a `drain`, plug it in and run
+  `resume` again (rows R379 and R381, issues #628 and #630). This is so in every version since 0.1.0.
+- A runner can stay held after a restart that you prepared with `drain --restart`, and its jobs then wait. It happens
+  when that command stopped at a refusal of GitHub's, or ended while a job still ran, and the computer was restarted
+  without it being run again. Until 0.1.7, planned for 2026-12-26: run `drain --restart` again until it says "safe to
+  restart now"; those holds are then lifted after the restart as its line says. If you have restarted already, or do not
+  restart after all, `status` names each runner that is held: run `resume OWNER/REPO` for each one that should take jobs
+  (row R380, issue #629). This is so in every version since 0.1.0.
+- If GitHub gives no answer at the one moment `setup` asks it for a registration token, `setup` stops half-way and says
+  what it left on your computer. Run the same `setup` command again: it goes on from there (row R378, issue #627). This
+  is so in every version since 0.1.0; due 0.1.8.
 - What reaches you by itself: when you start Claude Code on the computer that runs your jobs, one line says what is
   stopped, held, not read or behind there, since when, and what to say next. It comes once in a session, and again only
   when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. One
