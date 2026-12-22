@@ -4771,6 +4771,20 @@
    "issue": 617,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R370",
+   "seen": "2026-12-22, read in the code of every version since 0.1.0: when GitHub's limit on calls is spent, the line that says so ends \"this tool's watch uses about 24 calls an hour of it, and at most 2 more for each job that ends here\". A job that failed can cost 3 (row R363 counted them), and since row R345 the same 3 can be spent again at up to 12 passes. Row R90 had promised that line. Seen only by a person whose limit is spent. Its kind: FALSE.",
+   "promise": "The line about a spent limit names no most for a job that a job can pass: it says \"a few more for each job that ends here\", and the README has the count. This replaces the words that row R90 promised; what R90 cured, that a finished job is read again at every pass, stays cured.",
+   "codon": "G8.83",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G8_83_the_words_of_a_spent_limit_name_no_most_that_a_job_can_pass",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 618,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

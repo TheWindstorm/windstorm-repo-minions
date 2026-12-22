@@ -14672,7 +14672,13 @@ class G8Limit(unittest.TestCase):
         gh.calls.clear()
         run_cmd(M.watch, host=host, gh=gh)
         self.assertEqual(len(gh.calls), 2, gh.calls)
-        self.assertIn(f"and at most {M.WATCH_CALLS_PER_JOB} more for each job that ends here", M.limit_words(host.now()))
+
+    def test_G8_83_the_words_of_a_spent_limit_name_no_most_that_a_job_can_pass(self):
+        # Row R370 (FALSE): the line said "at most 2 more for each job that ends here"; G8.80's test counts 3 for one
+        # that status can explain, and the same 3 again at up to 12 passes where GitHub refuses its notes (R345).
+        words = M.limit_words(M.parse_stamp("2026-12-22T05:20:27Z"))
+        self.assertIn("about 24 calls an hour of it, and a few more for each job that ends here", words)
+        self.assertNotIn("at most", words)
 
 
 class INV(unittest.TestCase):
