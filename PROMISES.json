@@ -2943,7 +2943,7 @@
   {
    "id": "R209",
    "seen": "2026-11-26, by the maintainer, reading the code and in a stand-in trial: uninstall, and setup run again after a setup that was cut short, deleted a runner's settings file (.env) with the runner's folder, whatever lines a person had added to it, and said nothing of it. Seen in a stand-in trial, not on a real machine.",
-   "promise": "No road of this tool deletes a runner's settings file (.env) that is not shown to be as this tool left it. setup keeps the sum of what it writes there. Before a runner's folder is deleted, after the runner's stop is read back, the file is read as the runner user, only when it is a plain file of at most 1 MiB: with the same sum it goes with the folder; with another sum, no sum kept, or a read that fails, it is the person's. It is then kept in their record (repo-minions-record in their home, mode 600 from its first byte, a new name for each event), its copy read back and compared with the original before anything in that folder is deleted, and named by path, line count and variable names; none of its lines is printed, logged or journaled. Where the file cannot be read or is over the bound, or its copy cannot be made or does not compare, the file and its folder stay, named: uninstall goes to its end saying so, and setup stops with the step that ends that stop for its kind (the chown line for a file the runner user cannot read, room in the record for a copy that could not be made, and otherwise moving the file out of the folder: move, never remove). The same holds for the name R206's step moves the file to. uninstall --delete-record names the kept settings files before the word is typed. Not held: a line already in the file when setup wrote it, which is part of what setup left and goes with the folder; the runner's .path file (a later version); and files a job wrote outside the runner's folder.",
+   "promise": "No road of this tool deletes a runner's settings file (.env) that is not shown to be as this tool left it. setup keeps the sum of what it writes there. Before a runner's folder is deleted, after the runner's stop is read back, the file is read as the runner user, only when it is a plain file of at most 1 MiB: with the same sum it goes with the folder; with another sum, no sum kept, or a read that fails, it is the person's. It is then kept in their record (repo-minions-record in their home, mode 600 from its first byte, a new name for each event), its copy read back and compared with the original before anything in that folder is deleted, and named by path and line count (row R369); no word of its lines is printed, logged or journaled. Where the file cannot be read or is over the bound, or its copy cannot be made or does not compare, the file and its folder stay, named: uninstall goes to its end saying so, and setup stops with the step that ends that stop for its kind (the chown line for a file the runner user cannot read, room in the record for a copy that could not be made, and otherwise moving the file out of the folder: move, never remove). The same holds for the name R206's step moves the file to. uninstall --delete-record names the kept settings files before the word is typed. Not held: a line already in the file when setup wrote it, which is part of what setup left and goes with the folder; the runner's .path file (a later version); and files a job wrote outside the runner's folder.",
    "codon": "G6.37",
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
@@ -4741,6 +4741,20 @@
    "owner": "maintainer",
    "proven": "",
    "issue": 615,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R369",
+   "seen": "2026-12-22, read in the code of every version since 0.1.0 and made to happen on the tests' stand-in computer with a made-up key: when uninstall or setup keeps a runner's settings file (.env) that is not as this tool left it, the line it prints and the journal it keeps name the file's \"variable names\", and it takes for a name whatever stands before a \"=\". The last line of a key of several lines can be letters that end in \"=\", and that piece of the person's key was printed and journaled as a name. Row R209 had promised that none of the file's lines is. Not seen on a real machine. Its kind: FALSE.",
+   "promise": "A runner's settings file that this tool keeps is named by its path and its line count only: no word of its lines, a variable's name included, is printed, logged or journaled. A line that an earlier version wrote with such words in the journal is named by uninstall, by its file and its number, with no word of it, and is the person's to take out: this tool never edits it.",
+   "codon": "G6.60",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G6_60_a_kept_settings_file_is_named_by_its_path_and_line_count_never_by_a_word_of_its_lines",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": null,
    "moved_why": "",
    "moved_by_person": ""
   }

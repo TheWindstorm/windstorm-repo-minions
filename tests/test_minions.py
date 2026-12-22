@@ -17476,6 +17476,16 @@ def kept_of(host):
     return {k: v for k, v in host.files.items() if k.startswith(host.record_dir() + "/" + M.KEPT_ENV)}
 
 
+def journal_of(host):
+    """The journal as this tool wrote it: a real file in the stand-in's state folder, and what the record took of it."""
+    path = os.path.join(host.state_dir(), "journal.log")
+    text = ""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    return text + host.files.get(f"{host.record_dir()}/journal.log", "")
+
+
 class G6Env(unittest.TestCase):
     """R209: no road of the tool deletes a runner's .env that is not shown to
     be as the tool left it; such a file is set aside as the person's, named by path with its lines by count."""
@@ -17494,12 +17504,11 @@ class G6Env(unittest.TestCase):
         line = [x for x in lines if f"{FOLDER}/.env is a settings file of the runner's" in x]
         self.assertEqual(len(line), 1, lines)
         self.assertIn(f"its lines are not the ones this tool wrote there): it is kept as yours in {path} (yours "
-                      "alone, mode 600; 5 lines, naming ACTIONS_RUNNER_HOOK_JOB_COMPLETED, ACTIONS_RUNNER_HOOK_JOB_STARTED, "
-                      "JAVA_HOME, LANG, MADE_BY_THE_PERSON), never deleted; the folder goes", line[0])
-        # nothing of it printed, logged or journaled: names and counts only
+                      "alone, mode 600; 5 lines), never deleted; the folder goes", line[0])
+        # nothing of it printed, logged or journaled: the count only
         self.assertNotIn("made-value-r209", "\n".join(lines))
-        self.assertNotIn("made-value-r209", host.files.get(os.path.join(host.state_dir(), "journal.log"), "")
-                         + "".join(v for k, v in host.files.items() if k.endswith("journal.log")))
+        self.assertIn(f"{path} (5 lines)", journal_of(host))
+        self.assertNotIn("made-value-r209", journal_of(host))
         self.assertIn(("sudo", "-n", "-u", "minions-runner", "--", "cat", f"{FOLDER}/.env"), host.ran, "as the runner user")
         self.assertNotIn(("sudo", "-n", "cat", f"{FOLDER}/.env"), host.ran, "never as root")
 
@@ -17539,6 +17548,68 @@ class G6Env(unittest.TestCase):
         kept, why = M.keep_copy(host, REPO, f"{FOLDER}/.env", key, M.env_sum(key))
         self.assertEqual((host.files.get(kept), why), (key, ""))
         self.assertEqual(host.files[f"{host.record_dir()}/README.txt"], M.RECORD_README)
+
+    @waits_for_windows("R284")
+    def test_G6_60_a_kept_settings_file_is_named_by_its_path_and_line_count_never_by_a_word_of_its_lines(self):
+        # Row R369, read in the code 2026-12-22: the kept file's "variable names" were whatever stood before a "=", and
+        # the last line of a key of several lines can be letters that end in "=". A made-up key, never a real one.
+        tail = "MadeUpTailOfTheKey42"
+        text = TOOLS_ENV + f'DEPLOY_KEY="first line of a made-up key\nMadeUpMiddle/Of+TheKey42\n{tail}==\n'
+        gh, world, host = env_world(text, M.env_sum(TOOLS_ENV))
+        code, lines = run_uninstall(gh, host)
+        self.assertEqual(code, M.EXIT_OK, lines)
+        (path,) = kept_of(host)
+        self.assertEqual(host.files[path], text, "kept byte for byte")
+        count = len(text.splitlines())
+        self.assertIn(f"it is kept as yours in {path} (yours alone, mode 600; {count} lines), never deleted; the folder "
+                      "goes", "\n".join(lines))
+        self.assertIn(f"{path} ({count} lines)", journal_of(host))
+        rest = "\n".join(lines) + journal_of(host) + "".join(v for k, v in host.files.items() if k not in (path, f"{FOLDER}/.env"))
+        for word in (tail, "MadeUpMiddle", "DEPLOY_KEY"):
+            self.assertNotIn(word, rest)
+        # a key of one line: neither its name nor its value, and no line is said to be an earlier version's
+        gh, world, host = env_world(TOOLS_ENV + "DEPLOY_KEY=made-key-r369\n", M.env_sum(TOOLS_ENV))
+        code, lines = run_uninstall(gh, host)
+        self.assertEqual(code, M.EXIT_OK, lines)
+        (path,) = kept_of(host)
+        rest = "\n".join(lines) + journal_of(host) + "".join(
+            v for k, v in host.files.items() if k not in (path, f"{FOLDER}/.env"))
+        self.assertIn("mode 600; 5 lines)", rest)
+        for word in ("made-key-r369", "DEPLOY_KEY", "an earlier version of this tool wrote words"):
+            self.assertNotIn(word, rest)
+
+    @waits_for_windows("R284")
+    def test_G6_60_a_journal_line_an_earlier_version_wrote_with_such_words_is_named_and_never_edited(self):
+        # Row R369: the line as 0.1.6 and every version before it wrote it, its last "name" the end of a made-up key
+        kept = f"/home/you/{M.RECORD_NAME}/kept-env-example-org_example-repo-.env-20261201T010203Z"
+        old = (f"2026-12-01T01:02:03Z kept {FOLDER}/.env as {kept} (3 lines, naming LANG, MadeUpTailOfTheKey42, and 1 line "
+               "that names no variable)")
+        fine = f"2026-12-01T01:02:03Z kept {FOLDER}/.env as {kept} (3 lines)"
+        said = "an earlier version of this tool wrote words of a runner's settings file there"
+        for text, where in ((f"{fine}\n{old}\n{fine}\n", "line 2:"), (f"{old}\n{fine}\n{old}\n", "lines 1, 3:"),
+                            (f"{fine}\n", None), (None, None)):
+            with self.subTest(where=where, there=text is not None):
+                gh, world, host = env_world(TOOLS_ENV, M.env_sum(TOOLS_ENV))
+                journal = f"{host.record_dir()}/journal.log"
+                if text is not None:
+                    host.files[journal] = text
+                _, lines = run_uninstall(gh, host)
+                got = [x for x in lines if said in x]
+                self.assertEqual(len(got), 1 if where else 0, lines)
+                if where:
+                    self.assertIn(f"the journal {journal}, {where}", got[0])
+                    self.assertIn("This tool does not change the line", got[0])
+                self.assertNotIn("MadeUpTailOfTheKey42", "\n".join(lines))
+                self.assertTrue(host.files.get(journal, "").startswith(text or ""), "never edited")
+        # the journal still in use, where other runners stay: the same; and one that could not be read is said so, never
+        # taken for one with no such line (uninstall itself stops at such a journal before it deletes anything)
+        for state, words in ((old, "line 1: "), (None, "not read")):
+            _, _, host = env_world(TOOLS_ENV, M.env_sum(TOOLS_ENV))
+            journal, out = os.path.join(host.state_dir(), "journal.log"), Out()
+            host.files[journal], host.unreadable = state, () if state else (journal,)
+            M.old_env_words(host, M.Report(out))
+            self.assertEqual(out.getvalue().count(f"census: the journal {journal}"), 1, out.getvalue())
+            self.assertIn(words, out.getvalue())
 
     @waits_for_windows("R284")
     def test_G6_37_a_env_as_the_tool_left_it_goes_with_the_folder_and_one_with_no_sum_on_record_is_kept(self):

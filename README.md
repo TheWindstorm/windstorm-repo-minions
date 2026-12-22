@@ -375,7 +375,9 @@ places it makes, so you can look by hand:
 
 A runner's settings file (`.env` in its folder) that holds lines you added is not deleted with the runner: it is
 kept in `~/repo-minions-record/`, readable by your account and this computer's administrators, and the command
-names it.
+names it by its path and its number of lines, with no word of them. A version before 0.1.7 also wrote what it took for
+the names of its variables, on the screen and in the journal, and a piece of a key of several lines could be among
+them: `uninstall` names each such line of the journal, and leaves it to you to take out.
 
 The lock keeps this tool's own commands on one computer from changing the record at the same time. A home
 folder shared by two computers is not held apart by it: set this tool up from one of them only.

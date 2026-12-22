@@ -6706,13 +6706,14 @@ def note_setting(host: Host, repo: str, key: str, value: str) -> None:
     save_state(host, data)
 
 
-def env_names(text: str) -> str:
-    lines = [x for x in text.split("\n") if x.strip(BLANKS)]
-    names = sorted({x.split("=", 1)[0] for x in lines if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", x)})
-    other = sum(1 for x in lines if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", x))
-    return (f"{len(lines)} line{'s' if len(lines) != 1 else ''}" + (f", naming {', '.join(names)}" if names else "")
-            + (f", and {other} line{'s' if other != 1 else ''} that name{'s' if other == 1 else ''} no variable"
-               if other else ""))
+OLD_ENV_WORDS = re.compile(r"\S+ kept .* as .*/" + KEPT_ENV + r"\S+ \([0-9]+ lines?, naming ")  # R369: up to 0.1.6
+
+
+def env_count(text: str) -> str:
+    """R369: how many lines, and no word of them. What stands before a "=" is no name for sure: the last line of a key
+    of several lines can be letters that end in "="."""
+    n = sum(1 for x in text.split("\n") if x.strip(BLANKS))
+    return f"{n} line{'s' if n != 1 else ''}"
 
 
 def env_move_step(path: str, folder: str) -> str:
@@ -6732,7 +6733,7 @@ def keep_env(host: Host, repo: str, folder: str, mine: dict, rep: Report) -> lis
     their record (600 from its first byte, a name of its own per event, its sum compared with the original's before
     anything in that folder is deleted). The same for the name R206's step moved it to. Returns, for each file that
     stays, why and the step that ends that stop at setup (R209: each kind its own step; empty: the
-    folder may go). No line of it is printed, logged or journaled: its line count and variable names."""
+    folder may go). No word of it is printed, logged or journaled: its line count only (R369)."""
     stays = []
     for path, sum_ in ((f"{folder}/.env", mine.get("env_sum")), (mine.get("env_aside") or "", None)):
         if not path.startswith(folder + "/"):
@@ -6777,9 +6778,9 @@ def keep_env(host: Host, repo: str, folder: str, mine: dict, rep: Report) -> lis
         said_ = ("its lines are not the ones this tool wrote there" if sum_ else
                  "this tool kept no sum of it (written before setup's own lines, or by R206's step)")
         rep.ok(f"{path} is a settings file of the runner's that is not as this tool left it ({said_}): it is kept as "
-               f"yours in {kept} (yours alone, mode 600; {env_names(text)}), never deleted; the folder goes")
+               f"yours in {kept} (yours alone, mode 600; {env_count(text)}), never deleted; the folder goes")
         rep.kept_env = [*getattr(rep, "kept_env", []), kept]
-        journal(host, "kept", f"{path} as {kept} ({env_names(text)})")
+        journal(host, "kept", f"{path} as {kept} ({env_count(text)})")
     return stays
 
 
@@ -11796,6 +11797,7 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
     if everything:  # G6.13 (R117, rule 8): the folder the skill was downloaded into is named, so nobody guesses at it
         skill_folder_census(host, skill_folder, rep)
     gh_login_census(host, rep)
+    old_env_words(host, rep)
     # G6.10, INV6: last, the person's record, kept: theirs.
     n = host.record_count()
     if n is None:
@@ -11814,6 +11816,23 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
                   "can be a key or a password: read it before you share or back up that folder. " if envs else "")
                + f"Delete it whenever you like, or run {C0}uninstall --all "
                f"--delete-record{C1} in your own terminal")
+
+
+def old_env_words(host: Host, rep: Report) -> None:
+    """R369: a version before 0.1.7 journaled words of a kept settings file as variable names, and such a word can be a
+    piece of a key. Each such line is named by its file and its number, no word of it said; the tool never edits it."""
+    for path in (os.path.join(host.state_dir(), "journal.log"), os.path.join(host.record_dir(), "journal.log")):
+        text, why = host.read_checked(path)
+        if why:
+            rep.warn(f"census: the journal {path}: not read ({as_read(why)}), so whether an earlier version of this tool "
+                     "wrote words of a runner's settings file there is not known")
+            continue
+        at = [str(i) for i, x in enumerate((text or "").split("\n"), 1) if OLD_ENV_WORDS.match(x)]
+        if at:
+            rep.warn(f"census: the journal {path}, line{'s' if len(at) != 1 else ''} {', '.join(at)}: an earlier version "
+                     "of this tool wrote words of a runner's settings file there as variable names, and such a word can "
+                     "be a piece of a key. This tool does not change the line: read it before you share or back up that "
+                     "file, and take it out if it holds such a piece")
 
 
 def gh_login_census(host: Host, rep: Report) -> None:
