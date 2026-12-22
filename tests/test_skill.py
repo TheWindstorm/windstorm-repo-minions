@@ -792,6 +792,25 @@ class Skill(unittest.TestCase):
                "stopped, status keeps saying it for up to\n  15 minutes of waking time. The hold's line is not read from the timer.")
         self.assertEqual(len(timer_unread_words(old)), 3)
 
+    def test_a_known_fault_leaves_the_readme_with_the_version_that_cures_it(self):
+        # The maintainer's ask 2026-12-22 (rows R374, R377, R378): a page that names a cured fault is false too. Its Known
+        # points say "until", "due" or "in" a version: none may name this version or an earlier one. The CHANGELOG is a
+        # record of what each version said, and is not read here.
+        def late(page, version):
+            """The points under "Known limits" that promise something for a version that is out with this one."""
+            num = lambda v: tuple(int(x) for x in v.split("."))
+            limits = page.split("**Known limits.**", 1)[1].split("\n## ", 1)[0]
+            return [flat(b)[:90] for b in blocks(limits)
+                    for v in re.findall(r"\b(?:until|due|planned for|cured in|in) (\d+\.\d+\.\d+)\b", flat(b), re.I)
+                    if num(v) <= num(version) and re.search(r"\(row R\d+", flat(b))]
+        readme = fread(os.path.join(ROOT, "README.md"))
+        version = re.search(r'^VERSION = "([0-9.]+)"', fread(os.path.join(ROOT, "scripts", "minions.py")), re.M).group(1)
+        self.assertEqual(late(readme, version), [])
+        # its control: points as the pages wrote them, found at the version they name and after it, and not before
+        planted = ("**Known limits.**\n\n- One (row R374, issue #623). This is so in every version since 0.1.0; due 0.1.8.\n"
+                   "- Two. Until 0.1.8, planned for\n  2026-12-31: wait (row R377).\n- Three. Windows is due in 0.2.0 (row R288).\n")
+        self.assertEqual([len(late(planted, v)) for v in ("0.1.7", "0.1.8", "0.1.10", "0.2.0")], [0, 2, 2, 3])
+
     def test_G8_81_the_pages_name_every_place_in_the_home_that_the_tool_keeps_something(self):
         # Row R364, read in the code 2026-12-22: both pages said "uses only these" and left out the note that the line at
         # a session's start keeps in the folder Claude Code gives the plugin (new in 0.1.6). And no page, nor the tool,
