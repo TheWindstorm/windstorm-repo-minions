@@ -4413,7 +4413,7 @@
    "ship_in": "0.1.7",
    "test": "test_G5_39_status_says_when_github_starts_no_job",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), seen twice. From GitHub itself, on a stock Ubuntu 24.04.5 virtual machine at 26653eb, with GitHub's own runner and a private test repository of ours: with GitHub Actions turned off for the repository, status stopped with exit 2, named that and the place in the repository's Settings, and its last line said RED; turned on again, exit 0 and nothing of it (log sum 2aacfb6e). And at fceca56 on another, steered, with a stand-in for GitHub: the same (log sum 8f7aed28). Between the two builds status gained only the line on updates (R367) and new words on a spent GitHub limit (R370). Not seen on a machine, held by its test: a run that GitHub did not start.",
    "issue": 581
   },
   {
@@ -4439,7 +4439,7 @@
    "ship_in": "0.1.7",
    "test": "test_G5_40_status_says_the_clock_changed_not_that_the_watch_stopped",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), seen twice, on stock Ubuntu 24.04.5 virtual machines whose clock was set by hand 20 seconds back, a day back and a day forward: at 26653eb with GitHub itself (log sum 2aacfb6e), and at fceca56 with a stand-in for GitHub (log sum 8f7aed28). Each time status said that the clock changed and when the next pass comes, named no time to come and no stopped watch, and ended with exit 0; after the next pass there was nothing of it. Between the two builds status gained only the line on updates (R367) and new words on a spent GitHub limit (R370).",
    "issue": 582
   },
   {
@@ -4451,7 +4451,7 @@
    "ship_in": "0.1.7",
    "test": "test_G5_43_the_last_line_of_status_is_the_outcome_in_three_answers",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), seen twice, on stock Ubuntu 24.04.5 virtual machines: at 26653eb with GitHub itself (log sum 2aacfb6e), and at fceca56 with a stand-in for GitHub (log sum 8f7aed28). GREEN with exit 0 on a computer that is well; RED where a line above was a stop (GitHub Actions turned off), with that line's exit 2; and, steered, with GitHub out of reach, could not be read, with what was not read and exit 6, and GREEN again at the next read. Between the two builds status gained only the line on updates (R367) and new words on a spent GitHub limit (R370). Not seen on a machine, held by its tests: RED with exit 5 for a job that waits, and a job GitHub cancelled after 24 hours.",
    "issue": 588
   },
   {
@@ -4669,7 +4669,7 @@
    "ship_in": "0.1.6",
    "test": "test_G6_59_the_record_says_that_a_kept_settings_file_can_hold_a_key",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), one walk on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at fceca56, with no GitHub login. Steered: the computer was planted by the tool's own writers, gh was a stand-in, and a line of the person's own, a key made up for the walk, stood in the runner's settings file; uninstall was typed at a terminal, with sudo's own password question. 0.1.5 kept the file and its README said that the record holds nothing secret. This version kept its file too, whole and with mode 600; the README, written again, says that no login or key of this tool's own is in it and that a kept line can be a key or a password; uninstall's last line named both kept files and said the same. Log sum 65a0f3ad.",
    "issue": 610,
    "moved_why": "",
    "moved_by_person": ""
@@ -4683,7 +4683,7 @@
    "ship_in": "0.1.6",
    "test": "test_G8_80_the_readme_counts_the_calls_an_ended_job_costs",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), in the same walk, at fceca56, steered as there: gh's calls were counted in passes of the watch's own service, one ended job at a time. A pass with no ended job made 2; a job that went well added 1, one that failed 2, one stopped by the memory limit, whose reason is read, 3; the next pass made 2 again in all four cases. Log sum 65a0f3ad.",
    "issue": 611,
    "moved_why": "",
    "moved_by_person": ""
@@ -4697,7 +4697,7 @@
    "ship_in": "0.1.6",
    "test": "test_G8_81_the_pages_name_every_place_in_the_home_that_the_tool_keeps_something",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), in the same walk, at fceca56, steered as there: what came new in the person's home while the watch, a session's start and uninstall ran was in the places the README names, the note of the line at a session's start among them, and nowhere else. Log sum 65a0f3ad.",
    "issue": 612,
    "moved_why": "",
    "moved_by_person": ""
@@ -4767,7 +4767,7 @@
    "ship_in": "0.1.7",
    "test": "test_G6_60_a_kept_settings_file_is_named_by_its_path_and_line_count_never_by_a_word_of_its_lines",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), in the same walk, at fceca56, steered as there. The fault was seen first: 0.1.5's uninstall showed the last line of the made-up key as a variable's name, on the terminal and in the journal. This version's uninstall, over the record 0.1.5 left, showed no line of the key on the terminal and wrote none in the journal, named its kept file by path and number of lines, and named 0.1.5's line by the journal's file and the line's number, without a word of it; the line was left as it was. Log sum 65a0f3ad.",
    "issue": 617,
    "moved_why": "",
    "moved_by_person": ""
@@ -4781,7 +4781,7 @@
    "ship_in": "0.1.7",
    "test": "test_G8_83_the_words_of_a_spent_limit_name_no_most_that_a_job_can_pass",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), on the same virtual machine after that walk, at fceca56, steered: gh was a stand-in that answers with a spent limit. look of 0.1.5 said \"at most 2 more for each job that ends here\"; this version says \"a few more for each job that ends here\"; both stopped with exit 2 and named the time the limit comes back. Log sum cc11284b.",
    "issue": 618,
    "moved_why": "",
    "moved_by_person": ""
@@ -4795,7 +4795,7 @@
    "ship_in": "0.1.7",
    "test": "test_G5_55_a_hold_github_did_not_take_is_never_kept_as_held",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine at fceca56, with no GitHub login. Steered: two runners planted by the tool's own writers, whose services slept and took no job, with GitHub's own runner program 2.339.1 in each folder; gh was a stand-in that keeps the list of runners and was told to refuse a change of labels, or to take it and answer with an error; the disk was really filled under the floor. The fault was seen first: 0.1.5's record said held for low disk while the list had the runners live, it asked once in two passes of the watch, and its doctor said held. This version, over that record, said in doctor that the runner is not held and that jobs land here, and its next pass took the hold. Refused, the record had no hold and the next pass asked again; taken but not read, the record and the line at a session's start said \"may be held\", and the next pass settled it without asking again. With space back both were lifted. Log sum c24d8b7f.",
    "issue": 628,
    "moved_why": "",
    "moved_by_person": ""
@@ -4809,7 +4809,7 @@
    "ship_in": "0.1.7",
    "test": "test_G5_56_a_hold_for_a_restart_is_ended_by_the_restart_also_when_the_command_stopped_part_way",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), in the same walk, at fceca56, steered as there, with three real restarts of the machine. The fault was seen first: 0.1.5's drain --restart was refused for the second runner, wrote no hold for the restart, and the first runner was still held after the restart and two passes of the watch. This version wrote the hold it had taken, named that runner, what ends its hold and the resume line, and after the restart the watch's own timer lifted it. The same where the command ended because a job had not ended in time: both holds were written, and both were lifted after the restart. Log sum c24d8b7f.",
    "issue": 629,
    "moved_why": "",
    "moved_by_person": ""
@@ -4823,7 +4823,7 @@
    "ship_in": "0.1.7",
    "test": "test_G5_57_what_resume_says_of_a_hold_is_so",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), in the same walk, at fceca56, steered as there, the battery by the kernel's own test module (test_power). The faults were seen first: 0.1.5's resume said \"still held\" where GitHub had taken the labels back and answered with an error, and on battery it said that a drained runner's hold lifts by itself, which it did not. This version read the list again and said resumed; still held where the list had it held; and may be held or free where the list could not be read, which the next pass settled. On battery it said that the hold lifts by itself, and it did; with the runner's service stopped, or the watch's timer stopped, it said to plug in and run the same command again, and that lifted it. Log sum c24d8b7f.",
    "issue": 630,
    "moved_why": "",
    "moved_by_person": ""
