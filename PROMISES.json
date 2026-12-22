@@ -4624,7 +4624,7 @@
    "codon": "G8.79",
    "first_ship_in": "0.1.8",
    "ship_in": "0.1.8",
-   "test": "",
+   "test": "test_G8_79_on_windows_every_form_of_the_line_meets_the_stop_first",
    "owner": "maintainer",
    "proven": "",
    "issue": 607,

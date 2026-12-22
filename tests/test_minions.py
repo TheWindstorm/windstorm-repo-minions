@@ -13353,6 +13353,36 @@ class G8(unittest.TestCase):
                             mock.patch.object(sys, "version_info", M.PYTHON_FLOOR):  # reached, not run
                         self.assertEqual(run(argv, host), (7, []))
 
+    def test_G8_79_on_windows_every_form_of_the_line_meets_the_stop_first(self):
+        # Row R358: a line the parser refuses got the usage text and exit code 64, and never the words that this version
+        # does not run on Windows yet. The help stays as it is, and on every other system a line typed wrong ends 64.
+        script = os.path.join(ROOT, "scripts", "minions.py")
+        steered = [sys.executable, "-I", "-c", as_windows() + "import runpy\nsys.argv = sys.argv[1:]\n"
+                   "runpy.run_path(sys.argv[0], run_name='__main__')\n", script]
+        here = [sys.executable, "-I", script]
+        windows = here if os.name == "nt" else steered
+        refused = ([], ["nothing-like-it"], ["--version"], ["look"], ["look", "not a name"], ["watch", REPO], ["setup", REPO, "--no-such"],
+                   ["setup", REPO, "--limits", "x"], ["drain"], ["uninstall"], ["status", REPO, "é"])
+
+        def run(cmd, argv):
+            home = tempfile.mkdtemp(dir=TMP)
+            p = subprocess.run([*cmd, *argv], capture_output=True, timeout=60, stdin=subprocess.DEVNULL,
+                               env=dict(os.environ, HOME=home, USERPROFILE=home, TEMP=home, TMP=home, TMPDIR=home))
+            self.assertEqual(os.listdir(home), [], "nothing made")
+            return p.returncode, p.stdout.decode("utf-8"), p.stderr.decode("utf-8")
+        for argv in refused:
+            with self.subTest(argv=argv):
+                code, out, err = run(windows, argv)
+                self.assertEqual((code, err), (M.EXIT_STOP, ""), out)
+                self.assertEqual(" ".join(out.split()), " ".join(M.WINDOWS_NOT_YET.split()))
+                if os.name != "nt" and argv not in (["drain"], ["uninstall"]):  # those two read this computer first
+                    code, out, err = run(here, argv)
+                    self.assertEqual((code, out), (M.EXIT_USAGE, ""))
+                    self.assertIn("the command was typed wrong: ", err)
+        for argv in (["-h"], ["look", "-h"]):
+            code, out, err = run(windows, argv)
+            self.assertEqual((code, err, out.startswith("usage: ")), (0, "", True), out)
+
     def test_G8_29_on_windows_every_command_says_what_is_not_there_yet(self):
         # R239: seen 2026-12-03 on Windows 11: every command of 0.1.1 ended in Python's traceback at `import fcntl`,
         # before any word of the tool. Now the Unix-only modules are optional at import, and on Windows main() stops
@@ -13611,6 +13641,7 @@ class G8(unittest.TestCase):
         old = src
         for cure, was in (('    windows = sys.platform == "win32"  # R312', '    windows = platform.system() == "Windows"  # R312'),
                           ('    if sys.platform == "win32" or no_person(', '    if platform.system() == "Windows" or no_person('),
+                          ('        if sys.platform == "win32":  # R358', '        if platform.system() == "Windows":  # R358'),
                           (stop, '    if platform.system() == "Windows":  # R239')):
             self.assertEqual(old.count(cure), 1, cure)
             old = old.replace(cure, was)

@@ -12660,6 +12660,10 @@ class Parser(argparse.ArgumentParser):
     """G8.3: a command typed wrong exits 64, never 2 (2 is `stop`)."""
 
     def error(self, message: str):
+        if sys.platform == "win32":  # R358: no line typed there hears how to type it before it hears that nothing runs
+            streams_utf8()
+            say_lines(WINDOWS_NOT_YET, sys.stdout)
+            raise SystemExit(EXIT_STOP)
         self.print_usage(sys.stderr)
         say_lines(f"{self.prog}: the command was typed wrong: {message}", sys.stderr)
         raise SystemExit(EXIT_USAGE)
