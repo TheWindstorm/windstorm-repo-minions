@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.6 (2026-12-21)
+## 0.1.6 (2026-12-24)
 
 If a runner is set up on your computer already, run `minions setup OWNER/REPO` once for each repository after this
 update: the job hooks are files that setup writes, and this version's do more. It does not touch the runner, its service
