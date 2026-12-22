@@ -2268,6 +2268,8 @@ class G2(unittest.TestCase):
                 ("a variable set to off", {"listed": {"autoUpdate": True}, "DISABLE_AUTOUPDATER": "0"}, on, known),
                 ("forced", {"listed": {"autoUpdate": True}, "DISABLE_AUTOUPDATER": "1", "FORCE_AUTOUPDATE_PLUGINS": "1"},
                  on, known),
+                *((f"forced beside {n}", {"listed": {"autoUpdate": True}, n: "1", "FORCE_AUTOUPDATE_PLUGINS": "1"}, on, known)
+                  for n in ("DISABLE_UPDATES", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")),
                 ("forced, and never switched on", {"DISABLE_AUTOUPDATER": "1", "FORCE_AUTOUPDATE_PLUGINS": "1"}, off,
                  "nobody switched them on")):
             with self.subTest(what=what):
@@ -2294,6 +2296,9 @@ class G2(unittest.TestCase):
                             ("another kind inside", lambda: host.files.update({settings: '{"extraKnownMarketplaces": []}'})),
                             ("a word for a switch", lambda: host.files.update({settings: json.dumps(given("a-secret"))})),
                             ("a value not named", lambda: env.update(DISABLE_UPDATES="a-secret")),
+                            ("another kind of source", lambda: host.files.update({known: json.dumps(
+                                {"the-catalog": {"source": {"source": "a-secret"}}})})),
+                            ("no source", lambda: host.files.update({known: '{"the-catalog": {"lastUpdated": "x"}}'})),
                             ("no list", lambda: host.files.pop(known)),
                             ("a list without it", lambda: host.files.update({known: "{}"}))):
             with self.subTest(what=what):
@@ -2302,6 +2307,25 @@ class G2(unittest.TestCase):
                 said = line()
                 self.assertTrue(said.startswith(unread), said)
                 self.assertNotIn("a-secret", said)
+        # a catalog of claude.ai: a name and a list of its own, and on where nobody said otherwise
+        world()
+        ours = "windstorm-repo-minions@claudeai-library"
+        theirs = f"{plugins}/known_marketplaces_claudeai.json"
+        data = M.load_state(host)
+        data["skill_from"] = {"plugin": ours, "list": f"{plugins}/installed_plugins.json"}
+        M.save_state(host, data)
+        host.files[f"{plugins}/installed_plugins.json"] = json.dumps({"version": 2, "plugins": {ours: [
+            {"scope": "user", "installPath": "/x", "version": M.VERSION}]}})
+        self.assertTrue(line().startswith(unread + theirs), line())  # not in that list: not known, never "on"
+        host.files[theirs] = json.dumps({"claudeai-library": {"lastUpdated": "x"}})
+        self.assertIn(on + "for the catalog claudeai-library: on is where Claude Code starts for one of claude.ai", line())
+        host.files[theirs] = json.dumps({"claudeai-library": {"autoUpdate": False}})
+        self.assertIn(off + f"for the catalog claudeai-library, as {theirs} says", line())
+        env["DISABLE_UPDATES"] = "1"
+        self.assertIn(off + "for every catalog, by DISABLE_UPDATES", line())
+        self.assertNotIn("type /plugin", line())  # the menu has no such line then
+        env["FORCE_AUTOUPDATE_PLUGINS"] = "1"
+        self.assertIn(off + "for the catalog claudeai-library", line())
         # a plugin that Claude Code no longer lists has its own line, and none on updates; a clone is never updated
         world()
         host.files[f"{plugins}/installed_plugins.json"] = json.dumps({"version": 2, "plugins": {}})
@@ -2850,42 +2874,61 @@ class G2(unittest.TestCase):
         # Row R368 (family rule 83 (b)): the switch is the person's. Setup says in a line of its own that updates are off,
         # writes one word in their settings only on --updates-on and Enter, and uninstall --all puts back each of the three
         # states: no word, false, true.
-        plugins = "/home/you/.claude/plugins"
-        settings, known, managed = "/home/you/.claude/settings.json", f"{plugins}/known_marketplaces.json", \
+        claude = os.path.join(tempfile.mkdtemp(dir=TMP), ".claude")  # the tool's own file is real there, the rest stand-ins
+        plugins = f"{claude}/plugins"
+        settings, known, managed = f"{claude}/settings.json", f"{plugins}/known_marketplaces.json", \
             "/etc/claude-code/managed-settings.json"
         tool = f"{plugins}/cache/the-catalog/windstorm-repo-minions/{M.VERSION}/scripts/minions.py"
         source = {"source": "github", "repo": "x/y"}
         kept_list = json.dumps({"the-catalog": {"source": source, "installLocation": "/x", "lastUpdated": "x"}})
-        real_open = open
+        os.makedirs(os.path.dirname(tool))
+        shutil.copy(os.path.join(ROOT, "scripts", "minions.py"), tool)
 
         def as_plugin():
-            """The tool runs from Claude Code's cache; its own text is read from this repository."""
-            here = os.path.join(ROOT, "scripts", "minions.py")
-            return mock.patch.multiple(M, __file__=tool, create=True, open=lambda p, *a, **kw: real_open(
-                here if p == tool else p, *a, **kw)), mock.patch.object(M, "tool_path", lambda: tool)
+            """The tool runs from Claude Code's cache."""
+            return mock.patch.object(M, "__file__", tool)
+
+        set_up_once, sha = doctor_world()
+        set_up_once.environ = lambda: {"PATH": "/usr/bin", "HOME": "/home/you"}
+        record, there = M.load_state(set_up_once), dict(set_up_once.files)
+        fresh_look(set_up_once)
+        record = {**record, "looks": M.load_state(set_up_once)["looks"]}
 
         def computer(**files):
-            host, sha = doctor_world()
-            host.environ = lambda: {"PATH": "/usr/bin", "HOME": "/home/you"}
-            state = M.load_state(host)
-            fresh_look(host)
-            M.save_state(host, {**state, "looks": M.load_state(host)["looks"]})
+            """That one computer as its first setup left it, with these files of Claude Code."""
+            host = set_up_once
+            host.enter, host.unwritable, host.files = True, (), dict(there)
+            for n in os.listdir(host.state_dir()):
+                if n.startswith("claude-settings-"):
+                    os.unlink(os.path.join(host.state_dir(), n))
+            M.save_state(host, copy.deepcopy(record))
             host.files[known] = kept_list
             host.files[f"{plugins}/installed_plugins.json"] = json.dumps({"version": 2, "plugins": {
                 "windstorm-repo-minions@the-catalog": [{"scope": "user", "installPath": "/x", "version": M.VERSION}]}})
             host.files.update({{"settings": settings, "managed": managed}[k]: v for k, v in files.items()})
             return setup_gh(sha), host
 
-        def set_up(gh, host, updates):
-            a, b = as_plugin()
+        def set_up(gh, host, updates, whole=False):
+            """setup's own line and its last step; `whole`: the command itself, on a computer that is set up already."""
+            if not whole:
+                out = Out()
+                with as_plugin():
+                    lines = M.updates_ask(host, updates)
+                    M.updates_on(host, M.Report(out), updates)
+                return "\n".join([*lines, out.getvalue()])
             out = Out()
-            with a, b:
+            with as_plugin():
                 code = M.setup(REPO, host=host, gh=gh, out=out, interactive=True, updates=updates)
             self.assertEqual(code, M.EXIT_OK, out.getvalue())
             return out.getvalue()
 
-        def leave(before):
-            """uninstall --all on a computer with what that setup left: its record of the switch and Claude Code's files."""
+        def leave(before, whole=False):
+            """uninstall --all's own step; `whole`: the command itself, on a computer with what that setup left."""
+            if not whole:
+                out = Out()
+                with as_plugin():
+                    M.updates_back(before, M.load_state(before), M.Report(out))
+                return out.getvalue(), before
             gh, _, host = remove_setup()
             host.environ = before.environ
             state = M.load_state(before)
@@ -2893,20 +2936,20 @@ class G2(unittest.TestCase):
             for n in os.listdir(before.state_dir()):
                 if n.startswith("claude-settings-"):
                     shutil.copy(os.path.join(before.state_dir(), n), host.state_dir())
-            host.files.update({k: v for k, v in before.files.items() if k.startswith(("/home/you/.claude", managed))})
-            a, b = as_plugin()
-            with a, b:
+            host.files.update({k: v for k, v in before.files.items() if k.startswith((claude, managed))})
+            with as_plugin():
                 code, lines = run_uninstall(gh, host, repo=None, everything=True)
-            self.assertEqual(code, M.EXIT_OK, lines)
+            self.assertEqual(code, M.EXIT_NEED, lines)  # the pull request for the moved job is the person's to merge
+            self.assertFalse(os.path.exists(host.state_dir()))  # the copy goes with this tool's folder
             return "\n".join(lines), host
 
         entry = lambda **kw: {"extraKnownMarketplaces": {"the-catalog": {"source": source, **kw}}}
-        write = lambda d: json.dumps(d, indent=2) + "\n"
+        write = lambda d: json.dumps(d, indent=2, ensure_ascii=False) + "\n"
         other = {"model": "x", "env": {"A": "a-secret-é"}}
         # without the word: said, and nothing written
         gh, host = computer(settings=write(other))
         before = dict(host.files)
-        said = set_up(gh, host, False)
+        said = set_up(gh, host, False, whole=True)
         self.assertIn("Claude Code does not update this skill by itself here", said)
         self.assertIn("--updates-on at its end", said)
         self.assertEqual((host.files[settings], host.files[known]), (before[settings], kept_list))
@@ -2914,8 +2957,7 @@ class G2(unittest.TestCase):
         # no Enter: nothing written either
         gh, host = computer(settings=write(other))
         host.enter = False
-        a, b = as_plugin()
-        with a, b:
+        with as_plugin():
             self.assertEqual(M.setup(REPO, host=host, gh=gh, out=Out(), interactive=True, updates=True), M.EXIT_STOP)
         self.assertEqual(host.files[settings], write(other))
         # with the word: each state before, on after, and the same bytes back
@@ -2925,7 +2967,7 @@ class G2(unittest.TestCase):
                           ("Windows line ends", write(other).replace("\n", "\r\n"))):
             with self.subTest(what=what):
                 gh, host = computer(**({} if was is None else {"settings": was}))
-                said = set_up(gh, host, True)
+                said = set_up(gh, host, True, whole=what == "an entry with no word")
                 self.assertIn('it writes "autoUpdate": true on that catalog\'s entry in ' + settings, said)
                 self.assertIn("ok updates of this skill: on, ", said)
                 self.assertIn("every plugin from the-catalog", said)
@@ -2942,10 +2984,9 @@ class G2(unittest.TestCase):
                     self.assertEqual((_read(p, newline="", encoding="utf-8"), stat.S_IMODE(os.stat(p).st_mode)), (was, 0o600))
                 self.assertNotIn("a-secret", said + _read(os.path.join(host.state_dir(), "journal.log"), encoding="utf-8"))
                 self.assertIn("nothing was written", set_up(gh, host, True))  # again: on already, the first record stands
-                said, host = leave(host)
+                said, host = leave(host, whole=what == "an entry with no word")
                 self.assertIn("are put back as they were before setup", said)
                 self.assertEqual(host.files.get(settings), was)
-                self.assertFalse(os.path.exists(host.state_dir()))  # the copy goes with this tool's folder
         # true before: nothing written, nothing to put back
         gh, host = computer(settings=write(entry(autoUpdate=True)))
         set_up(gh, host, True)

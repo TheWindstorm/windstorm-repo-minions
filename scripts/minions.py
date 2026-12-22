@@ -7691,6 +7691,8 @@ def skill_folder_line(host: Host, data: dict) -> tuple[str, str] | None:
 UPDATES_OFF_BY = ("DISABLE_AUTOUPDATER", "DISABLE_UPDATES", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
 UPDATES_FORCED_BY = "FORCE_AUTOUPDATE_PLUGINS"
 MANAGED_SETTINGS = "/etc/claude-code"  # the settings a company gives, in one file and a folder of more; Linux
+FROM_CLAUDE_AI = "claudeai-"  # the names Claude Code keeps for catalogs of claude.ai: a list of their own, on by default
+OFF_BY_DEFAULT = ("github", "git", "url", "file", "directory", "settings")  # the kinds of source a person adds by hand
 
 
 def json_there(host: Host, path: str) -> dict | None:
@@ -7737,7 +7739,9 @@ def persons_settings(host: Host, src: dict) -> str:
 
 
 def known_catalogs(src: dict) -> str:
-    return os.path.join(os.path.dirname(src["list"]), "known_marketplaces.json")
+    """Claude Code's own list that names the plugin's catalog."""
+    return os.path.join(os.path.dirname(src["list"]), "known_marketplaces_claudeai.json"
+                        if src["plugin"].rsplit("@", 1)[1].startswith(FROM_CLAUDE_AI) else "known_marketplaces.json")
 
 
 def updates_switch(host: Host, src: dict) -> tuple[str, str]:
@@ -7745,7 +7749,8 @@ def updates_switch(host: Host, src: dict) -> tuple[str, str]:
     "on", "off" or "unread", and the words. The order is Claude Code's own (its page on how plugins load, read
     2026-12-22): a variable that switches updates off for every catalog, unless the forcing one is set; then
     autoUpdate on the catalog's entry in a settings file, the company's before the person's; then on its entry in the
-    list of catalogs; then the default, off. Reads only. A project's own settings are not read: status does not know
+    list of catalogs; then the default: off for a catalog the person added, on for one of claude.ai, not known for a
+    source of another kind. Reads only. A project's own settings are not read: status does not know
     in which project the person works."""
     catalog = src["plugin"].rsplit("@", 1)[1]
     env = host.environ()
@@ -7780,6 +7785,10 @@ def updates_switch(host: Host, src: dict) -> tuple[str, str]:
                 return ("on" if v else "off"), f"for the catalog {catalog}, as {where} says"
         if not entry:
             raise ValueError(f"{known} does not name the catalog {catalog}")
+        if catalog.startswith(FROM_CLAUDE_AI):
+            return "on", f"for the catalog {catalog}: on is where Claude Code starts for one of claude.ai"
+        if part_of(entry, "source", known).get("source") not in OFF_BY_DEFAULT:
+            raise ValueError(f"{known} names a kind of source for the catalog {catalog} that this tool does not know")
         return "off", f"for the catalog {catalog}: nobody switched them on, and off is where Claude Code starts"
     except ValueError as e:
         return "unread", str(e)
@@ -7878,8 +7887,8 @@ def updates_on(host: Host, rep: Report, yes: bool) -> None:
     try:
         raw, d = persons_json(host, path)
         extra = part_of(d, "extraKnownMarketplaces", path)
-        entry = part_of(extra, catalog, path)
-        source = entry.get("source") or part_of(json_there(host, known_catalogs(src)) or {}, catalog,
+        ours = part_of(extra, catalog, path)
+        source = ours.get("source") or part_of(json_there(host, known_catalogs(src)) or {}, catalog,
                                                 known_catalogs(src)).get("source")
         if not isinstance(source, dict):
             raise ValueError(f"where the catalog {catalog} comes from is not said in {known_catalogs(src)}")
@@ -7890,10 +7899,10 @@ def updates_on(host: Host, rep: Report, yes: bool) -> None:
         data = load_state(host)  # before the write, so that a cut between the two still leaves the way back
         data["updates_on"] = {"file": path, "catalog": catalog, "made_file": raw is None,
                               "had_list": "extraKnownMarketplaces" in d, "had_entry": catalog in extra,
-                              **({"was": entry["autoUpdate"]} if "autoUpdate" in entry else {})}
+                              **({"was": ours["autoUpdate"]} if "autoUpdate" in ours else {})}
         save_state(host, data)
         journal(host, "write", f"autoUpdate true for the catalog {catalog} in {path}")
-        d["extraKnownMarketplaces"] = {**extra, catalog: {"source": source, **entry, "autoUpdate": True}}
+        d["extraKnownMarketplaces"] = {**extra, catalog: {"source": source, **ours, "autoUpdate": True}}
         persons_json_out(host, path, raw, d)
     except (OSError, ValueError) as e:
         rep.warn(f"{left}: {e if isinstance(e, ValueError) else e.strerror or type(e).__name__}. {path} is as it was. The "
@@ -7920,15 +7929,15 @@ def updates_back(host: Host, data: dict, rep: Report) -> None:
     try:
         raw, d = persons_json(host, path)
         extra = part_of(d, "extraKnownMarketplaces", path)
-        entry = part_of(extra, catalog, path)
-        if entry.get("autoUpdate") is not True:
+        ours = part_of(extra, catalog, path)
+        if ours.get("autoUpdate") is not True:
             rep.ok(f"Claude Code's updates for the catalog {catalog}: left as {path} has them now; setup's word is no longer there")
             return
         if "was" in kept:
-            entry["autoUpdate"] = kept["was"]
+            ours["autoUpdate"] = kept["was"]
         else:
-            del entry["autoUpdate"]
-        if not kept["had_entry"] and set(entry) <= {"source"}:
+            del ours["autoUpdate"]
+        if not kept["had_entry"] and set(ours) <= {"source"}:
             del extra[catalog]
         if not kept["had_list"] and not extra:
             d.pop("extraKnownMarketplaces", None)
