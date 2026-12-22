@@ -727,6 +727,18 @@ class Skill(unittest.TestCase):
         self.assertIn(always, old)
         self.assertNotIn(either, old)
 
+    def test_G8_69_the_pages_give_powershells_own_words_for_git_not_found(self):
+        # Row R323: the pages quoted Claude Code's words for a Git it does not find. A person or an agent that types a
+        # git line reads PowerShell's own, and SKILL.md gave the step for Debian alone.
+        words = ("\"The term 'git' is not recognized as the name of a cmdlet, function, script file, or operable program\" "
+                 "(PowerShell 7 says it in almost the same words)")
+        path = "`$env:Path += ';C:\\Program Files\\Git\\cmd'`"
+        for name, text in (("README.md", flat(fread(os.path.join(ROOT, "README.md")))), ("SKILL.md", flat(fread(SKILL)))):
+            self.assertEqual(text.count(words), 1, name)
+            near = text[text.index(words) - 1300:text.index(words) + 700]  # beside them: both steps, the person's and the line
+            for step in (path, "the line again in the same window", "installing Git for Windows from git-scm.com", "a new terminal"):
+                self.assertIn(step, near, name)
+
     def test_G8_42_the_readme_says_what_to_do_where_claude_is_not_found_on_windows(self):
         # Row R290: on Windows 11 Claude Code's native installer (2.1.346, seen three times by others of this family)
         # said its folder is not in the PATH and did not add it, so a line that starts with claude is not found there

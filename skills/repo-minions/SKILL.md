@@ -37,7 +37,11 @@ tool can use, and installing one is the person's step: the install manager from 
 without its plugin: read step 0 under "Before setup", then get it with
 `cd ~` and then `git clone --branch v0.1.6 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
 person's home folder. If `git` is not installed (a stock Debian has none), installing it is the person's step, like any `need you`:
-ask them to run `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. Nothing that `setup`
+ask them to run `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. On Windows, PowerShell
+says of a Git it does not find: "The term 'git' is not recognized as the name of a cmdlet, function, script file, or operable
+program" (PowerShell 7 says it in almost the same words). Where the folder `C:\Program Files\Git\cmd` is there, run
+`$env:Path += ';C:\Program Files\Git\cmd'` and the line again in the same window; where it is not, installing Git for Windows
+from git-scm.com, and then a new terminal, is the person's step. Nothing that `setup`
 installs runs from the clone, but `status` and `uninstall` are run from it later, and a clone under `/tmp` is gone
 after a restart.
 

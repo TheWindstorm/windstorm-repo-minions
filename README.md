@@ -39,7 +39,10 @@ Not seen by us: any coding agent other than Claude Code following these steps.
    `$env:Path += ';C:\Program Files\Git\cmd'`, and the line again in the same window (seen on Windows 11 over ssh:
    the catalog add and the plugin install then worked). It lasts only for that window: in a later PowerShell the
    catalog's update stopped on Git again. To keep it, the person adds that folder to Path under "Edit environment
-   variables for your account", which the Start menu finds. On Windows, Claude Code's native installer can leave
+   variables for your account", which the Start menu finds. For a line that starts with `git`, PowerShell's own words
+   are "The term 'git' is not recognized as the name of a cmdlet, function, script file, or operable program"
+   (PowerShell 7 says it in almost the same words): the steps are the same two, Git for Windows where it is not
+   installed, and that `$env:Path` line where it is. On Windows, Claude Code's native installer can leave
    `claude` off the path: it says that its folder, `.local\bin` in the person's own folder, is not in the PATH and
    does not add it (seen on Windows 11 with Claude Code 2.1.346). Where a line that starts with `claude` is not
    found there, adding that folder to their PATH, by the steps the installer prints, and opening a new terminal is
