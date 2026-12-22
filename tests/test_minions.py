@@ -16420,6 +16420,8 @@ class P1a(unittest.TestCase):
                 return (self.files if files else self.runners).api(method, where, body)
 
             def __getattr__(self, name):
+                if name == "runners":  # copy.copy asks before the copy has any
+                    raise AttributeError(name)
                 return getattr(self.runners, name)
 
         def ready():
@@ -19608,6 +19610,59 @@ class RuleTwo(unittest.TestCase):
         said = folded(rep.lines)[-1]
         self.assertIn("GitHub still lists minions-x", said)
         self.assertNotRegex(said, "did not answer|githubstatus")
+        # The hold label, by drain and by the removal on Windows: what GitHub then lists decides, never the call's own end.
+        put = ("PUT", f"{base}/actions/runners/7/labels")
+
+        def hold_ends(answer, taken, read_back):
+            """GitHub gives `answer` to the hold, took it or not, and can be read afterwards or not."""
+            w = WinComputer()
+            gh = win_github(w)
+            self.assertEqual(win_setup(w, gh)[0], M.EXIT_OK)
+            w.steps.clear()
+            real, asked = gh.api, []
+
+            def api(method, path, body=None):
+                gh.why, gh.late, gh.unread = "", 0, False
+                if (method, path) == put and not asked:
+                    asked.append(1)
+                    if taken:
+                        real(method, path, body)
+                    gh.why = "" if answer else why
+                    return answer, None
+                if asked and not read_back and method == "GET":
+                    gh.why = why
+                    return 0, None
+                return real(method, path, body)
+            gh.api = api
+            return w, gh
+        for road in ("uninstall", "drain"):
+            def run(w, gh, road=road):
+                if road == "uninstall":
+                    return win_uninstall(w, gh)
+                rep = M.Report(Out())
+                r = M.hold_runner(gh, w, REPO, M.load_state(w), rep)
+                return (M.EXIT_STOP if r is None else M.EXIT_OK), "\n".join(rep.lines)
+            for answer in (0, 502):
+                with self.subTest(road=road, answer=answer, listed="held"):
+                    w, gh = hold_ends(answer, True, True)
+                    code, said = run(w, gh)
+                    self.assertEqual(code, M.EXIT_OK, said)
+                    self.assertIn("now carries only minions-held", said)
+                with self.subTest(road=road, answer=answer, listed="not read"):
+                    w, gh = hold_ends(answer, True, False)
+                    code, said = run(w, gh)
+                    self.assertEqual((code, w.steps), (M.EXIT_STOP, ["held"]), said)
+                    said = " ".join(said.split())
+                    self.assertIn("whether GitHub took the hold label (" + ("HTTP 502" if answer else "no answer")
+                                  + ") could not be read back (no answer), so the runner may be held", said)
+                    self.assertNotRegex(said, "did not take|HTTP 0")
+                with self.subTest(road=road, answer=answer, listed="not held"):
+                    w, gh = hold_ends(answer, False, True)
+                    code, said = run(w, gh)
+                    self.assertEqual((code, w.steps), (M.EXIT_STOP, []), said)
+                    said = " ".join(said.split())
+                    self.assertIn("GitHub did not take the hold label (" + ("HTTP 502" if answer else "no answer") + ")", said)
+                    self.assertNotIn("HTTP 0", said)
         # And in the source: a status goes into a line through the helpers, which have words for none.
         with open(M.__file__, encoding="utf-8") as f:
             raw = sorted({n for n in re.findall(r"HTTP \{([^}]*)\}", f.read())})

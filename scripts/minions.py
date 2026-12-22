@@ -8585,9 +8585,9 @@ def uninstall_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interac
         return no(f"GitHub could not be read for {repo}'s runners ({code_said(s, gh)}). " + github_next(s, repo, gh=gh))
     if listed and sorted(x.get("name") for x in listed.get("labels", [])) != [HELD_LABEL]:
         journal(host, "hold", f"{repo} {name} for removal")
-        ls, got = set_labels(gh, repo, listed["id"], [HELD_LABEL])
-        if got != [HELD_LABEL]:
-            return no(f"GitHub did not take the hold label ({code_said(ls, gh)}). " + github_next(ls, repo, gh=gh))
+        why = not_held(gh, host, repo, name, listed["id"])
+        if why:
+            return no(why)
         rep.ok(f"held: {name} now carries only {HELD_LABEL}, so no new job lands on it; jobs wait on GitHub")
     mine["held_for"] = "uninstall"  # G8.60: never said as a drain's hold where this run stops on its way
     save_state(host, data)
@@ -9282,6 +9282,26 @@ def set_labels(gh: GitHub, repo: str, runner_id, labels: list[str]) -> tuple[int
     return s, sorted(x.get("name") for x in (d or {}).get("labels", []) if isinstance(x, dict))
 
 
+def not_held(gh: GitHub, host: Host, repo: str, name: str, runner_id) -> str:
+    """Asks GitHub for the hold label alone on this runner: "" once it is held, or the stop's words. The one place it is
+    asked for, on every system."""
+    s, got = set_labels(gh, repo, runner_id, [HELD_LABEL])
+    if got == [HELD_LABEL]:
+        return ""
+    put = copy.copy(gh)  # R377: what this call's answer was, before the read back's own takes its place
+    # GitHub can answer an error and still take the change (HTTP 502, seen): what it lists decides.
+    bs, back = read_runner(gh, repo, name)
+    if bs != 200:  # R353: neither taken nor not taken: not read
+        return (f"whether GitHub took the hold label ({code_said(s, put)}) could not be read back ({code_said(bs, gh)}), so the "
+                "runner may be held; nothing else was changed. " + github_next(bs, repo, gh=gh))
+    if back is None or sorted(x.get("name") for x in back.get("labels", [])) != [HELD_LABEL]:
+        return (f"GitHub did not take the hold label ({code_said(s, put)}): nothing else was changed. "  # R231
+                + github_next(s, repo, gh=put))
+    journal(host, "hold read back", f"{repo} {name}: " + (f"GitHub answered HTTP {s}" if s else "GitHub gave no answer that could be read")
+            + ", and lists it held")
+    return ""
+
+
 def stop_runner(host: Host, unit: str, folder: str, rep: Report, drained: bool, repo: str | None = None) -> bool:
     """G4.6, G4.7: the one way the tool stops a runner. Only after a drain; SIGTERM, then read back that no process
     of this runner is left, before anything may start it again. R167: a read that could not answer stops here."""
@@ -9392,20 +9412,10 @@ def hold_runner(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, why:
         mine["held_for"] = why
         mine["held_at"] = host.now().strftime("%Y-%m-%dT%H:%M:%SZ")
         save_state(host, data)
-        ls, got = set_labels(gh, repo, r["id"], [HELD_LABEL])
-        if got != [HELD_LABEL]:
-            put = copy.copy(gh)  # R377: what this call's answer was, before the read back's own takes its place
-            # GitHub can answer an error and still take the change (HTTP 502, seen): what it lists decides.
-            bs, back = read_runner(gh, repo, mine["name"])
-            if bs != 200:  # R353: neither taken nor not taken: not read
-                rep.stop(f"whether GitHub took the hold label ({code_said(ls, put)}) could not be read back ({code_said(bs, gh)}), so the "
-                         "runner may be held; nothing else was changed. " + github_next(bs, repo, gh=gh))
-                return None
-            if back is None or sorted(x.get("name") for x in back.get("labels", [])) != [HELD_LABEL]:
-                rep.stop(f"GitHub did not take the hold label ({code_said(ls, put)}): nothing else was changed. "  # R231
-                         + github_next(ls, repo, gh=put))
-                return None
-            journal(host, "hold read back", f"{repo} {mine['name']}: GitHub answered an error, and lists it held")
+        unheld = not_held(gh, host, repo, mine["name"], r["id"])
+        if unheld:
+            rep.stop(unheld)
+            return None
         if moved is not None:
             moved.append(repo)
     elif moved is not None and mine.get("held_for") == why:
