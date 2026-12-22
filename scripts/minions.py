@@ -7038,6 +7038,28 @@ def start_runner(host: Host, unit: str, folder: str, rep: Report) -> bool:
     return True
 
 
+HOLD_KEYS = ("labels_before_hold", "held_for", "held_at", "hold_unread")  # hold_unread (R379): asked, no answer read yet
+
+
+def settle_hold(host: Host, repo: str, data: dict, r: dict) -> None:
+    """R379: GitHub's own list, just read, decides what the record says of a hold: listed held, a hold asked for and
+    not read is one; listed with live labels, the record says none, so this pass can ask for the hold it needs."""
+    mine = data["runners"][repo]
+    labels = [x.get("name") for x in r.get("labels", [])]
+    if mine.get("hold_unread") and labels == [HELD_LABEL]:
+        mine.pop("hold_unread")
+        journal(host, "hold read back", f"{repo} {mine['name']}: GitHub lists it held, for {mine.get('held_for')}")
+    elif mine.get("held_for") and HELD_LABEL not in labels:
+        journal(host, "hold not there", f"{repo} {mine['name']}: GitHub lists it with {','.join(sorted(map(str, labels)))}, "
+                                        f"so it is no longer called held for {mine['held_for']}")
+        for k in HOLD_KEYS:
+            mine.pop(k, None)
+        end_restart_hold(host, repo, data, "GitHub does not list it as held")
+    else:
+        return
+    save_state(host, data)
+
+
 def hold_runner(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, why: str = "drain",
                 moved: list | None = None) -> dict | None:
     """The hold (Part 7 C3): our runner carries only `minions-held`, so no new job lands on it. Labels kept to lift it.
@@ -7058,6 +7080,7 @@ def hold_runner(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, why:
         mine["labels_before_hold"] = labels
         mine["held_for"] = why
         mine["held_at"] = host.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+        mine["hold_unread"] = True  # R379: held only once GitHub is read to have it; a cut here leaves "may be held"
         save_state(host, data)
         ls, got = set_labels(gh, repo, r["id"], [HELD_LABEL])
         if got != [HELD_LABEL]:
@@ -7068,10 +7091,19 @@ def hold_runner(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, why:
                          "runner may be held; nothing else was changed. " + github_next(bs, repo, gh=gh))
                 return None
             if back is None or sorted(x.get("name") for x in back.get("labels", [])) != [HELD_LABEL]:
+                for k in HOLD_KEYS:  # R379: not held, so never kept as held: the watch's next pass asks again
+                    mine.pop(k, None)
+                save_state(host, data)
                 rep.stop(f"GitHub did not take the hold label (HTTP {ls}): nothing else was changed. "  # R231
                          + github_next(ls, repo, gh=gh))
                 return None
             journal(host, "hold read back", f"{repo} {mine['name']}: GitHub answered an error, and lists it held")
+    if mine.pop("hold_unread", None):  # R379: GitHub is read to have it
+        save_state(host, data)
+    if why in ("drain", "removal") and mine.get("held_for") in (DISK_HOLD, BATTERY_HOLD):
+        mine["held_for"] = why  # R379: asked for by name, so neither free space nor mains power lifts it by itself
+        save_state(host, data)
+    if labels != [HELD_LABEL]:
         if moved is not None:
             moved.append(repo)
     elif moved is not None and mine.get("held_for") == why:
@@ -7172,8 +7204,13 @@ def drain(repo: str | None, stop: bool = False, wait_s: int = DRAIN_WAIT_S, poll
     states = {}
     moved: list = []
     for rp in repos:
-        if hold_runner(gh, host, rp, data, rep, "a restart" if restart else "drain",
-                       moved if restart else None) is None:
+        got = hold_runner(gh, host, rp, data, rep, "a restart" if restart else "drain", moved if restart else None)
+        if restart:  # R380: a hold that could not be read back may be there, so a restart lifts it too
+            ours = keep_restart_hold(host, data, moved + ([rp] if got is None and runners[rp].get("hold_unread") else []))
+        if got is None:
+            if restart and ours:  # R380: what is held already is named, with both ways it ends
+                rep.warn(f"held for a restart already: {', '.join(ours)}. That hold {hold_lift_words(host, ours)}. If you do "
+                         "not restart now: " + " and ".join(f"{C0}resume {x}{C1}" for x in ours))
             return rep.code()
         if not restart:  # R154: held by name now, so a restart must not lift it, and the hold is said as a drain
             end_restart_hold(host, rp, data, "held by drain by name")
@@ -7193,16 +7230,9 @@ def drain(repo: str | None, stop: bool = False, wait_s: int = DRAIN_WAIT_S, poll
             rep.warn(f"drained: no job process runs here, but GitHub says {mine['name']} is offline, so nothing can "
                      "be running on it")
     if restart:
-        # R154: the restart's lift undoes only what this road held; a hold set before it stays the person's
-        ours = sorted(set(moved) | set((data.get("restart_hold") or {}).get("repos") or []) & set(repos))
+        ours = keep_restart_hold(host, data, moved)
         if ours:
-            data["restart_hold"] = {"time": host.now().strftime("%Y-%m-%dT%H:%M:%SZ"), "boot_id": boot_id(host),
-                                    "repos": ours}
             journal(host, "restart hold", ",".join(ours))
-        else:
-            data.pop("restart_hold", None)
-        save_state(host, data)
-        if ours:
             lift = hold_lift_words(host, ours)  # R153: from the watch's timer read now
             (rep.ok if lift.startswith("lifts by itself") else rep.warn)(
                 "online and idle: safe to restart now. The hold on " + ", ".join(ours) + " " + lift)
@@ -7291,6 +7321,9 @@ def resume(repo: str, host: Host | None = None, gh: GitHub | None = None, out=No
         rep.ok(f"jobs land here on battery too, by your word; {C0}resume {repo} --on-battery-held{C1} undoes it"
                if on_battery == "too" else "on battery the runner is held again, the default")
     if power_source(host) == "battery" and not mine.get("jobs_on_battery"):
+        if mine.get("held_for") == "drain":  # R379: the drain ends with this word; the battery's hold lifts by itself
+            mine["held_for"] = BATTERY_HOLD
+            save_state(host, data)
         rep.stop(f"this computer runs on battery, so the runner stays held (the default for a laptop): plug it in "
                  f"and the hold lifts by itself, or {C0}resume {repo} --on-battery-too{C1} to take jobs on battery")
         return rep.code()
@@ -7304,6 +7337,18 @@ def resume(repo: str, host: Host | None = None, gh: GitHub | None = None, out=No
     end_restart_hold(host, repo, data, "resumed by your word before a restart")
     save_state(host, data)
     return rep.code()
+
+
+def keep_restart_hold(host: Host, data: dict, moved: list) -> list[str]:
+    """R154: the repositories a restart lifts: only what this road held; a hold set before it stays the person's.
+    R380: written as each runner is held, so a stop, a wait or a cut after it never leaves a hold no restart ends."""
+    ours = sorted((set(moved) | set((data.get("restart_hold") or {}).get("repos") or [])) & set(data["runners"]))
+    if ours:
+        data["restart_hold"] = {"time": host.now().strftime("%Y-%m-%dT%H:%M:%SZ"), "boot_id": boot_id(host), "repos": ours}
+    else:
+        data.pop("restart_hold", None)
+    save_state(host, data)
+    return ours
 
 
 def end_restart_hold(host: Host, repo: str, data: dict, why: str) -> None:
@@ -7348,7 +7393,7 @@ def lift_hold(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, tries:
         rep.stop(f"GitHub did not take our labels back (HTTP {ls}): the runner is still held. "  # R231
                  + github_next(ls, repo, gh=gh))
         return False
-    for k in ("labels_before_hold", "held_for", "held_at"):
+    for k in HOLD_KEYS:
         mine.pop(k, None)
     save_state(host, data)
     rep.ok(f"resumed: {mine['name']} carries {', '.join(want)} again, so jobs land here")
@@ -8725,6 +8770,7 @@ def watch_one(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> tup
     if r is None:
         return f"{repo}: GitHub not read (HTTP {s}){': ' + why if why else ''}", why
     offline_while_running(host, mine, r, data)
+    settle_hold(host, repo, data, r)
     memory_held_pass(host, mine, data)
     return (f"{repo}: {r.get('status')}, {'busy' if r.get('busy') else 'not busy'}"
             + disk_pass(gh, host, repo, data, rep) + battery_pass(gh, host, repo, data, rep)), why
@@ -9333,7 +9379,7 @@ def reregister(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> bo
     for argv in (systemctl("enable", mine["unit"]), systemctl("start", mine["unit"])):
         journal(host, " ".join(argv))
         sudo(host, argv)
-    for k in ("gone_on_github", "labels_before_hold", "held_for", "held_at"):
+    for k in ("gone_on_github", *HOLD_KEYS):
         mine.pop(k, None)
     save_state(host, data)
     rep.ok(f"registered again in place: {mine['name']}, its folders and labels kept")
@@ -10967,7 +11013,11 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
         bad("on GitHub", f"GitHub does not list {name}: {C0}setup {repo}{C1} registers it again in place")
     else:
         labels = sorted(x.get("name") for x in r.get("labels", []))
-        held = bool(mine.get("held_for"))
+        held = bool(mine.get("held_for")) and labels == [HELD_LABEL]  # R379: from GitHub's list, never our record alone
+        if mine.get("held_for") and HELD_LABEL not in labels:
+            bad("the hold", f"our record says {'it may be ' if mine.get('hold_unread') else ''}held for {mine['held_for']}, "
+                            f"and GitHub lists {name} with {', '.join(labels) or 'no label of ours'}, so it is not held and "
+                            f"jobs land here: {C0}drain {repo}{C1} holds it, and the watch's next pass sets the record right")
         ok_labels = [HELD_LABEL] if held else sorted(mine.get("labels") or [])
         if labels != ok_labels:
             bad("labels", f"GitHub lists {name} with labels {', '.join(labels)}, not "
@@ -10979,7 +11029,7 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
             rep.ok(f"{repo}: both sides: GitHub lists {name} online, "
                    f"{'busy' if r.get('busy') else 'idle'}" + (f", held for {mine['held_for']}" if held else "")
                    + "; the service is active")
-        elif mine.get("held_for") and active != "active":
+        elif held and active != "active":
             rep.ok(f"{repo}: held for {mine['held_for']} and stopped, as a drain leaves it: {C0}resume {repo}{C1} "
                    "starts it")
         else:
@@ -12651,6 +12701,9 @@ def session_runner(host: Host, data: dict, repo: str, mine: dict, now: dt.dateti
     if mine.get("gone_on_github"):
         return [(0, f"GitHub no longer lists this computer's runner for {repo}, {since_words(now, mine['gone_on_github'])}. "
                  + SAY.format(f"minions setup {repo}"))]
+    if mine.get("hold_unread"):  # R379: asked, and GitHub's answer not read: neither held nor free
+        return [(1, f"jobs of {repo} may be held here for {mine.get('held_for') or 'a hold'} "
+                 f"{since_words(now, mine.get('held_at'))}: GitHub's answer could not be read. " + SAY.format("minions status"))]
     if mine.get("held_for"):
         return [(1, f"jobs of {repo} are held here for {mine['held_for']} {since_words(now, mine.get('held_at'))}. "
                  + SAY.format("minions status"))]

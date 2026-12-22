@@ -4785,6 +4785,34 @@
    "issue": 618,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R379",
+   "seen": "2026-12-22, read in the code of every version since 0.1.0 and made to happen on the tests' stand-in computer: a hold of the runner was written into this tool's record as held before GitHub was asked, and stayed there when GitHub refused it or did not answer. The watch's hold for low disk or on battery was then asked for once and never again, though its line said that the next pass tries again; after a refused `drain` neither was asked for at all. `doctor` and the line at the start of a session said held while jobs went on landing. Its kind: FALSE and RUNS.",
+   "promise": "The record says held only once GitHub lists the runner as held. A hold that GitHub did not take is asked for again at the watch's next pass. Where GitHub's answer could not be read, the tool says that the runner may be held, and the next pass that reads GitHub's list settles it either way. `doctor` says held from GitHub's list only, and names a record that says otherwise.",
+   "codon": "G5.55",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_55_a_hold_github_did_not_take_is_never_kept_as_held",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 628,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R380",
+   "seen": "2026-12-22, read in the code and made to happen on the tests' stand-in computer with two runners, on v0.1.0, v0.1.5 and the line of 0.1.7: `drain --restart` wrote down which holds a restart ends only after every runner was held and idle. When GitHub refused the second hold, or a job outlasted the wait, the runners held so far stayed held after the restart, until the person ran `resume`, and the stop did not name them. Its kind: RUNS (jobs that should run wait).",
+   "promise": "Each hold that `drain --restart` takes is written down for the restart as it is taken, so a restart ends it also where the command stopped part-way. A stop names the runners that are held already, what ends that hold, and the `resume` line for each.",
+   "codon": "G5.56",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_56_a_hold_for_a_restart_is_ended_by_the_restart_also_when_the_command_stopped_part_way",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 629,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

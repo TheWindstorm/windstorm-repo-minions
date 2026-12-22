@@ -7053,6 +7053,224 @@ class G5(unittest.TestCase):
         self.assertEqual(len(gh.puts), n)
         self.assertFalse([a for a in host.ran if a[:1] == ("sudo",)], "the watch asks for no admin rights")
 
+    def doctor_lines(self, host, gh):
+        out = Out()
+        M.doctor_one(gh, host, REPO, M.load_state(host)["runners"][REPO], M.Report(out))
+        return out.getvalue().splitlines()
+
+    def doctor_names_a_record_that_disagrees(self, host, gh, words):
+        lines = self.doctor_lines(host, gh)
+        named = [x for x in lines if words in x and "so it is not held and jobs land here" in x and f"`drain {REPO}`" in x]
+        self.assertEqual(len(named), 1, lines)
+        self.assertFalse([x for x in lines if "held" in x and x not in named], lines)
+
+    @waits_for_windows("R284")
+    def test_G5_55_a_hold_github_did_not_take_is_never_kept_as_held(self):
+        # Row R379 (FALSE and RUNS, every version since 0.1.0): the record said held before GitHub was asked and kept it
+        # when GitHub refused, so the watch never asked for a low disk's or a battery's hold again, and jobs went on.
+        LIVE, HELD, FULL, ROOMY = ["minions", "minions-medium"], ["minions-held"], (1024 ** 3, 10 ** 11), (10 ** 11, 10 ** 12)
+        keys = ("held_for", "held_at", "labels_before_hold", "hold_unread")
+
+        class Refusing(StatusGH):
+            """GitHub refuses the next `refuse` label changes, with `code`. `took`: it answers an error and takes it.
+            `unread`: after a label change that failed, its list of runners is not read either, that many times."""
+            refuse, code, took, unread, blind, why = 0, 502, False, 0, 0, ""
+
+            def api(self, method, path, body=None):
+                if method == "PUT" and path.endswith("/labels") and self.refuse:
+                    self.refuse, self.blind = self.refuse - 1, self.unread
+                    self.asked = getattr(self, "asked", 0) + 1
+                    if self.took:
+                        super().api(method, path, body)
+                    return self.code, None
+                if method == "GET" and path.endswith("/actions/runners?per_page=100") and self.blind:
+                    self.blind -= 1
+                    return 0, None
+                return super().api(method, path, body)
+
+        def world(**kw):
+            host, clock = g5_host()
+            refuse_sudo(host)
+            host.free, gh = ROOMY, Refusing()
+            for k, v in kw.items():
+                setattr(gh, k, v)
+            return host, gh
+
+        def low(host, why, on):
+            if why == "low disk":
+                host.free = FULL if on else ROOMY
+                return
+            host.dirs["/sys/class/power_supply"] = ["AC", "BAT0"]
+            host.files.update({"/sys/class/power_supply/AC/type": "Mains\n", "/sys/class/power_supply/BAT0/type": "Battery\n",
+                               "/sys/class/power_supply/AC/online": "0\n" if on else "1\n"})
+
+        def mine(host):
+            return M.load_state(host)["runners"][REPO]
+
+        def session(host):
+            return " ".join(x for _, x in M.session_runner(host, M.load_state(host), REPO, mine(host), host.now()))
+
+        def watch(host, gh):
+            return run_cmd(M.watch, host=host, gh=gh)
+
+        for why in ("low disk", "on battery"):
+            for code in (502, 0, 403):
+                with self.subTest("refused once: the next pass asks again", why=why, code=code):
+                    host, gh = world(refuse=1, code=code)
+                    low(host, why, True)
+                    watch(host, gh)
+                    self.assertEqual((gh.asked, gh.puts, [k for k in keys if k in mine(host)]), (1, [], []))
+                    self.assertNotIn("held", session(host))
+                    watch(host, gh)
+                    self.assertEqual((gh.puts, gh.r[REPO]["labels"], mine(host)["held_for"]), ([(REPO, HELD)], HELD, why))
+                    self.assertNotIn("hold_unread", mine(host))
+                    self.assertIn(f"held here for {why}", session(host))
+                    low(host, why, False)
+                    watch(host, gh)
+                    self.assertEqual((gh.r[REPO]["labels"], [k for k in keys if k in mine(host)]), (LIVE, []))
+            for took in (True, False):
+                with self.subTest("not read: said so, and the next pass settles it", why=why, took=took):
+                    host, gh = world(refuse=1, took=took, unread=1)
+                    low(host, why, True)
+                    watch(host, gh)
+                    self.assertIn(f"may be held here for {why}", session(host))
+                    self.assertNotIn("are held here", session(host))
+                    watch(host, gh)
+                    self.assertEqual((gh.r[REPO]["labels"], mine(host)["held_for"], len(gh.puts)), (HELD, why, 1))
+                    self.assertNotIn("hold_unread", mine(host))
+                    low(host, why, False)
+                    watch(host, gh)
+                    self.assertEqual((gh.r[REPO]["labels"], [k for k in keys if k in mine(host)]), (LIVE, []))
+            with self.subTest("a record an older version left: held in it, live on GitHub", why=why):
+                for left in (why, "drain"):
+                    host, gh = world()
+                    data = M.load_state(host)
+                    data["runners"][REPO].update(held_for=left, held_at="2026-11-22T22:10:00Z", labels_before_hold=LIVE)
+                    M.save_state(host, data)
+                    low(host, why, True)
+                    watch(host, gh)
+                    self.assertEqual((gh.puts, mine(host)["held_for"]), ([(REPO, HELD)], why))
+            with self.subTest("a drain refused, then low: the hold is still taken", why=why):
+                host, gh = world(refuse=1, code=403)
+                code, lines = run_cmd(M.drain, REPO, host=host, gh=gh)
+                self.assertEqual(code, M.EXIT_STOP, lines)
+                self.assertEqual([k for k in keys if k in mine(host)], [])
+                self.assertNotIn("held", session(host))
+                low(host, why, True)
+                watch(host, gh)
+                self.assertEqual((gh.puts, mine(host)["held_for"]), ([(REPO, HELD)], why))
+            with self.subTest("a drain is never lifted by what lifts the other hold", why=why):
+                for first in ("the drain, not read", "the low hold"):
+                    host, gh = world(**({"refuse": 1, "took": True, "unread": 1} if first != "the low hold" else {}))
+                    if first == "the low hold":
+                        low(host, why, True)
+                        watch(host, gh)
+                        self.assertEqual(mine(host)["held_for"], why)
+                    run_cmd(M.drain, REPO, host=host, gh=gh)
+                    low(host, why, True)
+                    watch(host, gh)
+                    self.assertEqual(mine(host)["held_for"], "drain")
+                    low(host, why, False)
+                    for _ in range(2):
+                        watch(host, gh)
+                    self.assertEqual((gh.r[REPO]["labels"], mine(host)["held_for"]), (HELD, "drain"))
+        with self.subTest("a drain not read, that GitHub did not take: the next pass ends it in the record"):
+            host, gh = world(refuse=1, unread=1)
+            self.assertIn("may be held", run_cmd(M.drain, REPO, host=host, gh=gh)[1][-1])
+            self.assertIn("may be held here for drain", session(host))
+            self.doctor_names_a_record_that_disagrees(host, gh, "it may be held for drain")
+            watch(host, gh)
+            self.assertEqual((gh.puts, [k for k in keys if k in mine(host)], session(host)), ([], [], ""))
+        with self.subTest("doctor says held from GitHub's list only, and names a record that disagrees"):
+            host, gh = world()
+            run_cmd(M.drain, REPO, host=host, gh=gh)
+            self.assertIn("idle, held for drain; the service is active", "\n".join(self.doctor_lines(host, gh)))
+            gh.r[REPO]["labels"] = LIVE
+            self.doctor_names_a_record_that_disagrees(host, gh, "our record says held for drain")
+        with self.subTest("resume on battery after a drain: what it says is so, the hold lifts by itself on mains"):
+            host, gh = world()
+            run_cmd(M.drain, REPO, host=host, gh=gh)
+            low(host, "on battery", True)
+            self.assertIn("the hold lifts by itself", run_cmd(M.resume, REPO, host=host, gh=gh)[1][-1])
+            low(host, "on battery", False)
+            watch(host, gh)
+            self.assertEqual((gh.r[REPO]["labels"], [k for k in keys if k in mine(host)]), (LIVE, []))
+        with self.subTest("uninstall's hold over a low disk's: space coming back does not hand the runner jobs again"):
+            host, gh = world()
+            low(host, "low disk", True)
+            watch(host, gh)
+            self.assertIsNotNone(M.hold_runner(gh, host, REPO, M.load_state(host), M.Report(Out()), "removal"))
+            low(host, "low disk", False)
+            watch(host, gh)
+            self.assertEqual((gh.r[REPO]["labels"], mine(host)["held_for"]), (HELD, "removal"))
+        with self.subTest("a repository no longer private: asked again each pass until GitHub took it"):
+            host, gh = world(refuse=2, private=False)
+            gh.r[REPO]["busy"] = True  # so the runner itself cannot be taken off yet
+            for asked, took in ((1, False), (2, False), (2, True), (2, True)):
+                watch(host, gh)
+                self.assertEqual((gh.asked, mine(host)["public_stop"]["labels_off"], "held_for" in mine(host)), (asked, took, took))
+            self.assertEqual(gh.puts, [(REPO, HELD)])
+
+    @waits_for_windows("R284")
+    def test_G5_56_a_hold_for_a_restart_is_ended_by_the_restart_also_when_the_command_stopped_part_way(self):
+        # Row R380 (the maintainer's reading, tried 2026-12-22; every version since 0.1.0): with two runners, a second
+        # hold that GitHub refused, or a job that outlasted the wait, left the holds with nothing that ended them.
+        A, B, LIVE, HELD = REPO, "example-org/other-repo", ["minions", "minions-medium"], ["minions-held"]
+        boot = "/proc/sys/kernel/random/boot_id"
+
+        class Refusing(StatusGH):
+            no, blind, why = 0, 0, ""
+
+            def api(self, method, path, body=None):
+                if method == "PUT" and path.startswith(f"repos/{B}/") and self.no:
+                    self.no -= 1
+                    if self.no_read:
+                        self.blind = 1
+                        super().api(method, path, body)
+                    return 403, {}
+                if method == "GET" and path == f"repos/{B}/actions/runners?per_page=100" and self.blind:
+                    self.blind -= 1
+                    return 502, None
+                return super().api(method, path, body)
+
+        for how in ("refused", "not read, and taken", "a job outlasts the wait"):
+            for then in ("a restart", "resume", "the same command again"):
+                with self.subTest(how=how, then=then):
+                    host, clock = g5_host(repos=(A, B))
+                    host.files[boot] = "boot-one\n"
+                    gh = Refusing(repos=(A, B))
+                    gh.no, gh.no_read, gh.r[B]["busy"] = int("wait" not in how), "taken" in how, "wait" in how
+                    code, lines = run_cmd(M.drain, None, host=host, gh=gh, restart=True, wait_s=60)
+                    held = [A] if how == "refused" else [A, B]
+                    self.assertEqual((code, M.load_state(host)["restart_hold"]["repos"]),
+                                     (M.EXIT_WAIT if "wait" in how else M.EXIT_STOP, held), lines)
+                    self.assertFalse([x for x in lines if "safe to restart" in x], lines)
+                    if "wait" not in how:
+                        self.assertIn(f"held for a restart already: {', '.join(held)}. That hold ", lines[-1])
+                        for x in held:
+                            self.assertIn(f"`resume {x}`", lines[-1])
+                    gh.r[B]["busy"] = False
+                    if then == "a restart":
+                        host.files[boot] = "boot-two\n"
+                        run_cmd(M.watch, host=host, gh=gh)
+                    elif then == "resume":
+                        for x in held:
+                            self.assertEqual(run_cmd(M.resume, x, host=host, gh=gh)[0], M.EXIT_OK)
+                    else:
+                        self.assertEqual(run_cmd(M.drain, None, host=host, gh=gh, restart=True)[0], M.EXIT_OK)
+                        self.assertEqual([gh.r[x]["labels"] for x in (A, B)], [HELD, HELD])
+                        host.files[boot] = "boot-two\n"
+                        run_cmd(M.watch, host=host, gh=gh)
+                    d = M.load_state(host)
+                    self.assertEqual([gh.r[x]["labels"] for x in (A, B)], [LIVE, LIVE])
+                    self.assertEqual([d["runners"][x].get("held_for") for x in (A, B)] + [d.get("restart_hold")], [None] * 3)
+        with self.subTest("one repository by name keeps what an earlier one held for the restart"):
+            host, clock = g5_host(repos=(A, B))
+            gh = StatusGH(repos=(A, B))
+            for x in (A, B):
+                self.assertEqual(run_cmd(M.drain, x, host=host, gh=gh, restart=True)[0], M.EXIT_OK)
+            self.assertEqual(M.load_state(host)["restart_hold"]["repos"], [A, B])
+
     @waits_for_windows("R284")
     def test_G5_10_a_change_in_the_cost_rule_is_told(self):
         host, clock = g5_host()
