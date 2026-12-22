@@ -1,5 +1,5 @@
 """Windstorm hold files, form 1: the writer's half. Standard library only; copied byte for byte. See HOLD-FILE.md."""
-import json, os, re, time
+import json, os, re, sys, time
 
 FORM = 1
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
@@ -33,7 +33,10 @@ def _ident(ident, session):
 
 
 def _write(path, obj):
-    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    if sys.platform == "win32":                         # mode 0o700 there writes an access list for the owner alone
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+    else:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     tmp = "%s.%d.tmp" % (path, os.getpid())
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:

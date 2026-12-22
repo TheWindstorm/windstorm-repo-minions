@@ -16,6 +16,19 @@ with tempfile.TemporaryDirectory() as t:
     if os.name!="nt": assert oct(os.stat(d).st_mode)[-3:]=="700" and oct(os.stat(p).st_mode)[-3:]=="600"; out=subprocess.run("cat "+d+"/*.json",shell=True,stdout=subprocess.PIPE).stdout
     else: out=subprocess.run(["powershell","-NoProfile","-Command",f'Get-Content "{d}\\*.json"'],stdout=subprocess.PIPE).stdout
     assert [json.loads(l)["kind"] for l in out.splitlines()]==["hold","ran"], out
+    # rule 76: on Windows no mode is asked for: exactly 0o700 there writes a protected access list for the owner alone
+    asked=[]; real,plat=os.makedirs,sys.platform
+    os.makedirs=lambda *a,**k:(asked.append((len(a),k)),real(*a,**k))[1]
+    try:
+        for sys.platform in ("win32","linux"): H.ran("pit-stop","0.6.5",900)
+    finally: os.makedirs,sys.platform=real,plat
+    assert asked==[(1,{"exist_ok":True}),(1,{"mode":0o700,"exist_ok":True})], asked
+    if os.name=="nt":
+        def shut(x):
+            o=subprocess.run(["powershell","-NoProfile","-Command",f"(Get-Acl -LiteralPath '{x}').AreAccessRulesProtected"],stdout=subprocess.PIPE).stdout.decode().strip()
+            assert o in ("True","False"), "NOT READ: "+repr(o); return o
+        os.mkdir(t+"\\control",0o700); print("a folder made with mode 0o700 is protected here:",shut(t+"\\control")); os.rmdir(t+"\\control")
+        assert shut(d)=="False", "the holds folder has a protected access list"
     H.end("pit-stop","limit-screen"); H.end("pit-stop","limit-screen"); assert sorted(os.listdir(d))==["pit-stop.ran.json"]
     u="02a2cd10-7de4-4137-b1e4-434fbfa5ea95"
     H.hold("pit-stop","1","limit-screen",1,"c","s",900,"session",session=u); H.hold("pit-stop","1","limit-screen",1,"c","s",900,"session",session="ff"+u[2:])
