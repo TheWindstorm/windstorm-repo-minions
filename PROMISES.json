@@ -4760,7 +4760,7 @@
   },
   {
    "id": "R369",
-   "seen": "2026-12-22, read in the code of every version since 0.1.0 and made to happen on the tests' stand-in computer with a made-up key: when uninstall or setup keeps a runner's settings file (.env) that is not as this tool left it, the line it prints and the journal it keeps name the file's \"variable names\", and it takes for a name whatever stands before a \"=\". The last line of a key of several lines can be letters that end in \"=\", and that piece of the person's key was printed and journaled as a name. Row R209 had promised that none of the file's lines is. Not seen on a real machine. Its kind: FALSE.",
+   "seen": "2026-12-22, read in the code of every version since 0.1.0 and made to happen on the tests' stand-in computer with a made-up key: when uninstall or setup keeps a runner's settings file (.env) that is not as this tool left it, the line it prints and the journal it keeps name the file's \"variable names\", and it takes for a name whatever stands before a \"=\". The last line of a key of several lines can be letters that end in \"=\", and that piece of the person's key was printed and journaled as a name. Row R209 had promised that none of the file's lines is. One of R209's checks said that no such name stands in the journal, but it read a place where the tests' stand-in computer keeps no journal, so it proved nothing until this row; it now reads the journal itself. Not seen on a real machine. Its kind: FALSE.",
    "promise": "A runner's settings file that this tool keeps is named by its path and its line count only: no word of its lines, a variable's name included, is printed, logged or journaled. A line that an earlier version wrote with such words in the journal is named by uninstall, by its file and its number, with no word of it, and is the person's to take out: this tool never edits it.",
    "codon": "G6.60",
    "first_ship_in": "0.1.7",
@@ -4768,7 +4768,7 @@
    "test": "test_G6_60_a_kept_settings_file_is_named_by_its_path_and_line_count_never_by_a_word_of_its_lines",
    "owner": "maintainer",
    "proven": "",
-   "issue": null,
+   "issue": 617,
    "moved_why": "",
    "moved_by_person": ""
   }
