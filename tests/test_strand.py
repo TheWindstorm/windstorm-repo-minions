@@ -1379,7 +1379,8 @@ def load_tests(loader, tests, pattern):
             planted = planted.replace("~", "")  # so this file's own planted lines are not read as programs held here
             with self.subTest(planted=planted):
                 self.assertEqual(len(texts_without_utf8(planted)), want, texts_without_utf8(planted))
-        files = sorted(n for n in os.listdir(os.path.join(ROOT, "tests")) if n.endswith(".py"))
+        # hold_check.py is the family's, held byte for byte by G5.33's test: its form is not this project's to change
+        files = sorted(n for n in os.listdir(os.path.join(ROOT, "tests")) if n.endswith(".py") and n != "hold_check.py")
         self.assertIn("test_minions.py", files)
         for name in files:
             with self.subTest(file=name):
@@ -1476,6 +1477,10 @@ def load_tests(loader, tests, pattern):
         # 2 seconds after its end the file's group is read: none left, some left, or could not be read, which is
         # never taken as none.
         import signal
+
+        def as_a_terminal_starts_it():  # seen 2026-12-20: a shell's "&" can leave Ctrl-C ignored in every child
+            for n in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+                signal.signal(n, signal.SIG_DFL)
         gate = ("import os, signal, sys, unittest\n"
                 "sys.path.insert(0, sys.argv[1])\n"
                 "import test_strand\n"
@@ -1515,7 +1520,8 @@ def load_tests(loader, tests, pattern):
                             "        time.sleep(300)\n")
                 with open(os.path.join(d, "said.txt"), "wb") as out:
                     proc = subprocess.Popen([sys.executable, "-c", gate, TESTS, d, how], stdin=subprocess.DEVNULL,
-                                            stdout=out, stderr=out, start_new_session=True)
+                                            stdout=out, stderr=out, start_new_session=True,
+                                            preexec_fn=as_a_terminal_starts_it)
                 head = None
                 try:
                     wait_for_file(child_pid, 60)

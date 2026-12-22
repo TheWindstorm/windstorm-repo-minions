@@ -27,11 +27,15 @@ which prints "Python was not found" and runs nothing (seen at a Windows 11 deskt
 `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path. Where Python is not installed,
 the line never reaches the tool: with the Python install manager (python.org's download for Windows today) and no
 Python installed through it, it stops with "No runtimes are installed" (seen on Windows 11 over ssh), and where there
-is no `py` at all, PowerShell and the Command Prompt say "'py' is not recognized" (seen on Windows 11 over ssh). If
-`py -3 -I` prints any of these, installing Python is the person's step: the install manager from python.org, then
+is no `py` at all, PowerShell and the Command Prompt say "'py' is not recognized" (seen on Windows 11 over ssh). Where
+`py` is not recognized, a Python can still be there under the name `python` (seen on Windows 11): run
+`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V` (in Git Bash,
+`cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I -V`). If that prints Python 3.10 or newer, use the lines above
+with `python` in place of `py`, and without the `-3`. If neither `py` nor `python` gives you such a Python, there is none here that this
+tool can use, and installing one is the person's step: the install manager from python.org, then
 `cd ~; py install default` in their own PowerShell; then run the line again. If the file is not there, this skill was installed
 without its plugin: read step 0 under "Before setup", then get it with
-`cd ~` and then `git clone --branch v0.1.5 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
+`cd ~` and then `git clone --branch v0.1.6 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
 person's home folder. If `git` is not installed (a stock Debian has none), installing it is the person's step, like any `need you`:
 ask them to run `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. Nothing that `setup`
 installs runs from the clone, but `status` and `uninstall` are run from it later, and a clone under `/tmp` is gone
@@ -139,6 +143,11 @@ folder).
   names (ports open to the network, containers) and that jobs here would share its processors, memory and disk.
   Ask whether to use another computer or to run jobs here anyway. Only on their yes in words, run
   `setup OWNER/REPO --beside-live-too`.
+- **A yes to updates.** Where `status` or setup says that updates of this skill are off, ask whether Claude Code may
+  update it by itself. Say that the switch counts for every plugin from the same catalog. Only on their yes in words,
+  give them the setup command with `--updates-on` at its end: it writes that one word in their Claude Code settings,
+  after a copy, and `uninstall --all` puts back what was there, unless another plugin from that catalog is installed
+  then: the switch stays on, and it says so. Never write it yourself. Without the yes, change nothing.
 - **The start test's yes.** Before `--start-test`, say what it does, in look's own words: one temporary branch
   with one workflow file, a job that runs on no machine; the branch is deleted when the test ends, and its run too
   once GitHub has made it; a run GitHub makes later can stay, waiting for a machine that never comes, until GitHub
@@ -223,9 +232,14 @@ amount, a promise that something costs nothing, or that the person spends less: 
   logins or any other saved login. Reach GitHub only as the tool does: through the GitHub CLI and its own login.
 - **The person's home.** In the person's home folder this skill uses only these: the clone
   (`~/windstorm-repo-minions`), the GitHub CLI's own login (`~/.config/gh`, written by the person's `gh auth login`),
-  the tool's notes (`~/.minions`), and after uninstall the person's record (`~/repo-minions-record`). It changes no
-  other file of theirs; neither do you. Installing the plugin is Claude Code's own act: it writes only Claude Code's
-  plugin places. The skill itself makes nothing until the person asks for runners to be set up.
+  the tool's notes (`~/.minions`), the person's record (`~/repo-minions-record`, after uninstall, or when setup kept a
+  runner's settings file for them), and, where it is a plugin, a note of which line each session has had, in the folder
+  Claude Code gives the plugin for its data. Only on their yes to updates
+  (`setup --updates-on`) it writes one word in their Claude Code settings, which `uninstall --all` puts back. It
+  changes no other file of theirs; neither do you. It
+  reads Claude Code's own settings and its lists of plugins and catalogs, to say whether the skill is still installed
+  there and whether its updates are on. Installing
+  the plugin is Claude Code's own act: it writes only Claude Code's plugin places. The skill itself makes nothing until the person asks for runners to be set up.
 - **What uninstall kept.** Never delete, and never offer to delete, what an uninstall kept (the person's record of
   what this tool did), unless the person asks for it in their own words in this conversation.
 - **Merge rules.** Never tell the person that required checks or branch protection hold their merges unless look

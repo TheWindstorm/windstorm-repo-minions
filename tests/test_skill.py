@@ -583,8 +583,12 @@ class Skill(unittest.TestCase):
                      "cmdlet, function, script file, or operable program.\" and the Command Prompt says \"'py' is not "
                      "recognized as an internal or external command, operable program or batch file.\" (seen on Windows "
                      "11 over ssh).",
-                     "If `py -3 -I` prints any of these, install the Python install manager from python.org, run "
-                     "`cd ~; py install default` in PowerShell, then run the line again.",
+                     # Row R366: with no py, a Python under the name python was there, and the page said "install one"
+                     "Where `py` is not recognized, a Python can still be there under the name `python` (seen on Windows "
+                     "11): type `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V`. If that prints Python 3.10 "
+                     "or newer, use the lines above with `python` in place of `py`, and without the `-3`. If neither `py` nor `python` "
+                     "gives you such a Python, there is none here that this tool can use: install the Python install "
+                     "manager from python.org, run `cd ~; py install default` in PowerShell, then run the line again.",
                      "On Windows, Git is needed for this clone and for Claude Code's own catalog add (`claude plugin "
                      "marketplace add`), which without it stops with \"Failed to clone marketplace repository: Command "
                      "'git' not found or is in an unsafe location\" (seen on Windows 11): installing Git for Windows "
@@ -612,10 +616,16 @@ class Skill(unittest.TestCase):
                      "(python.org's download for Windows today) and no Python installed through it, it stops with \"No "
                      "runtimes are installed\" (seen on Windows 11 over ssh), and where there is no `py` at all, "
                      "PowerShell and the Command Prompt say \"'py' is not recognized\" (seen on Windows 11 over ssh).",
-                     "If `py -3 -I` prints any of these, installing Python is the person's step: the install manager from "
-                     "python.org, then `cd ~; py install default` in their own PowerShell; then run the line again."):
+                     # Row R366
+                     "Where `py` is not recognized, a Python can still be there under the name `python` (seen on Windows "
+                     "11): run `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V` (in Git Bash, `cd ~; export "
+                     "PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I -V`). If that prints Python 3.10 or newer, use the "
+                     "lines above with `python` in place of `py`, and without the `-3`. If neither `py` nor `python` gives you such a Python, "
+                     "there is none here that this tool can use, and installing one is the person's step: the install "
+                     "manager from python.org, then `cd ~; py install default` in their own PowerShell; then run the line "
+                     "again."):
             self.assertIn(must, skill, must)
-        for gone in ("or the Microsoft Store, then run the line again", "run the tool with `python -I` in place of",
+        for gone in ("If `py -3 -I` prints any of these, install", "or the Microsoft Store, then run the line again", "run the tool with `python -I` in place of",
                      "run it with `python -I` in place of"):
             self.assertNotIn(gone, readme + skill)
 
@@ -769,6 +779,36 @@ class Skill(unittest.TestCase):
         old = ("- Status's line is read from the watch's last heartbeat, not\n  from its timer at that moment. If the timer is "
                "stopped, status keeps saying it for up to\n  15 minutes of waking time. The hold's line is not read from the timer.")
         self.assertEqual(len(timer_unread_words(old)), 3)
+
+    def test_G8_81_the_pages_name_every_place_in_the_home_that_the_tool_keeps_something(self):
+        # Row R364, read in the code 2026-12-22: both pages said "uses only these" and left out the note that the line at
+        # a session's start keeps in the folder Claude Code gives the plugin (new in 0.1.6). And no page, nor the tool,
+        # says that the person's record holds nothing secret (row R362).
+        readme, skill = flat(fread(os.path.join(ROOT, "README.md"))), flat(text())
+        tool = fread(os.path.join(ROOT, "scripts", "minions.py"))
+        self.assertIn('environ().get("CLAUDE_PLUGIN_DATA")', tool)  # the note's place, as the tool has it
+        for name, page, start in (("README.md", readme, "In your own home folder it uses only these:"),
+                                  ("SKILL.md", skill, "In the person's home folder this skill uses only these:")):
+            self.assertEqual(page.count(start), 1, name)
+            said = page.split(start)[1].split("Installing the plugin is Claude Code's own act")[0]
+            for place in ("~/windstorm-repo-minions", "~/.config/gh", "~/.minions", "~/repo-minions-record",
+                          "the folder Claude Code gives the plugin for its data"):
+                self.assertIn(place, said, name)
+            self.assertNotIn("nothing secret", page.lower(), name)
+        self.assertNotIn("Nothing secret is in here", tool)
+        self.assertIn("a runner's settings file (`.env`) that was kept for you there holds your own lines, and such a "
+                      "line can be a key or a password", readme)
+
+    def test_G8_82_the_install_steps_say_that_updates_are_off_until_the_person_switches_them_on(self):
+        # Row R365: Claude Code leaves auto-update off for a catalog a person adds (its page "Discover plugins", read
+        # 2026-12-22), so the install steps themselves say it, with the one step, and never when an update comes.
+        readme = flat(fread(os.path.join(ROOT, "README.md")))
+        steps = readme.split("If you are the agent that was sent here:")[1].split("If you are an agent setting this up")[0]
+        self.assertIn("Claude Code does not update this plugin by itself until you switch that on. The step is theirs: type "
+                      "`/plugin`, open the Marketplaces tab, choose the catalog this plugin came from, and choose \"Turn "
+                      "on auto-update\". It counts for every plugin of that catalog. A clone is never updated by "
+                      "itself.", steps)
+        self.assertNotIn("within the hour", readme)
 
     def test_G8_64_no_line_the_pages_give_joins_two_commands_with_and_and(self):
         # R314, seen 2026-12-14 from a test lane's report: the clone was "cd ~ && git clone ...", and the README says to

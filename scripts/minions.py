@@ -25,6 +25,7 @@ import functools
 import getpass
 import hashlib
 import html
+import importlib.util
 import io
 import json
 import ntpath
@@ -38,6 +39,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 import unicodedata
@@ -55,7 +57,7 @@ try:
 except ImportError:
     msvcrt = None
 
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 
 # Family rule 31 (B), (iv), (v), 2026-11-24: no line this tool prints or logs carries
 # a backtick or a dollar-parenthesis; a command the person is to type stands alone on a line of its own, its last
@@ -1389,6 +1391,10 @@ class Host:
     def home(self) -> str:
         return os.path.expanduser("~")
 
+    def holds_dir(self) -> str:
+        """R295: the folder every Windstorm skill keeps its hold files in (docs/HOLD-FILE.md); nothing is made here."""
+        return os.path.join(os.environ.get("WINDSTORM_HOME") or os.path.join(self.home(), ".windstorm"), "holds")
+
     def user(self) -> str:
         return getpass.getuser()
 
@@ -1443,6 +1449,41 @@ class Host:
         fd = open_no_link(path, os.O_RDONLY)
         with os.fdopen(fd, "rb") as f:
             return f.read()
+
+    def read_whole(self, path: str) -> bytes | None:
+        """R368: a file's own bytes; None when it is not there; OSError when it could not be read."""
+        try:
+            with open(path, "rb") as f:
+                return f.read()
+        except FileNotFoundError:
+            if os.path.islink(path):
+                raise OSError(errno.ENOENT, "a link to a file that is not there", path) from None
+            return None
+
+    def write_persons(self, path: str, data: bytes) -> None:
+        """R368: a file that is the person's, whole by one rename, with the mode it has (600 for a new one). A link
+        stays a link: the file it leads to is written."""
+        real = os.path.realpath(path)
+        try:
+            mode = stat.S_IMODE(os.stat(real).st_mode)
+        except FileNotFoundError:
+            mode = 0o600
+        tmp = f"{real}.{os.getpid()}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            os.chmod(tmp, mode)
+            os.replace(tmp, real)
+        except BaseException:
+            if os.path.lexists(tmp):
+                os.unlink(tmp)
+            raise
+
+    def delete_persons(self, path: str) -> None:
+        os.unlink(path)
 
     def record_count(self) -> tuple[int, int] | None:
         """(files, lines) in the record; (0, 0) when there is none; None when it could not be read (rule 6)."""
@@ -1818,8 +1859,7 @@ def record_answer(path: str, row: dict) -> None:
         f.write(json.dumps(without_tokens(row)) + "\n")
 
 
-WATCH_CALLS_PER_HOUR = 24  # G8.14: one pass reads the repository and its runners (2 calls), every 5 minutes
-WATCH_CALLS_PER_JOB = 2  # R90: and each job that ends here is read once (its record, and its notes if it failed)
+WATCH_CALLS_PER_HOUR = 28  # G8.14: one pass reads the repository and its runners (2 calls), every 5 minutes, and R361 2 more each half hour
 
 
 def rate_limited_until(raw: str, status: int, data: object, now: dt.datetime) -> dt.datetime | None:
@@ -1844,7 +1884,7 @@ def rate_limited_until(raw: str, status: int, data: object, now: dt.datetime) ->
 def limit_words(until: dt.datetime) -> str:
     return (f"GitHub's API limit for this login is spent until {until.strftime('%H:%MZ')}, and it comes back by itself "
             "then. Every program logged in as this account shares that limit; this tool's watch uses about "
-            f"{WATCH_CALLS_PER_HOUR} calls an hour of it, and at most {WATCH_CALLS_PER_JOB} more for each job that ends here")
+            f"{WATCH_CALLS_PER_HOUR} calls an hour of it, and a few more for each job that ends here")  # R370: up to 3, counted in the README
 
 
 class Unread(dict):
@@ -4236,6 +4276,7 @@ def watch_held(host: Host, out, fd: int) -> int:
         pass
     n = held_passes(host)
     if n >= SEEN_PASSES:
+        write_holds(host, None, "lock", f"Held by {who}, for {n} passes in a row, since {last_whole_pass(host)}.")
         rep.stop(f"the watch has had no whole pass for {n} passes in a row, since its last at {last_whole_pass(host)}: "
                  f"each found this tool's record held by another of its commands, now {who}, so it read nothing for "
                  f"the runners here. While this stands, the job hook here refuses each job once the watch's last read "
@@ -4512,6 +4553,7 @@ def record_guard(fn=None, *, read: bool = True):
         since = journal_size(host) if fn.__name__ != "watch" else None  # R208 (o, 3): what this hold made skipped
         if fn.__name__ == "watch" and read and there_or_why(state_path(host))[0] is False:  # row R324
             _GUARD["depth"] -= 1
+            write_holds(host, None, "record", f"{state_path(host)} is not there.")
             return watch_no_record(host, real)
         try:
             for _ in range(ASK_ROUNDS):
@@ -4531,6 +4573,8 @@ def record_guard(fn=None, *, read: bool = True):
                             return rep.code()
                     _, why = read_record_file(path) if read else (None, None)
                     if why:
+                        if fn.__name__ == "watch":
+                            write_holds(host, None, "record", f"{path}: {why}")
                         return record_stop(host, real, path, why, fn.__name__, begun=False)
                     steps_afresh()  # R300
                     if read:
@@ -4906,6 +4950,7 @@ RECORD_NAMES = r"README\.txt|journal\.log|jobs-[A-Za-z0-9_.-]+\.log|kept-env-[A-
 RUNNER_ARCHIVE = (r"actions-runner-(?:(?:linux|osx)-[a-z0-9]+-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz|"
                   r"win-[a-z0-9]+-[0-9]+\.[0-9]+\.[0-9]+\.zip)")  # G8.50: and Windows'
 STATE_NAMES = (r"minions(\.copy)?\.json(\.tmp(-\d+-[0-9a-f]{8})?)?|minions\.(lock|turn|lend)|journal\.log|"  # R205, R208, R297
+               r"claude-settings-\d{8}T\d{6}Z\.json|"  # R368
                + RUNNER_ARCHIVE)
 
 
@@ -5849,6 +5894,12 @@ def runner_release(gh: GitHub, repo: str, host: Host, rep: Report) -> dict | Non
     if s != 200 or not isinstance(d, list):  # R230: a list that was not read offers nothing and refuses nothing
         rep.stop(f"could not read GitHub's list of runners to download (HTTP {s}): " + github_next(s, repo, gh=gh))
         return None
+    if not d:  # R356: a list that names no computer at all says nothing about this one
+        rep.stop(f"GitHub's list of runners to download for {repo} came back empty: it names no computer at all, so this "
+                 "is GitHub's answer for that repository, not a fact about this computer. Nothing was downloaded. Run setup "
+                 "again later; if it stops the same way, the cause lies with GitHub for that "
+                 "repository and is not known to this tool: open an issue on this project, with no keys or tokens in it")
+        return None
     if not pick:
         rep.stop(f"GitHub's list of runners was read and offers none for {system} {arch}: there is no runner of GitHub's "
                  "for this computer, so there is no step to take here. Nothing was downloaded")
@@ -6365,7 +6416,8 @@ def no_systemd_words(where: str) -> str:
 @where_set_up
 @record_guard
 def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=None,
-          interactive: bool | None = None, limits: tuple[int, int] | None = None, beside_live: bool = False) -> int:
+          interactive: bool | None = None, limits: tuple[int, int] | None = None, beside_live: bool = False,
+          updates: bool = False) -> int:
     host = host or Host()
     gh = gh or GitHub(host)
     rep = Report(out)
@@ -6376,6 +6428,10 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
         if limits:
             rep.stop(f"{WIN_NO_LIMIT.split('. ')[0]}, so --limits can hold nothing here. {nothing_changed()}. Your next step: run "
                      f"{C0}setup {repo}{C1} without it if that is well with you")
+            return rep.code()
+        if updates:  # R368: its writing is walked on Linux alone; said, never left out in silence
+            rep.stop(f"--updates-on is not there on Windows yet. {nothing_changed()}. Your next step: the same command without it, "
+                     "and the switch in Claude Code: type /plugin, open the Marketplaces tab, choose the catalog, choose \"Turn on auto-update\"")
             return rep.code()
         return setup_on_windows(repo, host, gh, rep, interactive, beside_live)
     entry = check_fresh_look(host, repo, rep)
@@ -6417,8 +6473,9 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
         return rep.code()
     if interactive is None:
         interactive = host.isatty()
-    flags = (f" --limits {limits[0]},{limits[1]}" if limits else "") + (" --beside-live-too" if beside_live else "")
-    if not persons_own_eyes(host, rep, setup_lines(repo, survey_, lim), interactive,
+    flags = (f" --limits {limits[0]},{limits[1]}" if limits else "") + (" --beside-live-too" if beside_live else "") \
+        + (" --updates-on" if updates else "")
+    if not persons_own_eyes(host, rep, setup_lines(repo, survey_, lim) + updates_ask(host, updates), interactive,
                             f"{C0}python3 -I {shell_word(tool_path())} setup {repo}{flags}{C1}"):
         return rep.code()
     if not ask_admin_once(host, rep, interactive):
@@ -6445,13 +6502,18 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
         if not remove_one(gh, host, repo, known, rep, DRAIN_WAIT_S, 10, f"setup {repo}"):
             return rep.code()
     if left.get("unit") and limits is not None:  # R92: an installed runner's limits change in place
-        return change_limits(host, repo, known, lim, rep)
+        code = change_limits(host, repo, known, lim, rep)
+        if code == EXIT_OK:
+            updates_on(host, rep, updates)
+        return rep.code()
     if left.get("unit"):  # G4.10 (R101): an installed runner: this version's copy for the watch, nothing else touched
         if install_watch(host, rep, repo=repo):
             kind, words = copy_version_line(host, repo)
             (rep.ok if kind == "ok" else rep.warn)(words + "; the runner, its service, its limits and a running job "
                                                    "were not touched")
             refresh_hooks(host, repo, runner_folder(repo), rep)
+            if rep.code() == EXIT_OK:
+                updates_on(host, rep, updates)
         return rep.code()
     folder = runner_folder(repo)
     labels = runner_labels(survey_)
@@ -6467,6 +6529,8 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
             say_what_setup_left(gh, host, repo, rep)
         return rep.code()
     both_sides(gh, host, repo, runner_name, unit_of(host, repo), labels, rep)
+    if not rep.stopped and not rep.blocked:
+        updates_on(host, rep, updates)
     return rep.code()
 
 
@@ -6511,7 +6575,7 @@ def setup_writes(gh: GitHub, host: Host, repo: str, folder: str, labels: list[st
                                                                            "swap_kept") if k in lim},
                                             "time": host.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
                                             **{k: v for k, v in ((data.get("setting_up") or {}).get(repo) or {}).items()
-                                               if k in ("env_sum", "env_aside")}}  # R209
+                                               if k in ("env_sum", "env_aside", "hook_sums")}}  # R209, R360
     (data.get("setting_up") or {}).pop(repo, None)
     if "setting_up" in data and not data["setting_up"]:
         data.pop("setting_up")
@@ -6586,7 +6650,11 @@ RECORD_README = ("What Windstorm Repo Minions did on this computer, kept for you
                  "journal.log: every step it took, written before the step ran.\n"
                  "jobs-*.log: each job's start and end on this computer (start or end, the time in seconds since 1970, "
                  "the run, its attempt, the memory limit's kill count, the job).\n"
-                 "Nothing secret is in here. The folder is yours: keep it, or delete it whenever you like.\n")
+                 "kept-env-*: there only if this tool kept a runner's settings file (.env) for you. It holds that "
+                 "file's lines as they were, your own too, and such a line can be a key or a password. Read it before "
+                 "you share this folder or put it in a backup.\n"
+                 "No login or key of this tool's own is in here.\n"
+                 "The folder is yours: keep it, or delete it whenever you like.\n")
 RECORDS_ROOT = "/var/lib/windstorm-repo-minions"  # G5.7, G5.14: each job's start and end, as this computer saw them
 # G5.15 (P1a): the watch writes, as you, the time it last READ the repository private; the job-start hook, as the
 # runner user, refuses a job when that is older than SEEN_FRESH_S (after waiting HOLD_WAIT_S for a fresh one) or says
@@ -7538,6 +7606,7 @@ WINDOWS_ROOT = "windstorm-repo-minions"  # straight under the drive Windows is o
 WINDOWS_FILES = (".runner", ".credentials", ".credentials_rsaparams")  # what the runner's registration leaves, the login among it
 # What the runner's own configuration gets of this run's environment, by name (R143): Windows' own places, nothing else of the
 # person's. The registration token goes beside them, never in the words of a command.
+TOOL_FILES = ("hold.py", "minions.py")  # R295: the writer first, so the copy never stands there without the file it loads
 WINDOWS_ENV = ("SystemRoot", "SystemDrive", "windir", "ComSpec", "TEMP", "TMP", "ProgramData", "ProgramFiles", "COMPUTERNAME", "OS",
                "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "USERPROFILE")
 
@@ -7726,16 +7795,15 @@ def windows_writes(gh: GitHub, host: Host, repo: str, places: dict, ready: dict,
         if kind != "made":
             return no(why)
     rep.ok(f"{places['root']} is made; only this computer's administrators and the runner's own account can open the runner's folder in it (read back)")
-    tool, hooks = os.path.join(places["tool"], "minions.py"), windows_hooks(places)
-    with open(tool_path(), "rb") as f:
-        copy_ = f.read()
-    journal(host, "write", f"{tool} and the two job hooks beside it")
+    hooks = windows_hooks(places)
+    copies = tool_files(places)
+    journal(host, "write", f"{', '.join(copies)} and the two job hooks beside them")
     windows_note(host, repo, hooks_written=sorted(hashlib.sha256(x).hexdigest() for x in hook_texts_windows(places).values()))  # R319
-    for path, data in ((tool, copy_), *hook_texts_windows(places).items()):
+    for path, data in (*copies.items(), *hook_texts_windows(places).items()):
         why = put_file(path, data)
         if why:
             return no(why)
-    why = files_access(host, [tool, *hooks.values()], may["tool"])
+    why = files_access(host, [*copies, *hooks.values()], may["tool"])
     if why:
         return no(why)
     archive = os.path.join(places["download"], rel["filename"])
@@ -7787,7 +7855,8 @@ def windows_writes(gh: GitHub, host: Host, repo: str, places: dict, ready: dict,
     quiet = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     windows_note(host, repo, task=True)
     journal(host, "task", TASK_NAME)
-    why = make_task(host, ready["person"], quiet if os.path.isfile(quiet) else sys.executable, tool, WATCH_EVERY_S, "signed in",
+    why = make_task(host, ready["person"], quiet if os.path.isfile(quiet) else sys.executable,
+                    os.path.join(places["tool"], "minions.py"), WATCH_EVERY_S, "signed in",
                     host.now().astimezone().replace(tzinfo=None))
     if why:
         return no(why)
@@ -7805,16 +7874,23 @@ def windows_writes(gh: GitHub, host: Host, repo: str, places: dict, ready: dict,
     return True
 
 
+def tool_files(places: dict) -> dict[str, bytes]:
+    """What the watch's task runs, by its place in the tool's folder: this file, and the writer of hold files it loads (R295)."""
+    out = {}
+    for name in TOOL_FILES:
+        with open(os.path.join(os.path.dirname(tool_path()), name), "rb") as f:
+            out[os.path.join(places["tool"], name)] = f.read()
+    return out
+
+
 def windows_again(host: Host, repo: str, mine: dict, rep: Report, interactive: bool) -> int:
     """R319 (G4.17): setup run again on a Windows computer that is set up: this version's two job hooks and the copy of the
     tool that the watch runs take the old ones' place, and nothing else is touched. Everything is read before anything is
     asked; each file is written beside the old one, its access list read back, and moved over it in one step, so a job that
     runs meanwhile meets the old hook whole or the new one whole. A hook whose text no setup here wrote stays, and is said."""
     places = {**windows_places(host, repo), **{k: v for k, v in (("runner", mine.get("folder")), ("tool", mine.get("tool"))) if v}}
-    with open(tool_path(), "rb") as f:
-        copy_ = f.read()
     hooks, wrote, new = hook_texts_windows(places), set(mine.get("hooks_written") or []), {}
-    for path, data in (*hooks.items(), (os.path.join(places["tool"], "minions.py"), copy_)):
+    for path, data in (*hooks.items(), *tool_files(places).items()):
         try:
             with open(path, "rb") as f:
                 was = f.read()
@@ -7863,7 +7939,7 @@ def windows_again(host: Host, repo: str, mine: dict, rep: Report, interactive: b
     known = load_state(host)
     known["skill_from"] = skill_from(tool_path())
     save_state(host, known)
-    rep.ok(f"both job hooks and the copy the watch runs are this version's now ({VERSION})" if len(new) == 3 else
+    rep.ok(f"both job hooks and the copy the watch runs are this version's now ({VERSION})" if {*hooks, os.path.join(places["tool"], "minions.py")} <= set(new) else
            f"{names} {'is' if len(new) == 1 else 'are'} this version's now ({VERSION}), as the rest was already")
     rep.ok("the next job that starts or ends runs these hooks; the runner, its service and its login were not touched")
     return rep.code()
@@ -8140,7 +8216,7 @@ def doctor_on_windows(repo: str | None, host: Host, gh: GitHub, rep: Report) -> 
                 continue
             if not same:
                 said("job hooks", "bad", f"the job hook {path} is not as this version writes it", hooks_again)
-        files = [os.path.join(places["tool"], "minions.py"), *windows_hooks(places).values()]
+        files = [*(os.path.join(places["tool"], x) for x in TOOL_FILES), *windows_hooks(places).values()]
         seen = [(x, *there_or_why(x)) for x in files] if person else []
         unread = [f"{x} could not be read ({why})" for x, there, why in seen if there is None]
         if unread:  # row R325: a check that cannot be done is said, never skipped
@@ -8454,7 +8530,7 @@ def uninstall_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interac
         runner = (lambda rel: rel in archive or any(x.startswith(rel + "/") for x in archive) or rel in RUNNER_OWN or rel.startswith("_diag/"))
         rules = (("download", lambda rel: "/" not in rel and bool(re.fullmatch(RUNNER_ARCHIVE, rel))), ("runner", runner),
                  ("records", lambda rel: rel == "jobs.log"), ("seen", lambda rel: rel.startswith(os.path.basename(folder))),
-                 ("tool", lambda rel: rel.removesuffix(".new") in ("minions.py", "job-started.ps1", "job-completed.ps1") or rel == RUNNER_LIST))
+                 ("tool", lambda rel: rel.removesuffix(".new") in (*TOOL_FILES, "job-started.ps1", "job-completed.ps1") or rel == RUNNER_LIST))
         for what, known in rules:
             if mine.get(what):
                 journal(host, "delete", mine[what])
@@ -8500,6 +8576,7 @@ def uninstall_all_on_windows(host: Host, gh: GitHub, rep: Report, interactive: b
         data_now = load_state(host)
         if rp in {**(data_now.get("setting_up") or {}), **(data_now.get("runners") or {})}:
             return code
+    take_holds_away(host, rep)  # R295: the watch's task is gone, so nothing writes one again
     for rp in sorted(data.get("moves") or {}):  # G8.62: before the record goes, which alone names each line as it was
         put_back(gh, host, rp, load_state(host), rep)
         if rep.stopped:
@@ -8669,9 +8746,10 @@ def path_for(found: dict) -> str:
 
 # the two job hooks, and each one's name while a later setup writes it beside the old (R307)
 HOOK_FILES = {x: "file" for n in ("job-started.sh", "job-completed.sh") for x in (n, n + ".new")}
-# R307: the hooks as versions 0.1.0 to 0.1.5 wrote them, by the sum of their shape (hook_shape): setup puts this
+# R307: the hooks as versions 0.1.0 to 0.1.6 wrote them, by the sum of their shape (hook_shape): setup puts this
 # version's in the place of one of these, or of one whose sum is in the record; never in the place of another text.
-RELEASED_HOOKS = {"565aa1b680f207a5", "8f7c75765e0256ff", "d5b47581124c0c9c"}
+# R359: each release's are added when it is tagged; a test reads the newest tag's own hooks and finds them here.
+RELEASED_HOOKS = {"565aa1b680f207a5", "8f7c75765e0256ff", "d5b47581124c0c9c", "272002adba5e8707", "a1c7fef8ee8aeecb"}
 
 
 def hook_shape(text: str, folder: str) -> str:
@@ -8774,7 +8852,7 @@ def install_hooks(host: Host, repo: str, folder: str, rep: Report) -> bool:
         return False
     journal(host, "write", f"{d}/job-started.sh, {d}/job-completed.sh and their lines in {folder}/.env")
     sudo(host, ["install", "-d", "-o", "root", "-g", "root", "-m", "0755", HOOKS_ROOT, d])
-    # G5.7, G5.14: the jobs' records, written by the runner, read by you (nothing secret in them).
+    # G5.7, G5.14: the jobs' records, written by the runner, read by you (no login or key of this tool's in them).
     rc, grp_ = host.run(["id", "-gn"])
     if late(grp_):  # R266: never a group guessed from an id that gave no answer
         rep.stop(late_words("id, asked for your own group (id -gn),", grp_, "so the jobs' records folder was not made")
@@ -8886,13 +8964,14 @@ def note_setting(host: Host, repo: str, key: str, value: str) -> None:
     save_state(host, data)
 
 
-def env_names(text: str) -> str:
-    lines = [x for x in text.split("\n") if x.strip(BLANKS)]
-    names = sorted({x.split("=", 1)[0] for x in lines if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", x)})
-    other = sum(1 for x in lines if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", x))
-    return (f"{len(lines)} line{'s' if len(lines) != 1 else ''}" + (f", naming {', '.join(names)}" if names else "")
-            + (f", and {other} line{'s' if other != 1 else ''} that name{'s' if other == 1 else ''} no variable"
-               if other else ""))
+OLD_ENV_WORDS = re.compile(r"\S+ kept .* as .*/" + KEPT_ENV + r"\S+ \([0-9]+ lines?, naming ")  # R369: up to 0.1.6
+
+
+def env_count(text: str) -> str:
+    """R369: how many lines, and no word of them. What stands before a "=" is no name for sure: the last line of a key
+    of several lines can be letters that end in "="."""
+    n = sum(1 for x in text.split("\n") if x.strip(BLANKS))
+    return f"{n} line{'s' if n != 1 else ''}"
 
 
 def env_move_step(path: str, folder: str) -> str:
@@ -8912,7 +8991,7 @@ def keep_env(host: Host, repo: str, folder: str, mine: dict, rep: Report) -> lis
     their record (600 from its first byte, a name of its own per event, its sum compared with the original's before
     anything in that folder is deleted). The same for the name R206's step moved it to. Returns, for each file that
     stays, why and the step that ends that stop at setup (R209: each kind its own step; empty: the
-    folder may go). No line of it is printed, logged or journaled: its line count and variable names."""
+    folder may go). No word of it is printed, logged or journaled: its line count only (R369)."""
     stays = []
     for path, sum_ in ((f"{folder}/.env", mine.get("env_sum")), (mine.get("env_aside") or "", None)):
         if not path.startswith(folder + "/"):
@@ -8957,9 +9036,9 @@ def keep_env(host: Host, repo: str, folder: str, mine: dict, rep: Report) -> lis
         said_ = ("its lines are not the ones this tool wrote there" if sum_ else
                  "this tool kept no sum of it (written before setup's own lines, or by R206's step)")
         rep.ok(f"{path} is a settings file of the runner's that is not as this tool left it ({said_}): it is kept as "
-               f"yours in {kept} (yours alone, mode 600; {env_names(text)}), never deleted; the folder goes")
+               f"yours in {kept} (yours alone, mode 600; {env_count(text)}), never deleted; the folder goes")
         rep.kept_env = [*getattr(rep, "kept_env", []), kept]
-        journal(host, "kept", f"{path} as {kept} ({env_names(text)})")
+        journal(host, "kept", f"{path} as {kept} ({env_count(text)})")
     return stays
 
 
@@ -8971,6 +9050,7 @@ def keep_copy(host: Host, repo: str, path: str, text: str, got: str) -> tuple[st
     kept = ""
     for n in range(1, 100):
         try:
+            host.keep_in_record("README.txt", RECORD_README, append=False)  # R362: beside the copy, what it can hold
             kept = host.keep_private(base + ("" if n == 1 else f"-{n}"), data)
             break
         except FileExistsError:
@@ -9537,6 +9617,7 @@ def tool_copy(data: dict) -> str:
     return next((os.path.join(m["tool"], "minions.py") for m in (data.get("runners") or {}).values() if m.get("windows")), TOOL_COPY)
 
 
+HOLD_COPY = f"{HOOKS_ROOT}/hold.py"  # R295: the family's writer of hold files, beside the copy that loads it
 WATCH_START = f"/usr/bin/python3 -I {TOOL_COPY} watch"  # R147, R190: the watch's start line, its words as written
 GAVE_UP_S = 84600  # R340: 23 h 30 min: a job that waited this long and got no runner was given up by GitHub (24 h)
 WAIT_WARN_S = 1800  # G5.13: a job waiting longer than this behind our hold is a `warn`, first
@@ -9877,6 +9958,306 @@ def skill_folder_line(host: Host, data: dict) -> tuple[str, str] | None:
     return "warn", f"the skill's folder ({root}) is gone: {goes_on}"
 
 
+UPDATES_OFF_BY = ("DISABLE_AUTOUPDATER", "DISABLE_UPDATES", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
+UPDATES_FORCED_BY = "FORCE_AUTOUPDATE_PLUGINS"
+MANAGED_SETTINGS = "/etc/claude-code"  # the settings a company gives, in one file and a folder of more; Linux
+FROM_CLAUDE_AI = "claudeai-"  # the names Claude Code keeps for catalogs of claude.ai: a list of their own, on by default
+OFF_BY_DEFAULT = ("github", "git", "url", "file", "directory", "settings")  # the kinds of source a person adds by hand
+
+
+def json_there(host: Host, path: str) -> dict | None:
+    """Three answers (rule 6): the object; None when the file is not there; ValueError, with why, when it is not read."""
+    text, why = host.read_checked(path)
+    if why:
+        raise ValueError(f"{path} could not be read ({why})")
+    if text is None:
+        return None
+    try:
+        d = json.loads(text)
+    except ValueError:
+        d = None
+    if not isinstance(d, dict):
+        raise ValueError(f"{path} is not in the form Claude Code writes")
+    return d
+
+
+def part_of(d: dict, key: str, where: str) -> dict:
+    """An object inside an object: {} when it is not there; ValueError when it is of another kind."""
+    v = d.get(key)
+    if v is not None and not isinstance(v, dict):
+        raise ValueError(f"\"{key}\" in {where} is not in the form Claude Code writes")
+    return v or {}
+
+
+def switch_set(name: str, value) -> bool:
+    """Whether one of Claude Code's own variables is on, by its page on them: 1, true, yes, on against 0, false, no,
+    off, in any casing; the traffic one is on at any value but an empty one. Any other value: ValueError, never a guess."""
+    word = str(value).strip().lower()
+    if name == "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":
+        return str(value) != ""
+    if word in ("1", "true", "yes", "on"):
+        return True
+    if word in ("", "0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name} is set to a value that Claude Code's page on its variables does not name")
+
+
+def persons_settings(host: Host, src: dict) -> str:
+    """The person's own settings file of Claude Code, beside the plugins or where CLAUDE_CONFIG_DIR says."""
+    return os.path.join(host.environ().get("CLAUDE_CONFIG_DIR") or os.path.dirname(os.path.dirname(src["list"])),
+                        "settings.json")
+
+
+def known_catalogs(src: dict) -> str:
+    """Claude Code's own list that names the plugin's catalog."""
+    return os.path.join(os.path.dirname(src["list"]), "known_marketplaces_claudeai.json"
+                        if src["plugin"].rsplit("@", 1)[1].startswith(FROM_CLAUDE_AI) else "known_marketplaces.json")
+
+
+def updates_switch(host: Host, src: dict) -> tuple[str, str]:
+    """R367 (family rule 83 (c)): whether Claude Code updates this plugin by itself, as its own files here say it now:
+    "on", "off" or "unread", and the words. The order is Claude Code's own (its page on how plugins load, read
+    2026-12-22): a variable that switches updates off for every catalog, unless the forcing one is set; then
+    autoUpdate on the catalog's entry in a settings file, the company's before the person's; then on its entry in the
+    list of catalogs; then the default: off for a catalog the person added, on for one of claude.ai, not known for a
+    source of another kind. Reads only. A project's own settings are not read: status does not know
+    in which project the person works."""
+    if host.system() == "Windows":  # R367: a company's settings have other places there, one of them the registry
+        return "unread", "on Windows this version does not read every place where that is set"
+    catalog = src["plugin"].rsplit("@", 1)[1]
+    env = host.environ()
+    known = known_catalogs(src)
+    try:
+        more = host.listdir_or_none(f"{MANAGED_SETTINGS}/managed-settings.d")
+        if more is None:
+            raise ValueError(f"{MANAGED_SETTINGS}/managed-settings.d could not be read")
+        # the first that says something counts: the company's files, the last one first, then the person's
+        files = [f"{MANAGED_SETTINGS}/managed-settings.d/{x}" for x in sorted(more, reverse=True)
+                 if x.endswith(".json") and not x.startswith(".")]
+        files += [f"{MANAGED_SETTINGS}/managed-settings.json", persons_settings(host, src)]
+        settings = [(f, d) for f in files if (d := json_there(host, f)) is not None]
+        given = [(f, part_of(d, "env", f)) for f, d in settings] + [("the environment of this command", env)]
+
+        def switched(name: str) -> str | None:
+            where, value = next(((f, e[name]) for f, e in given if name in e), ("", ""))
+            return where if switch_set(name, value) else None
+
+        off_by = [(n, w) for n in UPDATES_OFF_BY if (w := switched(n))]
+        if off_by and not switched(UPDATES_FORCED_BY):
+            return "off", (f"for every catalog, by {' and '.join(f'{n} ({w})' for n, w in off_by)}. While that is set, "
+                           "Claude Code hides its own switch too")
+        places = [(f, part_of(part_of(d, "extraKnownMarketplaces", f), catalog, f)) for f, d in settings]
+        listed = json_there(host, known) or {}
+        entry = part_of(listed, catalog, known)
+        for where, e in [*places, (known, entry)]:
+            v = e.get("autoUpdate")
+            if v is not None and not isinstance(v, bool):
+                raise ValueError(f"autoUpdate for {catalog} in {where} is neither true nor false")
+            if v is not None:
+                return ("on" if v else "off"), f"for the catalog {catalog}, as {where} says"
+        if not entry:
+            raise ValueError(f"{known} does not name the catalog {catalog}")
+        if catalog.startswith(FROM_CLAUDE_AI):
+            return "on", f"for the catalog {catalog}: on is where Claude Code starts for one of claude.ai"
+        if part_of(entry, "source", known).get("source") not in OFF_BY_DEFAULT:
+            raise ValueError(f"{known} names a kind of source for the catalog {catalog} that this tool does not know")
+        return "off", f"for the catalog {catalog}: nobody switched them on, and off is where Claude Code starts"
+    except ValueError as e:
+        return "unread", str(e)
+
+
+def updates_line(host: Host, data: dict) -> tuple[str, str] | None:
+    """R367: status's one line on it. The plugin this very file stands in, else what ran setup, by the record. None
+    where Claude Code no longer lists the plugin: skill_folder_line says that."""
+    src = skill_from(__file__)
+    src = src if src.get("plugin") else kept_skill_from(data)
+    if src.get("clone"):
+        return "ok", (f"updates of this skill: off, as for every clone ({src['clone']}): nothing updates it by itself. "
+                      "A newer release is cloned into a folder of its own")
+    if not src.get("plugin"):
+        return "warn", ("updates of this skill: whether they are on could not be read: this tool's record does not say "
+                        "where the skill came from")
+    if plugin_listed(host, src["list"], src["plugin"]) is False:
+        return None
+    answer, words = updates_switch(host, src)
+    if answer == "on":
+        return "ok", (f"updates of this skill: on, {words}. Claude Code fetches a new version during a session, and it "
+                      "works after /reload-plugins or in the next session")
+    step = ("Your one step, in Claude Code: type /plugin, open the Marketplaces tab, choose "
+            f"{src['plugin'].rsplit('@', 1)[1]}, choose \"Turn on auto-update\"")
+    if answer == "off":
+        return "warn", (f"updates of this skill: off, {words}, so this version stays until you update it yourself"
+                        + ("" if words.startswith("for every catalog") else f". {step}"))
+    return "warn", f"updates of this skill: whether they are on could not be read: {words}"
+
+
+def updates_ask(host: Host, yes: bool) -> list[str]:
+    """R368 (family rule 83 (b)): setup's own line on updates, read by the person before anything changes. With the yes
+    in words (--updates-on) it says what will be written; without it, where updates are off, how to say yes."""
+    src = skill_from(__file__)
+    if not src.get("plugin") or updates_switch(host, src)[0] != "off":
+        return []
+    catalog, path = src["plugin"].rsplit("@", 1)[1], persons_settings(host, src)
+    if yes:
+        return [f"By your word --updates-on, setup switches on Claude Code's own updates for the catalog {catalog}: it "
+                f"writes \"autoUpdate\": true on that catalog's entry in {path}, after a copy of that file. It counts for "
+                f"every plugin you have from {catalog}, not this skill alone. {C0}uninstall --all{C1} puts back what was there, unless "
+                "another plugin from it is installed then."]
+    return ["Claude Code does not update this skill by itself here: updates are off for the catalog it came from, "
+            f"{catalog}. Setup leaves that as it is. If you want them on, press Ctrl-C and give the same command with "
+            "--updates-on at its end."]
+
+
+def persons_json(host: Host, path: str) -> tuple[bytes | None, dict]:
+    """R368: (the file's bytes, what it says) for a file that is written back: read strictly, so that nothing in it is
+    lost. ValueError, with why, never a value from the file."""
+    try:
+        raw = host.read_whole(path)
+    except OSError as e:
+        raise ValueError(f"{path} could not be read ({e.strerror or type(e).__name__})") from None
+    if raw is None:
+        return None, {}
+
+    def once(pairs):  # a key given twice would lose one of its two values
+        if len({k for k, _ in pairs}) != len(pairs):
+            raise ValueError
+        return dict(pairs)
+    try:
+        d = json.loads(raw.decode("utf-8"), object_pairs_hook=once)
+    except ValueError:
+        d = None
+    if not isinstance(d, dict):
+        raise ValueError(f"{path} is not in the form Claude Code writes")
+    return raw, d
+
+
+def persons_json_out(host: Host, path: str, was: bytes | None, d: dict) -> None:
+    """R368: written only over the bytes that were read: Claude Code writes this file too."""
+    if host.read_whole(path) != was:
+        raise ValueError(f"{path} changed while this tool worked on it")
+    text = json.dumps(d, indent=2, ensure_ascii=False) + "\n"
+    host.write_persons(path, (text.replace("\n", "\r\n") if b"\r\n" in (was or b"") else text).encode("utf-8"))
+
+
+def updates_on(host: Host, rep: Report, yes: bool) -> None:
+    """R368 (family rule 83 (b)): the last act of a setup that ended well, only on --updates-on. It writes one word on
+    this catalog's entry in the person's own settings file; the list of catalogs is Claude Code's and is never written."""
+    if not yes:
+        return
+    src = skill_from(__file__)
+    left = "updates of this skill: setup did not switch them on"
+    if not src.get("plugin"):
+        rep.warn(f"{left}: this copy came from no catalog of Claude Code, so there is nothing to switch on")
+        return
+    answer, words = updates_switch(host, src)
+    if answer == "on":
+        rep.ok(f"updates of this skill: on already, {words}; nothing was written")
+        return
+    catalog, path = src["plugin"].rsplit("@", 1)[1], persons_settings(host, src)
+    if answer == "unread" or words.startswith("for every catalog") or MANAGED_SETTINGS in words:
+        rep.warn(f"{left}: " + ("whether they are on could not be read: " if answer == "unread" else "they are off ") + words)
+        return
+    try:
+        raw, d = persons_json(host, path)
+        extra = part_of(d, "extraKnownMarketplaces", path)
+        ours = part_of(extra, catalog, path)
+        source = ours.get("source") or part_of(json_there(host, known_catalogs(src)) or {}, catalog,
+                                                known_catalogs(src)).get("source")
+        if not isinstance(source, dict):
+            raise ValueError(f"where the catalog {catalog} comes from is not said in {known_catalogs(src)}")
+        if raw is not None:
+            copy = os.path.join(host.state_dir(), f"claude-settings-{host.now().strftime('%Y%m%dT%H%M%SZ')}.json")
+            with os.fdopen(os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as f:
+                f.write(raw)
+        data = load_state(host)  # before the write, so that a cut between the two still leaves the way back
+        data["updates_on"] = {"file": path, "catalog": catalog, "plugin": src["plugin"], "list": src["list"], "made_file": raw is None,
+                              "had_list": "extraKnownMarketplaces" in d, "had_entry": catalog in extra,
+                              **({"was": ours["autoUpdate"]} if "autoUpdate" in ours else {})}
+        save_state(host, data)
+        journal(host, "write", f"autoUpdate true for the catalog {catalog} in {path}")
+        d["extraKnownMarketplaces"] = {**extra, catalog: {"source": source, **ours, "autoUpdate": True}}
+        persons_json_out(host, path, raw, d)
+    except (OSError, ValueError) as e:
+        rep.warn(f"{left}: {e if isinstance(e, ValueError) else e.strerror or type(e).__name__}. {path} is as it was. The "
+                 f"same switch in Claude Code: type /plugin, open the Marketplaces tab, choose {catalog}, choose "
+                 "\"Turn on auto-update\"")
+        return
+    answer, words = updates_switch(host, src)
+    (rep.ok if answer == "on" else rep.warn)(
+        f"updates of this skill: {'could not be read back' if answer == 'unread' else answer}, {words}"
+        + (f". It counts for every plugin from {catalog}; {C0}uninstall --all{C1} puts back what was there, unless "
+             "another plugin from it is installed then"
+           if answer == "on" else ""))
+
+
+def catalog_neighbours(host: Host, path: str, catalog: str, ours: set) -> list[str] | None:
+    """R371: the other plugins from this catalog that Claude Code's own list names as installed, by name; None when that
+    list could not be read."""
+    try:
+        plugins = json.loads(host.read(path) or "").get("plugins")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(plugins, dict):
+        return None
+    return sorted(k.rsplit("@", 1)[0] for k in plugins if k.endswith(f"@{catalog}") and k not in ours)
+
+
+def updates_back(host: Host, data: dict, rep: Report) -> None:
+    """R368: uninstall --all puts back what stood there before setup wrote: no word, false, or no entry at all. What the
+    person set since is theirs and stays. Then the switch is read again and said as read: Claude Code keeps a word of
+    its own in its list of catalogs, which this tool never writes."""
+    kept = data.get("updates_on")
+    if not kept:
+        return
+    path, catalog = kept["file"], kept["catalog"]
+    by_hand = (f"In Claude Code: type /plugin, open the Marketplaces tab, choose {catalog}; the line there says whether its "
+               "updates are on, and switches them")
+    from_ = [kept, skill_from(__file__), kept_skill_from(data)]  # 0.1.7's record of the switch does not name the plugin
+    names = [x["plugin"] for x in from_ if x.get("plugin")]
+    src = {"plugin": next((n for n in names if n.endswith(f"@{catalog}")), f"this@{catalog}"),
+           "list": next((x["list"] for x in from_ if x.get("list")), "") or os.path.join(os.path.dirname(path), "plugins", "installed_plugins.json")}
+    try:
+        raw, d = persons_json(host, path)
+        extra = part_of(d, "extraKnownMarketplaces", path)
+        ours = part_of(extra, catalog, path)
+        if ours.get("autoUpdate") is not True:
+            rep.ok(f"Claude Code's updates for the catalog {catalog}: left as {path} has them now; setup's word is no longer there")
+            return
+        others = catalog_neighbours(host, src["list"], catalog, set(names))
+        if others is None or others:  # R371 (family rule 83 (b)): the switch is the catalog's, not this skill's alone
+            rep.warn(f"Claude Code's updates for the catalog {catalog}, which setup switched on, stay on: "
+                     + (f"{', '.join(plain(x)[0] for x in others)}, from the same catalog, {'is' if len(others) == 1 else 'are'} "
+                        "installed here, and the switch counts for every plugin from it" if others else
+                        "whether another plugin from it is installed here could not be read from " + src["list"]) + f". {by_hand}")
+            return
+        if "was" in kept:
+            ours["autoUpdate"] = kept["was"]
+        else:
+            del ours["autoUpdate"]
+        if not kept["had_entry"] and set(ours) <= {"source"}:
+            del extra[catalog]
+        if not kept["had_list"] and not extra:
+            d.pop("extraKnownMarketplaces", None)
+        journal(host, "write", f"autoUpdate for the catalog {catalog} in {path} put back as it was before setup")
+        if kept["made_file"] and not d:
+            if host.read_whole(path) != raw:
+                raise ValueError(f"{path} changed while this tool worked on it")
+            host.delete_persons(path)
+        else:
+            persons_json_out(host, path, raw, d)
+    except (OSError, ValueError) as e:
+        rep.warn(f"Claude Code's updates for the catalog {catalog}, which setup switched on, were not put back: "
+                 f"{e if isinstance(e, ValueError) else e.strerror or type(e).__name__}. {by_hand}")
+        return
+    answer, words = updates_switch(host, src)
+    if answer == "off":
+        rep.ok(f"Claude Code's updates for the catalog {catalog} are put back as they were before setup, in {path}, and "
+               "read off now")
+    else:
+        rep.warn(f"{path} is put back as it was before setup, and Claude Code's updates for the catalog {catalog} "
+                 + (f"still read on, {words}" if answer == "on" else f"could not be read: {words}") + f". {by_hand}")
+
+
 def watch_timer_now(host: Host) -> tuple[str, str, str, str]:
     """R152, R153 (A SETTING SAYS WHAT WAS ASKED FOR, NOT WHAT IS THERE; AN ERROR IS NEVER AN ABSENCE, its three answers): the
     watch's timer as systemd reads it at this moment. Returns (runs, boot, words): runs is "yes" (is-active active),
@@ -10201,6 +10582,8 @@ def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn
                            "saved nothing"))
     rest.append(copy_version_line(host, repos[0] if len(repos) == 1 else None, tool_copy(data)))  # G4.10; R193: one known name
     rest += [hooks_line(host, rp, data["runners"][rp]) for rp in repos if data["runners"][rp].get("unit")] if not windows else []  # R307
+    updates = updates_line(host, data)  # R367
+    rest += [updates] if updates else []
     for parsed in parsed_lines(host, data) if not windows else ():  # R190: what systemd parsed, word for word
         (first if parsed[0] == "stop" else rest).append(parsed)
     rest += held_lines_on_windows(host, data) if windows else held_lines(host, data)  # R294
@@ -10572,6 +10955,7 @@ def watch_pass(host: Host, gh: GitHub, rep: Report) -> int:
         said.append(words)
         if why_blind:
             blind[rp] = why_blind
+    starts = watch_starts(gh, host, data, blind, said)
     lift_after_restart(gh, host, data, rep)
     data = load_state(host)
     old = (data.get("watch") or {}).get("blind") or {}
@@ -10588,6 +10972,8 @@ def watch_pass(host: Host, gh: GitHub, rep: Report) -> int:
             step = login_step(host)  # R160: as this gh can take it
             for b in w["blind"].values():
                 b["step"] = step
+    if starts:
+        w["starts"] = starts
     cost_weekly(host, data)
     gone = skill_folder_line(host, data)  # G6.12: said in the watch's own log when it changes
     w["skill_folder"] = gone[1] if gone else ""
@@ -10602,6 +10988,9 @@ def watch_pass(host: Host, gh: GitHub, rep: Report) -> int:
         said += [f"could not read {x}" for x in w["set_up"]["unread"]]
     data["watch"] = w
     save_state(host, data)
+    why = write_holds(host, data)
+    if why:
+        said.append(why)
     journal(host, "watch", "; ".join(said) or "no runner of ours here")
     ask_on_the_board(host, gh)
     for rp, b in (w.get("blind") or {}).items():
@@ -10744,6 +11133,148 @@ def ask_line(data: dict) -> list[tuple[str, str]]:
     if ask.get("closed"):
         return [("ok", f"the ask about this RED on your Pit Board ({ask.get('ask')}) is {ask['closed']}; it is not asked again while this RED lasts")]
     return [("ok", f"asked on your Pit Board as {ask.get('ask')}")] if ask.get("uid") else []
+
+
+STARTS_EVERY = 6  # R361: whether GitHub starts the jobs is asked at every sixth pass, each half hour: two calls more
+
+
+def watch_starts(gh: GitHub, host: Host, data: dict, blind: dict, said: list[str]) -> dict:
+    """R361: whether GitHub started each repository's last finished run, in three answers, as status reads it (R333).
+    Started: nothing is kept. Not started, or GitHub Actions turned off: kept with the time it was first read so. Not
+    read: kept with the count of such reads, and what was read before it is not taken back. Between two reads the last
+    answer stands. A repository the watch could not read at all, or read public, is not asked about."""
+    w = data.get("watch") or {}
+    kept = {rp: x for rp, x in (w.get("starts") or {}).items() if rp in (data.get("runners") or {})}
+    if int(w.get("pass") or 0) % STARTS_EVERY:
+        return kept
+    now = stamp(host.now())
+    for rp, mine in sorted((data.get("runners") or {}).items()):
+        if rp in blind or mine.get("public_stop"):
+            continue
+        was, found = kept.get(rp) or {}, github_starts(gh, rp)
+        stops = [text for kind, text in found if kind == "stop"]
+        if stops:
+            off = stops[0].startswith("GitHub Actions is turned off")
+            if was.get("answer") != "stop":
+                said.append(f"GitHub Actions is turned off for {rp}" if off else f"GitHub did not start the last finished run of {rp}")
+                was = {"since": now}
+            kept[rp] = {"answer": "stop", "since": was["since"], **({"off": True} if off else {})}
+        elif not any(kind == "warn" for kind, _ in found):
+            if was:
+                said.append(f"whether GitHub starts the jobs of {rp} was read again: it does")
+            kept.pop(rp, None)
+        elif was.get("answer") != "stop":
+            kept[rp] = {"answer": "unread", "since": was.get("since") or now, "reads": was.get("reads", 0) + 1}
+    return kept
+
+
+# R295 (family rule 82): what waits here for the person, for a program that tells them where nobody opens Claude Code.
+# The form of the file is docs/HOLD-FILE.md, its writer scripts/hold.py, both the family's, the same bytes in each skill.
+HOLDS_NAME = "repo-minions"
+HOLD_SAYS = {  # cause (120 characters at most) and step (160): no name of a repository, a person or a computer in them
+    "public": ("A runner is stopped: its repository was read as public", "In Claude Code on that computer, say: minions status"),
+    "gone": ("GitHub no longer lists a runner of this computer, so its jobs wait",
+             "In Claude Code on that computer, say: minions status. It names the repository to set up again"),
+    "held": ("The jobs of a repository are held on this computer", "In Claude Code on that computer, say: minions status"),
+    "stopped": ("A runner is stopped on this computer, so its jobs wait",
+                "In Claude Code on that computer, say: minions status. It names the repository to set up again"),
+    "blind": ("A repository could not be read on GitHub, so its jobs are refused here",
+              "In Claude Code on that computer, say: minions status"),
+    "offline": ("GitHub shows a runner of this computer offline, so its jobs wait",
+                "In Claude Code on that computer, say: minions status"),
+    "unstarted": ("GitHub does not start the jobs of a repository",
+                  "In Claude Code on that computer, say: minions status. It says whose matter it is"),
+    "memory": ("A job is held at this computer's memory limit", "In Claude Code on that computer, say: minions status"),
+    "set-up": ("Part of the setup for repository jobs was changed on this computer",
+               "In Claude Code on that computer, say: minions doctor"),
+    "record": ("The program that looks after repository jobs cannot read its own record, so it does nothing",
+               "In Claude Code on that computer, say: minions status"),
+    "lock": ("The program that looks after repository jobs waits for another of its commands to end",
+             "In Claude Code on that computer, say: minions status"),
+}
+
+
+def hold_writer(host: Host):
+    """The family's hold.py, from the folder this file is in, never by its name on a path. Raises where it is not there."""
+    spec = importlib.util.spec_from_file_location("windstorm_hold", os.path.join(os.path.dirname(os.path.abspath(__file__)), "hold.py"))
+    mod, was = importlib.util.module_from_spec(spec), sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.dont_write_bytecode = was
+    mod.folder = host.holds_dir
+    return mod
+
+
+def hold_tag(repo: str) -> str:
+    return hashlib.sha256(repo.encode("utf-8", "surrogatepass")).hexdigest()[:8]
+
+
+def hold_files(host: Host) -> list[str]:
+    """The ids of the hold files that carry this skill's name; another skill's are never touched."""
+    try:
+        names = os.listdir(host.holds_dir())
+    except FileNotFoundError:
+        return []
+    return sorted(m.group(1) for m in (re.fullmatch(rf"{HOLDS_NAME}\.([a-z0-9-]+)\.json", n) for n in names) if m)
+
+
+def write_holds(host: Host, data: dict | None, alone: str = "", words: str = "") -> str:
+    """R295: one file for each thing that waits for the person, at the end of every pass of the watch, and the file that
+    says the watch ran. A hold that is over goes; one whose part was not read this time stays as it is, unstamped.
+    `alone` is the one kind that stands when the pass could not go on (data is None): the other files stay as they are.
+    Returns what could not be done, or "": a hold file that cannot be written never fails a pass."""
+    try:
+        h = hold_writer(host)
+        home_folder(host.holds_dir())  # made here, so that no folder mode is asked for on Windows (R343)
+        now, want, unsure = host.now(), {}, set()
+        w = (data or {}).get("watch") or {}
+        every = int(w.get("every_s") or WATCH_EVERY_S)
+        if data is None:
+            want[alone] = words
+        for rp, mine in sorted(((data or {}).get("runners") or {}).items()):
+            found = runner_finding(host, data, rp, mine, now)
+            if found and found[0] == "unread":
+                unsure.add(hold_tag(rp))
+            elif found:
+                want[f"{found[0]}-{hold_tag(rp)}"] = found[2]
+        s = w.get("set_up") or {}
+        if s.get("differ"):
+            want["set-up"] = "Not as setup wrote it: " + "; ".join(s["differ"])
+        elif s.get("unread"):
+            unsure.add("up")
+        for ident, text in want.items():
+            kind = ident if ident in HOLD_SAYS else ident.rsplit("-", 1)[0]
+            h.hold(HOLDS_NAME, VERSION, ident, 1, *HOLD_SAYS[kind], every, "other", detail=textwrap.wrap(plain(text)[0], 118))
+        for ident in hold_files(host) if data is not None else []:
+            if ident != "ran" and ident not in want and ident.rsplit("-", 1)[-1] not in unsure:
+                h.end(HOLDS_NAME, ident)
+        h.ran(HOLDS_NAME, VERSION, every)
+    except (OSError, ValueError, SyntaxError, AttributeError) as e:
+        return f"what waits for you could not be written to {host.holds_dir()} ({type(e).__name__}: {e})"
+    return ""
+
+
+def take_holds_away(host: Host, rep: Report) -> None:
+    """R295: uninstall takes this skill's own hold files, and then the two folders only where nothing else is in them."""
+    folder = host.holds_dir()
+    try:
+        names = [f"{HOLDS_NAME}.{ident}.json" for ident in hold_files(host)]
+        parts = [n for n in (os.listdir(folder) if os.path.isdir(folder) else [])  # one a killed pass left half written
+                 if re.fullmatch(rf"{HOLDS_NAME}\.[a-z0-9-]+\.json\.[0-9]+\.tmp", n)]
+        for n in names + parts:
+            os.unlink(os.path.join(folder, n))
+    except OSError as e:
+        rep.warn(f"this tool's own files in {folder} could not be taken away ({e}): they are {HOLDS_NAME}.*.json, and yours to delete")
+        return
+    for path in (folder, os.path.dirname(folder)):
+        try:
+            os.rmdir(path)
+        except OSError:  # not there, or another skill's files are in it
+            break
+    if names:
+        rep.ok(f"this tool's {len(names)} file(s) in {folder} are taken away; another skill's there stay")
 
 
 def write_seen(host: Host, mine: dict, value: str) -> str:
@@ -11330,9 +11861,12 @@ def install_watch(host: Host, rep: Report, every_s: int = WATCH_EVERY_S, src: st
     if why:
         rep.stop(why)
         return False
-    journal(host, "write", f"{TOOL_COPY}, /etc/systemd/system/{WATCH_UNIT}.service and .timer")
+    journal(host, "write", f"{TOOL_COPY}, {HOLD_COPY}, /etc/systemd/system/{WATCH_UNIT}.service and .timer")
     sudo(host, ["install", "-d", "-o", "root", "-g", "root", "-m", "0755", HOOKS_ROOT])
-    rc, out = sudo(host, ["install", "-o", "root", "-g", "root", "-m", "0755", src, TOOL_COPY])
+    beside = os.path.join(os.path.dirname(src), "hold.py")
+    rc, out = sudo(host, ["install", "-o", "root", "-g", "root", "-m", "0644", beside, HOLD_COPY])  # R295: first, so
+    if rc == 0:  # the tool's copy never stands there without the file it loads
+        rc, out = sudo(host, ["install", "-o", "root", "-g", "root", "-m", "0755", src, TOOL_COPY])
     if rc != 0:
         rep.stop(f"could not copy the tool for the watch: {tail(out)}. Settle what it says, then run the same command again: what was done is read back, never done twice")
         return False
@@ -12244,7 +12778,7 @@ def leave_folders(host: Host, rep: Report | None = None) -> list[tuple[str, str,
     out += [(SEEN_ROOT, "tool", {b: "file" for b in sorted(known)})]
     out += [(RECORDS_ROOT, "tool", {"seen": "dir", **{b: "dir" for b in bases}})]
     out += [(f"/home/{RUNNER_USER}", "runner", {})]
-    out += [(HOOKS_ROOT, "tool", {"minions.py": "file", **{b: "dir" for b in bases}})]
+    out += [(HOOKS_ROOT, "tool", {"minions.py": "file", "hold.py": "file", **{b: "dir" for b in bases}})]
     units = {(r or {}).get("unit") for r in (load_state(host).get("runners") or {}).values()}
     out += [(unit_path(u) + ".d", "tool", {DROPIN: "file"}) for u in sorted(x for x in units if x)]
     return out
@@ -14130,6 +14664,7 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
     if everything:  # G6.13 (R117, rule 8): the folder the skill was downloaded into is named, so nobody guesses at it
         skill_folder_census(host, skill_folder, rep)
     gh_login_census(host, rep)
+    old_env_words(host, rep)
     # G6.10, INV6: last, the person's record, kept: theirs.
     n = host.record_count()
     if n is None:
@@ -14141,9 +14676,30 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
     elif host.record_names() == [LEFT_BEHIND]:  # R310: a typed delete took the rest; the same command never takes it
         rep.ok(f"census: your record folder: {host.record_dir()}, kept: it holds {LIST_IS}")
     elif n != (0, 0):
+        envs = kept_envs(host)  # R362: the person's own lines, said where the folder is named
         rep.ok(f"census: your record of what this tool did: {host.record_dir()}, {plural(n[1], 'line')} in "
-               f"{plural(n[0], 'file')}, kept: it is yours. Delete it whenever you like, or run {C0}uninstall --all "
+               f"{plural(n[0], 'file')}, kept: it is yours. "
+               + (f"It holds {', '.join(envs)}, with the lines of a runner's settings file, your own too, and such a line "
+                  "can be a key or a password: read it before you share or back up that folder. " if envs else "")
+               + f"Delete it whenever you like, or run {C0}uninstall --all "
                f"--delete-record{C1} in your own terminal")
+
+
+def old_env_words(host: Host, rep: Report) -> None:
+    """R369: a version before 0.1.7 journaled words of a kept settings file as variable names, and such a word can be a
+    piece of a key. Each such line is named by its file and its number, no word of it said; the tool never edits it."""
+    for path in (os.path.join(host.state_dir(), "journal.log"), os.path.join(host.record_dir(), "journal.log")):
+        text, why = host.read_checked(path)
+        if why:
+            rep.warn(f"census: the journal {path}: not read ({as_read(why)}), so whether an earlier version of this tool "
+                     "wrote words of a runner's settings file there is not known")
+            continue
+        at = [str(i) for i, x in enumerate((text or "").split("\n"), 1) if OLD_ENV_WORDS.match(x)]
+        if at:
+            rep.warn(f"census: the journal {path}, line{'s' if len(at) != 1 else ''} {', '.join(at)}: an earlier version "
+                     "of this tool wrote words of a runner's settings file there as variable names, and such a word can "
+                     "be a piece of a key. This tool does not change the line: read it before you share or back up that "
+                     "file, and take it out if it holds such a piece")
 
 
 def gh_login_census(host: Host, rep: Report) -> None:
@@ -14308,6 +14864,8 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
         return rep.code()
     if everything and not watch_off(host, rep):
         return rep.code()
+    if everything:
+        take_holds_away(host, rep)  # R295: the watch is read stopped, so nothing writes one again
     for rp in repos:
         if not remove_one(gh, host, rp, data, rep, wait_s, poll_s, next_cmd):
             return rep.code()
@@ -14327,6 +14885,7 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
                      "step: settle what the line above says, or put those lines back by hand on GitHub; then run the same command again. "
                      "The lines: " + "; ".join(lines_before_move(data["moves"][rp]) for rp in owed))
             return rep.code()
+        updates_back(host, data, rep)  # R368: while the record of what was there still stands
         journal_copy_removal(host)  # it asks as root, so a late step before it stops here and the record stays (R300)
         journal(host, "delete", f"{host.state_dir()} (the last step but the tool's copy)")
         if keep_journal_record(host, rep):  # G6.10: the journal is the person's record; not kept, not deleted
@@ -14656,6 +15215,8 @@ def parser() -> Parser:
                     help="what jobs here may use (default: half the processors and 60 %% of the memory)")
     st.add_argument("--beside-live-too", dest="beside_live", action="store_true",
                     help="your word to run jobs on a computer that serves something live")
+    st.add_argument("--updates-on", dest="updates", action="store_true",
+                    help="your word that Claude Code may update this skill, and all else from its catalog, by itself")
     mv = sub.add_parser("move", help="open a pull request that moves the jobs this computer can take; never merges")
     mv.add_argument("repo", type=repo_arg, help="owner/name; needs a fresh look and a runner of ours online")
     mv.add_argument("--verify", action="store_true", help="after your merge: see one real run finish here")
@@ -14762,7 +15323,8 @@ def streams_utf8() -> None:
 # hooks/hooks.json runs this when a Claude Code session starts, and gives it 10 seconds. Claude Code throws away the
 # words of a hook that runs longer, which would be a silence, so the tool's own ends come before that one.
 SESSION_READS_S, SESSION_ONE_READ_S, SESSION_ALL_S = 5, 2, 8
-SESSION_KEPT = 50  # sessions whose last line is kept, the newest ones
+SESSION_KEPT = 500  # sessions whose last line is kept, the newest ones (R372): one home can hold a hundred open ones
+SESSION_LOCK_S = 1  # the longest wait for another session that writes there at the same moment
 SAY = "Your next step: say \"{}\" here"
 
 
@@ -14805,20 +15367,22 @@ def session_watch(host: Host, data: dict, now: dt.datetime) -> list[tuple[int, s
     return []
 
 
-def session_runner(host: Host, data: dict, repo: str, mine: dict, now: dt.datetime) -> list[tuple[int, str]]:
-    """One runner: the first of these that is so. What GitHub showed is said from the watch's own record of it."""
+def runner_finding(host: Host, data: dict, repo: str, mine: dict, now: dt.datetime) -> tuple[str, int, str] | None:
+    """One runner: the first of these that is so, as (kind, rank, words), or None. What GitHub showed is said from the
+    watch's own record of it. The line at a session's start and the hold files (R295) both read it here, so the two
+    never say different things. A kind of HOLD_SAYS waits for the person; "unread" is one that was not read."""
     status_ = SAY.format("minions status")
     w = data.get("watch") or {}
     every = int(w.get("every_s") or WATCH_EVERY_S)
     if mine.get("public_stop"):
-        return [(0, f"{repo} was read public {since_words(now, mine['public_stop'].get('time'))}, so its runner here is "
-                 f"stopped. {status_}")]
+        return ("public", 0, f"{repo} was read public {since_words(now, mine['public_stop'].get('time'))}, so its runner here is "
+                 f"stopped. {status_}")
     if mine.get("gone_on_github"):
-        return [(0, f"GitHub no longer lists this computer's runner for {repo}, {since_words(now, mine['gone_on_github'])}. "
-                 + step_of(host.system() == "Windows", f"minions setup {repo}"))]
+        return ("gone", 0, f"GitHub no longer lists this computer's runner for {repo}, {since_words(now, mine['gone_on_github'])}. "
+                 + step_of(host.system() == "Windows", f"minions setup {repo}"))
     if mine.get("held_for"):
-        return [(1, f"jobs of {repo} are held here for {mine['held_for']} {since_words(now, mine.get('held_at'))}. "
-                 + SAY.format("minions status"))]
+        return ("held", 1, f"jobs of {repo} are held here for {mine['held_for']} {since_words(now, mine.get('held_at'))}. "
+                 + SAY.format("minions status"))
     if mine.get("windows"):  # G8.56
         kind, got = service_read(host, mine["unit"])
         rc, out, word = 0, got.get("why") or "", {"running": "active", "unread": ""}.get(kind, "failed")
@@ -14828,21 +15392,33 @@ def session_runner(host: Host, data: dict, repo: str, mine: dict, now: dt.dateti
         word = (words_of(out) or [""])[0]
         read = f"systemd reads it {word}"
     if word in ("inactive", "failed"):
-        return [(0, f"the runner for {repo} is stopped on this computer ({read}), so its jobs wait. "
-                 + step_of(host.system() == "Windows", f"minions setup {repo}"))]
+        return ("stopped", 0, f"the runner for {repo} is stopped on this computer ({read}), so its jobs wait. "
+                 + step_of(host.system() == "Windows", f"minions setup {repo}"))
     if word not in RUNNING_STATES:
-        return [(2, f"could not read whether the runner for {repo} runs ({out if mine.get('windows') else first_words(rc, out)}). {status_}")]
+        return ("unread", 2, f"could not read whether the runner for {repo} runs ({out if mine.get('windows') else first_words(rc, out)}). {status_}")
     blind = (w.get("blind") or {}).get(repo)
     if blind and blind.get("passes", 0) >= SEEN_PASSES:
-        return [(0, f"the watch could not read {repo} on GitHub {since_words(now, blind.get('since'))}, so the job "
-                 f"hook here refuses its jobs {HOOK_CAVEAT}. {status_}")]
+        return ("blind", 0, f"the watch could not read {repo} on GitHub {since_words(now, blind.get('since'))}, so the job "
+                 f"hook here refuses its jobs {HOOK_CAVEAT}. {status_}")
     off = parse_stamp(mine.get("offline_since"))
     if off and (now - off).total_seconds() > 2 * every:
-        return [(0, f"GitHub showed the runner for {repo} offline at each pass of the watch "
-                 f"{since_words(now, mine['offline_since'])}, so its jobs wait. {status_}")]
+        return ("offline", 0, f"GitHub showed the runner for {repo} offline at each pass of the watch "
+                 f"{since_words(now, mine['offline_since'])}, so its jobs wait. {status_}")
     if (mine.get("memory_held") or {}).get("passes", 0) >= HELD_PASSES:
-        return [(1, f"a job of {repo} is held at this computer's memory limit. {status_}")]
-    return []
+        return ("memory", 1, f"a job of {repo} is held at this computer's memory limit. {status_}")
+    starts = (w.get("starts") or {}).get(repo) or {}  # R361: what the watch last read of it, in three answers
+    if starts.get("answer") == "stop":
+        return ("unstarted", 0, (f"GitHub Actions is turned off for {repo}" if starts.get("off") else
+                f"GitHub did not start the last finished run of {repo}") + f", read so {since_words(now, starts.get('since'))}. "
+                + SAY.format(f"minions look {repo}"))
+    if starts.get("answer") == "unread" and starts.get("reads", 0) >= SEEN_PASSES:
+        return ("unread", 2, f"could not read whether GitHub starts the jobs of {repo} {since_words(now, starts.get('since'))}. "
+                + status_)
+    return None
+
+
+def session_runner(host: Host, data: dict, repo: str, mine: dict, now: dt.datetime) -> list[tuple[int, str]]:
+    return [x[1:] for x in [runner_finding(host, data, repo, mine, now)] if x]
 
 
 def session_set_up(data: dict, now: dt.datetime) -> list[tuple[int, str]]:
@@ -14971,7 +15547,26 @@ def session_said(folder: str | None, session: str, line: str, day: str = "") -> 
     back: it comes again."""
     if not folder or not session:
         return False
-    path = os.path.join(folder, "session-lines.json")
+    path, fd = os.path.join(folder, "session-lines.json"), None
+    if not line and not os.path.lexists(path):
+        return False  # nothing said and nothing to say: nothing is made
+    try:
+        os.makedirs(folder, exist_ok=True)
+        fd = os.open(os.path.join(folder, "session-lines.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        end = time.monotonic() + SESSION_LOCK_S
+        while time.monotonic() < end and lock_try(fd)[0] == "held":  # R372: sessions that start together write one after the other
+            time.sleep(0.02)
+    except OSError:
+        pass  # no lock is no reason to keep a line back
+    try:
+        return session_kept(path, session, line, day)
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def session_kept(path: str, session: str, line: str, day: str) -> bool:
+    """session_said's file, read and written by one session at a time."""
     try:
         with open(path, encoding="utf-8") as f:
             kept = json.load(f)
@@ -14987,7 +15582,6 @@ def session_said(folder: str | None, session: str, line: str, day: str = "") -> 
     kept = ([x for x in kept if x[0] != session] + [[session, mark]])[-SESSION_KEPT:]
     tmp = f"{path}.{os.getpid()}"
     try:
-        os.makedirs(folder, exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(kept, f)
         os.replace(tmp, path)
@@ -14997,8 +15591,9 @@ def session_said(folder: str | None, session: str, line: str, day: str = "") -> 
 
 
 def no_person(env) -> bool:
-    """R251: a session with no person in it, by Claude Code's own facts (seen on 2.1.346: print mode says attended 0
-    and entrypoint sdk-cli, a terminal 1 and cli). A fact that is not there is not read as "no person"."""
+    """R251: a session with no person in it, by Claude Code's own facts (seen, each from the session's own record:
+    print mode says attended 0 and entrypoint sdk-cli on 2.1.348, a terminal 1 and cli on 2.1.346). A fact that is
+    not there is not read as "no person"."""
     return env.get("CLAUDE_CODE_SESSION_ATTENDED") == "0" or (env.get("CLAUDE_CODE_ENTRYPOINT") or "").startswith("sdk")
 
 
@@ -15078,7 +15673,7 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
             return look(a.repo, a.start_test, host=host, gh=gh, out=out, show_names=a.show_names,
                         delete_start_runs=a.delete_start_runs)
         if a.cmd == "setup":
-            return setup(a.repo, host=host, limits=a.limits, beside_live=a.beside_live)
+            return setup(a.repo, host=host, limits=a.limits, beside_live=a.beside_live, updates=a.updates)
         if a.cmd == "drain":
             if not a.repo and not a.restart:
                 parser().error("drain needs owner/name, or --restart")
