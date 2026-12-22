@@ -780,6 +780,17 @@ class Skill(unittest.TestCase):
         self.assertIn("a runner's settings file (`.env`) that was kept for you there holds your own lines, and such a "
                       "line can be a key or a password", readme)
 
+    def test_G8_82_the_install_steps_say_that_updates_are_off_until_the_person_switches_them_on(self):
+        # Row R365: Claude Code leaves auto-update off for a catalog a person adds (its page "Discover plugins", read
+        # 2026-12-22), so the install steps themselves say it, with the one step, and never when an update comes.
+        readme = flat(fread(os.path.join(ROOT, "README.md")))
+        steps = readme.split("If you are the agent that was sent here:")[1].split("If you are an agent setting this up")[0]
+        self.assertIn("Claude Code does not update this plugin by itself until you switch that on. The step is theirs: type "
+                      "`/plugin`, open the Marketplaces tab, choose the catalog this plugin came from, and choose the line "
+                      "that turns auto-update on. It counts for every plugin of that catalog. A clone is never updated by "
+                      "itself.", steps)
+        self.assertNotIn("within the hour", readme)
+
     def test_G8_64_no_line_the_pages_give_joins_two_commands_with_and_and(self):
         # R314, seen 2026-12-14 from a test lane's report: the clone was "cd ~ && git clone ...", and the README says to
         # run it in PowerShell on Windows, where Windows PowerShell 5.1 (a stock Windows has no other) refuses "&&".
