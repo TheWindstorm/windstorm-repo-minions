@@ -6773,8 +6773,12 @@ class G5(unittest.TestCase):
             gh.part = part
             code, last = status(gh)
             self.assertTrue(last.startswith("warn outcome: could not be read"), (part, last))
+            self.assertLessEqual(last.count("whether GitHub starts the jobs of"), 1, (part, last))
             self.assertNotIn("GREEN", last)
             self.assertEqual(code, M.EXIT_UNREAD, (part, last))
+        gh = StatusGH()  # both reads of "does GitHub start jobs" unanswered: two lines above, one name in the outcome
+        gh.actions = gh.finished = (503, {"message": "x"})
+        self.assertEqual(status(gh)[1].count(f"whether GitHub starts the jobs of {REPO} (see its lines above)"), 1)
         # What was read red stays RED beside a part not read, and the part not read is said too.
         gh = Unread(queued=[job])
         gh.part = "&created="

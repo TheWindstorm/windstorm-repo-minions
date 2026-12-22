@@ -10830,10 +10830,11 @@ def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn
             unread.append(f"the whole queue of {rp}")
             rest.append(("warn", f"queue for {rp}: not read whole, so whether {'more jobs wait' if q else 'a job waits'} "
                                  f"for our runner is not known: {q_unread}"))
-        for kind, text in github_starts(gh, rp):  # R333: whether GitHub starts jobs at all, read now
+        starts = github_starts(gh, rp)  # R333: whether GitHub starts jobs at all, read now
+        for kind, text in starts:
             (first if kind == "stop" else rest).append(("warn" if kind == "told" else kind, text))
-            if kind == "warn":
-                unread.append(f"whether GitHub starts the jobs of {rp} (see its line above)")
+        n = sum(kind == "warn" for kind, _ in starts)  # named once in the outcome, however many reads failed
+        unread += [f"whether GitHub starts the jobs of {rp} (see its line{'s' if n > 1 else ''} above)"] if n else []
         lost, lost_unread = given_up(gh, rp, ours_, now)
         red += lost
         unread += [lost_unread] if lost_unread else []
