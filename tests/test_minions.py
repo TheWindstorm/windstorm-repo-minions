@@ -2253,6 +2253,8 @@ class G2(unittest.TestCase):
                 ("a variable set to off", {"listed": {"autoUpdate": True}, "DISABLE_AUTOUPDATER": "0"}, on, known),
                 ("forced", {"listed": {"autoUpdate": True}, "DISABLE_AUTOUPDATER": "1", "FORCE_AUTOUPDATE_PLUGINS": "1"},
                  on, known),
+                *((f"forced beside {n}", {"listed": {"autoUpdate": True}, n: "1", "FORCE_AUTOUPDATE_PLUGINS": "1"}, on, known)
+                  for n in ("DISABLE_UPDATES", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")),
                 ("forced, and never switched on", {"DISABLE_AUTOUPDATER": "1", "FORCE_AUTOUPDATE_PLUGINS": "1"}, off,
                  "nobody switched them on")):
             with self.subTest(what=what):
@@ -2279,6 +2281,9 @@ class G2(unittest.TestCase):
                             ("another kind inside", lambda: host.files.update({settings: '{"extraKnownMarketplaces": []}'})),
                             ("a word for a switch", lambda: host.files.update({settings: json.dumps(given("a-secret"))})),
                             ("a value not named", lambda: env.update(DISABLE_UPDATES="a-secret")),
+                            ("another kind of source", lambda: host.files.update({known: json.dumps(
+                                {"the-catalog": {"source": {"source": "a-secret"}}})})),
+                            ("no source", lambda: host.files.update({known: '{"the-catalog": {"lastUpdated": "x"}}'})),
                             ("no list", lambda: host.files.pop(known)),
                             ("a list without it", lambda: host.files.update({known: "{}"}))):
             with self.subTest(what=what):
@@ -2287,6 +2292,25 @@ class G2(unittest.TestCase):
                 said = line()
                 self.assertTrue(said.startswith(unread), said)
                 self.assertNotIn("a-secret", said)
+        # a catalog of claude.ai: a name and a list of its own, and on where nobody said otherwise
+        world()
+        ours = "windstorm-repo-minions@claudeai-library"
+        theirs = f"{plugins}/known_marketplaces_claudeai.json"
+        data = M.load_state(host)
+        data["skill_from"] = {"plugin": ours, "list": f"{plugins}/installed_plugins.json"}
+        M.save_state(host, data)
+        host.files[f"{plugins}/installed_plugins.json"] = json.dumps({"version": 2, "plugins": {ours: [
+            {"scope": "user", "installPath": "/x", "version": M.VERSION}]}})
+        self.assertTrue(line().startswith(unread + theirs), line())  # not in that list: not known, never "on"
+        host.files[theirs] = json.dumps({"claudeai-library": {"lastUpdated": "x"}})
+        self.assertIn(on + "for the catalog claudeai-library: on is where Claude Code starts for one of claude.ai", line())
+        host.files[theirs] = json.dumps({"claudeai-library": {"autoUpdate": False}})
+        self.assertIn(off + f"for the catalog claudeai-library, as {theirs} says", line())
+        env["DISABLE_UPDATES"] = "1"
+        self.assertIn(off + "for every catalog, by DISABLE_UPDATES", line())
+        self.assertNotIn("type /plugin", line())  # the menu has no such line then
+        env["FORCE_AUTOUPDATE_PLUGINS"] = "1"
+        self.assertIn(off + "for the catalog claudeai-library", line())
         # a plugin that Claude Code no longer lists has its own line, and none on updates; a clone is never updated
         world()
         host.files[f"{plugins}/installed_plugins.json"] = json.dumps({"version": 2, "plugins": {}})

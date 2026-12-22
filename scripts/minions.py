@@ -7646,6 +7646,8 @@ def skill_folder_line(host: Host, data: dict) -> tuple[str, str] | None:
 UPDATES_OFF_BY = ("DISABLE_AUTOUPDATER", "DISABLE_UPDATES", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
 UPDATES_FORCED_BY = "FORCE_AUTOUPDATE_PLUGINS"
 MANAGED_SETTINGS = "/etc/claude-code"  # the settings a company gives, in one file and a folder of more; Linux
+FROM_CLAUDE_AI = "claudeai-"  # the names Claude Code keeps for catalogs of claude.ai: a list of their own, on by default
+OFF_BY_DEFAULT = ("github", "git", "url", "file", "directory", "settings")  # the kinds of source a person adds by hand
 
 
 def json_there(host: Host, path: str) -> dict | None:
@@ -7690,12 +7692,14 @@ def updates_switch(host: Host, src: dict) -> tuple[str, str]:
     "on", "off" or "unread", and the words. The order is Claude Code's own (its page on how plugins load, read
     2026-12-22): a variable that switches updates off for every catalog, unless the forcing one is set; then
     autoUpdate on the catalog's entry in a settings file, the company's before the person's; then on its entry in the
-    list of catalogs; then the default, off. Reads only. A project's own settings are not read: status does not know
+    list of catalogs; then the default: off for a catalog the person added, on for one of claude.ai, not known for a
+    source of another kind. Reads only. A project's own settings are not read: status does not know
     in which project the person works."""
     base = os.path.dirname(os.path.dirname(src["list"]))
     catalog = src["plugin"].rsplit("@", 1)[1]
     env = host.environ()
-    known = os.path.join(os.path.dirname(src["list"]), "known_marketplaces.json")
+    known = os.path.join(os.path.dirname(src["list"]), "known_marketplaces_claudeai.json" if catalog.startswith(FROM_CLAUDE_AI)
+                         else "known_marketplaces.json")
     try:
         more = host.listdir_or_none(f"{MANAGED_SETTINGS}/managed-settings.d")
         if more is None:
@@ -7727,6 +7731,10 @@ def updates_switch(host: Host, src: dict) -> tuple[str, str]:
                 return ("on" if v else "off"), f"for the catalog {catalog}, as {where} says"
         if not entry:
             raise ValueError(f"{known} does not name the catalog {catalog}")
+        if catalog.startswith(FROM_CLAUDE_AI):
+            return "on", f"for the catalog {catalog}: on is where Claude Code starts for one of claude.ai"
+        if part_of(entry, "source", known).get("source") not in OFF_BY_DEFAULT:
+            raise ValueError(f"{known} names a kind of source for the catalog {catalog} that this tool does not know")
         return "off", f"for the catalog {catalog}: nobody switched them on, and off is where Claude Code starts"
     except ValueError as e:
         return "unread", str(e)
