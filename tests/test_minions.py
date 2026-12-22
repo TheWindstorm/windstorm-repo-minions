@@ -20872,13 +20872,32 @@ class G5Holds(unittest.TestCase):
             said, holds, top, _ = leave(link)
             self.assertIn(f"the folder {holds} stays: it is a link", said)
             self.assertTrue(os.path.islink(holds) and os.path.isdir(holds + "-real"))
-        with self.subTest("a folder that cannot be read or taken away is said as that, never as empty"):
-            real = os.rmdir
-            with mock.patch.object(M.os, "rmdir", side_effect=PermissionError(13, "Permission denied")):
-                said, holds, top, _ = leave()
-            self.assertIn(f"the folder {holds} stays: it could not be read or taken away (PermissionError: Permission denied)", said)
-            self.assertTrue(os.path.isdir(holds))
-            real(holds)
+        for call in ("rmdir", "listdir", "lstat"):
+            with self.subTest("a folder that cannot be read or taken away is said as that, never as empty", fails=call):
+                host, _ = g5_host()
+                self.watch(host)
+                holds, top, real = host.holds_dir(), os.path.dirname(host.holds_dir()), getattr(os, call)
+                for n in os.listdir(holds):  # this tool's own files are gone already: the folders alone are asked for
+                    os.unlink(os.path.join(holds, n))
+
+                def fails(path, *a, **k):
+                    if os.fspath(path) in (holds, top):
+                        raise PermissionError(13, "Permission denied")
+                    return real(path, *a, **k)
+
+                with mock.patch.object(M.os, call, side_effect=fails):
+                    away = [M.folder_away(x, "FULL") for x in (holds, top)]
+                    said = "it could not be read or taken away (PermissionError: Permission denied)"
+                    self.assertEqual(away[0], said)
+                    self.assertEqual(away[1], "FULL: holds" if call == "rmdir" else said)
+                    M.take_holds_away(host, M.Report(out := Out()))
+                    out = " ".join(out.getvalue().split())
+                    # where the lower folder cannot be listed, whether this tool's own files are gone is not known either
+                    self.assertIn(f"this tool's own files in {holds} could not be taken away" if call == "listdir" else
+                                  f"the folder {holds} stays: {said}", out)
+                    self.assertNotIn("files that are not this tool's", out)
+                    self.assertNotRegex(out, r"empty, (is|are) taken away")
+                self.assertTrue(os.path.isdir(holds))
 
     @waits_for_windows("R284")
     def test_G5_50_the_watch_says_when_github_does_not_start_the_jobs(self):
