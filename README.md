@@ -48,8 +48,8 @@ Not seen by us: any coding agent other than Claude Code following these steps.
    done another way: if you cannot do it as the tool's line says, tell the person what it printed and ask.
 5. Where this skill is installed as a plugin, tell the person: Claude Code does not update this plugin by itself until
    you switch that on. The step is theirs: type `/plugin`, open the Marketplaces tab, choose the catalog this plugin
-   came from, and choose the line that turns auto-update on. It counts for every plugin of that catalog. A clone is
-   never updated by itself.
+   came from, and choose "Turn on auto-update". It counts for every plugin of that catalog. A clone is never updated
+   by itself.
 
 If you are an agent setting this up for someone: clone this repository first, then read
 `skills/repo-minions/SKILL.md` in the clone, the file itself. A web page of it, or a fetch tool's summary of it, is

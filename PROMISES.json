@@ -4493,7 +4493,7 @@
    "ship_in": "0.1.6",
    "test": "test_G8_39_the_windows_python_lines_say_what_was_seen_and_never_make_the_manager_install",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22, over ssh, in two sightings. First, by the maintainer, not steered: on two Windows 11 Pro computers and one Windows 10 Home, none with py, the page's line for PowerShell printed Python 3.13.17 with exit 0; on one of them the Microsoft Store's stand-in, called by its path with -I -V, printed no version and ended with 9009. Second, on a Windows 11 Pro test computer (build 26300) with neither py nor python, at 13fafc5, steered: the Python Software Foundation's signed Python 3.13.12 stood on the path because we put it there for each window. py was not recognized; in PowerShell 5.1 and in Git Bash the pages' line printed Python 3.13.12, and minions.py status, with python in place of py and without the -3, said that this version does not run on Windows yet and ended with 2. Log r366-python-line of 15:30:34Z, sum fee98f2b. Not seen: a person or an agent who follows the new words from the start.",
    "issue": 614,
    "moved_why": "",
    "moved_by_person": ""

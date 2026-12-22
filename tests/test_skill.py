@@ -796,8 +796,8 @@ class Skill(unittest.TestCase):
         readme = flat(fread(os.path.join(ROOT, "README.md")))
         steps = readme.split("If you are the agent that was sent here:")[1].split("If you are an agent setting this up")[0]
         self.assertIn("Claude Code does not update this plugin by itself until you switch that on. The step is theirs: type "
-                      "`/plugin`, open the Marketplaces tab, choose the catalog this plugin came from, and choose the line "
-                      "that turns auto-update on. It counts for every plugin of that catalog. A clone is never updated by "
+                      "`/plugin`, open the Marketplaces tab, choose the catalog this plugin came from, and choose \"Turn "
+                      "on auto-update\". It counts for every plugin of that catalog. A clone is never updated by "
                       "itself.", steps)
         self.assertNotIn("within the hour", readme)
 
