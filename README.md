@@ -296,6 +296,13 @@ The one command that takes them off, on Linux, in your own terminal:
   `LANG` alone does not cause it: setup gives the runner a UTF-8 one. Until 0.1.7, planned for 2026-12-26, set that one
   (both, where both are set) to a UTF-8 value on the computer that runs your jobs, and restart it (row R352, issue
   #601).
+- When `uninstall`, or a `setup` run again after one that was cut, keeps a runner's settings file (`.env`) for you, it
+  names the file, its number of lines and what it takes for the names of its variables, on the screen and in its
+  journal. It takes for a name whatever stands before a "=". The last line of a key of several lines can be letters that
+  end in "=", so that piece of your key can stand there. This is so in every version since 0.1.0. Until 0.1.7, planned
+  for 2026-12-26: keep no key of several lines in that file. If one was there, look for the line with `kept-env-` in
+  `~/.minions/journal.log`, and after `uninstall --all` in `~/repo-minions-record/journal.log`, and take that line out;
+  leave it out of any output you share, too (row R369).
 - What reaches you by itself: when you start Claude Code on the computer that runs your jobs, one line says what is
   stopped, held, not read or behind there, since when, and what to say next. It comes once in a session, and again only
   when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. It
