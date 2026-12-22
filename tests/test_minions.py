@@ -919,6 +919,9 @@ class FakeHost(M.Host):
     def listdir_or_none(self, path):
         return self.dirs.get(path, [])
 
+    def company_value(self, hive):  # R375: a company's settings in the Windows registry
+        return getattr(self, "registry", {}).get(hive, (None, None))
+
     def there(self, path):
         return path in self.files or path in self.dirs
 
@@ -3000,10 +3003,9 @@ class G2(unittest.TestCase):
         self.assertIn(f"could not be read: {sent}", line())
         host.unreadable = ()
         del host.files[sent]
-        # a Mac's profile and the Windows registry can hold them too, and neither is read
-        for system in ("Darwin", "Windows"):
-            with unittest.mock.patch.object(host, "system", lambda: system):
-                self.assertEqual(M.updates_switch(host, {"plugin": name, "list": lst})[0], "unread")
+        # a Mac's profile can hold them too, and is not read (Windows: G5.53)
+        with unittest.mock.patch.object(host, "system", lambda: "Darwin"):
+            self.assertEqual(M.updates_switch(host, {"plugin": name, "list": lst})[0], "unread")
         # two company files name the catalog: the later one's entry replaces the earlier one's whole
         host.dirs[f"{managed}.d"] = ["10-a.json"]
         host.files[f"{managed}.d/10-a.json"] = json.dumps(entry())
@@ -3725,9 +3727,8 @@ class G2(unittest.TestCase):
         self.assertIn("this copy came from no catalog", out.getvalue())
         self.assertEqual(host.files[settings], write(other))
 
-    def test_G2_35_on_windows_the_word_is_refused_and_the_switch_is_said_as_not_read(self):
-        # Rows R367, R368 walked on Linux alone: on Windows the word is no silent nothing, and a switch that is not read
-        # there in each of its places is never said as on or off.
+    def test_G2_35_on_windows_the_word_is_refused_with_the_step_in_claude_code(self):
+        # Row R368 walked on Linux alone: on Windows the word is no silent nothing.
         host = FakeHost(system="Windows")
         fresh_look(host)
         rep = M.Report(out := Out())
@@ -3736,9 +3737,65 @@ class G2(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP, said)
         self.assertIn("--updates-on is not there on Windows yet", said)
         self.assertIn('choose "Turn on auto-update"', said)
-        src = {"plugin": "windstorm-repo-minions@the-catalog", "list": "C:\\x\\installed_plugins.json"}
-        self.assertEqual(M.updates_switch(host, src), ("unread", "on this system this tool does not read every place where a company can set that"))
-        self.assertEqual(M.updates_ask(host, False), [])
+
+    def test_G5_53_on_windows_the_updates_switch_is_read_with_a_companys_registry_and_files(self):
+        # Row R375: Claude Code's own order on Windows (its page on managed settings, read 2026-12-22): the computer's value
+        # in the registry, then the files in Program Files, then the account's own value where neither is there.
+        host = FakeHost(system="Windows")
+        host.environ = lambda: {"HOME": "/home/you"}
+        name, base = "windstorm-repo-minions@the-catalog", "/home/you/.claude"
+        src = {"plugin": name, "list": f"{base}/plugins/installed_plugins.json"}
+        value, files = "SOFTWARE\\Policies\\ClaudeCode, value Settings", "C:\\Program Files\\ClaudeCode\\managed-settings"
+        entry = lambda **kw: {"the-catalog": {"source": {"source": "github", "repo": "x/y"}, **kw}}
+        given = lambda v: json.dumps({"extraKnownMarketplaces": entry(autoUpdate=v)})
+
+        def read(registry=None, company=None, part=None, user=None, sent=None):
+            host.files = {f"{base}/plugins/known_marketplaces.json": json.dumps(entry())}
+            host.registry = registry or {}
+            host.dirs[f"{files}.d"] = ["10-a.json"] if part else []
+            for path, text in ((f"{files}.json", company), (f"{files}.d\\10-a.json", part), (f"{base}/settings.json", user),
+                               (f"{base}/remote-settings.json", sent)):
+                if text:
+                    host.files[path] = text
+            return M.updates_switch(host, src)
+
+        on, off = (given(True), None), (given(False), None)
+        for what, kw, answer, where in (
+                ("nothing there", {}, "off", "nobody switched them on"),
+                ("the person's own", {"user": given(True)}, "on", f"{base}/settings.json"),
+                ("the computer's value", {"registry": {"HKLM": off}, "user": given(True)}, "off", f"HKLM\\{value}"),
+                ("the account's value", {"registry": {"HKCU": on}, "user": given(False)}, "on", f"HKCU\\{value}"),
+                ("the account's value under the computer's", {"registry": {"HKLM": off, "HKCU": on}}, "off", f"HKLM\\{value}"),
+                ("the file", {"company": given(True)}, "on", f"{files}.json"),
+                ("its folder before it", {"company": given(True), "part": given(False)}, "off", f"{files}.d\\10-a.json"),
+                ("the account's value under a file", {"company": given(False), "registry": {"HKCU": on}}, "off", f"{files}.json"),
+                ("a value that sets nothing", {"registry": {"HKLM": ('{"managedSourcesBehavior": "merge"}', None)}, "company": given(True)},
+                 "on", f"{files}.json"),
+                ("a variable", {"registry": {"HKLM": ('{"env": {"DISABLE_UPDATES": "1"}}', None)}, "user": given(True)}, "off",
+                 f"DISABLE_UPDATES (HKLM\\{value})"),
+                ("a value and a file", {"registry": {"HKLM": on}, "company": given(False)}, "unread", "in two places here"),
+                ("a value refused", {"registry": {"HKLM": (None, "Access is denied")}}, "unread", f"HKLM\\{value} could not be read (Access is denied)"),
+                ("a value in another form", {"registry": {"HKLM": ('a-secret', None)}}, "unread", f"HKLM\\{value} is not in the form"),
+                ("sent over the network, beside a value", {"registry": {"HKLM": on}, "sent": '{"model": "opus"}'}, "unread",
+                 "remote-settings.json")):
+            with self.subTest(what=what):
+                got = read(**kw)
+                self.assertEqual(got[0], answer, got)
+                self.assertIn(where, got[1])
+                self.assertNotIn("a-secret", got[1])
+        # where updates are off, setup says so with the step in Claude Code, and never offers the word it refuses there
+        read()
+        with unittest.mock.patch.object(M, "skill_from", lambda f: src):
+            said = " ".join(M.updates_ask(host, False))
+            self.assertIn('type /plugin, open the Marketplaces tab, choose the-catalog, choose "Turn on auto-update"', said)
+            self.assertNotIn("--updates-on", said)
+            read(user=given(True))
+            self.assertEqual(M.updates_ask(host, False), [])
+        # and setup's own lines on Windows hold it, before Enter
+        w = WinComputer()
+        with unittest.mock.patch.object(M, "skill_from", lambda f: src), \
+                unittest.mock.patch.object(M, "updates_switch", lambda *a: ("off", "nobody switched them on")):
+            self.assertIn('choose "Turn on auto-update"', " ".join(win_setup(w, enter=False)[1].split()))
 
     def test_G2_35_a_persons_file_is_written_whole_with_its_mode_and_through_its_link(self):
         d = tempfile.mkdtemp(dir=TMP)

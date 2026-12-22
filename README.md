@@ -333,10 +333,11 @@ The one command that takes them off, on Linux, in your own terminal:
   seen reaching both of this plugin's hooks in Claude Code 2.1.348's print mode. Where Claude Code does not give them, it takes a person to be there:
   it may then say its one line where nobody is, and no more than that line.
   That GitHub does not start your jobs is read every half hour, so the line can come up to half an hour late.
-- What `status` says on updates of this skill is read from Claude Code's own files on a Linux computer. Not read: a
+- What `status` says on updates of this skill is read from Claude Code's own files and, on Windows, a company's value in
+  the registry. Setup switches updates on for you on Linux only (`--updates-on`). Not read: a
   single project's settings and, where a company manages Claude Code, what it sends over the network or, on WSL, sets in
   Windows. Where Claude Code's copy of what a company sends can bear on updates, `status` says "could not be read" and
-  names the place in Claude Code that shows it. On Windows it says so each time, until it reads the places there.
+  names the place in Claude Code that shows it.
 - Where nobody opens Claude Code: a refused job is red on GitHub, and that is the one thing that reaches you from this
   tool alone. Beside it, the check leaves one small file for each thing that waits for you, in `~/.windstorm/holds`, and
   takes it away once it is over. The files are for a program that tells you; this tool sends no notice of its own. Their

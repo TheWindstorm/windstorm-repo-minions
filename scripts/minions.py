@@ -1560,6 +1560,20 @@ class Host:
         buf = (ctypes.c_ubyte * 12)()
         return (buf[0], buf[1]) if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(buf)) else None
 
+    def company_value(self, hive: str) -> tuple[str | None, str | None]:
+        """R375: (text, why it could not be read) of the settings for Claude Code that a company keeps in the Windows
+        registry, for every program alike (the 64-bit part); one that is not there is (None, None). Reads only."""
+        import winreg
+        try:
+            with winreg.OpenKey({"HKLM": winreg.HKEY_LOCAL_MACHINE, "HKCU": winreg.HKEY_CURRENT_USER}[hive],
+                                r"SOFTWARE\Policies\ClaudeCode", 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+                v = winreg.QueryValueEx(k, "Settings")[0]
+        except FileNotFoundError:
+            return None, None
+        except OSError as e:
+            return None, e.strerror or type(e).__name__
+        return (v, None) if isinstance(v, str) else (None, "it is not a text")
+
     def windows_now(self) -> tuple[dict, dict]:
         """G8.58: what look reads of a Windows computer, and why for each part that was not read. Through Windows' own calls and its
         registry, which any account may read: a PowerShell question for the same is refused over ssh to an account with no
@@ -8016,7 +8030,7 @@ def setup_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interactive
     ready = windows_ready(host, repo, places, rep)
     if ready is None:
         return rep.code()
-    if not persons_own_eyes(host, rep, windows_setup_lines(repo, places, ready["setting"], survey_.get("os") or "Windows"), host.isatty() if interactive is None else interactive,
+    if not persons_own_eyes(host, rep, windows_setup_lines(repo, places, ready["setting"], survey_.get("os") or "Windows") + updates_ask(host, False), host.isatty() if interactive is None else interactive,
                             f"{C0}{tool_cmd()} setup {repo}{C1}"):
         return rep.code()
     labels = runner_labels(survey_)
@@ -9971,13 +9985,17 @@ def skill_folder_line(host: Host, data: dict) -> tuple[str, str] | None:
 UPDATES_OFF_BY = ("DISABLE_AUTOUPDATER", "DISABLE_UPDATES", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
 UPDATES_FORCED_BY = "FORCE_AUTOUPDATE_PLUGINS"
 MANAGED_SETTINGS = "/etc/claude-code"  # the settings a company gives, in one file and a folder of more; Linux
+MANAGED_SETTINGS_WIN = "C:\\Program Files\\ClaudeCode"  # R375: the same on Windows, where the registry can hold them too
+MANAGED_VALUE_WIN = "SOFTWARE\\Policies\\ClaudeCode, value Settings"
+MANAGED_OWN_KEYS = ("wslInheritsWindowsSettings", "managedSourcesBehavior")  # they say how settings are taken, and set nothing
 FROM_CLAUDE_AI = "claudeai-"  # the names Claude Code keeps for catalogs of claude.ai: a list of their own, on by default
 OFF_BY_DEFAULT = ("github", "git", "url", "file", "directory", "settings")  # the kinds of source a person adds by hand
 
 
-def json_there(host: Host, path: str) -> dict | None:
-    """Three answers (rule 6): the object; None when the file is not there; ValueError, with why, when it is not read."""
-    text, why = host.read_checked(path)
+def json_there(host: Host, path: str, got: tuple | None = None) -> dict | None:
+    """Three answers (rule 6): the object; None when the file is not there; ValueError, with why, when it is not read.
+    `got`: what a place that is no file answered."""
+    text, why = got or host.read_checked(path)
     if why:
         raise ValueError(f"{path} could not be read ({why})")
     if text is None:
@@ -10033,21 +10051,36 @@ def updates_switch(host: Host, src: dict) -> tuple[str, str]:
     source of another kind. Reads only. A project's own settings are not read: status does not know
     in which project the person works. R373: what a company sends over the network stands above every file; the form of
     Claude Code's copy of it is not on its page, so a copy that can bear on updates makes the answer "unread"."""
-    if host.system() != "Linux":  # R373: a Mac's profile and the Windows registry can hold a company's settings
+    windows = host.system() == "Windows"
+    if not windows and host.system() != "Linux":  # R373: a Mac's profile can hold a company's settings
         return "unread", "on this system this tool does not read every place where a company can set that"
+    folder, sep = (MANAGED_SETTINGS_WIN, "\\") if windows else (MANAGED_SETTINGS, "/")
+    base = f"{folder}{sep}managed-settings"
     catalog = src["plugin"].rsplit("@", 1)[1]
     env = host.environ()
     known = known_catalogs(src)
     try:
-        more = host.listdir_or_none(f"{MANAGED_SETTINGS}/managed-settings.d")
+        more = host.listdir_or_none(f"{base}.d")
         if more is None:
-            raise ValueError(f"{MANAGED_SETTINGS}/managed-settings.d could not be read")
+            raise ValueError(f"{base}.d could not be read")
         # the first that says something counts: the company's files, the last one first, then the person's
-        files = [f"{MANAGED_SETTINGS}/managed-settings.d/{x}" for x in sorted(more, reverse=True)
+        files = [f"{base}.d{sep}{x}" for x in sorted(more, reverse=True)
                  if x.endswith(".json") and not x.startswith(".")]
-        files += [f"{MANAGED_SETTINGS}/managed-settings.json", persons_settings(host, src)]
+        files += [f"{base}.json", persons_settings(host, src)]
         settings = [(f, d) for f in files if (d := json_there(host, f)) is not None]
-        company = [f for f, _ in settings if f.startswith(MANAGED_SETTINGS)]
+        company = [f for f, _ in settings if f != files[-1]]
+        if windows:  # R375: the computer's value stands above the files, and the account's own counts where neither is there
+            for hive in ("HKLM", "HKCU"):
+                place = f"{hive}\\{MANAGED_VALUE_WIN}"
+                if hive == "HKCU" and company:
+                    break
+                d = json_there(host, place, host.company_value(hive))
+                if d is None or not [k for k, v in d.items() if k not in MANAGED_OWN_KEYS and v is not None]:
+                    continue
+                if company:
+                    raise ValueError(f"a company's settings are in two places here, {place} and {company[0]}, and this tool "
+                                     "does not read which of them counts for updates")
+                settings, company = [(place, d), *settings], [place]
         sent = os.path.join(os.path.dirname(files[-1]), "remote-settings.json")
         text, why = host.read_checked(sent)
         if why:
@@ -10121,6 +10154,10 @@ def updates_ask(host: Host, yes: bool) -> list[str]:
     if not src.get("plugin") or updates_switch(host, src)[0] != "off":
         return []
     catalog, path = src["plugin"].rsplit("@", 1)[1], persons_settings(host, src)
+    if host.system() == "Windows":  # R375: read there, and not written yet
+        return ["Claude Code does not update this skill by itself here: updates are off for the catalog it came from, "
+                f"{catalog}. Setup leaves that as it is. If you want them on, in Claude Code: type /plugin, open the "
+                f"Marketplaces tab, choose {catalog}, choose \"Turn on auto-update\"."]
     if yes:
         return [f"By your word --updates-on, setup switches on Claude Code's own updates for the catalog {catalog}: it "
                 f"writes \"autoUpdate\": true on that catalog's entry in {path}, after a copy of that file. It counts for "

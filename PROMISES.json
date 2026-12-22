@@ -5204,6 +5204,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "R375",
+   "seen": "2026-12-22, read in the code of the 0.2.0 line and on Claude Code's own page on managed settings: on Windows a company can keep Claude Code's settings in the registry and under Program Files. Status read neither there and answered \"could not be read\" each time, and setup on Windows did not say that updates are off. No released version runs there. Its kind: REPORT.",
+   "promise": "On Windows status reads a company's value in the registry, its files and the person's own settings, in Claude Code's own order, and says on, off or could not be read. Where two of a company's places hold settings, or one cannot be read, it is could not be read. Setup on Windows says when updates are off, with the step in Claude Code that switches them on, and writes nothing for it.",
+   "codon": "G5.53",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G5_53_on_windows_the_updates_switch_is_read_with_a_companys_registry_and_files",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 624,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "R374",
    "seen": "2026-12-22, with a stand-in for gh that gives GitHub's answer for a spent limit, on v0.1.5 and on the 0.1.7 line; the same line is in the code since v0.1.0: GitHub refuses the first question of look and setup too, whether the saved login works, and the line there said that GitHub could not be asked and that a proxy, a network setting or GitHub's side must be put right first. None of that is the cause, and the time was not said, against row R68. Not seen with a real spent limit. Its kind: FALSE.",
    "promise": "Where GitHub refuses the login question for a spent limit (403 or 429), look and setup say that the limit is spent, until when, and to run the same command again then. They name no proxy and no login step. A refusal with no limit in it is still said in GitHub's own words.",
