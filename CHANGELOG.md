@@ -115,9 +115,10 @@ or a job that runs.
   value on the computer that runs your jobs, and restart it.
 - Known, to be cured in 0.1.7, planned for 2026-12-26 (row R379, issue #628; so in every version since 0.1.0): when
   GitHub refuses a hold of the runner (for `drain`, for low disk or on battery) or does not answer, our record still
-  says held, the watch does not ask again, and jobs go on landing here. `status` says "held for" only when GitHub lists
-  the runner as held. Where it does not, and jobs should wait, run `drain OWNER/REPO`, which asks GitHub again, and
-  `resume OWNER/REPO` when it is over.
+  says held, the watch does not ask again, and jobs go on landing here. `status` says "held for" only when GitHub
+  lists the runner as held. Where it does not, and jobs should wait, run `drain OWNER/REPO`, which asks GitHub again,
+  and `resume OWNER/REPO` when it is over. When GitHub answers an error to `resume`, its line "the runner is still
+  held" can be false too; `status` says how it is.
 - Known, to be cured in 0.1.7, planned for 2026-12-26 (row R380, issue #629; so in every version since 0.1.0): when
   `drain --restart` stopped at a refusal of GitHub's, or ended while a job still ran, and the computer was restarted
   without it being run again, the runners it had held stay held, and their jobs wait. Run it again until it says "safe

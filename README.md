@@ -310,14 +310,15 @@ The one command that takes them off, on Linux, in your own terminal:
   be GitHub's side, or your own network or proxy: check those and https://www.githubstatus.com, then run the same
   command again. The words around it, such as that GitHub refused a change or did not remove the runner, were not read
   from GitHub then (row R377, issue #626). This is so in every version since 0.1.0; due 0.1.8.
-- "Held" can be false, and jobs of yours then go on landing here. When this tool holds the runner (for `drain`, for low
-  disk or on battery) and GitHub refuses that or does not answer, our record still says held. The watch then does not
-  ask again, though its line says that it will, and `doctor` and the line at the start of a Claude Code session can say
-  that jobs are held. After a `drain` that failed this way, the watch takes no hold for low disk or battery either.
-  `status` says "held for" only when GitHub lists the runner as held. Until 0.1.7, planned for 2026-12-26: when `drain`
-  failed, or the disk is low or the computer is on battery and `status` does not say "held for", run `drain OWNER/REPO`,
-  which asks GitHub again; when it is over, run `resume OWNER/REPO`, for such a hold does not lift by itself (row R379,
-  issue #628). This is so in every version since 0.1.0.
+- "Held" can be false, and jobs of yours then go on landing here. When this tool holds the runner (for `drain`, for
+  low disk or on battery) and GitHub refuses that or does not answer, our record still says held. The watch then does
+  not ask again, though its line says that it will, and `doctor` and the line at the start of a Claude Code session
+  can say that jobs are held. After a `drain` that failed this way, the watch takes no hold for low disk or battery
+  either. `status` says "held for" only when GitHub lists the runner as held. Until 0.1.7, planned for 2026-12-26:
+  when `drain` failed, or the disk is low or the computer is on battery and `status` does not say "held for", run
+  `drain OWNER/REPO`, which asks GitHub again; when it is over, run `resume OWNER/REPO`, for such a hold does not lift
+  by itself. The same the other way: when GitHub answers an error to `resume`, its line says that the runner is still
+  held, which can be false; `status` says how it is (row R379, issue #628). This is so in every version since 0.1.0.
 - A runner can stay held after a restart that you prepared with `drain --restart`, and its jobs then wait. It happens
   when that command stopped at a refusal of GitHub's, or ended while a job still ran, and the computer was restarted
   without it being run again. Until 0.1.7, planned for 2026-12-26: run `drain --restart` again until it says "safe to
