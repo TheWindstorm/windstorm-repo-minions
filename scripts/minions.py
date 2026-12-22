@@ -6895,6 +6895,15 @@ def listed_runner(gh: GitHub, repo: str, name: str) -> dict | None:
     return read_runner(gh, repo, name)[1]
 
 
+def listed_labels(r: dict | None) -> list[str] | None:
+    """The labels GitHub lists for a runner, sorted; None when its answer holds no list of them (R379: an answer without
+    the list is not a runner without labels, so nothing is read from it)."""
+    labels = (r or {}).get("labels")
+    if not isinstance(labels, list) or not all(isinstance(x, dict) and isinstance(x.get("name"), str) for x in labels):
+        return None
+    return sorted(x["name"] for x in labels)
+
+
 class PidsUnread(Exception):
     """R167 (rule 6): pgrep answered neither its list (exit 0) nor "none" (exit 1); the words say what it answered."""
 
@@ -7044,13 +7053,14 @@ HOLD_KEYS = ("labels_before_hold", "held_for", "held_at", "hold_unread")  # hold
 def settle_hold(host: Host, repo: str, data: dict, r: dict) -> None:
     """R379: GitHub's own list, just read, decides what the record says of a hold: listed held, a hold asked for and
     not read is one; listed with live labels, the record says none, so this pass can ask for the hold it needs."""
-    mine = data["runners"][repo]
-    labels = [x.get("name") for x in r.get("labels", [])]
+    mine, labels = data["runners"][repo], listed_labels(r)
+    if labels is None:
+        return
     if mine.get("hold_unread") and labels == [HELD_LABEL]:
         mine.pop("hold_unread")
         journal(host, "hold read back", f"{repo} {mine['name']}: GitHub lists it held, for {mine.get('held_for')}")
     elif mine.get("held_for") and HELD_LABEL not in labels:
-        journal(host, "hold not there", f"{repo} {mine['name']}: GitHub lists it with {','.join(sorted(map(str, labels)))}, "
+        journal(host, "hold not there", f"{repo} {mine['name']}: GitHub lists it with {','.join(labels)}, "
                                         f"so it is no longer called held for {mine['held_for']}")
         for k in HOLD_KEYS:
             mine.pop(k, None)
@@ -7086,11 +7096,11 @@ def hold_runner(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, why:
         if got != [HELD_LABEL]:
             # GitHub can answer an error and still take the change (HTTP 502, seen): what it lists decides.
             bs, back = read_runner(gh, repo, mine["name"])
-            if bs != 200:  # R353: neither taken nor not taken: not read
+            if bs != 200 or (back is not None and listed_labels(back) is None):  # R353: neither taken nor not: not read
                 rep.stop(f"whether GitHub took the hold label (HTTP {ls}) could not be read back (HTTP {bs}), so the "
                          "runner may be held; nothing else was changed. " + github_next(bs, repo, gh=gh))
                 return None
-            if back is None or sorted(x.get("name") for x in back.get("labels", [])) != [HELD_LABEL]:
+            if listed_labels(back) != [HELD_LABEL]:
                 for k in HOLD_KEYS:  # R379: not held, so never kept as held: the watch's next pass asks again
                     mine.pop(k, None)
                 save_state(host, data)
@@ -7320,14 +7330,23 @@ def resume(repo: str, host: Host | None = None, gh: GitHub | None = None, out=No
         save_state(host, data)
         rep.ok(f"jobs land here on battery too, by your word; {C0}resume {repo} --on-battery-held{C1} undoes it"
                if on_battery == "too" else "on battery the runner is held again, the default")
+    active = host.run(systemctl("is-active", mine["unit"]))[1].strip(BLANKS) == "active"
     if power_source(host) == "battery" and not mine.get("jobs_on_battery"):
-        if mine.get("held_for") == "drain":  # R379: the drain ends with this word; the battery's hold lifts by itself
+        # R381: "lifts by itself" only where the watch will do it: it runs, it reads our runner online (so its service
+        # runs), and the hold is the battery's. This word ends any other hold, so the battery takes it over, but never
+        # the one of a repository that was not private: the person's word for that is still needed on mains power.
+        public = mine.get("public_stop") or mine.get("held_for") == PUBLIC_HOLD
+        by_itself = mine.get("held_for") and not public and active and watch_timer_now(host)[0] == "yes"
+        if by_itself and mine["held_for"] != BATTERY_HOLD:
             mine["held_for"] = BATTERY_HOLD
+            end_restart_hold(host, repo, data, "resumed by your word on battery: the battery holds it now")
             save_state(host, data)
-        rep.stop(f"this computer runs on battery, so the runner stays held (the default for a laptop): plug it in "
-                 f"and the hold lifts by itself, or {C0}resume {repo} --on-battery-too{C1} to take jobs on battery")
+        rep.stop("this computer runs on battery, so this command lifts no hold now (the default for a laptop): plug it in"
+                 + (" and the hold lifts by itself" if by_itself else ", then run the same command again")
+                 + f", or {C0}resume {repo}{' --private-again' if private_again else ''} --on-battery-too{C1} to take jobs "
+                   "on battery")
         return rep.code()
-    if host.run(systemctl("is-active", mine["unit"]))[1].strip(BLANKS) != "active" and not admin():
+    if not active and not admin():
         return rep.code()
     if not start_runner(host, mine["unit"], mine["folder"], rep):
         return rep.code()
@@ -7378,8 +7397,8 @@ def lift_hold(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, tries:
         if i < tries - 1:
             host.sleep(5)
     if not r and s != 200:  # R353
-        rep.stop(f"whether GitHub lists our runner {mine['name']} for {repo} could not be read (HTTP {s}): the runner is "
-                 "still held. " + github_next(s, repo, gh=gh))
+        rep.stop(f"whether GitHub lists our runner {mine['name']} for {repo} could not be read (HTTP {s}), so no hold was "
+                 "lifted, and whether the runner is held now is not known. " + github_next(s, repo, gh=gh))
         return False
     if not r:
         rep.stop(f"GitHub does not list our runner {mine['name']} for {repo}: {C0}status {repo}{C1} says why and what to do")
@@ -7388,11 +7407,25 @@ def lift_hold(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, tries:
         rep.wait(f"for GitHub to read {mine['name']} online before the hold is lifted. Next: {C0}resume {repo}{C1} again")
         return False
     journal(host, "resume", f"{repo} {mine['name']} labels {','.join(want)}")
+    if mine.get("held_for"):
+        mine["hold_unread"] = True  # R381: from here on "may be held", until GitHub is read: a cut here leaves that
+        save_state(host, data)
     ls, got = set_labels(gh, repo, r["id"], want)
-    if got != want:
-        rep.stop(f"GitHub did not take our labels back (HTTP {ls}): the runner is still held. "  # R231
-                 + github_next(ls, repo, gh=gh))
-        return False
+    if got != want:  # R381: GitHub can answer an error and still take the change, as with a hold: what it lists decides
+        bs, back = read_runner(gh, repo, mine["name"])
+        now = listed_labels(back)
+        if bs != 200 or (back is not None and now is None):
+            rep.stop(f"whether GitHub took our labels back (HTTP {ls}) could not be read (HTTP {bs}), so the runner may be "
+                     "held or free; nothing else was changed. " + github_next(bs, repo, gh=gh))
+            return False
+        if now != want:
+            settle_hold(host, repo, data, back or {})
+            rep.stop(f"GitHub did not take our labels back (HTTP {ls}): "  # R231
+                     + ("the runner is still held. " if now == [HELD_LABEL] else
+                        f"it no longer lists {mine['name']}. " if back is None else
+                        f"it lists {mine['name']} with {', '.join(now) or 'no label'}. ") + github_next(ls, repo, gh=gh))
+            return False
+        journal(host, "resume read back", f"{repo} {mine['name']}: GitHub answered an error, and lists it with our labels")
     for k in HOLD_KEYS:
         mine.pop(k, None)
     save_state(host, data)
@@ -8739,8 +8772,7 @@ def watch_one(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> tup
         ps = mine["public_stop"]
         if not ps.get("removed"):
             if not ps.get("labels_off", True):
-                ps["labels_off"] = hold_runner(gh, host, repo, data, rep,
-                                               "the repository being no longer private") is not None
+                ps["labels_off"] = hold_runner(gh, host, repo, data, rep, PUBLIC_HOLD) is not None
             remove_public_runner(gh, host, repo, mine)
             save_state(host, data)
         return (f"{repo}: its jobs refused by the job hook here {HOOK_CAVEAT}, not private at {ps['time']}"
@@ -8861,6 +8893,7 @@ def offline_while_running(host: Host, mine: dict, r: dict, data: dict) -> None:
 
 
 BATTERY_HOLD = "on battery"
+PUBLIC_HOLD = "the repository being no longer private"
 
 
 def battery_pass(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> str:
@@ -8915,7 +8948,7 @@ def public_guard(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> 
     job: it runs as the person, with no admin rights (plan 2.0; a system timer has no sudo ticket)."""
     mine = data["runners"][repo]
     journal(host, "public", f"{repo} is no longer private")
-    labels_off = hold_runner(gh, host, repo, data, rep, "the repository being no longer private") is not None
+    labels_off = hold_runner(gh, host, repo, data, rep, PUBLIC_HOLD) is not None
     mine["public_stop"] = {"time": stamp(host.now()), "labels_off": labels_off, "removed": False}
     remove_public_runner(gh, host, repo, mine)
     save_state(host, data)

@@ -4813,6 +4813,20 @@
    "issue": 629,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R381",
+   "seen": "2026-12-22, read in the code and made to happen on the tests' stand-in computer, in every version since 0.1.0: when GitHub answered an error to the change of labels, `resume` said that the runner is still held without reading GitHub's list again, though GitHub can answer an error and make the change; and on battery it said that the hold lifts by itself once the computer is plugged in, which nothing did for the hold of a `drain`, a `drain --restart`, an uninstall that stopped part-way or a low disk with little space back. With 0.1.6 it also says still held where GitHub's list could not be read at all. Its kind: FALSE.",
+   "promise": "`resume` says that the runner is still held only when GitHub lists it as held: after an error it reads the list again, and where that cannot be read it says that the runner may be held or free, and the watch's next pass that reads the list settles it. On battery it says that the hold lifts by itself only where the watch will lift it: the runner's service and the watch's timer run, and the battery takes the hold over. Everywhere else it says to plug the computer in and run the same command again.",
+   "codon": "G5.57",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_57_what_resume_says_of_a_hold_is_so",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 630,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

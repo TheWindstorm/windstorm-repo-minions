@@ -7187,14 +7187,21 @@ class G5(unittest.TestCase):
             self.assertIn("idle, held for drain; the service is active", "\n".join(self.doctor_lines(host, gh)))
             gh.r[REPO]["labels"] = LIVE
             self.doctor_names_a_record_that_disagrees(host, gh, "our record says held for drain")
-        with self.subTest("resume on battery after a drain: what it says is so, the hold lifts by itself on mains"):
-            host, gh = world()
-            run_cmd(M.drain, REPO, host=host, gh=gh)
-            low(host, "on battery", True)
-            self.assertIn("the hold lifts by itself", run_cmd(M.resume, REPO, host=host, gh=gh)[1][-1])
-            low(host, "on battery", False)
-            watch(host, gh)
-            self.assertEqual((gh.r[REPO]["labels"], [k for k in keys if k in mine(host)]), (LIVE, []))
+        for unread in (False, True):
+            with self.subTest("an answer without the runner's labels settles nothing", unread=unread):
+                host, gh = world(**({"refuse": 1, "took": True, "unread": 1} if unread else {}))
+                run_cmd(M.drain, REPO, host=host, gh=gh)
+                before, whole = mine(host), gh.api
+
+                def no_labels(method, path, body=None):
+                    s, d = whole(method, path, body)
+                    if path.endswith("/actions/runners?per_page=100"):
+                        d = {**d, "runners": [{k: v for k, v in x.items() if k != "labels"} for x in d["runners"]]}
+                    return s, d
+                gh.api = no_labels
+                watch(host, gh)
+                self.assertEqual({k: mine(host).get(k) for k in keys}, {k: before.get(k) for k in keys})
+                self.assertEqual((before["held_for"], bool(before.get("hold_unread"))), ("drain", unread))
         with self.subTest("uninstall's hold over a low disk's: space coming back does not hand the runner jobs again"):
             host, gh = world()
             low(host, "low disk", True)
@@ -7270,6 +7277,169 @@ class G5(unittest.TestCase):
             for x in (A, B):
                 self.assertEqual(run_cmd(M.drain, x, host=host, gh=gh, restart=True)[0], M.EXIT_OK)
             self.assertEqual(M.load_state(host)["restart_hold"]["repos"], [A, B])
+
+    @waits_for_windows("R284")
+    def test_G5_57_what_resume_says_of_a_hold_is_so(self):
+        # Row R381 (FALSE, every version since 0.1.0): "still held" was said of a runner GitHub had let go, or had not been
+        # read; on battery "the hold lifts by itself" was said of holds that nothing lifts.
+        LIVE, HELD, PUBLIC = ["minions", "minions-medium"], ["minions-held"], "the repository being no longer private"
+        keys = ("held_for", "held_at", "labels_before_hold", "hold_unread")
+
+        class Answers(StatusGH):
+            """The next label change is answered with `code`; `takes`: GitHub makes it all the same. After it the list of
+            runners is, once: "read", "not read", "without labels", "without it" or "with others"."""
+            code, takes, after, now, why = None, False, "read", "read", ""
+
+            def api(self, method, path, body=None):
+                if method == "PUT" and path.endswith("/labels") and self.code is not None:
+                    code, self.code, self.now = self.code, None, self.after
+                    if self.takes:
+                        super().api(method, path, body)
+                    return code, None
+                s, d = super().api(method, path, body)
+                if method == "GET" and path.endswith("/actions/runners?per_page=100"):
+                    now, self.now = self.now, "read" if self.now != "never read" else self.now
+                    one = d["runners"][0]
+                    if now in ("not read", "never read"):
+                        return 502, None
+                    if now == "without labels":
+                        one.pop("labels")
+                    elif now == "without it":
+                        d["runners"] = []
+                    elif now == "with others":
+                        one["labels"] = [{"name": "minions"}]
+                return s, d
+
+        def mine(host):
+            return M.load_state(host)["runners"][REPO]
+
+        def kept(host):
+            return [k for k in keys if k in mine(host)]
+
+        def session(host):
+            return " ".join(x for _, x in M.session_runner(host, M.load_state(host), REPO, mine(host), host.now()))
+
+        def drained():
+            host, clock = g5_host()
+            gh = Answers()
+            self.assertEqual(run_cmd(M.drain, REPO, host=host, gh=gh)[0], M.EXIT_OK)
+            return host, gh
+
+        for code in (502, 0, 403):
+            with self.subTest("an error, and GitHub took our labels: resumed", code=code):
+                host, gh = drained()
+                gh.code, gh.takes = code, True
+                got, lines = run_cmd(M.resume, REPO, host=host, gh=gh)
+                self.assertEqual((got, gh.r[REPO]["labels"], kept(host)), (M.EXIT_OK, LIVE, []), lines)
+                self.assertTrue(lines[-1].startswith("ok resumed: "), lines)
+            for after, says in (("read", "the runner is still held"), ("without it", "it no longer lists minions-box-1"),
+                                ("with others", "it lists minions-box-1 with minions.")):
+                with self.subTest("an error, and GitHub did not take them: as it lists the runner", code=code, after=after):
+                    host, gh = drained()
+                    gh.code, gh.after = code, after
+                    got, lines = run_cmd(M.resume, REPO, host=host, gh=gh)
+                    self.assertEqual((got, gh.r[REPO]["labels"]), (M.EXIT_STOP, HELD), lines)
+                    self.assertIn(f"GitHub did not take our labels back (HTTP {code}): {says}", lines[-1])
+                    if after == "read":
+                        self.assertEqual((mine(host)["held_for"], "hold_unread" in mine(host)), ("drain", False))
+                        self.assertIn("held here for drain", session(host))
+                    else:
+                        self.assertNotIn("still held", lines[-1])
+            for after in ("not read", "without labels"):
+                for takes in (True, False):
+                    with self.subTest("an error, and not read after it: not known, until a pass reads it", code=code,
+                                      after=after, takes=takes):
+                        host, gh = drained()
+                        gh.code, gh.takes, gh.after = code, takes, after
+                        got, lines = run_cmd(M.resume, REPO, host=host, gh=gh)
+                        self.assertEqual(got, M.EXIT_STOP, lines)
+                        self.assertIn("so the runner may be held or free", lines[-1])
+                        self.assertNotIn("still held", lines[-1])
+                        self.assertIn("may be held here for drain", session(host))
+                        run_cmd(M.watch, host=host, gh=gh)
+                        self.assertNotIn("hold_unread", mine(host))
+                        self.assertEqual((gh.r[REPO]["labels"], mine(host).get("held_for")),
+                                         (LIVE, None) if takes else (HELD, "drain"))
+        with self.subTest("GitHub's list not read at all: nothing is said of the hold"):
+            host, gh = drained()
+            n, gh.now = len(gh.puts), "never read"
+            got, lines = run_cmd(M.resume, REPO, host=host, gh=gh)
+            self.assertEqual((got, len(gh.puts)), (M.EXIT_STOP, n), lines)
+            self.assertIn("so no hold was lifted, and whether the runner is held now is not known", lines[-1])
+            self.assertNotIn("still held", lines[-1])
+
+        # On battery: each reason a hold can have (read from the code), the service running or stopped, the watch on or off.
+        import ast
+        tree, found = ast.parse(_read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")), {"drain"}
+
+        def words(n):
+            return (words(n.body) | words(n.orelse) if isinstance(n, ast.IfExp) else {n.value} if isinstance(n, ast.Constant)
+                    else {getattr(M, n.id)} if hasattr(M, n.id) else set())
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "hold_runner" and len(n.args) > 5:
+                found |= words(n.args[5])
+            if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Subscript) and \
+                    getattr(n.targets[0].slice, "value", "") == "held_for" and not isinstance(n.value, ast.Name):
+                found |= words(n.value)
+        self.assertEqual(found, {"drain", "removal", "a restart", "low disk", "on battery", PUBLIC})
+
+        def world(why, service, watch):
+            host, clock = g5_host()
+            gh, up, unit = StatusGH(), {"now": True}, mine(host)["unit"]
+
+            def turn(on):
+                def go(argv, _):
+                    up["now"], gh.r[REPO]["status"] = on, "online" if on else "offline"
+                    return 0, ""
+                return go
+            host.runs.update({("systemctl", "is-active", unit): lambda a, i: (0, "active\n") if up["now"] else (3, "inactive\n"),
+                              ("sudo", "-n", "systemctl", "start", unit): turn(True),
+                              ("systemctl", "is-active", "minions-watch.timer"): (0, "active\n") if watch else (3, "inactive\n")})
+            host.free = (int(5.5 * 1024 ** 3) if why == "low disk" else 10 ** 11, 10 ** 12)
+            if why == "a restart":
+                self.assertEqual(run_cmd(M.drain, None, host=host, gh=gh, restart=True)[0], M.EXIT_OK)
+            elif why:
+                self.assertIsNotNone(M.hold_runner(gh, host, REPO, M.load_state(host), M.Report(Out()), why.replace("+", "")))
+            if why == PUBLIC + "+":  # what the watch wrote down, a job still running, so the runner is not taken off yet
+                data, gh.r[REPO]["busy"] = M.load_state(host), True
+                data["runners"][REPO]["public_stop"] = {"time": "2026-11-22T22:58:00Z", "labels_off": True, "removed": False}
+                M.save_state(host, data)
+            if not service:
+                turn(False)(None, None)
+            return host, gh, up
+
+        def mains(host, on):
+            host.dirs["/sys/class/power_supply"] = ["AC", "BAT0"]
+            host.files.update({"/sys/class/power_supply/AC/type": "Mains\n", "/sys/class/power_supply/BAT0/type": "Battery\n",
+                               "/sys/class/power_supply/AC/online": "1\n" if on else "0\n"})
+
+        for why in (None, PUBLIC + "+", *sorted(found)):
+            for service, watch in ((True, True), (False, True), (True, False)):
+                with self.subTest("resume on battery, then plugged in", held_for=why, service=service, watch=watch):
+                    host, gh, up = world(why, service, watch)
+                    again = {"private_again": True} if why == PUBLIC + "+" else {}
+                    was = gh.r[REPO]["labels"]
+                    mains(host, False)
+                    got, lines = run_cmd(M.resume, REPO, host=host, gh=gh, **again)
+                    self.assertEqual((got, gh.r[REPO]["labels"], up["now"]), (M.EXIT_STOP, was, service), lines)
+                    by_itself = bool(why) and PUBLIC not in why and service and watch
+                    ends = " and the hold lifts by itself" if by_itself else ", then run the same command again"
+                    self.assertIn(f"plug it in{ends}, or `resume {REPO}{' --private-again' if again else ''} --on-battery-too`",
+                                  lines[-1])
+                    mains(host, True)
+                    for _ in range(2 if watch else 0):
+                        run_cmd(M.watch, host=host, gh=gh)
+                    self.assertEqual(gh.r[REPO]["labels"], LIVE if by_itself else was)
+                    if not by_itself:
+                        got, lines = run_cmd(M.resume, REPO, host=host, gh=gh, **again)
+                        self.assertEqual(got, M.EXIT_OK, lines)
+                    self.assertEqual((gh.r[REPO]["labels"], up["now"], kept(host)), (LIVE, True, []))
+                    self.assertEqual((M.load_state(host).get("restart_hold"), mine(host).get("public_stop")), (None, None))
+                    # The other way the line names: jobs on battery, by the person's word.
+                    host, gh, up = world(why, service, watch)
+                    mains(host, False)
+                    got, lines = run_cmd(M.resume, REPO, host=host, gh=gh, on_battery="too", **again)
+                    self.assertEqual((got, gh.r[REPO]["labels"], up["now"], kept(host)), (M.EXIT_OK, LIVE, True, []), lines)
 
     @waits_for_windows("R284")
     def test_G5_10_a_change_in_the_cost_rule_is_told(self):
