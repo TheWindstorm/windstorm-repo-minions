@@ -7368,6 +7368,22 @@ class G5(unittest.TestCase):
             self.assertIn("so no hold was lifted, and whether the runner is held now is not known", lines[-1])
             self.assertNotIn("still held", lines[-1])
 
+        for hold in ("none", "not read", "drain"):
+            with self.subTest("under the disk floor: no word of a hold that was not read now", hold=hold):
+                host, clock = g5_host()
+                gh = Answers()
+                if hold == "not read":
+                    gh.code, gh.after = 502, "not read"
+                if hold != "none":
+                    run_cmd(M.drain, REPO, host=host, gh=gh)
+                self.assertEqual((mine(host).get("held_for"), "hold_unread" in mine(host)),
+                                 (None if hold == "none" else "drain", hold == "not read"))
+                was, n, host.free = gh.r[REPO]["labels"], len(gh.puts), (1024 ** 3, 10 ** 12)
+                got, lines = run_cmd(M.resume, REPO, host=host, gh=gh)
+                self.assertEqual((got, gh.r[REPO]["labels"], len(gh.puts)), (M.EXIT_STOP, was, n), lines)
+                self.assertIn("under the 5.0 GB floor: this command lifts no hold now. Free some space first", lines[-1])
+                self.assertNotIn("held", lines[-1])
+
         # On battery: each reason a hold can have (read from the code), the service running or stopped, the watch on or off.
         import ast
         tree, found = ast.parse(_read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")), {"drain"}

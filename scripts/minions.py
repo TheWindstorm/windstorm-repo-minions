@@ -7323,7 +7323,7 @@ def resume(repo: str, host: Host | None = None, gh: GitHub | None = None, out=No
         rep.stop(f"GitHub no longer lists our runner {mine['name']}: run {C0}setup {repo}{C1} again to register it")
         return rep.code()
     free = host.disk_free(mine["folder"]) or host.disk_free(host.home())
-    if not check_disk_floor(free[0] if free else None, rep, "the runner stays held"):
+    if not check_disk_floor(free[0] if free else None, rep, "this command lifts no hold now"):
         return rep.code()
     if on_battery is not None:  # G11.2: the person's word, by name, kept until they change it
         mine["jobs_on_battery"] = on_battery == "too"
