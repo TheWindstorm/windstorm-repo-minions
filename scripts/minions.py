@@ -1694,6 +1694,9 @@ def check_github_cli(host: Host, rep: Report, repo: str | None = None) -> bool:
     return check_gh_road(host, rep, repo)
 
 
+SPENT = "GitHub's API limit for this login is spent"  # R374: login_read's words for a refusal for the limit
+
+
 def login_read(host: Host) -> tuple[str, str | None, str]:
     """G1.18 (R146, family rule 6: AN EXIT CODE CAN SAY "NO" FOR "COULD NOT ASK"): whether gh's saved login for
     github.com works, in three answers, from one `gh api -i user`. `gh auth status` cannot tell them apart: seen on
@@ -1709,6 +1712,8 @@ def login_read(host: Host) -> tuple[str, str | None, str]:
         return "yes", name if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9-]+", name) else None, ""
     if status == 401:
         return "no", None, "GitHub refuses the login gh saved for github.com (HTTP 401)"
+    if until := rate_limited_until(out, status, data, host.now()):  # R374: GitHub refuses this first question too
+        return "unread", None, f"{SPENT} until {until.strftime('%H:%MZ')}"
     if not status and rc == 4:
         return "no", None, "gh has no saved login for github.com"
     # gh's own lines about logging in, out or refreshing are not passed on: this answer is "could not ask", not "no"
@@ -1922,6 +1927,11 @@ def check_gh_road(host: Host, rep: Report, repo: str | None = None) -> bool:
     answer, name, why = login_read(host)
     if answer == "no":
         rep.need(f"log in to GitHub: run {C0}gh auth login{C1} and follow its steps ({why}). {GH_ONLY}{unused}")
+        return False
+    if answer == "unread" and why.startswith(SPENT):
+        rep.stop(f"{why}, and it comes back by itself then. Every program logged in as this account shares that limit. "
+                 f"Running it before then changes nothing. {nothing_changed()}. Your next step: wait until "
+                 f"{why.rsplit(' ', 1)[1]} first; then run the same command again.{unused}")
         return False
     if answer == "unread":
         rep.stop(f"GitHub could not be asked whether gh's saved login for github.com works: {why}. "
@@ -7764,6 +7774,8 @@ def updates_switch(host: Host, src: dict) -> tuple[str, str]:
     source of another kind. Reads only. A project's own settings are not read: status does not know
     in which project the person works. R373: what a company sends over the network stands above every file; the form of
     Claude Code's copy of it is not on its page, so a copy that can bear on updates makes the answer "unread"."""
+    if host.system() != "Linux":  # R373: a Mac's profile and the Windows registry can hold a company's settings
+        return "unread", "on this system this tool does not read every place where a company can set that"
     catalog = src["plugin"].rsplit("@", 1)[1]
     env = host.environ()
     known = known_catalogs(src)

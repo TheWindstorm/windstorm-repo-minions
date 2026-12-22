@@ -2379,6 +2379,10 @@ class G2(unittest.TestCase):
         self.assertIn(f"could not be read: {sent}", line())
         host.unreadable = ()
         del host.files[sent]
+        # a Mac's profile and the Windows registry can hold them too, and neither is read
+        for system in ("Darwin", "Windows"):
+            with unittest.mock.patch.object(host, "system", lambda: system):
+                self.assertEqual(M.updates_switch(host, {"plugin": name, "list": lst})[0], "unread")
         # two company files name the catalog: the later one's entry replaces the earlier one's whole
         host.dirs[f"{managed}.d"] = ["10-a.json"]
         host.files[f"{managed}.d/10-a.json"] = json.dumps(entry())
@@ -15922,6 +15926,39 @@ class RuleTwo(unittest.TestCase):
         lines = run_cmd(M.status, REPO, host=host, gh=Unread())[1]
         self.assertFalse(any("does not list it" in x for x in lines), lines)
         self.assertTrue(any("GitHub not read (at " in x for x in lines), lines)
+
+    @waits_for_windows("R284")
+    def test_G8_84_a_spent_limit_is_named_with_its_time_at_the_first_question_too(self):
+        # Row R374 (FALSE, against R68's promise): with the limit spent, GitHub refuses the login question, the first one
+        # of look and setup, and the line blamed a proxy or GitHub's status and gave no time.
+        now = M.dt.datetime.now(M.dt.timezone.utc)
+        reset = int((now + M.dt.timedelta(minutes=30)).timestamp())
+        until = (now + M.dt.timedelta(minutes=30)).strftime("%H:%MZ")
+        body = '{"message": "API rate limit exceeded for user ID 1.", "status": "403"}'
+        spent = f"HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: {reset}\r\n\r\n{body}"
+        soon = "HTTP/2.0 429 Too Many Requests\r\nRetry-After: 1800\r\n\r\n{}"
+        for what, out in (("the limit of an hour", spent), ("the second limit, which names seconds", soon)):
+            for command in ("look", "setup"):
+                with self.subTest(what=what, command=command):
+                    if command == "look":
+                        host = linux_host(runs={("gh", "api", "-i", "user"): (1, out)})
+                        host.now = lambda: now
+                        code, lines = look(StandIn(load("look-recent-runs.jsonl")), host)
+                    else:
+                        host, sha = setup_host()
+                        fresh_look(host)
+                        host.now = lambda: now
+                        host.runs[("gh", "api", "-i", "user")] = (1, out)
+                        code, lines = run_setup(setup_gh(sha), host)
+                    self.assertEqual(code, M.EXIT_STOP)
+                    said = lines[-1]
+                    self.assertTrue(said.startswith(f"stop GitHub's API limit for this login is spent until {until}"), said)
+                    self.assertIn(f"Your next step: wait until {until} first; then run the same command again", said)
+                    self.assertIn("Nothing was changed", said)
+                    self.assertNotRegex(said, r"proxy|githubstatus|gh auth|log ?in\b(?! is spent)|logout|refresh|rate limit exceeded")
+        # a refusal with no limit in it is still the third answer, by GitHub's own words
+        host = linux_host(runs={("gh", "api", "-i", "user"): (1, 'HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 9\r\n\r\n{"message": "blocked"}')})
+        self.assertIn("could not be asked whether gh's saved login", look(StandIn(load("look-recent-runs.jsonl")), host)[1][0])
 
     @waits_for_windows("R284")
     def test_G1_18_the_login_read_has_three_answers(self):
