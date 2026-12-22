@@ -8246,6 +8246,18 @@ def runner_folder_lines(host: Host, data: dict) -> list[tuple[str, str]]:
     return out
 
 
+def hold_read_on_windows(gh: GitHub, repo: str, mine: dict) -> str:
+    """R379: what GitHub's list says now of the hold an uninstall left, never the record alone: its words for doctor."""
+    s, r = read_runner(gh, repo, mine["name"])
+    labels = listed_labels(r)
+    if s != 200 or (r is not None and labels is None):
+        return f". GitHub's list of runners was not read ({answer_told(s, gh)}), so whether jobs land here is not known"
+    if r is None or labels == [HELD_LABEL]:
+        return ", and no job is taken here"
+    return (f". GitHub lists {mine['name']} with {', '.join(labels) or 'no label'}, so it is not held"
+            + (" and jobs land here" if r.get("status") == "online" else f", and reads it {r.get('status') or 'with no status'}"))
+
+
 def doctor_on_windows(repo: str | None, host: Host, gh: GitHub, rep: Report) -> int:
     """G8.63: what setup made on Windows, each thing read now, on this computer and on GitHub. It changes nothing, so it runs in
     any terminal; what only an administrator can read is said as not read there. A setup or an uninstall that did not come to its end is
@@ -8270,7 +8282,8 @@ def doctor_on_windows(repo: str | None, host: Host, gh: GitHub, rep: Report) -> 
         again = f"{C0}uninstall {rp}{C1}, then setup again, puts it in place anew"
         if rp in (data.get("setting_up") or {}) or mine.get("held_for") == "uninstall":
             cut = "setup" if rp in (data.get("setting_up") or {}) else "uninstall"
-            rep.warn(f"{rp}: the {cut} here did not come to its end, and no job is taken here. {C0}uninstall {rp}{C1}, in a terminal with "
+            jobs = ", and no job is taken here" if cut == "setup" else hold_read_on_windows(gh, rp, mine)
+            rep.warn(f"{rp}: the {cut} here did not come to its end{jobs}. {C0}uninstall {rp}{C1}, in a terminal with "
                      "administrator rights, takes away what is still there, read back" + ("; then setup again" if cut == "setup" else ""))
             broken.append(f"{rp} {cut} not at its end")
             continue
@@ -8290,18 +8303,26 @@ def doctor_on_windows(repo: str | None, host: Host, gh: GitHub, rep: Report) -> 
         if not differ and not unread:
             said("", "ok", "the runner's service and the watch's task are as setup made them")
         kind, got = service_read(host, mine["unit"])
-        if kind == "stopped" and mine.get("held_for"):
+        s, r = read_runner(gh, rp, mine["name"])
+        now = listed_labels(r)
+        not_so = bool(mine.get("held_for")) and now is not None and HELD_LABEL not in now  # R379: GitHub's list, not our record alone
+        held = bool(mine.get("held_for")) and not not_so
+        if kind == "stopped" and held:
             said("", "ok", f"the runner is held and its service is stopped, so no job is taken here; {C0}resume {rp}{C1} lifts that")
         elif kind in ("running", "stopped"):
             said("service", "ok" if kind == "running" else "bad", "the service runs" if kind == "running" else f"the service reads {got.get('State')}",
                  service_afresh(mine))
-        s, r = read_runner(gh, rp, mine["name"])
-        held = mine.get("held_for")
         want = sorted([HELD_LABEL] if held else mine.get("labels") or [])
         if s != 200:
             said("GitHub's side", "unread", f"GitHub's list of runners was not read ({answer_told(s, gh)})")
         elif not r:
             said("GitHub's side", "bad", f"GitHub does not list {mine['name']}")
+        elif now is None:  # R379: an answer without them is not a runner without labels
+            said("GitHub's side", "unread", f"GitHub's answer does not say which labels {mine['name']} has")
+        elif not_so:
+            said("the hold", "bad", f"our record says {'it may be ' if mine.get('hold_unread') else ''}held for {mine['held_for']}, and GitHub lists "
+                 f"{mine['name']} with {', '.join(now) or 'no label of ours'}, so it is not held and jobs land here",
+                 f"{C0}drain {rp}{C1} holds it, and the watch's next pass sets the record right")
         elif sorted(x.get("name") for x in r.get("labels", [])) != want:
             said("labels", "bad", f"GitHub lists {mine['name']} with the labels {', '.join(sorted(str(x.get('name')) for x in r.get('labels', []))) or 'none'}, "
                  f"not {', '.join(want)}", "Set them as they were on GitHub: the repository's Settings, then Actions, then Runners")
@@ -8583,13 +8604,18 @@ def uninstall_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interac
     s, listed = read_runner(gh, repo, name)
     if s != 200:
         return no(f"GitHub could not be read for {repo}'s runners ({code_said(s, gh)}). " + github_next(s, repo, gh=gh))
-    if listed and sorted(x.get("name") for x in listed.get("labels", [])) != [HELD_LABEL]:
+    labels = listed_labels(listed)
+    if listed and labels != [HELD_LABEL]:
         journal(host, "hold", f"{repo} {name} for removal")
+        # R379: written down before GitHub is asked: a cut here, or an answer not read, leaves "may be held"
+        mine.update(held_for="uninstall", held_at=stamp(host.now()), hold_unread=True, **({"labels_before_hold": labels} if labels else {}))
+        save_state(host, data)
         why = not_held(gh, host, repo, data, mine, listed["id"])
         if why:
             return no(why)
         rep.ok(f"held: {name} now carries only {HELD_LABEL}, so no new job lands on it; jobs wait on GitHub")
     mine["held_for"] = "uninstall"  # G8.60: never said as a drain's hold where this run stops on its way
+    mine.pop("hold_unread", None)  # R379: read held just now, or GitHub lists no such runner
     save_state(host, data)
     why = idle_on_windows(gh, host, repo, name, sid, wait_s, poll_s)
     if why:

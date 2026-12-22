@@ -16460,6 +16460,98 @@ class P1a(unittest.TestCase):
             code, text = win_uninstall(w, gh)
             self.assertEqual((code, w.labels, mine(w)["held_for"]), (M.EXIT_STOP, [M.HELD_LABEL], "uninstall"), text)
 
+    def test_G5_55_on_windows_a_hold_github_did_not_take_is_never_kept_as_held(self):
+        # Row R379's half on Windows, on the tests' stand-in computer: an uninstall there asks for the hold by itself. The
+        # record says so before GitHub is asked, and what GitHub lists decides; doctor reads the hold from that list alone.
+        at = f"repos/{REPO}/actions/runners"
+        live, held = ["minions-medium", "minions-windows"], [M.HELD_LABEL]
+
+        class Cut(BaseException):
+            """The computer went off while GitHub was asked."""
+
+        def ready(code=200, takes=True, after=None, cut=False):
+            w = WinComputer()
+            gh = win_github(w)
+            self.assertEqual(win_setup(w, gh)[0], M.EXIT_OK)
+            listed, asked = gh.overrides[("GET", at + "?per_page=100")], []
+
+            def put(body):
+                asked.append(M.load_state(w)["runners"][REPO].copy())
+                if cut:
+                    raise Cut
+                if takes:
+                    w.labels = body["labels"]
+                return code, {"labels": [{"name": x} for x in w.labels]} if code == 200 else {}
+            gh.overrides[("PUT", at + "/7/labels")] = put
+            gh.overrides[("GET", at + "?per_page=100")] = lambda body: after if asked and after and gh.late else listed(body)
+            gh.overrides[("GET", f"repos/{REPO}")] = (200, {"full_name": REPO, "private": True, "visibility": "private"})
+            gh.late, gh.why = True, "no answer"
+            return w, gh, asked
+
+        def kept(w):
+            mine = M.load_state(w)["runners"][REPO]
+            return {k: mine[k] for k in M.HOLD_KEYS if k in mine and k != "held_at"}
+
+        def doctor(w, gh):
+            out = Out()
+            M.doctor(REPO, host=w, gh=gh, out=out, interactive=False)
+            return out.getvalue()
+        unread = {"labels_before_hold": live, "held_for": "uninstall", "hold_unread": True}
+        with self.subTest("the record says it before GitHub is asked, so a cut there leaves it said"):
+            w, gh, asked = ready(cut=True)
+            with self.assertRaises(Cut):
+                win_uninstall(w, gh)
+            self.assertEqual((kept(w), len(asked)), (unread, 1))
+            self.assertEqual({k: asked[0].get(k) for k in unread}, unread)
+        for code in (502, 0, 403):
+            with self.subTest("refused: the whole hold leaves the record, and nothing was taken away", code=code):
+                w, gh, _ = ready(code, takes=False)
+                was, said = doctor(w, gh), win_uninstall(w, gh)
+                self.assertEqual((said[0], kept(w), sorted(w.labels)), (M.EXIT_STOP, {}, live), said[1])
+                self.assertIn("GitHub did not take the hold label", said[1])
+                self.assertEqual(doctor(w, gh), was)
+            with self.subTest("an error, and GitHub took it: the uninstall goes on to its end", code=code):
+                w, gh, _ = ready(code)
+                got, said = win_uninstall(w, gh)
+                self.assertEqual((got, w.svc, w.task), (M.EXIT_OK, None, None), said)
+        for takes in (True, False):
+            for after in ((502, {}), (200, {"total_count": 1, "runners": [{"id": 7, "name": "minions-box-1", "status": "online"}]})):
+                with self.subTest("not read back: may be held, until GitHub is read", takes=takes, after=after[0]):
+                    w, gh, _ = ready(502, takes, after)
+                    got, said = win_uninstall(w, gh)
+                    self.assertEqual((got, kept(w)), (M.EXIT_STOP, unread), said)
+                    self.assertIn("so the runner may be held", said)
+                    again = f"`uninstall {REPO}`"
+                    line = [x for x in doctor(w, gh).splitlines() if "did not come to its end" in x]
+                    self.assertEqual(len(line), 1, line)
+                    self.assertIn("so whether jobs land here is not known", line[0])
+                    self.assertIn(again, line[0])
+                    gh.late = False
+                    text = doctor(w, gh)
+                    line = [x for x in text.splitlines() if "did not come to its end" in x]
+                    self.assertEqual(len(line), 1, text)
+                    self.assertIn("no job is taken here" if takes else "so it is not held and jobs land here", line[0])
+                    self.assertNotIn("so it is not held and jobs land here" if takes else "no job is taken here", line[0])
+                    self.assertIn(again, line[0])
+                    self.assertNotIn("Set them as they were", text)
+                    M.watch_pass(w, gh, M.Report(Out()))
+                    self.assertEqual(kept(w), {k: v for k, v in unread.items() if k != "hold_unread"} if takes else {})
+                    self.assertEqual("did not come to its end" in doctor(w, gh), takes)
+        with self.subTest("a drain's hold that GitHub does not list"):
+            w, gh, _ = ready()
+            data = M.load_state(w)
+            data["runners"][REPO].update(held_for="drain", labels_before_hold=live)
+            M.save_state(w, data)
+            text = doctor(w, gh)
+            line = [x for x in text.splitlines() if "so it is not held and jobs land here" in x]
+            self.assertEqual(len(line), 1, text)
+            self.assertIn(f"`drain {REPO}` holds it", line[0])
+            self.assertNotIn("Set them as they were", text)
+            gh.overrides[("GET", at + "?per_page=100")] = (200, {"total_count": 1, "runners": [{"id": 7, "name": "minions-box-1", "status": "online"}]})
+            text = doctor(w, gh)
+            self.assertIn("GitHub's answer does not say which labels minions-box-1 has", text)
+            self.assertNotIn("Set them as they were", text)
+
     def test_G8_63_doctor_on_windows_reads_everything_setup_made_and_changes_nothing(self):
         # On the tests' stand-in computer: after a real setup there, one thing at a time is put wrong, or made unreadable,
         # and doctor has to name it. Three answers: as setup made it, not so (code 2, with a step), not read (said, never
