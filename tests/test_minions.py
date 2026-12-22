@@ -20456,6 +20456,34 @@ class RuleTwo(unittest.TestCase):
                             self.assertRegex(text, own.replace("(gh)", r"\(gh\)"))
         self.assertEqual(quiet, again)
 
+    def test_G8_85_c_a_reason_the_last_version_kept_is_read_as_no_answer(self):
+        # Row R377: the watch keeps its reason in the record. These two are 0.1.7's own, written by its watch when gh ended
+        # with no HTTP answer. This version prints them until its first pass, and picks the way out from their words
+        # (blind_words, login_refused), as it does from its own; nothing takes them for a call never asked.
+        own = "error connecting to api.github.com / check your internet connection or https://githubstatus.com"
+        new = f"{M.GAVE_NONE}; gh's own words: {own}; that is {M.BOTH_SIDES}"
+        since = "2026-11-22T22:45:00Z"
+        for old in (f"GitHub gave no answer: {own}",
+                    f"GitHub's list of {REPO}'s runners could not be read (HTTP 0): no answer from GitHub (GitHub gave no answer: {own})"):
+            with self.subTest(old=old):
+                host, clock = g5_host()
+                data = M.load_state(host)
+                data["watch"]["blind"] = {REPO: {"passes": 3, "since": since, "why": old}}
+                M.save_state(host, data)
+                code, lines = run_cmd(M.status, REPO, host=host, gh=StatusGH())
+                self.assertEqual(code, M.EXIT_STOP, lines)
+                self.assertIn(f"3 pass(es) in a row since {since}: {old}. So the job hook here refuses", lines[0])
+                self.assertTrue(lines[0].endswith("Your way out: check this computer's network; the next pass reads again by itself"), lines[0])
+                self.assertEqual(lines[0], "stop " + M.blind_words(REPO, {"passes": 3, "since": since, "why": new}, 300).replace(new, old))
+                self.assertNotRegex("\n".join(lines), "not asked|gh auth login|make gh reachable")
+                # The next pass with no answer goes on with the count and the time, in this version's words.
+                clock.sleep(300)
+                run_cmd(M.watch, host=host, gh=BlindGH(why=f"{M.GAVE_NONE}; gh's own words: {own}"))
+                self.assertEqual(M.load_state(host)["watch"]["blind"], {REPO: {"passes": 4, "since": since, "why": new}})
+                clock.sleep(300)  # and one that reads the repository private takes it away
+                run_cmd(M.watch, host=host, gh=StatusGH())
+                self.assertNotIn("blind", M.load_state(host)["watch"])
+
     def test_G2_36_the_registration_token_is_asked_for_again_when_nothing_answered(self):
         # Row R378 (MISS): the token is asked for after the runner's user, folder and files are made, and one silent
         # moment stopped setup there. With no answer at all it is asked for twice more; any other answer decides at once.
