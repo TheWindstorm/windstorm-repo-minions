@@ -5370,6 +5370,20 @@
    "issue": 631,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R383",
+   "seen": "2026-12-22, read in the code of the line for 0.1.8, not in a released version: `uninstall --all` took this tool's own hold files, and the two folders they stand in (`~/.windstorm/holds` and `~/.windstorm`) where nothing else was in them, and did not say that it took the folders. Where one stayed, because another skill's files are in it, because it is a link, or because it could not be read, that folder was not named. Its kind: REPORT.",
+   "promise": "`uninstall --all` takes `~/.windstorm/holds`, then `~/.windstorm`, away only where each is empty and no link, and names what it took. One that stays is named with why: whose files are in it, by the first word of their names; that it is a link; or that it could not be read or taken away. Another skill's files are never touched.",
+   "codon": "G5.59",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.8",
+   "test": "test_G5_59_uninstall_names_the_hold_folders_it_took_and_why_one_stays",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 632,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

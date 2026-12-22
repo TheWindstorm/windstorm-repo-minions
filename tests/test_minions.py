@@ -25023,6 +25023,84 @@ class G5Holds(unittest.TestCase):
                 self.assertEqual(os.path.isdir(os.path.dirname(host.holds_dir())), other)
                 self.assertFalse([n for n in self.files(host) if n.startswith("repo-minions.")])
 
+    def test_G5_59_uninstall_names_the_hold_folders_it_took_and_why_one_stays(self):
+        # Row R383 (family rule 82, LEAVING): the two folders went in silence, and one that stayed was not named.
+        def leave(plant=lambda holds, top: None):
+            host, _ = g5_host()
+            self.watch(host)
+            holds, top = host.holds_dir(), os.path.dirname(host.holds_dir())
+            plant(holds, top)
+            M.take_holds_away(host, M.Report(out := Out()))
+            self.assertFalse([n for n in (os.listdir(holds) if os.path.isdir(holds) else []) if n.startswith("repo-minions.")])
+            return " ".join(out.getvalue().split()), holds, top, host
+
+        with self.subTest("both empty: both go, both named, and a second run says nothing"):
+            said, holds, top, host = leave()
+            self.assertIn(f"the folders {holds} and {top}, empty, are taken away", said)
+            self.assertFalse(os.path.lexists(top))
+            self.assertNotIn("stays", said)
+            M.take_holds_away(host, M.Report(out := Out()))
+            self.assertEqual(out.getvalue(), "")
+
+        def put(path):
+            with open(path, "w"):
+                pass
+
+        with self.subTest("another skill's files: both stay, each with why, by the first word of the name"):
+            said, holds, top, _ = leave(lambda holds, top: [put(os.path.join(holds, n)) for n in ("pit-stop.load.json", "pit-stop.ran.json")])
+            self.assertIn(f"the folder {holds} stays: files that are not this tool's are in it: pit-stop", said)
+            self.assertIn(f"the folder {top} stays: it is not empty, in it: holds", said)
+            self.assertEqual((said.count("pit-stop"), "taken away" in said.split("the folder", 1)[1]), (1, False))
+            self.assertEqual(sorted(os.listdir(holds)), ["pit-stop.load.json", "pit-stop.ran.json"])
+        with self.subTest("only the upper one holds another's: the lower goes, the upper stays"):
+            said, holds, top, _ = leave(lambda holds, top: put(os.path.join(top, "board.json")))
+            self.assertIn(f"the folder {holds}, empty, is taken away", said)
+            self.assertIn(f"the folder {top} stays: it is not empty, in it: board", said)
+            self.assertEqual(os.listdir(top), ["board.json"])
+
+        def link(holds, top):
+            os.rename(holds, holds + "-real")
+            os.symlink(holds + "-real", holds)
+
+        with self.subTest("a link: it stays, and so does what it leads to"):
+            said, holds, top, _ = leave(link)
+            self.assertIn(f"the folder {holds} stays: it is a link", said)
+            self.assertTrue(os.path.islink(holds) and os.path.isdir(holds + "-real"))
+        for call in ("rmdir", "listdir", "lstat"):
+            with self.subTest("a folder that cannot be read or taken away is said as that, never as empty", fails=call):
+                host, _ = g5_host()
+                self.watch(host)
+                holds, top, real = host.holds_dir(), os.path.dirname(host.holds_dir()), getattr(os, call)
+                for n in os.listdir(holds):  # this tool's own files are gone already: the folders alone are asked for
+                    os.unlink(os.path.join(holds, n))
+
+                def fails(path, *a, **k):
+                    if os.fspath(path) in (holds, top):
+                        raise PermissionError(13, "Permission denied")
+                    return real(path, *a, **k)
+
+                with mock.patch.object(M.os, call, side_effect=fails):
+                    away = [M.folder_away(x, "FULL") for x in (holds, top)]
+                    said = "it could not be read or taken away (PermissionError: Permission denied)"
+                    self.assertEqual(away[0], said)
+                    self.assertEqual(away[1], "FULL: holds" if call == "rmdir" else said)
+                    M.take_holds_away(host, M.Report(out := Out()))
+                    out = " ".join(out.getvalue().split())
+                    # where the lower folder cannot be listed, whether this tool's own files are gone is not known either
+                    self.assertIn(f"this tool's own files in {holds} could not be taken away" if call == "listdir" else
+                                  f"the folder {holds} stays: {said}", out)
+                    self.assertNotIn("files that are not this tool's", out)
+                    self.assertNotRegex(out, r"empty, (is|are) taken away")
+                self.assertTrue(os.path.isdir(holds))
+        with self.subTest("a junction, as Windows makes one, is a link too: rmdir would take it"):
+            host, _ = g5_host()
+            os.makedirs(host.holds_dir())
+            real = os.lstat(host.holds_dir())
+            shaped = mock.Mock(st_mode=real.st_mode, st_file_attributes=0x410, st_reparse_tag=0xA0000003)
+            with mock.patch.object(M.os, "lstat", side_effect=lambda p, *a, **k: shaped):
+                self.assertIn("it is a link", M.folder_away(host.holds_dir(), "FULL"))
+            self.assertTrue(os.path.isdir(host.holds_dir()))
+
     def test_G5_50_the_watch_says_when_github_does_not_start_the_jobs(self):
         # Row R361 (FALSE): status said it when asked (R333); nobody was told who did not ask. Three answers.
         failed = (200, {"total_count": 1, "workflow_runs": [
