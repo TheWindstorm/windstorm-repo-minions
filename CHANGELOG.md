@@ -6,6 +6,11 @@ If a runner is set up on your computer already, run `minions setup OWNER/REPO` o
 update: the job hooks are files that setup writes, and this version's do more. It does not touch the runner, its service
 or a job that runs.
 
+- If you uninstalled 0.1.5 or older, or ran its setup again after one that was cut: look in `~/repo-minions-record` for
+  a file whose name starts `kept-env-` before you share or back up that folder. It is a runner's settings file that was
+  kept for you, with your own lines, and such a line can be a key or a password. The folder's README.txt and our README
+  said that nothing secret is in there, which was false in every version since 0.1.0. Both now say what can be there, and
+  so does uninstall's last line (row R362).
 - Nothing that somebody mounted is deleted. After a job, the job hook leaves a disk or a folder that is mounted inside
   the job's work folder alone and says so, and where it cannot read what is mounted it empties nothing and says that.
   Before, a folder of yours that was mounted there could lose its files (row R306). Uninstall reads what is mounted
@@ -57,6 +62,13 @@ or a job that runs.
 - Where the pages say why `py` leads on Windows, they say both ways `python` and `python3` were seen to answer, the
   Microsoft Store's stand-in or not recognized at all, and that the next step is the same either way (row R330).
 - The release's tag is lightweight, so cloning it prints no "is not a commit!" warning (row R317).
+- Corrected: the README said that the check every 5 minutes spends one GitHub call for each job that has ended. One that
+  failed costs two, or three when `status` can say why it was stopped (row R363).
+- Corrected: the README's and the skill's list of what the tool uses in your home folder names the note that the line at
+  a session's start keeps, in the folder Claude Code gives the plugin for its data (row R364).
+- The README says what the check every 5 minutes does and that it cannot start a runner that stopped, names the runner's
+  own dependency script among what your admin password is used for, and says that this project is not made or endorsed by
+  Anthropic.
 - Corrected: the README named Claude Code 2.1.330 as the only version that followed the skill from a cold start. The last
   of those walks, on 2026-11-23, ran on 2.1.331, read from the session's own record; the 0.1.0 entry below has the same
   slip and stays as released.
@@ -91,7 +103,8 @@ or a job that runs.
 Every row built for 0.1.6 in `PROMISES.json` has its test, and says whether, where and how it was seen on a real
 machine. R295, due in this version, is filed and not built; its row says what it is. Seen: R312 on a Windows 11 laptop,
 R315 on a stock Windows 11 computer. Not seen yet on a real machine, held by their tests only: R291, R292, R293, R294,
-R298, R300, R301, R302, R306, R307, R309, R310, R313, R314, R317, R330, R332, R353.
+R298, R300, R301, R302, R306, R307, R309, R310, R313, R314, R317, R330, R332,
+R353, R362, R363, R364.
 
 ## 0.1.5 (2026-12-13)
 

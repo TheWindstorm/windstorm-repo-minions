@@ -6,7 +6,7 @@
 agent a person reaches through a chat app), and nothing of it should be installed into one, by that agent or by a
 session installing it for someone else.
 
-## Status: 0.1.6, released 2026-12-21
+## Status: 0.1.6
 
 This is release 0.1.6, tag `v0.1.6`. It is built in the open, in the order its plan,
 [`DNA-STRAND-MASTER-PLAN.md`](DNA-STRAND-MASTER-PLAN.md), sets: every claim the skill makes has a test, and each
@@ -167,16 +167,21 @@ nothing on this computer refuses a job, and a job already running finishes.
   `doctor` tells you if it ever stops.
 - **Two small scripts the runner calls around each job.** They empty the job's folder afterwards and keep the
   computer from falling asleep on its own during the job. A sleep you ask for, or closing the lid, still happens.
-- **A check every 5 minutes.** It keeps the runner ready, holds it when something is wrong, and tells `status`.
+- **A check every 5 minutes.** It reads that the repository is still private, holds the runner when the disk is low or
+  a laptop runs on battery, takes it off a repository that was made public, and writes down what it read for `status`.
+  It has no admin rights, so it cannot start a runner that stopped.
 - **A folder of notes**, `~/.minions`.
 
 In your own home folder it uses only these: the clone you made in step 1 (`~/windstorm-repo-minions`), the GitHub
-CLI's own login (`~/.config/gh`, written when you run `gh auth login`), `~/.minions`, and, after leaving, your
-record. It changes no other file of yours. Installing the plugin is Claude Code's own act: it writes only Claude
+CLI's own login (`~/.config/gh`, written when you run `gh auth login`), `~/.minions`, your record
+(`~/repo-minions-record`, after leaving, or when `setup` kept a runner's settings file for you), and, where the skill is
+a plugin, a note of which line each session has had, in the folder Claude Code gives the plugin for its data. It changes
+no other file of yours. Installing the plugin is Claude Code's own act: it writes only Claude
 Code's plugin places. The skill itself makes nothing until you ask it to set runners up.
 
-The admin password is used to make the user, install the service, its limits, the two scripts and the check. It is
-typed into your computer's own password prompt, and the tool never sees or keeps it.
+The admin password is used to make the user, to run the runner's own dependency script, to install the service, its
+limits, the two scripts and the check, and later for the commands that change or remove them. It is typed
+into your computer's own password prompt, and the tool never sees or keeps it.
 
 **A newer version.** Say "minions update" to Claude Code. Where this skill is a plugin there, it is two commands, with
 the name of the catalog your plugin came from (`claude plugin list` shows it after the `@`): first
@@ -190,8 +195,9 @@ release into a folder of its own.
 **Leaving.** After `uninstall --all`, nothing of this tool is left installed or running, except the system packages
 the runner's dependency script added or moved to another version while it ran, which uninstall names; your record
 of what it did is kept in one folder you own, and uninstall tells you where (`~/repo-minions-record`: every step
-it took and each
-job's start and end, plain text, nothing secret). `uninstall --all --delete-record` deletes that record too, once you
+it took and each job's start and end, in plain text, with no login or key of this tool's own; a runner's settings file
+(`.env`) that was kept for you there holds your own lines, and such a line can be a key or a password: read it before
+you share or back up that folder). `uninstall --all --delete-record` deletes that record too, once you
 type delete at your own terminal. Where something stayed on this computer, the list of it, `left-behind.txt`, is left
 there for you to delete. What belongs to the runner's user goes, also a file you gave to it. Your own files stay, and uninstall
 names them. If you remove the skill with Claude Code's own `plugin uninstall`, only the skill
@@ -209,8 +215,9 @@ The one command that takes them off, on Linux, in your own terminal:
   can, sometimes late, and in a new or quiet repository it may not start it at all; a runner here takes the job only
   once GitHub has started it.
 - The check every 5 minutes runs as you and spends your own GitHub allowance: 2 calls a pass (it reads the
-  repository and its runners), 24 an hour, 576 a day for one repository, plus one call for each job that has ended.
-  Measured on a test computer over one hour at the default 5-minute beat.
+  repository and its runners), 24 an hour, 576 a day for one repository. Each job that has ended adds one call, once; one
+  that failed adds two, or three when `status` can say why it was stopped. Measured on a test computer over one hour at
+  the default 5-minute beat, with jobs that went well; the calls of a failed job are counted in a test.
 - Seen running for 12 hours on a test computer: the runner's own memory was still rising slowly at the end (about
   half a megabyte an hour). A longer run is due before this README says it can be left running for weeks.
 
@@ -374,4 +381,5 @@ Part of the Windstorm skills: [Pit Stop](https://github.com/TheWindstorm/windsto
 [Pit Board](https://github.com/TheWindstorm/windstorm-pit-board),
 [Tardigrade](https://github.com/TheWindstorm/windstorm-tardigrade).
 
-This project is not affiliated with, endorsed by or sponsored by GitHub. GitHub is a trademark of GitHub, Inc.
+This project is not made or endorsed by Anthropic. It is not affiliated with, endorsed by or sponsored by GitHub. GitHub
+is a trademark of GitHub, Inc.

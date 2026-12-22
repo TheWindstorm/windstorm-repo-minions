@@ -5981,7 +5981,11 @@ RECORD_README = ("What Windstorm Repo Minions did on this computer, kept for you
                  "journal.log: every step it took, written before the step ran.\n"
                  "jobs-*.log: each job's start and end on this computer (start or end, the time in seconds since 1970, "
                  "the run, its attempt, the memory limit's kill count, the job).\n"
-                 "Nothing secret is in here. The folder is yours: keep it, or delete it whenever you like.\n")
+                 "kept-env-*: there only if this tool kept a runner's settings file (.env) for you. It holds that "
+                 "file's lines as they were, your own too, and such a line can be a key or a password. Read it before "
+                 "you share this folder or put it in a backup.\n"
+                 "No login or key of this tool's own is in here.\n"
+                 "The folder is yours: keep it, or delete it whenever you like.\n")
 RECORDS_ROOT = "/var/lib/windstorm-repo-minions"  # G5.7, G5.14: each job's start and end, as this computer saw them
 # G5.15 (P1a): the watch writes, as you, the time it last READ the repository private; the job-start hook, as the
 # runner user, refuses a job when that is older than SEEN_FRESH_S (after waiting HOLD_WAIT_S for a fresh one) or says
@@ -6513,7 +6517,7 @@ def install_hooks(host: Host, repo: str, folder: str, rep: Report) -> bool:
         return False
     journal(host, "write", f"{d}/job-started.sh, {d}/job-completed.sh and their lines in {folder}/.env")
     sudo(host, ["install", "-d", "-o", "root", "-g", "root", "-m", "0755", HOOKS_ROOT, d])
-    # G5.7, G5.14: the jobs' records, written by the runner, read by you (nothing secret in them).
+    # G5.7, G5.14: the jobs' records, written by the runner, read by you (no login or key of this tool's in them).
     rc, grp_ = host.run(["id", "-gn"])
     if late(grp_):  # R266: never a group guessed from an id that gave no answer
         rep.stop(late_words("id, asked for your own group (id -gn),", grp_, "so the jobs' records folder was not made")
@@ -6710,6 +6714,7 @@ def keep_copy(host: Host, repo: str, path: str, text: str, got: str) -> tuple[st
     kept = ""
     for n in range(1, 100):
         try:
+            host.keep_in_record("README.txt", RECORD_README, append=False)  # R362: beside the copy, what it can hold
             kept = host.keep_private(base + ("" if n == 1 else f"-{n}"), data)
             break
         except FileExistsError:
@@ -11391,8 +11396,12 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
     elif host.record_names() == [LEFT_BEHIND]:  # R310: a typed delete took the rest; the same command never takes it
         rep.ok(f"census: your record folder: {host.record_dir()}, kept: it holds {LIST_IS}")
     elif n != (0, 0):
+        envs = kept_envs(host)  # R362: the person's own lines, said where the folder is named
         rep.ok(f"census: your record of what this tool did: {host.record_dir()}, {plural(n[1], 'line')} in "
-               f"{plural(n[0], 'file')}, kept: it is yours. Delete it whenever you like, or run {C0}uninstall --all "
+               f"{plural(n[0], 'file')}, kept: it is yours. "
+               + (f"It holds {', '.join(envs)}, with the lines of a runner's settings file, your own too, and such a line "
+                  "can be a key or a password: read it before you share or back up that folder. " if envs else "")
+               + f"Delete it whenever you like, or run {C0}uninstall --all "
                f"--delete-record{C1} in your own terminal")
 
 
