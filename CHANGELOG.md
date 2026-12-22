@@ -113,6 +113,11 @@ or a job that runs.
   `LC_CTYPE` or `LC_ALL` is not a UTF-8 one, the check that refuses jobs from a public repository can miss that it is
   public, until the watch next reads the repository. Until then set that one (both, where both are set) to a UTF-8
   value on the computer that runs your jobs, and restart it.
+- Known, to be cured in 0.1.7, planned for 2026-12-26 (row R379, issue #628; so in every version since 0.1.0): when
+  GitHub refuses a hold of the runner (for `drain`, for low disk or on battery) or does not answer, our record still
+  says held, the watch does not ask again, and jobs go on landing here. `status` says "held for" only when GitHub lists
+  the runner as held. Where it does not, and jobs should wait, run `drain OWNER/REPO`, which asks GitHub again, and
+  `resume OWNER/REPO` when it is over.
 
 Every row built for 0.1.6 in `PROMISES.json` has its test, and says whether, where and how it was seen on a real
 machine. R295, due in this version, is filed and not built; its row says what it is. Seen: R312 on a Windows 11 laptop,
