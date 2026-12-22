@@ -303,6 +303,9 @@ The one command that takes them off, on Linux, in your own terminal:
   for 2026-12-26: keep no key of several lines in that file. If one was there, look for the line with `kept-env-` in
   `~/.minions/journal.log`, and after `uninstall --all` in `~/repo-minions-record/journal.log`, and take that line out;
   leave it out of any output you share, too (row R369, issue #617).
+- If `look` or `setup` says that GitHub could not be asked, with "API rate limit exceeded" or "HTTP 429" in the line,
+  wait up to an hour and run it again; nothing on your computer needs a change (row R374, issue #623). This is so in
+  every version since 0.1.0; due 0.1.8.
 - What reaches you by itself: when you start Claude Code on the computer that runs your jobs, one line says what is
   stopped, held, not read or behind there, since when, and what to say next. It comes once in a session, and again only
   when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. It

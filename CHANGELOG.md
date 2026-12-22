@@ -87,6 +87,9 @@ or a job that runs.
 - Not yet, due 0.1.7 (row R334, issue #582): after this computer's clock is changed (a day forward or back), status
   can say the watch ran "-N min ago" or that it is not running, for up to 5 minutes, until its next pass. Run status
   again after 5 minutes.
+- Known, due 0.1.8 (row R374, issue #623; so in every version since 0.1.0): if `look` or `setup` says that GitHub could
+  not be asked, with "API rate limit exceeded" or "HTTP 429" in the line, wait up to an hour and run it again; nothing on
+  your computer needs a change.
 - Known, due 0.1.7 (row R346, issue #594; so in every version since 0.1.0): if GitHub refuses to start one workflow
   file of yours (seen with a file that calls another workflow which asks for more than the file allows it) and that was
   the last run to finish, `look` says that this is the account's or repository's setting or billing, and `setup` then
