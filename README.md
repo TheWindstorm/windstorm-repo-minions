@@ -314,7 +314,8 @@ The one command that takes them off, on Linux, in your own terminal:
   stopped, held, not read or behind there, since when, and what to say next. It comes once in a session, and again only
   when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. One
   thing it does not know until 0.1.8: that GitHub does not start your jobs, as with a billing lock. `status` says that
-  (row R361, issue #619). It reads that computer only: it asks GitHub nothing and uses no login. The one thing it keeps is which line each session
+  (row R361, issue #619). It remembers the newest 50 sessions; with more, or many that start together, a session can
+  get the same line again, until 0.1.8 (row R372, issue #621). It reads that computer only: it asks GitHub nothing and uses no login. The one thing it keeps is which line each session
   has had, in the folder Claude Code gives this plugin for its data. It needs the plugin: the skill taken from a clone
   has no such line. On Windows, where this version sets nothing up, it says so a single time and then nothing more; that it
   was said is kept in that same folder. It says nothing in a session with no person in it (Claude Code's print mode, its
