@@ -7065,6 +7065,27 @@ class G5(unittest.TestCase):
         self.assertFalse([x for x in lines if "held" in x and x not in named], lines)
 
     @waits_for_windows("R284")
+    def test_G5_55_doctor_says_that_jobs_land_here_only_where_the_runner_can_take_one(self):
+        # Row R379: a hold in the record that GitHub does not list is named, in each world; that jobs land here is so only
+        # where the service runs and GitHub reads the runner online.
+        for mark in ({}, {"hold_unread": True}):
+            for online in (True, False):
+                for word, code in (("active", 0), ("inactive", 3), ("failed", 3)):
+                    with self.subTest(online=online, service=word, mark=mark):
+                        host, _ = g5_host()
+                        gh, data = StatusGH(), M.load_state(host)
+                        gh.r[REPO].update(labels=["minions", "minions-medium"], status="online" if online else "offline")
+                        data["runners"][REPO].update(held_for="drain", labels_before_hold=["minions", "minions-medium"], **mark)
+                        M.save_state(host, data)
+                        host.runs[("systemctl", "is-active", data["runners"][REPO]["unit"])] = (code, word + "\n")
+                        lines = self.doctor_lines(host, gh)
+                        named = [x for x in lines if "held for drain, and GitHub lists minions-box-1 with minions, minions-medium, so it is not held" in x]
+                        self.assertEqual(len(named), 1, lines)
+                        self.assertIn(f"`drain {REPO}` holds it", named[0])
+                        self.assertEqual("jobs land here" in "\n".join(lines), online and word == "active", lines)
+                        self.assertEqual("so it is not held, and reads it offline: " in named[0], not online, lines)
+
+    @waits_for_windows("R284")
     def test_G5_55_a_hold_github_did_not_take_is_never_kept_as_held(self):
         # Row R379 (FALSE and RUNS, every version since 0.1.0): the record said held before GitHub was asked and kept it
         # when GitHub refused, so the watch never asked for a low disk's or a battery's hold again, and jobs went on.

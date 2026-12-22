@@ -11049,8 +11049,10 @@ def doctor_one(gh: GitHub, host: Host, repo: str, mine: dict, rep: Report, not_r
         held = bool(mine.get("held_for")) and labels == [HELD_LABEL]  # R379: from GitHub's list, never our record alone
         if mine.get("held_for") and HELD_LABEL not in labels:
             bad("the hold", f"our record says {'it may be ' if mine.get('hold_unread') else ''}held for {mine['held_for']}, "
-                            f"and GitHub lists {name} with {', '.join(labels) or 'no label of ours'}, so it is not held and "
-                            f"jobs land here: {C0}drain {repo}{C1} holds it, and the watch's next pass sets the record right")
+                            f"and GitHub lists {name} with {', '.join(labels) or 'no label of ours'}, so it is not held"
+                            + (f", and reads it {r.get('status') or 'with no status'}" if r.get("status") != "online" else
+                               "" if active in STOPPED_WORDS else " and jobs land here")
+                            + f": {C0}drain {repo}{C1} holds it, and the watch's next pass sets the record right")
         ok_labels = [HELD_LABEL] if held else sorted(mine.get("labels") or [])
         if labels != ok_labels:
             bad("labels", f"GitHub lists {name} with labels {', '.join(labels)}, not "
