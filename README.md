@@ -383,7 +383,7 @@ places it makes, so you can look by hand:
 - in your own home: `~/.minions/` (the record, its copy, the journal and the lock its commands take turns by),
   `~/repo-minions-record/` (your record of what it did, which is yours and stays), and the files
   `repo-minions.*.json` in `~/.windstorm/holds/` (what waits for you; other Windstorm skills keep theirs in the same
-  folder, and `uninstall --all` takes only this tool's).
+  folder, and `uninstall --all` takes only this tool's, then the folder where nothing is left in it).
 
 A runner's settings file (`.env` in its folder) that holds lines you added is not deleted with the runner: it is
 kept in `~/repo-minions-record/`, readable by your account and this computer's administrators, and the command

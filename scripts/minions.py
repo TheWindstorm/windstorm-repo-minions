@@ -9002,13 +9002,36 @@ def take_holds_away(host: Host, rep: Report) -> None:
     except OSError as e:
         rep.warn(f"this tool's own files in {folder} could not be taken away ({e}): they are {HOLDS_NAME}.*.json, and yours to delete")
         return
-    for path in (folder, os.path.dirname(folder)):
-        try:
-            os.rmdir(path)
-        except OSError:  # not there, or another skill's files are in it
-            break
     if names:
-        rep.ok(f"this tool's {len(names)} file(s) in {folder} are taken away; another skill's there stay")
+        rep.ok(f"this tool's {len(names)} file(s) in {folder} are taken away")
+    gone = []
+    # R383: each goes only empty and no link, and what stays is named with why
+    for path, full in ((folder, "files that are not this tool's are in it"), (os.path.dirname(folder), "it is not empty, in it")):
+        why = folder_away(path, full)
+        if why == "":
+            gone.append(path)
+        elif why:
+            rep.ok(f"the folder {path} stays: {why}")
+    if gone:
+        rep.ok(f"the folder{'s' if len(gone) > 1 else ''} {' and '.join(gone)}, empty, {'are' if len(gone) > 1 else 'is'} taken away")
+
+
+def folder_away(path: str, full: str) -> str | None:
+    """R383 (family rule 82, LEAVING): takes the folder away with rmdir where it is empty and no link. Returns "" when it
+    went, None where there is none, else why it stays: `full` with what is in it, by the first word of each name."""
+    try:
+        if stat.S_ISLNK(os.lstat(path).st_mode):
+            return "it is a link, and this tool takes no link away"
+        inside = sorted({plain(n.split(".")[0] or n)[0] for n in os.listdir(path)})
+        if not inside:
+            os.rmdir(path)
+            return ""
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        return f"it could not be read or taken away ({type(e).__name__}: {e.strerror})"
+    more = f" and {len(inside) - LEFT_ON_SCREEN} more" if len(inside) > LEFT_ON_SCREEN else ""
+    return f"{full}: {', '.join(inside[:LEFT_ON_SCREEN])}{more}"
 
 
 def write_seen(host: Host, mine: dict, value: str) -> str:
