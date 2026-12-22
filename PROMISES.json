@@ -5318,7 +5318,7 @@
   {
    "id": "R379",
    "seen": "2026-12-22, read in the code of every version since 0.1.0 and made to happen on the tests' stand-in computer: a hold of the runner was written into this tool's record as held before GitHub was asked, and stayed there when GitHub refused it or did not answer. The watch's hold for low disk or on battery was then asked for once and never again, though its line said that the next pass tries again; after a refused `drain` neither was asked for at all. `doctor` and the line at the start of a session said held while jobs went on landing. Its kind: FALSE and RUNS.",
-   "promise": "The record says held only once GitHub lists the runner as held. A hold that GitHub did not take is asked for again at the watch's next pass. Where GitHub's answer could not be read, the tool says that the runner may be held, and the next pass that reads GitHub's list settles it either way. `doctor` says held from GitHub's list only, and names a record that says otherwise.",
+   "promise": "On Linux (Windows: row R382), the record says held only once GitHub lists the runner as held. A hold that GitHub did not take is asked for again at the watch's next pass. Where GitHub's answer could not be read, the tool says that the runner may be held, and the next pass that reads GitHub's list settles it either way. `doctor` says held from GitHub's list only, and names a record that says otherwise.",
    "codon": "G5.55",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",
@@ -5354,6 +5354,20 @@
    "owner": "maintainer",
    "proven": "",
    "issue": 630,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R382",
+   "seen": "2026-12-22, read in the code of the 0.2.0 line and made to happen on the tests' stand-in computer, on Windows only, where no released version runs: `uninstall` wrote its hold into the record only after GitHub had answered; `doctor` said held from our record alone, also where GitHub was not read, does not list the runner, or lists its live labels; a `drain --restart` that stopped part-way left a hold that no restart ended; and `resume` said still held, or that the hold lifts by itself, where that was not read. Its kind: FALSE.",
+   "promise": "On Windows too, held is said only where GitHub's list shows it. A hold that could not be read back is said as may be held, until a pass of the watch reads the list. `doctor` says that jobs land here only where the service runs and GitHub reads the runner online, and after an uninstall that stopped part-way it names `uninstall` again. A restart ends the hold that `drain --restart` set, and `resume` says that a hold lifts by itself only where Windows reads the service running and the watch's task switched on.",
+   "codon": "G5.58",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G5_55_on_windows_a_hold_github_did_not_take_is_never_kept_as_held",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 631,
    "moved_why": "",
    "moved_by_person": ""
   }

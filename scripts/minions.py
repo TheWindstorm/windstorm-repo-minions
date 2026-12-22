@@ -8304,28 +8304,33 @@ def doctor_on_windows(repo: str | None, host: Host, gh: GitHub, rep: Report) -> 
             said("", "ok", "the runner's service and the watch's task are as setup made them")
         kind, got = service_read(host, mine["unit"])
         s, r = read_runner(gh, rp, mine["name"])
-        now = listed_labels(r)
-        not_so = bool(mine.get("held_for")) and now is not None and HELD_LABEL not in now  # R379: GitHub's list, not our record alone
-        held = bool(mine.get("held_for")) and not not_so
+        now, record = listed_labels(r), mine.get("held_for")  # R382: held is said only where GitHub's list shows it
+        held = bool(record) and HELD_LABEL in (now or [])
+        ours = f"our record says {'it may be ' if mine.get('hold_unread') else ''}held for {record}" if record else ""
         if kind == "stopped" and held:
             said("", "ok", f"the runner is held and its service is stopped, so no job is taken here; {C0}resume {rp}{C1} lifts that")
+        elif kind == "stopped" and record and now is None:  # read stopped; whether by a drain, GitHub's list does not say
+            rep.warn(f"{rp}: the service is stopped, so no job is taken here")
+        elif kind == "stopped" and record:
+            said("service", "bad", "the service is stopped, so no job is taken here", service_afresh(mine))
         elif kind in ("running", "stopped"):
             said("service", "ok" if kind == "running" else "bad", "the service runs" if kind == "running" else f"the service reads {got.get('State')}",
                  service_afresh(mine))
         want = sorted([HELD_LABEL] if held else mine.get("labels") or [])
         if s != 200:
-            said("GitHub's side", "unread", f"GitHub's list of runners was not read ({answer_told(s, gh)})")
+            said("GitHub's side", "unread", f"GitHub's list of runners was not read ({answer_told(s, gh)})" + (f"; {ours}" if ours else ""))
         elif not r:
-            said("GitHub's side", "bad", f"GitHub does not list {mine['name']}")
+            said("GitHub's side", "bad", f"GitHub does not list {mine['name']}" + (f"; {ours}" if ours else ""))
         elif now is None:  # R379: an answer without them is not a runner without labels
-            said("GitHub's side", "unread", f"GitHub's answer does not say which labels {mine['name']} has")
-        elif not_so:
-            said("the hold", "bad", f"our record says {'it may be ' if mine.get('hold_unread') else ''}held for {mine['held_for']}, and GitHub lists "
-                 f"{mine['name']} with {', '.join(now) or 'no label of ours'}, so it is not held and jobs land here",
+            said("GitHub's side", "unread", f"GitHub's answer does not say which labels {mine['name']} has" + (f"; {ours}" if ours else ""))
+        elif record and not held:
+            said("the hold", "bad", f"{ours}, and GitHub lists {mine['name']} with {', '.join(now) or 'no label of ours'}, so it is not held"
+                 + (f", and reads it {r.get('status') or 'with no status'}" if r.get("status") != "online" else
+                    "" if kind in ("stopped", "gone") else " and jobs land here"),
                  f"{C0}drain {rp}{C1} holds it, and the watch's next pass sets the record right")
         elif sorted(x.get("name") for x in r.get("labels", [])) != want:
             said("labels", "bad", f"GitHub lists {mine['name']} with the labels {', '.join(sorted(str(x.get('name')) for x in r.get('labels', []))) or 'none'}, "
-                 f"not {', '.join(want)}", "Set them as they were on GitHub: the repository's Settings, then Actions, then Runners")
+                 f"not {', '.join(want)}", f"{C0}drain {rp}{C1}, then {C0}resume {rp}{C1}, puts ours back" if held else "Set them as they were on GitHub: the repository's Settings, then Actions, then Runners")
         else:
             said("", "ok", f"GitHub lists {mine['name']} {r.get('status')}, with only our labels" + (" for a runner that is held" if held else ""))
         person, why = person_sid(host)

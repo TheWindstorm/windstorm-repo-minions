@@ -16537,20 +16537,148 @@ class P1a(unittest.TestCase):
                     M.watch_pass(w, gh, M.Report(Out()))
                     self.assertEqual(kept(w), {k: v for k, v in unread.items() if k != "hold_unread"} if takes else {})
                     self.assertEqual("did not come to its end" in doctor(w, gh), takes)
-        with self.subTest("a drain's hold that GitHub does not list"):
-            w, gh, _ = ready()
-            data = M.load_state(w)
-            data["runners"][REPO].update(held_for="drain", labels_before_hold=live)
-            M.save_state(w, data)
-            text = doctor(w, gh)
-            line = [x for x in text.splitlines() if "so it is not held and jobs land here" in x]
-            self.assertEqual(len(line), 1, text)
-            self.assertIn(f"`drain {REPO}` holds it", line[0])
-            self.assertNotIn("Set them as they were", text)
-            gh.overrides[("GET", at + "?per_page=100")] = (200, {"total_count": 1, "runners": [{"id": 7, "name": "minions-box-1", "status": "online"}]})
-            text = doctor(w, gh)
-            self.assertIn("GitHub's answer does not say which labels minions-box-1 has", text)
-            self.assertNotIn("Set them as they were", text)
+        # A drain's hold in the record, in each world GitHub can show, with the service running and stopped: "held" only as
+        # GitHub's list says it, and jobs land here only where the service runs and GitHub reads the runner online.
+        row = {"id": 7, "name": "minions-box-1", "status": "online", "busy": False}
+        named = lambda labels, **more: (200, {"total_count": 1, "runners": [{**row, "labels": [{"name": x} for x in labels], **more}]})
+        lands, afresh = "so it is not held and jobs land here", "Restart-Service"
+        for mark in ({}, {"hold_unread": True}):
+            may = "it may be held for drain" if mark else "held for drain"
+            for what, answer, says in (
+                    ("held", named(held), None), ("held, and a label more", named(held + live[:1]),
+                                                  f"with the labels {held[0]}, {live[0]}, not {held[0]}. `drain {REPO}`, then `resume {REPO}`, puts ours back"), ("GitHub not read", (502, {}), f"was not read ({M.answer_told(502)}); our record says {may}"),
+                    ("no labels in its answer", (200, {"total_count": 1, "runners": [row]}), f"which labels minions-box-1 has; our record says {may}"),
+                    ("not listed", (200, {"total_count": 0, "runners": []}), f"GitHub does not list minions-box-1; our record says {may}"),
+                    ("live labels", named(live), f"our record says {may}, and GitHub lists minions-box-1 with {', '.join(live)}, so it is not held"),
+                    ("live labels, offline", named(live, status="offline"), "so it is not held, and reads it offline")):
+                for state in ("Running", "Stopped"):
+                    with self.subTest("a drain's hold in the record", world=what, service=state, mark=mark):
+                        w, gh, _ = ready()
+                        data = M.load_state(w)
+                        data["runners"][REPO].update(held_for="drain", labels_before_hold=live, **mark)
+                        M.save_state(w, data)
+                        w.svc.update(State=state)
+                        gh.overrides[("GET", at + "?per_page=100")] = answer
+                        text = doctor(w, gh)
+                        self.assertNotIn("Set them as they were", text)
+                        self.assertEqual(lands in text, what == "live labels" and state == "Running", text)
+                        self.assertEqual("the runner is held" in text, what.startswith("held") and state == "Stopped", text)
+                        self.assertEqual("so no job is taken here" in text, state == "Stopped", text)
+                        self.assertEqual(afresh in text, what.startswith("live") and state == "Stopped", text)
+                        if says:
+                            line = [x for x in text.splitlines() if says in x]
+                            self.assertEqual((len(line), line and line[0][:5]), (1, "warn "), text)
+                            self.assertEqual(f"`drain {REPO}` holds it" in text, what.startswith("live"), text)
+                        else:
+                            self.assertIn("with only our labels for a runner that is held", text)
+
+    def hold_world(self, **odd):
+        """Rows R380 and R381 on Windows: a computer set up there, a GitHub whose answer to a change of labels can be an error,
+        and what reads the record's hold. gh.put is (the code, whether it takes them), gh.after an answer to the list read then."""
+        at = f"repos/{REPO}/actions/runners"
+        w = WinComputer()
+        gh = win_github(w)
+        gh.overrides[("GET", f"repos/{REPO}")] = (200, {"private": True, "visibility": "private"})
+        self.assertEqual(win_setup(w, gh)[0], M.EXIT_OK)
+        w.odd.update(odd)
+        listed, gh.put, gh.after, gh.asked, gh.why = gh.overrides[("GET", at + "?per_page=100")], (200, True), None, False, "no answer"
+
+        def put(body):
+            code, takes = gh.put
+            gh.asked = True
+            w.labels = body["labels"] if takes else w.labels
+            return code, {"labels": [{"name": x} for x in w.labels]} if code == 200 else {}
+        gh.overrides[("PUT", at + "/7/labels")] = put
+        gh.overrides[("GET", at + "?per_page=100")] = lambda body: gh.after if gh.after and gh.asked else listed(body)
+
+        def said(command, **kw):
+            out, gh.asked = Out(), False
+            code = command(REPO, host=w, gh=gh, out=out, interactive=True, **({"wait_s": 0, "poll_s": 0} if command is M.drain else {}), **kw)
+            return code, " ".join(out.getvalue().split())
+
+        def kept():
+            mine = M.load_state(w)["runners"][REPO]
+            return {k: mine[k] for k in ("held_for", "hold_unread") if k in mine}
+
+        def restarted():
+            """The person restarted Windows and signed in: the watch's first pass after it."""
+            gh.asked, gh.put, gh.after = False, (200, True), None
+            w.odd["started"] = M.parse_stamp(M.load_state(w)["restart_hold"]["time"]) + M.dt.timedelta(seconds=60)
+            M.watch_pass(w, gh, M.Report(Out()))
+        return w, gh, said, kept, restarted
+
+    def test_G5_56_on_windows_a_hold_for_a_restart_is_ended_by_the_restart_also_when_the_command_stopped_part_way(self):
+        # Row R380's half on Windows: this version serves one repository there, so what can stop the command part-way is a job
+        # that outlasts the wait, or GitHub's answer not read.
+        live = ["minions-medium", "minions-windows"]
+        with self.subTest("a job outlasts the wait"):
+            w, gh, said, kept, restarted = self.hold_world(busy=True)
+            code, text = said(M.drain, restart=True)
+            self.assertEqual((code, w.labels, kept(), M.load_state(w)["restart_hold"]["repos"]), (M.EXIT_WAIT, [M.HELD_LABEL], {"held_for": "a restart"}, [REPO]), text)
+            w.odd["busy"] = False
+            restarted()
+            self.assertEqual((sorted(w.labels), kept(), "restart_hold" in M.load_state(w)), (live, {}, False))
+        for takes in (True, False):
+            with self.subTest("GitHub took it or not, and that was not read", takes=takes):
+                w, gh, said, kept, restarted = self.hold_world()
+                gh.put, gh.after = (502, takes), (502, {})
+                code, text = said(M.drain, restart=True)
+                self.assertEqual((code, kept(), M.load_state(w)["restart_hold"]["repos"]), (M.EXIT_STOP, {"held_for": "a restart", "hold_unread": True}, [REPO]), text)
+                self.assertIn("so the runner may be held", text)
+                restarted()
+                self.assertEqual((sorted(w.labels), kept(), "restart_hold" in M.load_state(w)), (live, {}, False))
+        with self.subTest("refused: nothing is held, so no restart has anything to end"):
+            w, gh, said, kept, restarted = self.hold_world()
+            gh.put = (502, False)
+            code, text = said(M.drain, restart=True)
+            self.assertEqual((code, sorted(w.labels), kept(), "restart_hold" in M.load_state(w)), (M.EXIT_STOP, live, {}, False), text)
+
+    def test_G5_57_on_windows_what_resume_says_of_a_hold_is_so(self):
+        # Row R381's half on Windows: after an error GitHub's list decides, and on battery the line says "lifts by itself"
+        # only where Windows reads the service running and the watch's task switched on.
+        live, held = ["minions-medium", "minions-windows"], [M.HELD_LABEL]
+        for code in (502, 0, 403):
+            for takes, after, end, says in ((True, None, M.EXIT_OK, "resumed: minions-box-1"), (False, None, M.EXIT_STOP, "the runner is still held"),
+                                            (True, (502, {}), M.EXIT_STOP, "so the runner may be held or free"),
+                                            (False, (502, {}), M.EXIT_STOP, "so the runner may be held or free")):
+                with self.subTest("GitHub answers an error", code=code, takes=takes, read=not after):
+                    w, gh, said, kept, _ = self.hold_world()
+                    self.assertEqual(said(M.drain)[0], M.EXIT_OK)
+                    gh.put, gh.after = (code, takes), after
+                    got, text = said(M.resume)
+                    self.assertEqual((got, sorted(w.labels)), (end, live if takes else held), text)
+                    self.assertIn(says, text)
+                    self.assertEqual("still held" in text, not takes and not after, text)
+                    self.assertEqual("hold_unread" in kept(), bool(after))
+                    gh.put, gh.after = (200, True), None
+                    M.watch_pass(w, gh, M.Report(Out()))
+                    self.assertEqual((sorted(w.labels), kept()), (live, {}) if takes else (held, {"held_for": "drain"}))
+        for why in ("drain", "a restart", "uninstall", M.DISK_HOLD, M.BATTERY_HOLD):
+            for odd, state, by_itself in (({}, "Running", True), ({}, "Stopped", False), ({"task enabled": False}, "Running", False),
+                                          ({"task unread": True}, "Running", False), ({"service unread": True}, "Running", False)):
+                with self.subTest("on battery, then plugged in", held_for=why, odd=odd, state=state):
+                    w, gh, said, kept, _ = self.hold_world()
+                    self.assertEqual(said(M.drain, restart=why == "a restart")[0], M.EXIT_OK)
+                    if why not in ("drain", "a restart"):
+                        data = M.load_state(w)
+                        data["runners"][REPO]["held_for"] = why
+                        M.save_state(w, data)
+                    w.svc["State"] = state
+                    w.odd.update({"power": (0, 8), **odd})
+                    code, text = said(M.resume)
+                    self.assertEqual((code, w.labels), (M.EXIT_STOP, held), text)
+                    self.assertIn("plug it in" + (" and the hold lifts by itself, or" if by_itself else ", then run the same command again, or"), text)
+                    self.assertEqual(kept(), {"held_for": M.BATTERY_HOLD if by_itself else why})
+                    w.odd["power"] = (1, 128)
+                    if by_itself:
+                        M.watch_pass(w, gh, M.Report(Out()))
+                    else:
+                        w.svc["State"] = "Running"
+                        for k in odd:
+                            del w.odd[k]
+                        code, text = said(M.resume)
+                        self.assertEqual(code, M.EXIT_OK, text)
+                    self.assertEqual((sorted(w.labels), kept(), "restart_hold" in M.load_state(w)), (live, {}, False))
 
     def test_G8_63_doctor_on_windows_reads_everything_setup_made_and_changes_nothing(self):
         # On the tests' stand-in computer: after a real setup there, one thing at a time is put wrong, or made unreadable,
