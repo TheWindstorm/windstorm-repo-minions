@@ -46,6 +46,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import minions as M  # noqa: E402
 M.VERSION_ON_DISK = M.VERSION
+OWN_CLOCK = getattr(M, "own_clock", lambda text: text)  # R376: a printed time is on the person's own clock. The tests here name
+M.own_clock = lambda text: text  # the instant, in UTC, so they read the same in every zone; test_G5_54 puts the real one back.
 
 FIX = os.path.join(ROOT, "tests", "fixtures")
 TMP = tempfile.mkdtemp(prefix="minions-test-")
@@ -3738,6 +3740,55 @@ class G2(unittest.TestCase):
         self.assertIn("--updates-on is not there on Windows yet", said)
         self.assertIn('choose "Turn on auto-update"', said)
 
+    def test_G5_54_every_printed_time_is_on_the_persons_own_clock(self):
+        """R376: each line for a person gives a time as this computer's clock shows it, with its zone, in every zone; a
+        command, a path and what is written to a file for a program keep theirs."""
+        ny, winter, summer = "EST5EDT,M3.2.0,M11.1.0", "2026-12-22T17:30:05Z", "2026-07-01T16:00:00Z"
+        if os.name != "nt":
+            for zone, said in ((ny, "2026-12-22 12:30:05 PM EST"), ("UTC0", "2026-12-22 5:30:05 PM UTC"),
+                               ("<+0530>-5:30", "2026-12-22 11:00:05 PM UTC+5:30"), ("<-03>3", "2026-12-22 2:30:05 PM UTC-3")):
+                with self.subTest(zone=zone), in_zone(zone), mock.patch.object(M, "own_clock", OWN_CLOCK):
+                    self.assertEqual(M.render(f"the last look ({winter}) ended")[0], f"the last look ({said}) ended")
+            with in_zone(ny), mock.patch.object(M, "own_clock", OWN_CLOCK):
+                self.assertEqual(M.render(f"at {summer}")[0], "at 2026-07-01 12:00:00 PM EDT", "the zone of that day")
+                self.assertEqual(M.render("at 2026-12-22T04:59:59.5Z")[0], "at 2026-12-21 11:59:59 PM EST", "the day before, here")
+                self.assertEqual(M.render("read today (2026-12-22 17:37 UTC): see")[0], "read today (2026-12-22 12:37 PM EST): see")
+                hour = r"1[12]|[1-9]"
+                self.assertRegex(M.render("is spent until 23:59Z, and")[0], rf"^is spent until ({hour}):59 PM E[SD]T, and$")
+                self.assertRegex(M.render("(read 23:59:07Z)")[0], rf"^\(read ({hour}):59:07 PM E[SD]T\)$")
+        with mock.patch.object(M, "own_clock", OWN_CLOCK):
+            # What is no time for a person stays: a command, a file's name, an address, a clock that does not exist.
+            for kept in ("/x/settings-20261222T173005Z.json", f"/x/{winter}.log", f"https://api.example/runs?created=>{winter}",
+                         "99:99Z", "2026-13-45T10:00:00Z"):
+                self.assertEqual(M.render(f"see {kept} here")[0], f"see {kept} here")
+            self.assertEqual(M.render(f"run {M.C0}tool --since {winter}{M.C1}")[1:], [f"tool --since {winter}"])
+            # The whole way: status's own lines, a line outside a Report, the block for the person, the words of an ask.
+            host, _ = g5_host()
+            self.assertEqual(run_cmd(M.watch, host=host, gh=StatusGH())[0], M.EXIT_OK)
+            lines = run_cmd(M.status, None, host=host, gh=StatusGH())[1]
+            self.assertEqual([x for x in lines if UTC_TIME.search(x)], [])
+            self.assertTrue(any(re.search(r"the watch ran .* at \d{1,2}:\d\d:\d\d [AP]M ", x) for x in lines), lines)
+            out = Out()
+            M.say_lines(f"stop the journal's last step: begun at {winter}", out)
+            rep = M.Report(out)
+            rep.tell(f"it waits since {winter}")
+            rep.code()
+            self.assertEqual(UTC_TIME.findall(out.getvalue() + M.board_words(f"offline since {winter}")), [])
+            asked = G5Voice()  # the line at the start of a session, and the words of a hold file for the family's notices
+            stopped, _ = asked.computer()
+            asked.unit(stopped, "is-active", asked.TIMER, "inactive\n")
+            self.assertRegex(asked.line(stopped), r"its last pass: 2026-12-1\d \d{1,2}:\d\d:00 [AP]M [^ )]+\)")
+            G5Holds().set(host, held_for="drain", held_at="2026-11-22T22:50:00Z")
+            held = G5Holds().watch(host)[f"repo-minions.held-{M.hold_tag(REPO)}.json"]
+            self.assertRegex(" ".join(held["detail"]), r"since 2026-11-2\d \d{1,2}:\d\d:00 [AP]M ")
+            self.assertRegex(held["since"], r"^2026-\d\d-\d\dT\d\d:\d\d:\d\dZ$", "its field for a program keeps UTC")
+            # What a program reads keeps UTC: the record, the journal.
+            self.assertRegex(M.load_state(host)["watch"]["time"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+            self.assertRegex(_read(os.path.join(host.state_dir(), "journal.log")).splitlines()[-1], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ")
+            # Only more time gone by is no other reason: the ask on the Pit Board is not written anew at each read.
+            a, b = (M.same_reason(M.board_words(f"offline since 22:00:00Z; read {at}")) for at in ("23:00:00Z", "23:30:00Z"))
+            self.assertEqual(a, b)
+
     def test_G5_53_on_windows_the_updates_switch_is_read_with_a_companys_registry_and_files(self):
         # Row R375: Claude Code's own order on Windows (its page on managed settings, read 2026-12-22): the computer's value
         # in the registry, then the files in Program Files, then the account's own value where neither is there.
@@ -6005,6 +6056,20 @@ def plant_hooks(host, rp):
     folder = M.runner_folder(rp)
     host.files[f"{M.hook_dir(rp)}/job-started.sh"] = M.job_started_script(folder, path="/usr/bin:/bin")
     host.files[f"{M.hook_dir(rp)}/job-completed.sh"] = M.job_completed_script(folder, path="/usr/bin:/bin")
+
+
+UTC_TIME = re.compile(r"\d\d:\d\d(:\d\d)?(Z| UTC)\b")
+
+
+@contextlib.contextmanager
+def in_zone(zone):
+    """R376: this process with another clock zone (never on Windows, which has no time.tzset)."""
+    try:
+        with mock.patch.dict(os.environ, {"TZ": zone}):
+            time.tzset()
+            yield
+    finally:
+        time.tzset()
 
 
 def run_cmd(fn, *a, **kw):

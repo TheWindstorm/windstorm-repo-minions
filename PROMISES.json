@@ -5204,6 +5204,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "R376",
+   "seen": "2026-12-22, read in the code, in every version since v0.1.0: every time this tool prints is in UTC, as in \"read 17:30:05Z\" and \"is spent until 17:30Z\", at the start of a session and on the Pit Board too. The times are right, but a person has to know what the Z means and work out their own hour. Its kind: REPORT.",
+   "promise": "Every line for a person shows a time as the clock of that computer shows it, with its zone: \"12:30 PM EST\". One function that every printed sentence goes through does it. Commands, file names, the record, the journal and the fields a program reads keep UTC.",
+   "codon": "G5.54",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G5_54_every_printed_time_is_on_the_persons_own_clock",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 625,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "R375",
    "seen": "2026-12-22, read in the code of the 0.2.0 line and on Claude Code's own page on managed settings: on Windows a company can keep Claude Code's settings in the registry and under Program Files. Status read neither there and answered \"could not be read\" each time, and setup on Windows did not say that updates are off. No released version runs there. Its kind: REPORT.",
    "promise": "On Windows status reads a company's value in the registry, its files and the person's own settings, in Claude Code's own order, and says on, off or could not be read. Where two of a company's places hold settings, or one cannot be read, it is could not be read. Setup on Windows says when updates are off, with the step in Claude Code that switches them on, and writes nothing for it.",

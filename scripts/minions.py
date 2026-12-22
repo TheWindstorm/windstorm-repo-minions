@@ -343,6 +343,31 @@ def python_here(command: str) -> str:
     return ("& " if word[0] in "'\"" else "") + word + command[len("python3"):]
 
 
+# R376: a time as this tool writes it, in UTC, alone in a sentence: not a part of a path, an address or a longer name.
+_UTC_TIME = re.compile(r"(?<![\w/=>:.%+-])(?:(\d{4}-\d\d-\d\d)[T ])?(\d\d:\d\d)(:\d\d)?(?:\.\d+)?(?:Z| UTC)(?![\w/]|[.:-]\w)")
+_OWN_TIME = re.compile(r"(\d{4}-\d\d-\d\d )?\d{1,2}:\d\d(:\d\d)? [AP]M \S+")
+
+
+def own_clock(text: str) -> str:
+    """R376: each UTC time in a printed sentence as the clock of this computer shows it, with its zone: "12:30 PM EST".
+    render() asks for it, so no line has to think of it; what is written down for a program (the record, the journal, a
+    file's name) never comes through here and stays in UTC. A time without its day is shown with today's zone. The zone
+    is always said, so the time is true for a reader in another zone too."""
+    def said(m: re.Match) -> str:
+        try:
+            day = m.group(1) or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+            t = dt.datetime.strptime(f"{day} {m.group(2)}{m.group(3) or ':00'} +0000", "%Y-%m-%d %H:%M:%S %z").astimezone()
+        except (ValueError, OverflowError, OSError):  # no such time: shown as it came
+            return m.group(0)
+        zone = t.tzname() or ""
+        if not re.fullmatch(r"[A-Z]{3,5}", zone):  # Windows gives a long name in its own language, some zones only a number
+            off = int(t.utcoffset().total_seconds()) // 60
+            zone = f"UTC{'-' if off < 0 else '+'}{abs(off) // 60}" + (f":{abs(off) % 60:02d}" if off % 60 else "")
+        return (t.strftime("%Y-%m-%d ") if m.group(1) else "") + f"{t.hour % 12 or 12}:{t.minute:02d}" + (
+            f":{t.second:02d}" if m.group(3) else "") + f" {'AM' if t.hour < 12 else 'PM'} {zone}"
+    return _UTC_TIME.sub(said, text)
+
+
 def render(text: str) -> list[str]:
     """Rule 31: one printed sentence, then each command it names on a line of its own, in the order named. The
     sentence names each where it stood: "the command below", or "the first command below", "the second ...". One that
@@ -359,7 +384,7 @@ def render(text: str) -> list[str]:
                                            else next(names), text))
     if changed:
         sentence += " " + SHOWN_CHANGED
-    return [sentence] + commands
+    return [own_clock(sentence)] + commands
 
 
 _STORED = ("\ue001stored\ue002", "\ue003stored\ue004")
@@ -11099,6 +11124,11 @@ def board_words(text: str, most: int = 1500) -> str:
     return text if len(text) <= most else text[:most].rstrip(BLANKS) + " ... (status says the rest)"
 
 
+def same_reason(why: str) -> str:
+    """R348: an ask's reason without its times: only more time gone by is no other reason."""
+    return re.sub(r"(\d+ h )?\d+ min", "", _OWN_TIME.sub("", _UTC_TIME.sub("", why)))
+
+
 def ask_on_the_board(host: Host, gh: GitHub) -> None:
     """R348 (G5.46): a RED outcome that lasts becomes one ask on the person's Pit Board, and goes when it is GREEN. The
     outcome is status's own, read once in its window and not at each pass. Nothing is read where no Pit Board is."""
@@ -11130,7 +11160,7 @@ def red_on_the_board(host: Host, board: list[str], ask: dict, red: list[str], no
     if ask.get("closed") or (now - parse_stamp(ask["since"])).total_seconds() < WAIT_WARN_S:
         return ask
     why = board_words("; ".join(red))
-    same = re.sub(r"(\d+ h )?\d+ min|\d\d:\d\d:\d\dZ", "", why)  # only more time gone by is no other reason
+    same = same_reason(why)
     repos = ", ".join(sorted(load_state(host).get("runners") or {}))
     words = {"why": why, "stops": board_words(f"jobs of {repos} that ask for this computer", 200)}
     if not ask.get("uid"):  # ours may be there already: a pass cut after it was made, before it was written down
@@ -11306,7 +11336,7 @@ def write_holds(host: Host, data: dict | None, alone: str = "", words: str = "")
             unsure.add("up")
         for ident, text in want.items():
             kind = ident if ident in HOLD_SAYS else ident.rsplit("-", 1)[0]
-            h.hold(HOLDS_NAME, VERSION, ident, 1, *HOLD_SAYS[kind], every, "other", detail=textwrap.wrap(plain(text)[0], 118))
+            h.hold(HOLDS_NAME, VERSION, ident, 1, *HOLD_SAYS[kind], every, "other", detail=textwrap.wrap(own_clock(plain(text)[0]), 118))
         for ident in hold_files(host) if data is not None else []:
             if ident != "ran" and ident not in want and ident.rsplit("-", 1)[-1] not in unsure:
                 h.end(HOLDS_NAME, ident)
@@ -15700,7 +15730,7 @@ def session_start(host: Host, out, given=None) -> int:
             session = ""
         if session_said(host.environ().get("CLAUDE_PLUGIN_DATA"), session, line, day):
             line = ""
-        say(line)
+        say(own_clock(line))  # R376: session_said has compared it as it was, so a change of zone brings no line again
     finally:
         end.cancel()
     return EXIT_OK
