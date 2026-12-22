@@ -3029,7 +3029,7 @@ class G2(unittest.TestCase):
         self.assertIn("this copy came from no catalog", out.getvalue())
         self.assertEqual(host.files[settings], write(other))
 
-    @unittest.skipIf(os.name == "nt", "modes and links as Linux and macOS have them")
+    @waits_for_windows("R284")
     def test_G2_35_a_persons_file_is_written_whole_with_its_mode_and_through_its_link(self):
         d = tempfile.mkdtemp(dir=TMP)
         host, real, link = M.Host(), os.path.join(d, "real.json"), os.path.join(d, "settings.json")
