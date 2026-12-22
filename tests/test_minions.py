@@ -450,6 +450,21 @@ class FakeHost(M.Host):
             return self.files.get(path, "30 1 0:5 / / rw - ext4 /dev/vda1 rw\n"), None
         return self.files.get(path), None
 
+    # R368: the person's own settings file, as bytes, in the stand-in's files
+    def read_whole(self, path):
+        if path in getattr(self, "unreadable", ()):
+            raise PermissionError(13, "Permission denied", path)
+        text = self.files.get(path)
+        return None if text is None else text.encode("utf-8", "surrogateescape")
+
+    def write_persons(self, path, data):
+        if path in getattr(self, "unwritable", ()):
+            raise PermissionError(13, "Permission denied", path)
+        self.files[path] = data.decode("utf-8", "surrogateescape")
+
+    def delete_persons(self, path):
+        del self.files[path]
+
     def write_text(self, path, text):
         if os.path.dirname(path) == M.SEEN_ROOT and getattr(self, "seen_unwritable", False):
             raise PermissionError(13, "Permission denied", path)
@@ -2829,6 +2844,166 @@ class G2(unittest.TestCase):
         self.assertTrue(world.user, lines)
         self.assertNotIn("userdel", world.order)
         self.assertFalse([a for a in host.ran if a[-1:] == ("minions-runner",) and a[2:3] in (("crontab",), ("loginctl",))])
+
+    @waits_for_windows("R284")
+    def test_G2_35_setup_switches_updates_on_only_by_the_persons_word_and_uninstall_puts_it_back(self):
+        # Row R368 (family rule 83 (b)): the switch is the person's. Setup says in a line of its own that updates are off,
+        # writes one word in their settings only on --updates-on and Enter, and uninstall --all puts back each of the three
+        # states: no word, false, true.
+        plugins = "/home/you/.claude/plugins"
+        settings, known, managed = "/home/you/.claude/settings.json", f"{plugins}/known_marketplaces.json", \
+            "/etc/claude-code/managed-settings.json"
+        tool = f"{plugins}/cache/the-catalog/windstorm-repo-minions/{M.VERSION}/scripts/minions.py"
+        source = {"source": "github", "repo": "x/y"}
+        kept_list = json.dumps({"the-catalog": {"source": source, "installLocation": "/x", "lastUpdated": "x"}})
+        real_open = open
+
+        def as_plugin():
+            """The tool runs from Claude Code's cache; its own text is read from this repository."""
+            here = os.path.join(ROOT, "scripts", "minions.py")
+            return mock.patch.multiple(M, __file__=tool, create=True, open=lambda p, *a, **kw: real_open(
+                here if p == tool else p, *a, **kw)), mock.patch.object(M, "tool_path", lambda: tool)
+
+        def computer(**files):
+            host, sha = doctor_world()
+            host.environ = lambda: {"PATH": "/usr/bin", "HOME": "/home/you"}
+            state = M.load_state(host)
+            fresh_look(host)
+            M.save_state(host, {**state, "looks": M.load_state(host)["looks"]})
+            host.files[known] = kept_list
+            host.files[f"{plugins}/installed_plugins.json"] = json.dumps({"version": 2, "plugins": {
+                "windstorm-repo-minions@the-catalog": [{"scope": "user", "installPath": "/x", "version": M.VERSION}]}})
+            host.files.update({{"settings": settings, "managed": managed}[k]: v for k, v in files.items()})
+            return setup_gh(sha), host
+
+        def set_up(gh, host, updates):
+            a, b = as_plugin()
+            out = Out()
+            with a, b:
+                code = M.setup(REPO, host=host, gh=gh, out=out, interactive=True, updates=updates)
+            self.assertEqual(code, M.EXIT_OK, out.getvalue())
+            return out.getvalue()
+
+        def leave(before):
+            """uninstall --all on a computer with what that setup left: its record of the switch and Claude Code's files."""
+            gh, _, host = remove_setup()
+            host.environ = before.environ
+            state = M.load_state(before)
+            M.save_state(host, {**M.load_state(host), **{k: state[k] for k in ("updates_on", "skill_from") if k in state}})
+            for n in os.listdir(before.state_dir()):
+                if n.startswith("claude-settings-"):
+                    shutil.copy(os.path.join(before.state_dir(), n), host.state_dir())
+            host.files.update({k: v for k, v in before.files.items() if k.startswith(("/home/you/.claude", managed))})
+            a, b = as_plugin()
+            with a, b:
+                code, lines = run_uninstall(gh, host, repo=None, everything=True)
+            self.assertEqual(code, M.EXIT_OK, lines)
+            return "\n".join(lines), host
+
+        entry = lambda **kw: {"extraKnownMarketplaces": {"the-catalog": {"source": source, **kw}}}
+        write = lambda d: json.dumps(d, indent=2) + "\n"
+        other = {"model": "x", "env": {"A": "a-secret-é"}}
+        # without the word: said, and nothing written
+        gh, host = computer(settings=write(other))
+        before = dict(host.files)
+        said = set_up(gh, host, False)
+        self.assertIn("Claude Code does not update this skill by itself here", said)
+        self.assertIn("--updates-on at its end", said)
+        self.assertEqual((host.files[settings], host.files[known]), (before[settings], kept_list))
+        self.assertNotIn("updates_on", M.load_state(host))
+        # no Enter: nothing written either
+        gh, host = computer(settings=write(other))
+        host.enter = False
+        a, b = as_plugin()
+        with a, b:
+            self.assertEqual(M.setup(REPO, host=host, gh=gh, out=Out(), interactive=True, updates=True), M.EXIT_STOP)
+        self.assertEqual(host.files[settings], write(other))
+        # with the word: each state before, on after, and the same bytes back
+        for what, was in (("no file", None), ("no list", write(other)), ("an empty file's object", "{}\n"),
+                          ("a list without ours", write({"extraKnownMarketplaces": {"b": {"source": source}}, **other})),
+                          ("an entry with no word", write({**other, **entry()})), ("false", write({**entry(autoUpdate=False), **other})),
+                          ("Windows line ends", write(other).replace("\n", "\r\n"))):
+            with self.subTest(what=what):
+                gh, host = computer(**({} if was is None else {"settings": was}))
+                said = set_up(gh, host, True)
+                self.assertIn('it writes "autoUpdate": true on that catalog\'s entry in ' + settings, said)
+                self.assertIn("ok updates of this skill: on, ", said)
+                self.assertIn("every plugin from the-catalog", said)
+                now = json.loads(host.files[settings])
+                self.assertIs(now["extraKnownMarketplaces"]["the-catalog"]["autoUpdate"], True)
+                self.assertEqual(now["extraKnownMarketplaces"]["the-catalog"]["source"], source)
+                rest = {k: v for k, v in now.items() if k != "extraKnownMarketplaces"}
+                self.assertEqual(rest, {k: v for k, v in json.loads(was or "{}").items() if k != "extraKnownMarketplaces"})
+                self.assertEqual(host.files[known], kept_list)  # Claude Code's own record is never written
+                copies = [n for n in os.listdir(host.state_dir()) if n.startswith("claude-settings-")]
+                self.assertEqual(len(copies), 0 if was is None else 1)
+                for n in copies:
+                    p = os.path.join(host.state_dir(), n)
+                    self.assertEqual((_read(p, newline="", encoding="utf-8"), stat.S_IMODE(os.stat(p).st_mode)), (was, 0o600))
+                self.assertNotIn("a-secret", said + _read(os.path.join(host.state_dir(), "journal.log"), encoding="utf-8"))
+                self.assertIn("nothing was written", set_up(gh, host, True))  # again: on already, the first record stands
+                said, host = leave(host)
+                self.assertIn("are put back as they were before setup", said)
+                self.assertEqual(host.files.get(settings), was)
+                self.assertFalse(os.path.exists(host.state_dir()))  # the copy goes with this tool's folder
+        # true before: nothing written, nothing to put back
+        gh, host = computer(settings=write(entry(autoUpdate=True)))
+        set_up(gh, host, True)
+        _, host = leave(host)
+        self.assertEqual(host.files[settings], write(entry(autoUpdate=True)))
+        # what the person set since is theirs; Claude Code's own list may go on saying on, and that is said
+        gh, host = computer(settings=write(other))
+        set_up(gh, host, True)
+        host.files[settings] = write({**other, **entry(autoUpdate=False)})
+        said, host = leave(host)
+        self.assertIn("setup's word is no longer there", said)
+        self.assertEqual(host.files[settings], write({**other, **entry(autoUpdate=False)}))
+        gh, host = computer(settings=write(other))
+        set_up(gh, host, True)
+        host.files[known] = json.dumps({"the-catalog": {"source": source, "autoUpdate": True}})
+        said, host = leave(host)
+        self.assertIn("still read on, for the catalog the-catalog, as " + known, said)
+        self.assertEqual(host.files[settings], write(other))
+        # where it is not ours to write, or not read, or refused: said, and the file is as it was
+        for what, files, spoil, words in (
+                ("the company says no", {"managed": write(entry(autoUpdate=False))}, None, managed),
+                ("a variable", {"settings": write({"env": {"DISABLE_AUTOUPDATER": "1"}})}, None, "DISABLE_AUTOUPDATER"),
+                ("not read", {"settings": "{"}, None, "could not be read"),
+                ("a key twice", {"settings": '{"model": "a", "model": "b"}'}, None, "not in the form"),
+                ("not UTF-8", {"settings": '{"model": "\udcff"}'}, None, "not in the form"),
+                ("refused", {"settings": write(other)}, lambda h: setattr(h, "unwritable", (settings,)), "Permission denied")):
+            with self.subTest(what=what):
+                gh, host = computer(**files)
+                if spoil:
+                    spoil(host)
+                was = host.files.get(settings)
+                said = set_up(gh, host, True)
+                self.assertIn("warn updates of this skill: setup did not switch them on: ", said)
+                self.assertIn(words, said)
+                self.assertEqual(host.files.get(settings), was)
+        # a clone came from no catalog
+        gh, host = computer(settings=write(other))
+        out = Out()
+        M.setup(REPO, host=host, gh=gh, out=out, interactive=True, updates=True)
+        self.assertIn("this copy came from no catalog", out.getvalue())
+        self.assertEqual(host.files[settings], write(other))
+
+    @unittest.skipIf(os.name == "nt", "modes and links as Linux and macOS have them")
+    def test_G2_35_a_persons_file_is_written_whole_with_its_mode_and_through_its_link(self):
+        d = tempfile.mkdtemp(dir=TMP)
+        host, real, link = M.Host(), os.path.join(d, "real.json"), os.path.join(d, "settings.json")
+        self.assertIsNone(host.read_whole(link))
+        host.write_persons(real, b"{}")
+        self.assertEqual(stat.S_IMODE(os.stat(real).st_mode), 0o600)
+        os.chmod(real, 0o640)
+        os.symlink("real.json", link)
+        host.write_persons(link, b'{"a": 1}')
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual((host.read_whole(real), stat.S_IMODE(os.stat(real).st_mode)), (b'{"a": 1}', 0o640))
+        self.assertEqual(sorted(os.listdir(d)), ["real.json", "settings.json"])  # no part file left
+        os.unlink(real)
+        with self.assertRaises(OSError):  # a link to nothing is not "not there": it is not written over
+            host.read_whole(link)
 
     @waits_for_windows("R284")
     def test_G2_33_what_setup_is_about_to_make_is_in_the_record_first(self):
