@@ -15969,7 +15969,8 @@ class RuleTwo(unittest.TestCase):
                     self.assertNotRegex(said, r"proxy|githubstatus|gh auth|log ?in\b(?! is spent)|logout|refresh|rate limit exceeded")
         # a refusal with no limit in it is still the third answer, by GitHub's own words
         host = linux_host(runs={("gh", "api", "-i", "user"): (1, 'HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 9\r\n\r\n{"message": "blocked"}')})
-        self.assertIn("could not be asked whether gh's saved login", look(StandIn(load("look-recent-runs.jsonl")), host)[1][0])
+        self.assertIn("could not be asked whether gh's saved login for github.com works: HTTP 403: blocked. ",
+                      look(StandIn(load("look-recent-runs.jsonl")), host)[1][0])  # no header, no odd character of one
 
     @waits_for_windows("R284")
     def test_G8_85_a_call_with_no_answer_says_so_with_ghs_own_words_and_never_http_0(self):
@@ -16070,6 +16071,59 @@ class RuleTwo(unittest.TestCase):
         with open(M.__file__, encoding="utf-8") as f:
             raw = sorted({n for n in re.findall(r"HTTP \{([^}]*)\}", f.read())})
         self.assertEqual(raw, ["e.status", "s", "status"])  # e.status: GitHub's own answer that names a scope
+
+    @waits_for_windows("R284")
+    def test_G2_36_the_registration_token_is_asked_for_again_when_nothing_answered(self):
+        # Row R378 (MISS): the token is asked for after the runner's user, folder and files are made, and one silent
+        # moment stopped setup there. With no answer at all it is asked for twice more; any other answer decides at once.
+        token = ("POST", f"repos/{REPO}/actions/runners/registration-token")
+        silent = {"why": "GitHub gave no answer: error connecting to api.github.com"}
+
+        def ran(answers):
+            """setup with the token's answers in turn (None: GitHub's real one), the asks counted, the waits read."""
+            host, sha = setup_host()
+            fresh_look(host)
+            gh, left, asks, waits = setup_gh(sha), list(answers), [], []
+            real, sleep = gh.api, host.sleep
+
+            def api(method, path, body=None):
+                gh.why, gh.late, gh.unread = "", 0, False
+                if (method, path) == token:
+                    asks.append(len(waits))
+                    now = left.pop(0)
+                    if now is not None:
+                        for k, v in now[1].items():
+                            setattr(gh, k, v)
+                        return now[0], {"message": "x"}
+                return real(method, path, body)
+
+            def waited(seconds):
+                waits.append(seconds)
+                sleep(seconds)
+            gh.api, host.sleep = api, waited
+            code, lines = run_setup(gh, host)
+            between = waits[asks[0]:asks[-1]]
+            return code, lines, len(asks), between
+        for silences in (1, 2):
+            with self.subTest(silences=silences):
+                code, lines, asks, between = ran([(0, silent)] * silences + [None])
+                self.assertEqual((code, asks, between), (M.EXIT_OK, silences + 1, [5, 15][:silences]), lines)
+                self.assertFalse([x for x in lines if "registration token" in x], lines)
+        with self.subTest("no answer three times"):
+            code, lines, asks, between = ran([(0, silent)] * 3)
+            self.assertEqual((code, asks, between), (M.EXIT_STOP, 3, [5, 15]), lines)
+            said = [x for x in lines if "registration token" in x]
+            self.assertEqual(len(said), 1, lines)
+            self.assertTrue(said[0].startswith("stop GitHub gave no registration token (no answer, asked three times). GitHub "
+                                               "did not answer (no HTTP reply); gh's own words: error connecting"), said)
+        for what, answer in (("GitHub's own side", (502, {})), ("rights", (403, {})),
+                             ("out of time", (0, {"why": "gh did not answer in time: x", "late": 60})),
+                             ("not read", (0, {"why": "GitHub answered HTTP 201 to a call", "unread": True})),
+                             ("not asked", (0, {"why": "the GitHub CLI (gh) could not be found with this PATH: x"}))):
+            with self.subTest(what=what):
+                code, lines, asks, between = ran([answer])
+                self.assertEqual((code, asks, between), (M.EXIT_STOP, 1, []), lines)
+                self.assertFalse([x for x in lines if "asked three times" in x], lines)
 
     @waits_for_windows("R284")
     def test_G1_18_the_login_read_has_three_answers(self):

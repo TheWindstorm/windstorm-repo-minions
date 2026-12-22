@@ -1759,6 +1759,9 @@ def login_read(host: Host) -> tuple[str, str | None, str]:
         return "unread", None, f"{SPENT} until {until.strftime('%H:%MZ')}"
     if not status and rc == 4:
         return "no", None, "gh has no saved login for github.com"
+    own = data.get("message") if status and isinstance(data, dict) else None
+    if isinstance(own, str) and own.strip(BLANKS):  # R374: GitHub's own words alone, not its answer's headers
+        return "unread", None, f"HTTP {status}: {hidden(own.strip(BLANKS).rstrip('.'))[:300]}"
     # gh's own lines about logging in, out or refreshing are not passed on: this answer is "could not ask", not "no"
     said_ = [x.strip(BLANKS) for x in lines_of(said(out))  # R168: words shown, gh's standard error too
              if x.strip(BLANKS) and not re.search(r"gh auth|log ?in|log ?out|refresh", x, re.I)]
@@ -5690,10 +5693,18 @@ def run_dependencies(host: Host, tgz: str, d: str, rep: Report) -> None:
 
 def register(gh: GitHub, host: Host, repo: str, folder: str, name: str, labels: list[str], rep: Report) -> bool:
     """G2.5, G2.6, G2.7, G2.11: registered to this one repository with only our labels; the token by stdin."""
-    s, d = gh.api("POST", f"repos/{repo}/actions/runners/registration-token")
+    asked = ""
+    for wait in (5, 15, 0):
+        s, d = gh.api("POST", f"repos/{repo}/actions/runners/registration-token")
+        if answer_kind(s, gh) != "none":  # R378: an answer, a call out of time or one never sent decides at once
+            break
+        if wait:  # nothing answered: one silent moment is no reason to stop half-way; an earlier token, if GitHub made
+            host.sleep(wait)  # one, was never read, and GitHub lets it lapse within the hour
+        else:
+            asked = ", asked three times"
     token = (d or {}).get("token") if s in (200, 201) else None
     if not token:
-        rep.stop(f"GitHub gave no registration token ({code_said(s, gh)}). " + github_next(s, repo, gh=gh))
+        rep.stop(f"GitHub gave no registration token ({code_said(s, gh)}{asked}). " + github_next(s, repo, gh=gh))
         return False
     journal(host, "register", f"{repo} as {name} with labels {','.join(labels)}")
     url = f"https://github.com/{repo}"

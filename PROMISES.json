@@ -4868,6 +4868,20 @@
    "issue": 626,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R378",
+   "seen": "2026-12-22, on a throwaway virtual machine on v0.1.6's build: setup had made the runner's user, folder and files, its one call for a registration token got no answer, and it stopped there. The same call was answered a minute later. Read in the code of every version since 0.1.0: the token is asked for once. Nothing was lost, as setup says what it left and a second setup goes on from there, but the person has to come back. Its kind: MISS.",
+   "promise": "Where nothing at all answered the call for the registration token, setup asks again after 5 seconds and after 15 more, and only then stops, and says that it asked three times. Any answer of GitHub's, a refusal too, decides at once, and so does a call that ran out of time, an answer that could not be read, or a call never sent.",
+   "codon": "G2.36",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.8",
+   "test": "test_G2_36_the_registration_token_is_asked_for_again_when_nothing_answered",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 627,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
