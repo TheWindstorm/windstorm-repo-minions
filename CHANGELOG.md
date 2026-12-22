@@ -90,6 +90,13 @@ or a job that runs.
 - Known, due 0.1.8 (row R374, issue #623; so in every version since 0.1.0): if `look` or `setup` says that GitHub could
   not be asked, with "API rate limit exceeded" or "HTTP 429" in the line, wait up to an hour and run it again; nothing on
   your computer needs a change.
+- Known, due 0.1.8 (row R377, issue #626; so in every version since 0.1.0): where a line of this tool says "HTTP 0", it
+  read no answer from GitHub, which never gives that number. The cause can be GitHub's side, or your own network or
+  proxy: check those and https://www.githubstatus.com, then run the same command again. The words around it, such as
+  that GitHub refused a change or did not remove the runner, were not read from GitHub then.
+- Known, due 0.1.8 (row R378, issue #627; so in every version since 0.1.0): if GitHub gives no answer at the one moment
+  `setup` asks it for a registration token, `setup` stops half-way and says what it left on your computer. Run the same
+  `setup` command again: it goes on from there.
 - Known, due 0.1.7 (row R346, issue #594; so in every version since 0.1.0): if GitHub refuses to start one workflow
   file of yours (seen with a file that calls another workflow which asks for more than the file allows it) and that was
   the last run to finish, `look` says that this is the account's or repository's setting or billing, and `setup` then
