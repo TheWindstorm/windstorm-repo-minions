@@ -28,8 +28,12 @@ which prints "Python was not found" and runs nothing (seen at a Windows 11 deskt
 `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path. Where Python is not installed,
 the line never reaches the tool: with the Python install manager (python.org's download for Windows today) and no
 Python installed through it, it stops with "No runtimes are installed" (seen on Windows 11 over ssh), and where there
-is no `py` at all, PowerShell and the Command Prompt say "'py' is not recognized" (seen on Windows 11 over ssh). If
-`py -3 -I` prints any of these, installing Python is the person's step: the install manager from python.org, then
+is no `py` at all, PowerShell and the Command Prompt say "'py' is not recognized" (seen on Windows 11 over ssh). Where
+`py` is not recognized, a Python can still be there under the name `python` (seen on Windows 11): run
+`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V` (in Git Bash,
+`cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I -V`). If that prints Python 3.10 or newer, use the lines above
+with `python` in place of `py`, and without the `-3`. If neither `py` nor `python` gives you such a Python, there is none here that this
+tool can use, and installing one is the person's step: the install manager from python.org, then
 `cd ~; py install default` in their own PowerShell; then run the line again. If the file is not there, this skill was installed
 without its plugin: read step 0 under "Before setup", then get it with
 `cd ~` and then `git clone --branch v0.1.6 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the

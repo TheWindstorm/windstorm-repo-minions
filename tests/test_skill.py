@@ -574,8 +574,12 @@ class Skill(unittest.TestCase):
                      "cmdlet, function, script file, or operable program.\" and the Command Prompt says \"'py' is not "
                      "recognized as an internal or external command, operable program or batch file.\" (seen on Windows "
                      "11 over ssh).",
-                     "If `py -3 -I` prints any of these, install the Python install manager from python.org, run "
-                     "`cd ~; py install default` in PowerShell, then run the line again.",
+                     # Row R366: with no py, a Python under the name python was there, and the page said "install one"
+                     "Where `py` is not recognized, a Python can still be there under the name `python` (seen on Windows "
+                     "11): type `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V`. If that prints Python 3.10 "
+                     "or newer, use the lines above with `python` in place of `py`, and without the `-3`. If neither `py` nor `python` "
+                     "gives you such a Python, there is none here that this tool can use: install the Python install "
+                     "manager from python.org, run `cd ~; py install default` in PowerShell, then run the line again.",
                      "On Windows, Git is needed for this clone and for Claude Code's own catalog add (`claude plugin "
                      "marketplace add`), which without it stops with \"Failed to clone marketplace repository: Command "
                      "'git' not found or is in an unsafe location\" (seen on Windows 11): installing Git for Windows "
@@ -603,10 +607,16 @@ class Skill(unittest.TestCase):
                      "(python.org's download for Windows today) and no Python installed through it, it stops with \"No "
                      "runtimes are installed\" (seen on Windows 11 over ssh), and where there is no `py` at all, "
                      "PowerShell and the Command Prompt say \"'py' is not recognized\" (seen on Windows 11 over ssh).",
-                     "If `py -3 -I` prints any of these, installing Python is the person's step: the install manager from "
-                     "python.org, then `cd ~; py install default` in their own PowerShell; then run the line again."):
+                     # Row R366
+                     "Where `py` is not recognized, a Python can still be there under the name `python` (seen on Windows "
+                     "11): run `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V` (in Git Bash, `cd ~; export "
+                     "PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I -V`). If that prints Python 3.10 or newer, use the "
+                     "lines above with `python` in place of `py`, and without the `-3`. If neither `py` nor `python` gives you such a Python, "
+                     "there is none here that this tool can use, and installing one is the person's step: the install "
+                     "manager from python.org, then `cd ~; py install default` in their own PowerShell; then run the line "
+                     "again."):
             self.assertIn(must, skill, must)
-        for gone in ("or the Microsoft Store, then run the line again", "run the tool with `python -I` in place of",
+        for gone in ("If `py -3 -I` prints any of these, install", "or the Microsoft Store, then run the line again", "run the tool with `python -I` in place of",
                      "run it with `python -I` in place of"):
             self.assertNotIn(gone, readme + skill)
 

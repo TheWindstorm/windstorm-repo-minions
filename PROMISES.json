@@ -4483,6 +4483,20 @@
    "issue": 613,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R366",
+   "seen": "2026-12-22, on a Windows 11 computer with the released 0.1.5, by an agent of ours working as an ordinary user: the skill's line starts with py, py was not recognized there, python worked, and the agent stopped as told. The README and the skill said that the next step is to install Python, on a computer that has one. Nothing was changed and nothing was lost: on Windows the line only shows the version, or says that this version does not run there. Its kind: FALSE.",
+   "promise": "On Windows the README and the skill say py first and then python, each checked by the version it prints, with the line to type in PowerShell and in Git Bash; and they say to install one only where neither gives a Python 3.10 or newer.",
+   "codon": "G8.39",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "test": "test_G8_39_the_windows_python_lines_say_what_was_seen_and_never_make_the_manager_install",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 614,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

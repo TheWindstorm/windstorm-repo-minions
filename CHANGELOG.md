@@ -68,6 +68,8 @@ or a job that runs.
   a session's start keeps, in the folder Claude Code gives the plugin for its data (row R364).
 - The README's install steps say that Claude Code does not update this plugin by itself until you switch that on, and give
   the one step. If you installed an earlier version as a plugin, automatic updates are most likely off for it (row R365).
+- On Windows, where `py` is not recognized, the README and the skill say to look for a Python under the name `python`
+  before installing one. Before, they said to install Python on a computer that could have it (row R366).
 - The README says what the check every 5 minutes does and that it cannot start a runner that stopped, names the runner's
   own dependency script among what your admin password is used for, and says that this project is not made or endorsed by
   Anthropic.
@@ -106,7 +108,7 @@ Every row built for 0.1.6 in `PROMISES.json` has its test, and says whether, whe
 machine. R295, due in this version, is filed and not built; its row says what it is. Seen: R312 on a Windows 11 laptop,
 R315 on a stock Windows 11 computer. Not seen yet on a real machine, held by their tests only: R291, R292, R293, R294,
 R298, R300, R301, R302, R306, R307, R309, R310, R313, R314, R317, R330, R332,
-R353, R362, R363, R364, R365.
+R353, R362, R363, R364, R365, R366.
 
 ## 0.1.5 (2026-12-13)
 
