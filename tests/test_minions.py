@@ -16325,7 +16325,7 @@ class P1a(unittest.TestCase):
             self.assertNotIn("as setup made it", last)
             self.assertRegex(last, r"Not read: [^\n]*the tool's files")
             self.assertNotIn(f"folder {places['tool']}", last.split(". Not read: ", 1)[-1])
-            self.assertIn("who may open the tool's own files could not be checked: " + os.path.join(places["tool"], "minions.py")
+            self.assertIn("who may open the tool's own files could not be checked: " + os.path.join(places["tool"], M.TOOL_FILES[0])
                           + " could not be read (The path cannot be traversed because it contains an untrusted mount point)", text)
             self.assertRegex(text, r"[Nn]ot read: [^\n]*the tool's files")
         with self.subTest("uninstall: the records folder a link"):
