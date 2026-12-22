@@ -48,8 +48,8 @@ Not seen by us: any coding agent other than Claude Code following these steps.
    done another way: if you cannot do it as the tool's line says, tell the person what it printed and ask.
 5. Where this skill is installed as a plugin, tell the person: Claude Code does not update this plugin by itself until
    you switch that on. The step is theirs: type `/plugin`, open the Marketplaces tab, choose the catalog this plugin
-   came from, and choose the line that turns auto-update on. It counts for every plugin of that catalog. A clone is
-   never updated by itself.
+   came from, and choose "Turn on auto-update". It counts for every plugin of that catalog. A clone is never updated
+   by itself.
 
 If you are an agent setting this up for someone: clone this repository first, then read
 `skills/repo-minions/SKILL.md` in the clone, the file itself. A web page of it, or a fetch tool's summary of it, is
@@ -122,9 +122,12 @@ is not installed, the line never reaches the tool. With the Python install manag
 today, and no Python installed through it, it stops with "No runtimes are installed. Try running "py install default"
 first." (seen on Windows 11 over ssh). Where there is no `py` at all, PowerShell says "The term 'py' is not recognized
 as the name of a cmdlet, function, script file, or operable program." and the Command Prompt says "'py' is not
-recognized as an internal or external command, operable program or batch file." (seen on Windows 11 over ssh). If
-`py -3 -I` prints any of these, install the Python install manager from python.org, run `cd ~; py install default` in
-PowerShell, then run the line again.
+recognized as an internal or external command, operable program or batch file." (seen on Windows 11 over ssh). Where
+`py` is not recognized, a Python can still be there under the name `python` (seen on Windows 11): type
+`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V`. If that prints Python 3.10 or newer, use the lines
+above with `python` in place of `py`, and without the `-3`. If neither `py` nor `python` gives you such a Python, there is none here that
+this tool can use: install the Python install manager from python.org, run `cd ~; py install default` in PowerShell,
+then run the line again.
 
 **Why private only.** On a public repository, a stranger's pull request could run code on your computer, as GitHub's
 own documentation warns. The tool refuses a public repository. If one is made public later, the check takes the

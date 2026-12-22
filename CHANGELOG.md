@@ -68,6 +68,8 @@ or a job that runs.
   a session's start keeps, in the folder Claude Code gives the plugin for its data (row R364).
 - The README's install steps say that Claude Code does not update this plugin by itself until you switch that on, and give
   the one step. If you installed an earlier version as a plugin, automatic updates are most likely off for it (row R365).
+- On Windows, where `py` is not recognized, the README and the skill say to look for a Python under the name `python`
+  before installing one. Before, they said to install Python on a computer that could have it (row R366).
 - The README says what the check every 5 minutes does and that it cannot start a runner that stopped, names the runner's
   own dependency script among what your admin password is used for, and says that this project is not made or endorsed by
   Anthropic.
