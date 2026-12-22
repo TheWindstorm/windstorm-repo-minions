@@ -2,6 +2,8 @@
 
 **Your repository's automated jobs (GitHub Actions) run on a computer you own.**
 
+This skill's page, beside the other Windstorm skills: https://thewindstorm.ai/plugins/
+
 **Built for a person's own Claude Code.** It has not been tried inside a chat-gateway agent (OpenClaw, Hermes, or any
 agent a person reaches through a chat app), and nothing of it should be installed into one, by that agent or by a
 session installing it for someone else.
@@ -183,7 +185,8 @@ In your own home folder it uses only these: the clone you made in step 1 (`~/win
 CLI's own login (`~/.config/gh`, written when you run `gh auth login`), `~/.minions`, your record
 (`~/repo-minions-record`, after leaving, or when `setup` kept a runner's settings file for you), and, where the skill is
 a plugin, a note of which line each session has had, in the folder Claude Code gives the plugin for its data. It changes
-no other file of yours. Installing the plugin is Claude Code's own act: it writes only Claude
+no other file of yours. It reads Claude Code's own settings and its lists of plugins and catalogs, to say whether this
+skill is still installed there and whether its updates are on. Installing the plugin is Claude Code's own act: it writes only Claude
 Code's plugin places. The skill itself makes nothing until you ask it to set runners up.
 
 The admin password is used to make the user, to run the runner's own dependency script, to install the service, its
@@ -196,7 +199,8 @@ the name of the catalog your plugin came from (`claude plugin list` shows it aft
 where `claude` is not found, step 1 above says what to do, and what to do where the first one stops on Git. The newer
 version is used from the next start of Claude Code. The watch on your computer goes on with the copy that `setup` put
 there, until you run `setup` again, and so does each runner with its two job hooks: run it once for each repository (a
-job may be running meanwhile). The line at the start of a session says so. A clone has no such commands: clone the newer
+job may be running meanwhile). The line at the start of a session says so. `status` says whether Claude Code updates this
+skill by itself: on, off, or could not be read, and what switched it off. A clone has no such commands: clone the newer
 release into a folder of its own.
 
 **Leaving.** After `uninstall --all`, nothing of this tool is left installed or running, except the system packages

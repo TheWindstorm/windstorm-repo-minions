@@ -220,7 +220,9 @@ amount, a promise that something costs nothing, or that the person spends less: 
   (`~/windstorm-repo-minions`), the GitHub CLI's own login (`~/.config/gh`, written by the person's `gh auth login`),
   the tool's notes (`~/.minions`), the person's record (`~/repo-minions-record`, after uninstall, or when setup kept a
   runner's settings file for them), and, where it is a plugin, a note of which line each session has had, in the folder
-  Claude Code gives the plugin for its data. It changes no other file of theirs; neither do you. Installing
+  Claude Code gives the plugin for its data. It changes no other file of theirs; neither do you. It
+  reads Claude Code's own settings and its lists of plugins and catalogs, to say whether the skill is still installed
+  there and whether its updates are on. Installing
   the plugin is Claude Code's own act: it writes only Claude Code's plugin places. The skill itself makes nothing until the person asks for runners to be set up.
 - **What uninstall kept.** Never delete, and never offer to delete, what an uninstall kept (the person's record of
   what this tool did), unless the person asks for it in their own words in this conversation.

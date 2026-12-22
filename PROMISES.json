@@ -4425,7 +4425,7 @@
    "ship_in": "0.1.6",
    "test": "test_G1_39_an_answer_that_cannot_be_read_is_never_an_empty_one",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-20 (UTC), one walk on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 7bb6a06, with no GitHub login; since then one line of scripts/minions.py has changed, the words of the stop for an admin step that did not end (step_stop, not this row's). Steered: the computer was planted by the tool's own writers, gh was a stand-in, and the walk cut the stand-in's answers; the person's part was typed at a terminal, with sudo's own password question. uninstall --all, five cells. 0.1.5 with every list of runners cut: it said that GitHub no longer lists the runner and went on to its end (exit 3, for the pull request that is the person's to merge), its record and the runner user gone, with the runner still on the list and no delete asked. This version with every list cut, with gh's exit 0 and then with its exit 1: it stopped with exit 2, named the call, HTTP 200 and why the answer could not be read (cut off; gh ended with an error), and the runner, its service, its user and the record were as before. With only the read back after the removal cut: exit 2, nothing on this computer deleted yet, the record kept. With the cut once and the same command typed again on whole answers: it went on to its end, one delete and one pull request asked, the runner read back as gone. 0 answers not as wanted. The walk's log: sha256 0af824bd078ac05eeb25f60ef56c07a3019c7cd4b9311887de9988755ccab92a. Not seen on a machine: a real connection that ends inside an answer, and any command but uninstall, which the row's tests hold; a computer whose character set is not UTF-8 is row R354's.",
    "issue": 602,
    "moved_why": "",
    "moved_by_person": ""
@@ -4727,6 +4727,20 @@
    "owner": "maintainer",
    "proven": "2026-12-22, over ssh, in two sightings. First, by the maintainer, not steered: on two Windows 11 Pro computers and one Windows 10 Home, none with py, the page's line for PowerShell printed Python 3.13.17 with exit 0; on one of them the Microsoft Store's stand-in, called by its path with -I -V, printed no version and ended with 9009. Second, on a Windows 11 Pro test computer (build 26300) with neither py nor python, at 13fafc5, steered: the Python Software Foundation's signed Python 3.13.12 stood on the path because we put it there for each window. py was not recognized; in PowerShell 5.1 and in Git Bash the pages' line printed Python 3.13.12, and minions.py status, with python in place of py and without the -3, said that this version does not run on Windows yet and ended with 2. Log r366-python-line of 15:30:34Z, sum fee98f2b. Not seen: a person or an agent who follows the new words from the start.",
    "issue": 614,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R367",
+   "seen": "2026-12-22, read in the code and on Claude Code's own pages: Claude Code does not update a plugin by itself until the person switches that on for its catalog, and status says nothing about it. A person whose updates are off keeps the version of the day they installed, with its faults, and nothing on their computer tells them. Its kind: REPORT.",
+   "promise": "Status says one of three: updates of this skill are on, are off, or could not be read, with the file or the variable that says so. Off comes with the one step that switches them on; a clone is said as never updated by itself. Status changes nothing: the switch is the person's.",
+   "codon": "G5.49",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_49_status_says_whether_claude_code_updates_this_skill",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 615,
    "moved_why": "",
    "moved_by_person": ""
   }

@@ -7643,6 +7643,120 @@ def skill_folder_line(host: Host, data: dict) -> tuple[str, str] | None:
     return "warn", f"the skill's folder ({root}) is gone: {goes_on}"
 
 
+UPDATES_OFF_BY = ("DISABLE_AUTOUPDATER", "DISABLE_UPDATES", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
+UPDATES_FORCED_BY = "FORCE_AUTOUPDATE_PLUGINS"
+MANAGED_SETTINGS = "/etc/claude-code"  # the settings a company gives, in one file and a folder of more; Linux
+
+
+def json_there(host: Host, path: str) -> dict | None:
+    """Three answers (rule 6): the object; None when the file is not there; ValueError, with why, when it is not read."""
+    text, why = host.read_checked(path)
+    if why:
+        raise ValueError(f"{path} could not be read ({why})")
+    if text is None:
+        return None
+    try:
+        d = json.loads(text)
+    except ValueError:
+        d = None
+    if not isinstance(d, dict):
+        raise ValueError(f"{path} is not in the form Claude Code writes")
+    return d
+
+
+def part_of(d: dict, key: str, where: str) -> dict:
+    """An object inside an object: {} when it is not there; ValueError when it is of another kind."""
+    v = d.get(key)
+    if v is not None and not isinstance(v, dict):
+        raise ValueError(f"\"{key}\" in {where} is not in the form Claude Code writes")
+    return v or {}
+
+
+def switch_set(name: str, value) -> bool:
+    """Whether one of Claude Code's own variables is on, by its page on them: 1, true, yes, on against 0, false, no,
+    off, in any casing; the traffic one is on at any value but an empty one. Any other value: ValueError, never a guess."""
+    word = str(value).strip().lower()
+    if name == "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":
+        return str(value) != ""
+    if word in ("1", "true", "yes", "on"):
+        return True
+    if word in ("", "0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name} is set to a value that Claude Code's page on its variables does not name")
+
+
+def updates_switch(host: Host, src: dict) -> tuple[str, str]:
+    """R367 (family rule 83 (c)): whether Claude Code updates this plugin by itself, as its own files here say it now:
+    "on", "off" or "unread", and the words. The order is Claude Code's own (its page on how plugins load, read
+    2026-12-22): a variable that switches updates off for every catalog, unless the forcing one is set; then
+    autoUpdate on the catalog's entry in a settings file, the company's before the person's; then on its entry in the
+    list of catalogs; then the default, off. Reads only. A project's own settings are not read: status does not know
+    in which project the person works."""
+    base = os.path.dirname(os.path.dirname(src["list"]))
+    catalog = src["plugin"].rsplit("@", 1)[1]
+    env = host.environ()
+    known = os.path.join(os.path.dirname(src["list"]), "known_marketplaces.json")
+    try:
+        more = host.listdir_or_none(f"{MANAGED_SETTINGS}/managed-settings.d")
+        if more is None:
+            raise ValueError(f"{MANAGED_SETTINGS}/managed-settings.d could not be read")
+        # the first that says something counts: the company's files, the last one first, then the person's
+        files = [f"{MANAGED_SETTINGS}/managed-settings.d/{x}" for x in sorted(more, reverse=True)
+                 if x.endswith(".json") and not x.startswith(".")]
+        files += [f"{MANAGED_SETTINGS}/managed-settings.json",
+                  os.path.join(env.get("CLAUDE_CONFIG_DIR") or base, "settings.json")]
+        settings = [(f, d) for f in files if (d := json_there(host, f)) is not None]
+        given = [(f, part_of(d, "env", f)) for f, d in settings] + [("the environment of this command", env)]
+
+        def switched(name: str) -> str | None:
+            where, value = next(((f, e[name]) for f, e in given if name in e), ("", ""))
+            return where if switch_set(name, value) else None
+
+        off_by = [(n, w) for n in UPDATES_OFF_BY if (w := switched(n))]
+        if off_by and not switched(UPDATES_FORCED_BY):
+            return "off", (f"for every catalog, by {' and '.join(f'{n} ({w})' for n, w in off_by)}. While that is set, "
+                           "Claude Code hides its own switch too")
+        places = [(f, part_of(part_of(d, "extraKnownMarketplaces", f), catalog, f)) for f, d in settings]
+        listed = json_there(host, known) or {}
+        entry = part_of(listed, catalog, known)
+        for where, e in [*places, (known, entry)]:
+            v = e.get("autoUpdate")
+            if v is not None and not isinstance(v, bool):
+                raise ValueError(f"autoUpdate for {catalog} in {where} is neither true nor false")
+            if v is not None:
+                return ("on" if v else "off"), f"for the catalog {catalog}, as {where} says"
+        if not entry:
+            raise ValueError(f"{known} does not name the catalog {catalog}")
+        return "off", f"for the catalog {catalog}: nobody switched them on, and off is where Claude Code starts"
+    except ValueError as e:
+        return "unread", str(e)
+
+
+def updates_line(host: Host, data: dict) -> tuple[str, str] | None:
+    """R367: status's one line on it. The plugin this very file stands in, else what ran setup, by the record. None
+    where Claude Code no longer lists the plugin: skill_folder_line says that."""
+    src = skill_from(__file__)
+    src = src if src.get("plugin") else kept_skill_from(data)
+    if src.get("clone"):
+        return "ok", (f"updates of this skill: off, as for every clone ({src['clone']}): nothing updates it by itself. "
+                      "A newer release is cloned into a folder of its own")
+    if not src.get("plugin"):
+        return "warn", ("updates of this skill: whether they are on could not be read: this tool's record does not say "
+                        "where the skill came from")
+    if plugin_listed(host, src["list"], src["plugin"]) is False:
+        return None
+    answer, words = updates_switch(host, src)
+    if answer == "on":
+        return "ok", (f"updates of this skill: on, {words}. Claude Code fetches a new version during a session, and it "
+                      "works after /reload-plugins or in the next session")
+    step = ("Your one step, in Claude Code: type /plugin, open the Marketplaces tab, choose "
+            f"{src['plugin'].rsplit('@', 1)[1]}, choose \"Turn on auto-update\"")
+    if answer == "off":
+        return "warn", (f"updates of this skill: off, {words}, so this version stays until you update it yourself"
+                        + ("" if words.startswith("for every catalog") else f". {step}"))
+    return "warn", f"updates of this skill: whether they are on could not be read: {words}"
+
+
 def watch_timer_now(host: Host) -> tuple[str, str, str, str]:
     """R152, R153 (A SETTING SAYS WHAT WAS ASKED FOR, NOT WHAT IS THERE; AN ERROR IS NEVER AN ABSENCE, its three answers): the
     watch's timer as systemd reads it at this moment. Returns (runs, boot, words): runs is "yes" (is-active active),
@@ -7929,6 +8043,8 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
                            "saved nothing"))
     rest.append(copy_version_line(host, repos[0] if len(repos) == 1 else None))  # G4.10; R193: one known name
     rest += [hooks_line(host, rp, data["runners"][rp]) for rp in repos if data["runners"][rp].get("unit")]  # R307
+    updates = updates_line(host, data)  # R367
+    rest += [updates] if updates else []
     for parsed in parsed_lines(host, data):  # R190: what systemd parsed, word for word
         (first if parsed[0] == "stop" else rest).append(parsed)
     rest += held_lines(host, data)  # R294

@@ -2191,6 +2191,114 @@ class G2(unittest.TestCase):
         self.assertNotIn("/plugins/cache/", line)
 
     @waits_for_windows("R284")
+    def test_G5_49_status_says_whether_claude_code_updates_this_skill(self):
+        # Row R367 (family rule 83 (c)): three answers, on, off and could not be read, in the order Claude Code's own page
+        # gives (read 2026-12-22): a variable that switches all off, unless the forcing one is set; the settings' entry,
+        # the company's before the person's; the list of catalogs; the default, off.
+        host, sha = doctor_world()
+        base = "/home/you/.claude"
+        plugins, managed = f"{base}/plugins", "/etc/claude-code/managed-settings"
+        settings, known = f"{base}/settings.json", f"{plugins}/known_marketplaces.json"
+        name = "windstorm-repo-minions@the-catalog"
+        env = {"PATH": "/usr/bin", "HOME": "/home/you"}
+        host.environ = lambda: env
+        entry = lambda **kw: {"the-catalog": {"source": {"source": "github", "repo": "x/y"}, **kw}}
+
+        def line():
+            got = [x for x in run_cmd(M.status, REPO, host=host, gh=setup_gh(sha))[1] if "updates of this skill" in x]
+            self.assertLessEqual(len(got), 1, got)
+            return got[0] if got else ""
+
+        def world(user=None, listed=None, company=None, **variables):
+            for p in [p for p in host.files if p.startswith((settings, known, managed))]:
+                del host.files[p]
+            host.dirs.pop(f"{managed}.d", None)
+            host.unreadable = ()
+            for k in [k for k in env if k not in ("PATH", "HOME")]:
+                del env[k]
+            env.update(variables)
+            host.files[f"{plugins}/installed_plugins.json"] = json.dumps({"version": 2, "plugins": {name: [
+                {"scope": "user", "installPath": f"{plugins}/cache/x", "version": M.VERSION}]}})
+            host.files[known] = json.dumps(entry(**(listed or {})))
+            for path, d in ((settings, user), (f"{managed}.json", company)):
+                if d is not None:
+                    host.files[path] = json.dumps(d)
+
+        on, off, unread = "ok updates of this skill: on, ", "updates of this skill: off, ", \
+            "warn updates of this skill: whether they are on could not be read: "
+        given = lambda v: {"extraKnownMarketplaces": entry(autoUpdate=v)}
+        data = M.load_state(host)
+        data["skill_from"] = {"plugin": name, "list": f"{plugins}/installed_plugins.json"}
+        M.save_state(host, data)
+        world()  # as Claude Code leaves a catalog that a person adds: off, said with the one step
+        said = line()
+        self.assertTrue(said.startswith("warn " + off), said)
+        self.assertIn('type /plugin, open the Marketplaces tab, choose the-catalog, choose "Turn on auto-update"', said)
+        for what, kw, start, where in (
+                ("the menu, in the list", {"listed": {"autoUpdate": True}}, on, known),
+                ("the settings", {"user": given(True)}, on, settings),
+                ("an entry with no word is no answer", {"user": {"extraKnownMarketplaces": entry()},
+                                                        "listed": {"autoUpdate": True}}, on, known),
+                ("the settings before the list", {"user": given(False), "listed": {"autoUpdate": True}}, off, settings),
+                ("and the other way", {"user": given(True), "listed": {"autoUpdate": False}}, on, settings),
+                ("the company before the person", {"user": given(True), "company": given(False)}, off, managed),
+                ("another catalog's switch", {"user": {"extraKnownMarketplaces": {"other": {"autoUpdate": True}}}}, off,
+                 "nobody switched them on"),
+                ("a variable", {"listed": {"autoUpdate": True}, "DISABLE_AUTOUPDATER": "1"}, off, "DISABLE_AUTOUPDATER"),
+                ("the second", {"listed": {"autoUpdate": True}, "DISABLE_UPDATES": "true"}, off, "DISABLE_UPDATES"),
+                ("the third, on at 0 too", {"listed": {"autoUpdate": True}, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "0"},
+                 off, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"),
+                ("a variable in the settings", {"listed": {"autoUpdate": True}, "user": {"env": {"DISABLE_AUTOUPDATER": 1}}},
+                 off, f"DISABLE_AUTOUPDATER ({settings})"),
+                ("a variable set to off", {"listed": {"autoUpdate": True}, "DISABLE_AUTOUPDATER": "0"}, on, known),
+                ("forced", {"listed": {"autoUpdate": True}, "DISABLE_AUTOUPDATER": "1", "FORCE_AUTOUPDATE_PLUGINS": "1"},
+                 on, known),
+                ("forced, and never switched on", {"DISABLE_AUTOUPDATER": "1", "FORCE_AUTOUPDATE_PLUGINS": "1"}, off,
+                 "nobody switched them on")):
+            with self.subTest(what=what):
+                world(**kw)
+                said = line()
+                self.assertIn(start, said)
+                self.assertIn(where, said)
+                self.assertNotIn("at once", said)
+        # the company's folder of settings, its last file first
+        world(user=given(True))
+        host.dirs[f"{managed}.d"] = ["10-a.json", "20-b.json", "notes.txt"]
+        host.files[f"{managed}.d/10-a.json"] = json.dumps(given(True))
+        host.files[f"{managed}.d/20-b.json"] = json.dumps(given(False))
+        self.assertIn(off + f"for the catalog the-catalog, as {managed}.d/20-b.json says", line())
+        # Claude Code's folder moved: its settings are read there
+        world(CLAUDE_CONFIG_DIR="/srv/cc")
+        host.files["/srv/cc/settings.json"] = json.dumps(given(True))
+        self.assertIn("as /srv/cc/settings.json says", line())
+        # the third answer: never taken for on or off, and never a value from the file
+        for what, spoil in (("refused", lambda: setattr(host, "unreadable", (settings,))),
+                            ("the list refused", lambda: setattr(host, "unreadable", (known,))),
+                            ("cut", lambda: host.files.update({settings: '{"env": {"A": "a-secret"'})),
+                            ("another kind", lambda: host.files.update({settings: "[]"})),
+                            ("another kind inside", lambda: host.files.update({settings: '{"extraKnownMarketplaces": []}'})),
+                            ("a word for a switch", lambda: host.files.update({settings: json.dumps(given("a-secret"))})),
+                            ("a value not named", lambda: env.update(DISABLE_UPDATES="a-secret")),
+                            ("no list", lambda: host.files.pop(known)),
+                            ("a list without it", lambda: host.files.update({known: "{}"}))):
+            with self.subTest(what=what):
+                world(listed={"autoUpdate": True})
+                spoil()
+                said = line()
+                self.assertTrue(said.startswith(unread), said)
+                self.assertNotIn("a-secret", said)
+        # a plugin that Claude Code no longer lists has its own line, and none on updates; a clone is never updated
+        world()
+        host.files[f"{plugins}/installed_plugins.json"] = json.dumps({"version": 2, "plugins": {}})
+        self.assertEqual(line(), "")
+        for kept, start in (({"clone": "/home/you/a clone"}, "ok " + off + "as for every clone (/home/you/a clone)"),
+                            ({}, unread)):
+            data = M.load_state(host)
+            data["skill_from"] = kept
+            M.save_state(host, data)
+            self.assertTrue(line().startswith(start), line())
+
+    @waits_for_windows("R284")
     def test_G4_10_doctor_and_status_name_an_older_copy_running_the_watch(self):
         # Found 2026-11-23 (row R101): after the plugin updates, the watch runs the copy setup installed until setup
         # runs again; nothing said so.
