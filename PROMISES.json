@@ -4487,7 +4487,7 @@
    "ship_in": "0.1.7",
    "test": "test_G5_45_a_failed_job_whose_notes_could_not_be_read_is_said_and_read_again",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered: the computer was planted by the tool's own writers, a job was cut by a stop of the runner's service, and GitHub refused its notes on that job (HTTP 403). 0.1.6 (59b5b16) asked once and said nothing of the cut, then or later; this version said at each read that it could not be read, with GitHub's answer, asked again at the next, and named the job as cut once GitHub gave the notes. Not in this walk: the end of the 12 tries, and running the job again. Log sum 609be823.",
    "issue": 593,
    "moved_why": "",
    "moved_by_person": ""
@@ -4501,7 +4501,7 @@
    "ship_in": "0.1.7",
    "test": "test_G1_36_a_file_github_will_not_start_is_not_told_as_the_accounts_matter",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered (gh was a stand-in). For a run that carries a workflow file's path, 0.1.6 (59b5b16) stopped with the account's words; this version named the file and the run in one warning. With the path BuildFailed it kept the account's stop, and with both runs it named the file and still stopped for the account. On a computer planted by the tool's own writers, status named the file with an outcome that was not RED, and the account's case was RED. Not in this walk: the third answer, a cause that cannot be read from the run, and a run on GitHub itself. Log sum 609be823.",
    "issue": 594,
    "moved_why": "",
    "moved_by_person": ""
@@ -4515,7 +4515,7 @@
    "ship_in": "0.1.7",
    "test": "test_G9_39_no_recorded_answer_holds_a_token_github_put_in_it",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered (gh was a stand-in), with made-up tokens. What the recorder of 0.1.6 (59b5b16) kept held a clone token and one in a link, in a file that others can read; this version's file held neither, each was blanked in its place, and the file was for its owner only (mode 600). The scrubber left none in either. Not in this walk: an older file with wider rights, and macOS. Log sum 609be823.",
    "issue": 595,
    "moved_why": "",
    "moved_by_person": ""
@@ -4529,7 +4529,7 @@
    "ship_in": "0.1.7",
    "test": "test_G1_37_environments_answered_404_are_not_told_as_no_secrets",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, with no GitHub login; steered: gh was a stand-in that gives GitHub's recorded answers. With a 404 for the list of environments, look of 0.1.6 (59b5b16) said that a job can read no Actions secrets; this version said that the environments could not be read and gave no ok. Not in this walk: the answers 403 and 502 there; the tests hold those. Log sum 609be823.",
    "issue": 598,
    "moved_why": "",
    "moved_by_person": ""
@@ -4543,7 +4543,7 @@
    "ship_in": "0.1.7",
    "test": "test_G1_38_a_delete_github_refused_is_not_told_as_done",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered (gh was a stand-in). GitHub refused the delete of the start test's branch and run (HTTP 403) and gave no clear answer to the read back: 0.1.6 (59b5b16) said \"deleted\"; this version said of each that it is not deleted as far as it knows, with GitHub's code and one next step. A delete that GitHub took and that was read back gone was said as done. Not in this walk: a delete with no clear answer, a late run, and look --delete-start-test-runs; the tests hold those. Log sum 609be823.",
    "issue": 599,
    "moved_why": "",
    "moved_by_person": ""
@@ -4557,7 +4557,7 @@
    "ship_in": "0.1.7",
    "test": "test_G5_47_the_job_hook_reads_the_event_file_the_same_in_every_character_set",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered: the job hook was run by bash as the runner runs it, no job of GitHub's. For a public repository's event file with a commit message in other characters, the hook of 0.1.6 (59b5b16) let the job go on in EUC-JP and in GBK, and with a byte order mark; this version refused it in all five worlds, before its first step, and let a private one go on in both. Not in this walk: a real job. Log sum 609be823.",
    "issue": 601,
    "moved_why": "",
    "moved_by_person": ""
@@ -4571,7 +4571,7 @@
    "ship_in": "0.1.7",
    "test": "test_G1_40_githubs_answer_is_read_the_same_in_every_character_set",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered (gh was a stand-in), on a computer whose language setting is GBK. 0.1.6 (59b5b16) could not read the list of runs; this version read it, printed a question mark for the one character the terminal cannot show, and gave the name back to GitHub whole. It ended the same in GBK and in UTF-8. Not in this walk: the other six character sets, and macOS. Log sum 609be823.",
    "issue": 603,
    "moved_why": "",
    "moved_by_person": ""
@@ -4599,7 +4599,7 @@
    "ship_in": "0.1.7",
    "test": "test_G2_34_an_empty_runner_list_is_said_as_githubs_answer",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered (gh was a stand-in): setup, typed at a terminal with sudo's own password question, got an empty list of runners to download. 0.1.6 (59b5b16) said that there is none for this computer; this version said that the list came back empty, that this is GitHub's answer for that repository, and the one step. It ended with exit 2 and downloaded nothing. Not in this walk: a list with entries and none for this computer. Log sum 609be823.",
    "issue": 605,
    "moved_why": "",
    "moved_by_person": ""
@@ -4739,7 +4739,7 @@
    "ship_in": "0.1.7",
    "test": "test_G5_49_status_says_whether_claude_code_updates_this_skill",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered: Claude Code's own files were made up and no Claude Code was there. status said off, with the one step; on, with the file that says so; off for every catalog, with the variable that says so; could not be read, with the file; and of a clone that nothing updates it by itself. Not in this walk: a company's settings, and Claude Code itself. Log sum 609be823.",
    "issue": 615,
    "moved_why": "",
    "moved_by_person": ""
