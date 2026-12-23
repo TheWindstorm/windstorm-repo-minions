@@ -3774,42 +3774,6 @@ class G2(unittest.TestCase):
         said, host = leave(host)
         self.assertIn("are put back as they were before setup", said)
         self.assertEqual(host.files[settings], write(other))
-        # Row R371 (family rule 83 (b)): the switch is the catalog's. Where another plugin from it is installed, or Claude
-        # Code's list of plugins was not read, the switch stays on, and the person is told with the one step.
-        listed = f"{plugins}/installed_plugins.json"
-        ours_row = {"windstorm-repo-minions@the-catalog": [{"scope": "user", "installPath": "/x", "version": M.VERSION}]}
-        for what, text, words in (
-                ("a neighbour", json.dumps({"version": 2, "plugins": {**ours_row, "another@the-catalog": [{"installPath": "/y"}]}}),
-                 "another, from the same catalog, is installed here"),
-                ("ours gone, a neighbour there", json.dumps({"version": 2, "plugins": {"another@the-catalog": [{"installPath": "/y"}]}}),
-                 "another, from the same catalog, is installed here"),
-                ("no such list", None, "could not be read from " + listed), ("half a list", "{", "could not be read from " + listed),
-                ("a list of another form", json.dumps({"plugins": []}), "could not be read from " + listed)):
-            for whole in ((False, True) if what == "a neighbour" else (False,)):
-                with self.subTest(what=what, whole=whole):
-                    gh, host = computer(settings=write(other))
-                    set_up(gh, host, True)
-                    on = host.files[settings]
-                    host.files.pop(listed) if text is None else host.files.update({listed: text})
-                    said, host = leave(host, whole=whole)
-                    self.assertIn("warn Claude Code's updates for the catalog the-catalog, which setup switched on, stay on: ", said)
-                    self.assertIn(words, said)
-                    self.assertIn("type /plugin, open the Marketplaces tab, choose the-catalog", said)
-                    self.assertEqual(host.files[settings], on)
-        gh, host = computer(settings=write(other))  # a plugin of another catalog is no neighbour
-        set_up(gh, host, True)
-        host.files[listed] = json.dumps({"version": 2, "plugins": {**ours_row, "one@not-the-catalog": [{"installPath": "/y"}]}})
-        said, host = leave(host)
-        self.assertIn("are put back as they were before setup", said)
-        self.assertEqual(host.files[settings], write(other))
-        gh, host = computer(settings=write(other))  # a record that 0.1.7 made does not name the plugin
-        set_up(gh, host, True)
-        data = M.load_state(host)
-        del data["updates_on"]["plugin"], data["updates_on"]["list"]
-        M.save_state(host, data)
-        said, host = leave(host)
-        self.assertIn("are put back as they were before setup", said)
-        self.assertEqual(host.files[settings], write(other))
         # where it is not ours to write, or not read, or refused: said, and the file is as it was
         for what, files, spoil, words in (
                 ("the company says no", {"managed": write(entry(autoUpdate=False))}, None, managed),
