@@ -1650,6 +1650,17 @@ class Host:
             return None, e.strerror or type(e).__name__
         return (v, None) if isinstance(v, str) else (None, "it is not a text")
 
+    def for_jobs(self, name: str) -> tuple[str | None, str]:
+        """G8.87: where a job on Windows finds a program, or None; and why where that was not read. The runner's account is not
+        the person's: it has the PATH Windows keeps for every account, and none of what the person added for themselves."""
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment") as k:
+                path = str(winreg.QueryValueEx(k, "Path")[0])
+        except OSError as e:
+            return None, f"Windows' PATH for every account could not be read: {e.strerror or e}"
+        return whole_path(name, [], ntpath.expandvars(path), there=os.path.isfile), ""
+
     def windows_now(self) -> tuple[dict, dict]:
         """G8.58: what look reads of a Windows computer, and why for each part that was not read. Through Windows' own calls and its
         registry, which any account may read: a PowerShell question for the same is refused over ssh to an account with no
@@ -3008,6 +3019,31 @@ def not_walked_here(system: str) -> str:
         "which Windows this is was not read" if system == "Windows" else f"whether it works on {system} is not known")
 
 
+def windows_job_tools(host: Host, rep: Report) -> None:
+    """G8.87 (row R388): GitHub's own Windows computers have git and bash, and a person's often has neither, or git for the
+    person alone. What a job meets then is read in GitHub's own code: actions/checkout downloads without git, and the
+    runner ends a step whose shell it does not find."""
+    git, why = host.for_jobs("git")
+    bash, bash_why = ("", why) if why else host.for_jobs("bash")
+    if why or bash_why:
+        rep.warn(f"whether jobs here will find git and bash: not read ({why or bash_why})")
+        return
+    if git:
+        rep.ok(f"git for jobs: {git}")
+    else:
+        rep.warn("git: jobs here will not find it" + (", as it is on this computer's PATH for you alone" if host.which("git") else "")
+                 + ". actions/checkout then downloads the files without git, and a step that calls git fails. If your jobs need git, "
+                 "installing Git for Windows for every account of this computer is your own step")
+    if not bash:
+        rep.warn("bash: jobs here will not find it, so a step that says shell: bash fails. Steps with no shell named run in PowerShell"
+                 + (". Git for Windows brings a bash in its bin folder, which its installer leaves off the PATH" if git else ""))
+    elif ntpath.basename(ntpath.dirname(bash)).lower() == "system32":
+        rep.warn(f"bash for jobs: {bash}, which is Windows' door to a Linux inside it (WSL) and not Git's bash: a step that says "
+                 "shell: bash gets that one")
+    else:
+        rep.ok(f"bash for jobs: {bash}")
+
+
 def windows_survey(host: Host, rep: Report, repo: str | None = None) -> dict:
     """G8.58: what kind of computer this is, on Windows. What was not read is said so, never guessed."""
     s = {"system": "Windows", "machine": host.machine(), "cores": host.cpu_count()}
@@ -3054,6 +3090,7 @@ def windows_survey(host: Host, rep: Report, repo: str | None = None) -> dict:
         rep.warn(f"whether Windows lets script files run here could not be read ({who}): setup asks again, and stops if it cannot tell")
     else:
         rep.ok("script files: " + ("allowed here" if setting == "runs" else SCRIPTS_BEFORE_SETUP))
+    windows_job_tools(host, rep)
     return s
 
 

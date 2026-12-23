@@ -2349,6 +2349,9 @@ WIN_SLEEP = ("GUID des Energieschemas: 381b4222-f694-41f0-9685-ff5bb260df2e  (Au
              "    Index der aktuellen Wechselstromeinstellung: 0x%08x\r\n\r\n    Index der aktuellen Gleichstromeinstellung: 0x%08x\r\n\r\n")
 
 
+WIN_GIT = "C:\\Program Files\\Git\\cmd\\git.exe"  # where Git for Windows puts it for every account (seen on lab laptops)
+
+
 class WinComputer(FakeHost):
     """A Windows computer for setup's whole road: its folders are real ones under a drive of its own, and Windows' programs
     answer from what was put there. `odd`: a step's name and how it goes wrong; `steps`: what was made, in its order."""
@@ -2500,6 +2503,9 @@ class WinComputer(FakeHost):
 
     def windows_now(self):
         return self.odd.get("now", WIN_NOW), self.odd.get("now unread", {})
+
+    def for_jobs(self, name):
+        return self.odd.get("for jobs", {"git": WIN_GIT, "bash": None}).get(name), self.odd.get("for jobs unread", "")
 
     def owner_of(self, path):
         return next((v for k, v in self.owners.items() if path == k or path.startswith(k + os.sep)), M.SID_ADMINS)
@@ -18325,6 +18331,66 @@ class P1a(unittest.TestCase):
             w.sddl = lambda path: "not a list"
             code, said = status(w, gh)
             self.assertTrue([x for x in said.splitlines() if x.startswith("warn ") and "could not be read" in x and folder in x], said)
+
+    def test_G8_87_look_on_windows_says_whether_jobs_will_find_git_and_bash(self):
+        # Row R388, 2026-12-23: a lab laptop's account had no git, and nothing in look or setup said what a job meets there.
+        def look_at(mine=False, **odd):
+            w = WinComputer()
+            w.odd, w.cpu_count = odd, lambda: 8
+            if mine:
+                w._which = {*w._which, "git"}
+            out = Out()
+            M.look(REPO, False, host=w, gh=StandIn(load("look-recent-runs.jsonl")), out=out)
+            return [x for x in out.getvalue().splitlines() if re.match(r"(ok|warn) .*\b(git|bash)\b", x)]
+        git_bash = "C:\\Program Files\\Git\\bin\\bash.exe"
+        with self.subTest("no git at all"):
+            got = look_at(**{"for jobs": {}})
+            self.assertEqual([x[:36] for x in got], ["warn git: jobs here will not find it", "warn bash: jobs here will not find i"], got)
+            self.assertIn("a step that calls git fails", got[0])
+            self.assertIn("is your own step", got[0])
+            self.assertNotIn("for you alone", got[0])
+            self.assertNotIn("bin folder", got[1], "no Git here, so nothing is said of its folder")
+        with self.subTest("git for the person alone"):
+            self.assertIn("will not find it, as it is on this computer's PATH for you alone.", look_at(mine=True, **{"for jobs": {}})[0])
+        with self.subTest("Git for Windows as its installer leaves it"):
+            got = look_at()
+            self.assertEqual(got[0], "ok git for jobs: " + WIN_GIT)
+            self.assertIn("a step that says shell: bash fails", got[1])
+            self.assertIn("in its bin folder", got[1])
+        with self.subTest("both"):
+            self.assertEqual(look_at(**{"for jobs": {"git": WIN_GIT, "bash": git_bash}}), ["ok git for jobs: " + WIN_GIT, "ok bash for jobs: " + git_bash])
+        with self.subTest("the bash of WSL"):
+            got = look_at(**{"for jobs": {"git": WIN_GIT, "bash": "C:\\Windows\\System32\\bash.exe"}})
+            self.assertTrue(got[1].startswith("warn bash for jobs: C:\\Windows\\System32\\bash.exe, which is Windows' door"), got)
+        with self.subTest("not read"):
+            self.assertEqual(look_at(**{"for jobs unread": "Access is denied"}),
+                             ["warn whether jobs here will find git and bash: not read (Access is denied)"])
+
+        class registry:  # winreg's three names the tool reads, with a PATH for every account
+            HKEY_LOCAL_MACHINE = "HKLM"
+            path, asked = "%SystemRoot%\\system32;C:\\Both;relative;C:\\Program Files\\Git\\cmd", []
+
+            @classmethod
+            @contextlib.contextmanager
+            def OpenKey(cls, hive, name):
+                cls.asked.append((hive, name))
+                if cls.path is None:
+                    raise PermissionError(13, "Access is denied")
+                yield name
+
+            @classmethod
+            def QueryValueEx(cls, k, name):
+                return cls.path, 2
+        there = {WIN_GIT, "C:\\Windows\\system32\\bash.exe", "C:\\mine\\git.exe"}
+        with mock.patch.dict(sys.modules, {"winreg": registry}), mock.patch.dict(os.environ, {"SystemRoot": "C:\\Windows", "PATH": "C:\\mine"}), \
+                mock.patch.object(M.os.path, "isfile", lambda p: str(p) in there):
+            self.assertEqual(M.Host().for_jobs("git"), (WIN_GIT, ""), "not the person's own")
+            self.assertEqual(M.Host().for_jobs("bash"), ("C:\\Windows\\system32\\bash.exe", ""))
+            there.remove(WIN_GIT)
+            self.assertEqual(M.Host().for_jobs("git"), (None, ""))
+            registry.path = None
+            self.assertEqual(M.Host().for_jobs("git"), (None, "Windows' PATH for every account could not be read: Access is denied"))
+        self.assertEqual(set(registry.asked), {("HKLM", r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")})
 
     def test_G8_78_on_windows_the_tools_folders_take_their_homes_access_list_and_ask_for_no_mode(self):
         # Row R343, read 2026-12-18 in the code: the tool asked for mode 700. On Windows Python 3.12.4, 3.13.0 and later (and

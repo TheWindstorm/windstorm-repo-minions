@@ -69,7 +69,7 @@ The tool the skill runs is `scripts/minions.py`. It uses only Python's standard 
 - A **private** repository. This version serves one repository per computer.
 - The tools your jobs use, installed on this computer. GitHub's own computers come with many tools already
   installed; this computer has only what you installed, so a job that stops with "command not found" needs that
-  tool put on this computer.
+  tool put on this computer. On Windows, `look` says whether your jobs will find git and bash here.
 
 **Your steps.** Only these are yours, and your agent stops and asks for each one:
 - installing `gh`, `git` or Python if your computer lacks them (your agent names the one command);
