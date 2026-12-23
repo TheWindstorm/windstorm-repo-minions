@@ -5432,13 +5432,14 @@
   {
    "id": "R388",
    "seen": "2026-12-23, read in the code of the 0.2.0 line after a run of this project's own tests on a Windows 11 lab laptop, on Windows only, where no released version runs: that account finds no `git` by name, and neither `look` nor `setup` says so, or what a job meets there. Only `move`, just before its merge, says that a job has the tools of this computer and no others. GitHub's own code says what happens: `actions/checkout` downloads the files without git, and the runner ends a step whose shell it does not find. What a job finds is the PATH of every account, not the person's own. Its kind: MISS.",
-   "promise": "On Windows, `look` says whether the jobs will find git and bash, read from the PATH that every account of the computer has and not from the person's own. Where one is not found it says what that means for a job, that installing Git for Windows is the person's own step, and whether git is there for the person alone. The bash of WSL is named as that and not as Git's. A PATH that could not be read is said as not read, never as not there.",
+   "promise": "On Windows, `look` says whether the jobs will find git and bash, read from the PATH that every account of the computer has and not from the person's own. Where one is not found it says what that means for a job, that installing Git for Windows is the person's own step, and whether git is there for the person alone. An entry of that PATH that leads into a person's own folder, or is written with a name that each account fills in for itself, counts as not there. Where a runner of this tool is here already, the plain line says that it has the PATH of the moment it started, and what makes sure. The bash of WSL is named as that and not as Git's. A PATH that could not be read is said as not read, never as not there.",
    "codon": "G8.87",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
    "test": "test_G8_87_look_on_windows_says_whether_jobs_will_find_git_and_bash",
    "owner": "maintainer",
    "proven": "",
+   "proof_owed": "a real job on a real Windows, with git installed for every account after the runner had started: whether the job finds it before a restart, and after one",
    "issue": 638,
    "moved_why": "",
    "moved_by_person": ""

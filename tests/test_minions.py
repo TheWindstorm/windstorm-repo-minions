@@ -18351,7 +18351,7 @@ class P1a(unittest.TestCase):
             self.assertNotIn("for you alone", got[0])
             self.assertNotIn("bin folder", got[1], "no Git here, so nothing is said of its folder")
         with self.subTest("git for the person alone"):
-            self.assertIn("will not find it, as it is on this computer's PATH for you alone.", look_at(mine=True, **{"for jobs": {}})[0])
+            self.assertIn("will not find it, as the one here is there for you alone.", look_at(mine=True, **{"for jobs": {}})[0])
         with self.subTest("Git for Windows as its installer leaves it"):
             got = look_at()
             self.assertEqual(got[0], "ok git for jobs: " + WIN_GIT)
@@ -18359,6 +18359,17 @@ class P1a(unittest.TestCase):
             self.assertIn("in its bin folder", got[1])
         with self.subTest("both"):
             self.assertEqual(look_at(**{"for jobs": {"git": WIN_GIT, "bash": git_bash}}), ["ok git for jobs: " + WIN_GIT, "ok bash for jobs: " + git_bash])
+        with self.subTest("a runner that runs here already"):  # it got its PATH when it started; said in the plain line, never as a warning
+            for git in (WIN_GIT, None):
+                for runners, want in (({REPO: {"name": "minions-box-1", "unit": "u", "windows": True}}, 1), ({}, 0)):
+                    w, out = WinComputer(**{"for jobs": {"git": git, "bash": git_bash}}), Out()
+                    data = M.load_state(w)
+                    data["runners"] = runners
+                    M.save_state(w, data)
+                    M.windows_job_tools(w, M.Report(out))
+                    lines = out.getvalue().splitlines()
+                    self.assertEqual([x.count("; the runner here has the PATH of the moment it started") for x in lines], [want, 0], lines)
+                    self.assertEqual(lines[0][:7], "ok git " if git else "warn gi", lines)
         with self.subTest("the bash of WSL"):
             got = look_at(**{"for jobs": {"git": WIN_GIT, "bash": "C:\\Windows\\System32\\bash.exe"}})
             self.assertTrue(got[1].startswith("warn bash for jobs: C:\\Windows\\System32\\bash.exe, which is Windows' door"), got)
@@ -18380,14 +18391,27 @@ class P1a(unittest.TestCase):
 
             @classmethod
             def QueryValueEx(cls, k, name):
-                return cls.path, 2
-        there = {WIN_GIT, "C:\\Windows\\system32\\bash.exe", "C:\\mine\\git.exe"}
-        with mock.patch.dict(sys.modules, {"winreg": registry}), mock.patch.dict(os.environ, {"SystemRoot": "C:\\Windows", "PATH": "C:\\mine"}), \
+                kept = {"path": cls.path, "tools": "%ProgramFiles%\\Kept"}
+                if name.lower() not in kept:
+                    raise FileNotFoundError(2, "The system cannot find the file specified")
+                return kept[name.lower()], 2
+        there = {WIN_GIT, "C:\\Windows\\system32\\bash.exe", "C:\\mine\\git.exe", "C:\\Users\\you\\git\\git.exe"}
+        windows = {"SystemRoot": "C:\\Windows", "PATH": "C:\\mine", "USERPROFILE": "C:\\Users\\you", "PUBLIC": "C:\\Users\\Public",
+                   "LOCALAPPDATA": "C:\\Users\\you\\AppData\\Local", "ProgramFiles": "C:\\Program Files"}
+        with mock.patch.dict(sys.modules, {"winreg": registry}), mock.patch.dict(os.environ, windows), \
                 mock.patch.object(M.os.path, "isfile", lambda p: str(p) in there):
             self.assertEqual(M.Host().for_jobs("git"), (WIN_GIT, ""), "not the person's own")
             self.assertEqual(M.Host().for_jobs("bash"), ("C:\\Windows\\system32\\bash.exe", ""))
             there.remove(WIN_GIT)
             self.assertEqual(M.Host().for_jobs("git"), (None, ""))
+            for d, found in (("%USERPROFILE%\\git", None), ("%LocalAppData%\\..\\..\\git", None), ("C:\\Users\\you\\git", None), ("c:\\users\\YOU\\git\\", None),
+                             ("%NOT_THERE%\\git", None), ("%Tools%\\git", "C:\\Program Files\\Kept\\git\\git.exe"),
+                             ("C:\\Users\\Public\\git", "C:\\Users\\Public\\git\\git.exe")):
+                with self.subTest("an entry of every account's PATH", entry=d):  # the person's folder is not the runner's
+                    there.add("C:\\Program Files\\Kept\\git\\git.exe")
+                    there.add("C:\\Users\\Public\\git\\git.exe")
+                    registry.path = "%SystemRoot%;" + d
+                    self.assertEqual(M.Host().for_jobs("git"), (found, ""))
             registry.path = None
             self.assertEqual(M.Host().for_jobs("git"), (None, "Windows' PATH for every account could not be read: Access is denied"))
         self.assertEqual(set(registry.asked), {("HKLM", r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")})

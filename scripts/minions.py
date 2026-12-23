@@ -1060,6 +1060,29 @@ def whole_path(name: str, first: list[str], path: str, there=os.path.isfile, joi
     return None
 
 
+SAME_FOR_ALL = ("systemroot", "windir", "systemdrive", "programdata", "allusersprofile", "public", "programfiles", "programfiles(x86)",
+                "programw6432", "commonprogramfiles", "commonprogramfiles(x86)", "commonprogramw6432")  # Windows gives each account the same
+
+
+def path_for_jobs(path: str, known: dict, env) -> str:
+    """G8.87: the PATH of every account as the runner's account gets it. A name in it (%NAME%) is filled in only where it is the
+    same for each account: from what Windows keeps for all (`known`), or one of its own folders. An entry with any other name,
+    such as %USERPROFILE%, means the person's folder to the person and another one to the runner: it is left out. So is an entry
+    inside a person's folder, which the runner's account cannot open."""
+    mine = {k.lower(): v for k, v in env.items()}
+    same = {**{k: mine[k] for k in SAME_FOR_ALL if k in mine}, **{k.lower(): v for k, v in known.items()}}
+    people = ntpath.normcase(ntpath.dirname(mine.get("userprofile") or "")).rstrip("\\") + "\\"
+    public = ntpath.normcase(mine.get("public") or "\\").rstrip("\\") + "\\"
+    out = []
+    for d in path.split(";"):
+        for _ in range(3):  # a name's value may hold a name itself
+            d = re.sub(r"%([^%]+)%", lambda m: same.get(m[1].lower(), m[0]), d)
+        at = ntpath.normcase(d.strip('"')).rstrip("\\") + "\\"
+        if not re.search(r"%[^%]+%", d) and (len(people) < 5 or not at.startswith(people) or at.startswith(public)):
+            out.append(d)
+    return ";".join(out)
+
+
 def program(argv: list[str], env=None) -> list[str]:
     """G8.51: the same words with the program's whole path on Windows; as they are on every other system. One that is not
     there keeps a whole path of Windows' own folder, so that starting it fails and nothing else is looked for."""
@@ -1657,9 +1680,15 @@ class Host:
         try:
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment") as k:
                 path = str(winreg.QueryValueEx(k, "Path")[0])
+                known = {}
+                for v in {v.lower() for v in re.findall(r"%([^%;]+)%", path)} - {"path"}:
+                    try:
+                        known[v] = str(winreg.QueryValueEx(k, v)[0])
+                    except FileNotFoundError:
+                        pass  # not one Windows keeps for every account
         except OSError as e:
             return None, f"Windows' PATH for every account could not be read: {e.strerror or e}"
-        return whole_path(name, [], ntpath.expandvars(path), there=os.path.isfile), ""
+        return whole_path(name, [], path_for_jobs(path, known, os.environ), there=os.path.isfile), ""
 
     def windows_now(self) -> tuple[dict, dict]:
         """G8.58: what look reads of a Windows computer, and why for each part that was not read. Through Windows' own calls and its
@@ -3028,15 +3057,19 @@ def windows_job_tools(host: Host, rep: Report) -> None:
     if why or bash_why:
         rep.warn(f"whether jobs here will find git and bash: not read ({why or bash_why})")
         return
+    ours = any(m.get("windows") for m in (load_state(host).get("runners") or {}).values())
+    since = ("; the runner here has the PATH of the moment it started, so its jobs are sure to find what was installed after that once "
+             "this computer has restarted") if ours else ""  # plain words, no warning: nobody could clear one
     if git:
-        rep.ok(f"git for jobs: {git}")
+        rep.ok(f"git for jobs: {git}{since}")
     else:
-        rep.warn("git: jobs here will not find it" + (", as it is on this computer's PATH for you alone" if host.which("git") else "")
+        rep.warn("git: jobs here will not find it" + (", as the one here is there for you alone" if host.which("git") else "")
                  + ". actions/checkout then downloads the files without git, and a step that calls git fails. If your jobs need git, "
-                 "installing Git for Windows for every account of this computer is your own step")
+                 "installing Git for Windows for every account of this computer is your own step" + since)
     if not bash:
         rep.warn("bash: jobs here will not find it, so a step that says shell: bash fails. Steps with no shell named run in PowerShell"
-                 + (". Git for Windows brings a bash in its bin folder, which its installer leaves off the PATH" if git else ""))
+                 + (". Git for Windows brings a bash in its bin folder, which its installer leaves off the PATH unless it is told "
+                    "otherwise" if git else ""))
     elif ntpath.basename(ntpath.dirname(bash)).lower() == "system32":
         rep.warn(f"bash for jobs: {bash}, which is Windows' door to a Linux inside it (WSL) and not Git's bash: a step that says "
                  "shell: bash gets that one")
