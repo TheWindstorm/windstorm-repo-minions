@@ -17648,7 +17648,7 @@ class P1a(unittest.TestCase):
         self.assertEqual(code, M.EXIT_OK, said)
         self.assertTrue(w.source)
         self.assertEqual(sorted(os.path.join(d, x) for d, ds, fs in os.walk(w.root) for x in fs
-                                if "persons-link" not in d), sorted(theirs))  # os.walk may enter a junction
+                                if "persons-link" not in d and x != "persons-link"), sorted(theirs))  # os.walk may enter a junction, or name it a file
         self.assertEqual((os.path.lexists(os.path.join(runner, "jobs-link")), os.path.lexists(os.path.join(runner, "persons-link"))), (False, True))
         self.assertTrue(os.path.isfile(outside), "a link is never entered")
         for path in (*theirs, os.path.join(runner, "persons-link")):
