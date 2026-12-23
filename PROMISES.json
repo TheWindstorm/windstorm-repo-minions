@@ -5439,7 +5439,7 @@
    "test": "test_G8_87_look_on_windows_says_whether_jobs_will_find_git_and_bash",
    "owner": "maintainer",
    "proven": "",
-   "proof_owed": "a real job on a real Windows, with git installed for every account after the runner had started: whether the job finds it before a restart, and after one",
+   "proof_owed": "a real job on a real Windows, with git installed for every account after the runner had started: whether the job finds it before a restart, and after one; and `look` on a real Windows where the tool's own folder was closed to it while it ran, so that whether a runner is here could not be read",
    "issue": 638,
    "moved_why": "",
    "moved_by_person": ""
