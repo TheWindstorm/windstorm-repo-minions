@@ -3830,6 +3830,17 @@ class G2(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP, said)
         self.assertIn("--updates-on is not there on Windows yet", said)
         self.assertIn('choose "Turn on auto-update"', said)
+        # a false found there: the person's file says whose it can be; a company's is never called the person's choice
+        src = {"plugin": "m@the-catalog", "list": r"C:\Users\you\.claude\plugins\installed_plugins.json"}
+        for where, theirs in ((M.persons_settings(host, src), True), (M.known_catalogs(src), True),
+                              (M.MANAGED_SETTINGS_WIN + r"\managed-settings.json", False)):
+            with self.subTest(where=where), mock.patch.object(M, "skill_from", lambda _: src), mock.patch.object(
+                    M, "updates_switch", lambda *_: ("off", f"for the catalog the-catalog, as {where} says")):
+                said, = M.updates_ask(host, False)
+                self.assertIn(where, said)
+                self.assertEqual("by your own choice, or left so by an earlier uninstall" in said, theirs, said)
+                self.assertEqual('choose "Turn on auto-update"' in said, theirs, said)
+                self.assertEqual("--updates-on does not change it" in said, not theirs, said)
 
     def test_G5_54_every_printed_time_is_on_the_persons_own_clock(self):
         """R376: each line for a person gives a time as this computer's clock shows it, with its zone, in every zone; a
