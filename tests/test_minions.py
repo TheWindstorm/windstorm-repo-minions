@@ -2865,7 +2865,7 @@ class G2(unittest.TestCase):
             return got[0] if got else ""
 
         def world(user=None, listed=None, company=None, **variables):
-            for p in [p for p in host.files if p.startswith((settings, known, managed))]:
+            for p in [p for p in host.files if p.startswith((one_path(settings), one_path(known), managed))]:
                 del host.files[p]
             host.dirs.pop(f"{managed}.d", None)
             host.unreadable = ()
@@ -2927,7 +2927,7 @@ class G2(unittest.TestCase):
         # Claude Code's folder moved: its settings are read there
         world(CLAUDE_CONFIG_DIR="/srv/cc")
         host.files["/srv/cc/settings.json"] = json.dumps(given(True))
-        self.assertIn("as /srv/cc/settings.json says", line())
+        self.assertIn(f"as {os.path.join('/srv/cc', 'settings.json')} says", line())
         # the third answer: never taken for on or off, and never a value from the file
         for what, spoil in (("refused", lambda: setattr(host, "unreadable", (settings,))),
                             ("the list refused", lambda: setattr(host, "unreadable", (known,))),
@@ -25341,6 +25341,15 @@ class G5Holds(unittest.TestCase):
             said, holds, top, _ = leave(link)
             self.assertIn(f"the folder {holds} stays: it is a link", said)
             self.assertTrue(os.path.islink(holds) and os.path.isdir(holds + "-real"))
+        with self.subTest("a link that Windows refuses to read through (seen 2026-12-23): the same, said beside what was not taken"):
+            with contextlib.ExitStack() as st:
+                def refused(holds, top):
+                    link(holds, top)
+                    st.enter_context(walled(holds))
+                said, holds, top, _ = leave(refused)
+            self.assertIn(f"this tool's own files in {holds} could not be taken away (", said)
+            self.assertIn(f"the folder {holds} stays: it is a link, and this tool takes no link away", said)
+            self.assertTrue(os.path.islink(holds) and os.listdir(holds + "-real"))
         for call in ("rmdir", "listdir", "lstat"):
             with self.subTest("a folder that cannot be read or taken away is said as that, never as empty", fails=call):
                 host, _ = g5_host()

@@ -11685,6 +11685,11 @@ def take_holds_away(host: Host, rep: Report) -> None:
             os.unlink(os.path.join(folder, n))
     except OSError as e:
         rep.warn(f"this tool's own files in {folder} could not be taken away ({e}): they are {HOLDS_NAME}.*.json, and yours to delete")
+        try:
+            if points_elsewhere(os.lstat(folder)):  # R383: Windows reads nothing through a link that an ordinary account made
+                rep.ok(f"the folder {folder} stays: {LINK_STAYS}")
+        except OSError:
+            pass  # why it was not read stands in the line above
         return
     if names:
         rep.ok(f"this tool's {len(names)} file(s) in {folder} are taken away")
@@ -11700,13 +11705,20 @@ def take_holds_away(host: Host, rep: Report) -> None:
         rep.ok(f"the folder{'s' if len(gone) > 1 else ''} {' and '.join(gone)}, empty, {'are' if len(gone) > 1 else 'is'} taken away")
 
 
+LINK_STAYS = "it is a link, and this tool takes no link away"
+
+
+def points_elsewhere(st: os.stat_result) -> bool:
+    """R383: whether what lstat read is a link, a junction of Windows' too."""
+    return stat.S_ISLNK(st.st_mode) or names_elsewhere(getattr(st, "st_file_attributes", 0), getattr(st, "st_reparse_tag", 0))
+
+
 def folder_away(path: str, full: str) -> str | None:
     """R383 (family rule 82, LEAVING): takes the folder away with rmdir where it is empty and no link. Returns "" when it
     went, None where there is none, else why it stays: `full` with what is in it, by the first word of each name."""
     try:
-        st = os.lstat(path)
-        if stat.S_ISLNK(st.st_mode) or names_elsewhere(getattr(st, "st_file_attributes", 0), getattr(st, "st_reparse_tag", 0)):
-            return "it is a link, and this tool takes no link away"
+        if points_elsewhere(os.lstat(path)):
+            return LINK_STAYS
         inside = sorted({plain(n.split(".")[0] or n)[0] for n in os.listdir(path)})
         if not inside:
             os.rmdir(path)
