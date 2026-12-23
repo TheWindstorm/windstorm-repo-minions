@@ -7330,6 +7330,31 @@ function Left([string]$path) {
   return $count
 }
 function Gone([string]$path) { $script:left = Left $path; return (($script:left -eq 0) -and -not $script:unread) }
+function Links([string]$path) {
+  # every folder in it that is another name for a place elsewhere, none of them entered. $script:holds names the first that is
+  # not read as a plain link: a disk mounted in a folder (Windows says its volume, no path), or one nobody could tell from it.
+  # $script:unread says why when a part of it could not be read: then nothing is known of what is mounted there
+  $script:holds = ''
+  $script:unread = ''
+  $links = New-Object 'Collections.Generic.List[string]'
+  $todo = New-Object 'Collections.Generic.Stack[string]'
+  $todo.Push("\\?\$path")
+  while ($todo.Count -and -not $script:holds -and -not $script:unread) {
+    $here = $todo.Pop()
+    try {
+      foreach ($one in (New-Object IO.DirectoryInfo $here).EnumerateDirectories()) {
+        $full = "$here\$($one.Name)"
+        if (-not ($one.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $todo.Push($full); continue }
+        $item = Get-Item -LiteralPath $full -Force
+        $to = [string]@($item.Target)[0]
+        if ($item.LinkType -eq 'SymbolicLink' -or ($item.LinkType -eq 'Junction' -and $to -match '\A[A-Za-z]:\\')) { $links.Add($full); continue }
+        $script:holds = $full.Substring(4)
+        break
+      }
+    } catch { $script:unread = $_.Exception.GetBaseException().Message }
+  }
+  return , $links
+}
 function Empty([string]$path) {
   # a program that holds a file for a moment, as a virus scanner does, is waited for: three times, a second apart
   foreach ($time in 1, 2, 3) {
@@ -7362,6 +7387,17 @@ foreach ($what in @($env:GITHUB_WORKSPACE, 'this job''s work folder', 'this job'
       continue
     }
     if ($name -like '*actions*' -and (Gone $dir)) { continue }
+    $links = Links $dir
+    if ($script:holds) {
+      Say "minions: NOT emptied: $name, ${dir}: another disk or folder is mounted there ($($script:holds)), or it could not be told from one, so nothing in it was touched. On that computer, take the mount away, then empty the folder"
+      continue
+    }
+    if ($script:unread) {
+      Say "minions: NOT emptied: $name, ${dir}: whether a disk or a folder is mounted there could not be read ($($script:unread)), so nothing in it was touched. On that computer, look at it as an administrator, then empty it"
+      continue
+    }
+    # a link goes first, as the name it is, by the call Windows documents for that: rd meets none
+    foreach ($one in $links) { [IO.Directory]::Delete($one) }
     Empty $dir
     $did += , @($dir, $name, $words)
   } catch { Say "minions: NOT emptied: $name, ${given}: $($_.Exception.GetBaseException().Message)" }

@@ -25,6 +25,7 @@ import shlex
 import shutil
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -18927,6 +18928,10 @@ class P1a(unittest.TestCase):
         for d in (recs, away, os.path.dirname(work), temp, acts):
             os.makedirs(d)
         _put(os.path.join(away, "photo"), "mine")
+        # one beside each folder the hook is given, outside what it may empty: read before each run and after it
+        witness = [os.path.join(d, "beside") for d in (top, folder, os.path.join(folder, "_work"), os.path.dirname(work))]
+        for w in witness:
+            _put(w, "mine")
         with open(hook, "wb") as f:
             f.write(M.job_completed_ps1(folder, recs))
         far = "\\\\?\\" + os.path.join(work, *["a-long-name-of-sixty-letters-" + "x" * 31] * 6)  # past 260 letters
@@ -18943,15 +18948,36 @@ class P1a(unittest.TestCase):
                 _put(os.path.join(work, "ro"), "x")
                 os.chmod(os.path.join(work, "ro"), stat.S_IREAD)
                 _winapi.CreateJunction(away, os.path.join(work, "link"))
+            self.assertTrue(os.path.abspath(space).startswith(top + os.sep), space)  # only ever what this test made just now
+            stay = [os.path.join(away, "photo"), *witness]
+            self.assertEqual([x for x in stay if not os.path.isfile(x)], [])
             env = dict(os.environ, GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="j", GITHUB_WORKSPACE=space,
                        PSExecutionPolicyPreference="RemoteSigned", POWERSHELL_TELEMETRY_OPTOUT="1", POWERSHELL_UPDATECHECK="Off")
             r = subprocess.run([shell, "-command", f". '{hook}'"], env=env, capture_output=True, text=True, timeout=120,
                                encoding="utf-8", errors="replace", cwd=space if os.path.isdir(space) else top)
             HOOKS.append((test_of_stack(), (r.stdout + r.stderr).split("\n")))  # R288: the PowerShell hooks' lines too
             self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout)  # the job's own result is never changed by it
-            with open(os.path.join(away, "photo"), encoding="utf-8") as f:
-                self.assertEqual(f.read(), "mine")  # what a link leads to stays, in every case
+            for x in stay:  # what a link leads to, and what lies beside, stays in every case
+                with open(x, encoding="utf-8") as f:
+                    self.assertEqual(f.read(), "mine", x)
             return flat(r.stdout)
+
+        def volume_named(at):
+            # what Windows keeps at a mounted disk, by the call that makes a junction: the name of a volume. No disk has this one,
+            # so nothing can be reached through it, whatever the hook does
+            import ctypes
+            to = "\\??\\Volume{00000000-0000-4000-8000-000000000392}\\".encode("utf-16-le")
+            body = struct.pack("<4H", 0, len(to), len(to) + 2, 0) + to + b"\0" * 4
+            data = struct.pack("<LHH", 0xA0000003, len(body), 0) + body
+            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            k.CreateFileW.restype = ctypes.c_void_p
+            h = k.CreateFileW(ctypes.c_wchar_p(at), 0x40000000, 0, None, 3, 0x02200000, None)
+            self.assertNotEqual(h, ctypes.c_void_p(-1).value, ctypes.get_last_error())
+            try:
+                done = k.DeviceIoControl(ctypes.c_void_p(h), 0x900A4, data, len(data), None, 0, ctypes.byref(ctypes.c_ulong()), None)
+                self.assertTrue(done, ctypes.get_last_error())
+            finally:
+                k.CloseHandle(ctypes.c_void_p(h))
 
         def flat(text):  # a console whose code page lacks a letter of the folder's name prints a question mark for it
             return re.sub(r"[^\n -~]", "?", text)
@@ -19000,7 +19026,21 @@ class P1a(unittest.TestCase):
                 finally:
                     subprocess.run(["icacls", work, "/remove:d", "*S-1-1-0"], capture_output=True, check=True, timeout=60)
                 self.assertNotIn(emptied, out)
-                self.assertIn(stays + flat(work) + ": what is still there after this job could not be read (", out)
+                self.assertIn(stays + flat(work) + ": whether a disk or a folder is mounted there could not be read (", out)
+            for at, name in ((work, "this job's work folder"), (acts, "the folder of the actions this job fetched"), (temp, "this job's temporary folder")):
+                with self.subTest(shell=shell, case="a disk mounted in " + name):
+                    disk = os.path.join(at, "sub", "disk")
+                    os.makedirs(disk)
+                    volume_named(disk)
+                    try:
+                        out = run(shell)
+                        self.assertIn(f"minions: NOT emptied: {name}, {flat(at)}: another disk or folder is mounted there ({flat(disk)}), ", out)
+                        self.assertEqual(out.count("NOT emptied"), 1, out)  # the other two are emptied as ever
+                        self.assertTrue(os.path.isfile(os.path.join(at, *(["a", "b"] if at == acts else ["t"] if at == temp else []), "f")))
+                        self.assertTrue(M.points_elsewhere(os.lstat(disk)))
+                    finally:
+                        os.rmdir(disk)
+                    self.assertNotIn("NOT emptied", run(shell, plant=False))
             with self.subTest(shell=shell, case="more than it counts"):
                 many = os.path.join(work, "many")
                 os.makedirs(many)
