@@ -19042,12 +19042,29 @@ class P1a(unittest.TestCase):
                     try:
                         out = run(shell)
                         self.assertIn(f"minions: NOT emptied: {name}, {flat(at)}: another disk or folder is mounted there ({flat(disk)}), ", out)
+                        # its line is only given for a name with plain letters: this folder's own name has others
+                        self.assertIn(" so no file in it was touched (links in it may be gone). On that computer, open a terminal with Run as administrator "
+                                      "and take the mount away with Windows' own mountvol and /D . ", out)
                         self.assertEqual(out.count("NOT emptied"), 1, out)  # the other two are emptied as ever
                         self.assertTrue(os.path.isfile(os.path.join(at, *(["a", "b"] if at == acts else ["t"] if at == temp else []), "f")))
                         self.assertTrue(M.points_elsewhere(os.lstat(disk)))
                     finally:
                         os.rmdir(disk)
                     self.assertNotIn("NOT emptied", run(shell, plant=False))
+            with self.subTest(shell=shell, case="a disk mounted in a folder with a plain name: the line to paste"):
+                plain = os.path.join(top, "plain")
+                disk = os.path.join(plain, "_work", "r.x", "r.x", "a b", "disk")
+                os.makedirs(disk)
+                volume_named(disk)
+                with open(hook, "wb") as f:
+                    f.write(M.job_completed_ps1(plain, recs))
+                try:
+                    out = run(shell, space=os.path.join(plain, "_work", "r.x", "r.x"), plant=False)
+                finally:
+                    os.rmdir(disk)
+                    with open(hook, "wb") as f:
+                        f.write(M.job_completed_ps1(folder, recs))
+                self.assertIn(f'take the mount away with this line: mountvol "{disk}" /D . What is on that disk stays', out)
             with self.subTest(shell=shell, case="a link that cannot be taken away"):
                 os.makedirs(work, exist_ok=True)
                 _put(os.path.join(work, "f"), "x")

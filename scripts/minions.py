@@ -7406,15 +7406,18 @@ foreach ($what in @($env:GITHUB_WORKSPACE, 'this job''s work folder', 'this job'
     if ($name -like '*actions*' -and (Gone $dir)) { continue }
     Unlink $dir
     if ($script:holds) {
-      Say "minions: NOT emptied: $name, ${dir}: another disk or folder is mounted there ($($script:holds)), or it could not be told from one, so nothing in it was touched. On that computer, take the mount away, then empty the folder"
+      # the line is there to be pasted as an administrator, and a job chose the folder's name: a name with other letters gets no line
+      $line = "with Windows' own mountvol and /D"
+      if ($script:holds -match '\A[A-Za-z]:[A-Za-z0-9 ._\\-]+\z') { $line = "with this line: mountvol `"$($script:holds)`" /D" }
+      Say "minions: NOT emptied: $name, ${dir}: another disk or folder is mounted there ($($script:holds)), or it could not be told from one, so no file in it was touched (links in it may be gone). On that computer, open a terminal with Run as administrator and take the mount away $line . What is on that disk stays; the end of the next job then empties the folder"
       continue
     }
     if ($script:unread) {
-      Say "minions: NOT emptied: $name, ${dir}: whether a disk or a folder is mounted there could not be read ($($script:unread)), so nothing in it was touched. On that computer, look at it as an administrator, then empty it"
+      Say "minions: NOT emptied: $name, ${dir}: whether a disk or a folder is mounted there could not be read ($($script:unread)), so no file in it was touched (links in it may be gone). The end of the next job tries again. If this line comes back, restart that computer; if it still does, look into that folder there before you delete it"
       continue
     }
     if ($script:stuck) {
-      Say "minions: NOT emptied: $name, ${dir}: a link in it could not be taken away ($($script:stuck)), so nothing else in it was touched. A program that still runs may hold it. On that computer, delete it when that program has ended, or after a restart"
+      Say "minions: NOT emptied: $name, ${dir}: a link in it could not be taken away ($($script:stuck)), so no file in it was touched (other links in it may be gone). A program that still runs may hold it. On that computer, delete it when that program has ended, or after a restart"
       continue
     }
     Empty $dir
