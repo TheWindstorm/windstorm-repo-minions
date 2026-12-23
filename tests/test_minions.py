@@ -3005,7 +3005,23 @@ class G2(unittest.TestCase):
         set_up(gh, host, True)
         host.files[known] = json.dumps({"the-catalog": {"source": source, "autoUpdate": True}})
         said, host = leave(host)
-        self.assertIn("still read on, for the catalog the-catalog, as " + known, said)
+        self.assertIn("are off again, as before setup: \"autoUpdate\": false stands in " + settings, said)
+        self.assertEqual(host.files[settings], write({**other, **entry(autoUpdate=False)}))
+        self.assertIs(json.loads(host.files[known])["the-catalog"]["autoUpdate"], True)  # the copy is Claude Code's own
+        # the same with no file before: the file stays, with that one word; and false before is false after
+        for was in (None, write(entry(autoUpdate=False))):
+            gh, host = computer(**({} if was is None else {"settings": was}))
+            set_up(gh, host, True)
+            host.files[known] = json.dumps({"the-catalog": {"source": source, "autoUpdate": True}})
+            said, host = leave(host)
+            self.assertIn("ok Claude Code's updates for the catalog the-catalog are ", said)
+            self.assertEqual(json.loads(host.files[settings]), entry(autoUpdate=False))
+        # its list not read: the word goes, and that is said
+        gh, host = computer(settings=write(other))
+        set_up(gh, host, True)
+        host.files[known] = "{"
+        said, host = leave(host)
+        self.assertIn("could not be read", said)
         self.assertEqual(host.files[settings], write(other))
         # where it is not ours to write, or not read, or refused: said, and the file is as it was
         for what, files, spoil, words in (

@@ -4747,7 +4747,7 @@
   {
    "id": "R368",
    "seen": "2026-12-22, read on Claude Code's own pages: a plugin is not updated by itself until the person switches that on for its catalog. Setup neither said so nor offered it, so a person who follows our steps keeps the version of that day. Its kind: REPORT.",
-   "promise": "Where Claude Code's own updates of this skill are off, setup says so before anything changes. Only by the person's word (--updates-on) and Enter it switches them on, in their own settings and after a copy, and uninstall --all puts back what was there. Another catalog, a company's settings and Claude Code's own list are never written.",
+   "promise": "Where Claude Code's own updates of this skill are off, setup says so before anything changes. Only by the person's word (--updates-on) and Enter it switches them on, in their own settings and after a copy, and uninstall --all switches them off again, also where Claude Code has copied the word into its own list. Another catalog, a company's settings and Claude Code's own list are never written.",
    "codon": "G2.35",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",

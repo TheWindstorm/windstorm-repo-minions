@@ -103,7 +103,7 @@ The tool the skill runs is `scripts/minions.py`. It uses only Python's standard 
   its run too once GitHub has made it (a run GitHub makes later can stay, waiting for a machine that never comes,
   until GitHub ends it on its own);
 - a yes in words if Claude Code may update this skill by itself: `setup` says when that is off, and with `--updates-on`
-  it switches it on, for every plugin of the same catalog; `uninstall --all` puts back what was there;
+  it switches it on, for every plugin of the same catalog; `uninstall --all` switches it off again;
 - merging the pull request that moves your jobs (the tool never merges);
 - a yes for each job that publishes or deploys, if you want it moved too.
 
