@@ -17721,7 +17721,6 @@ class P1a(unittest.TestCase):
                 self.assertIn(words, before)
         readme = " ".join(_read(os.path.join(ROOT, "README.md")).split())
         limits = readme.split("**Known limits.**", 1)[1].split("- Status reads", 1)[0]
-        self.assertIn("on this computer (Linux or Windows)", " ".join(M.parser().format_help().split()))  # -h said "(Linux)" (seen 2026-12-23)
         for words in ("sets no processor or memory limit", "does not hold off sleep", "one repository per computer",
                       "Windows 10 was not tried yet", "while you are signed in", "it is never run unwatched",
                       "never asks for your Windows password"):

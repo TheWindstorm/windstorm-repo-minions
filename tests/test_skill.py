@@ -721,6 +721,10 @@ class Skill(unittest.TestCase):
         for bad in (" ".join(steps[2:] + steps[:2]) + install, " ".join(steps[:2]) + install + " ".join(steps[2:]),
                     " ".join(steps[:2] + steps[3:]) + install, " ".join(steps) + install + install):
             self.assertNotEqual([], out_of_order(bad, order, install), bad)
+        # the tool's own help said that setup is for "(Linux)", when it ran on Windows already (seen 2026-12-23)
+        out = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "scripts", "minions.py"), "-h"], capture_output=True, text=True,
+                             timeout=60, stdin=subprocess.DEVNULL, encoding="utf-8", env=dict(os.environ, PYTHONIOENCODING="utf-8")).stdout
+        self.assertIn("install one runner for one private repository on this computer (Linux or Windows)", flat(out))
 
     def test_G8_69_the_pages_give_powershells_own_words_for_git_not_found(self):
         # Row R323: the pages quoted Claude Code's words for a Git it does not find. A person or an agent that types a
