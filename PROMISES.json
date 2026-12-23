@@ -5457,6 +5457,20 @@
    "issue": 639,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R390",
+   "seen": "2026-12-23, by this project's own gate: no row held the promise about main's install lines (G9.10), as it came from two rulings of the maintainer before a first release. On a lab laptop with no `git` to be found by name its test cannot run, and the mark that says so may stand only on a test that a row names; so the gate was red with that mark, and without it the test failed there for the missing git and not for an install line. No version was affected: the check itself ran in every job on GitHub. Its kind: MISS.",
+   "promise": "Install lines on main follow the release: before the first one main's README has none; after it every clone of this repository there names a version tag that exists, never main and never a branch; an install line with no such clone is refused, and so is a tag that could not be read. Where a computer has no git the test of it is named as not run, with the reason, and is not counted as passed.",
+   "codon": "G9.10",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G9_10_main_carries_install_lines_only_pinned_to_a_released_tag",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 640,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
