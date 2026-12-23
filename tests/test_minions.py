@@ -25043,7 +25043,7 @@ class G5Holds(unittest.TestCase):
             self.assertEqual(out.getvalue(), "")
 
         def put(path):
-            with open(path, "w"):
+            with open(path, "w", encoding="utf-8"):
                 pass
 
         with self.subTest("another skill's files: both stay, each with why, by the first word of the name"):
