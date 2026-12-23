@@ -21329,9 +21329,9 @@ class G5Voice(unittest.TestCase):
                 home = tempfile.mkdtemp(dir=TMP)
                 os.mkdir(os.path.join(home, ".minions"))
                 os.mkfifo(os.path.join(home, ".minions", "minions.json"))
-                p = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "scripts", "minions.py"), "session"],
-                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                     env={"HOME": home, "PATH": os.environ["PATH"]})
+                p = started(self, [sys.executable, "-I", os.path.join(ROOT, "scripts", "minions.py"), "session"],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            env={"HOME": home, "PATH": os.environ["PATH"]})
                 try:
                     if gone:
                         p.stdout.close()
