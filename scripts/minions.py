@@ -15688,7 +15688,7 @@ def parser() -> Parser:
                     help="with your yes: delete the runs an earlier start test left on the repository")
     lk.add_argument("--show-names", action="store_true",
                     help="name the containers and other runner services found here (their names may be your projects')")
-    st = sub.add_parser("setup", help="install one runner for one private repository on this computer (Linux)")
+    st = sub.add_parser("setup", help="install one runner for one private repository on this computer (Linux or Windows)")
     st.add_argument("repo", type=repo_arg, help="owner/name; needs a look of it on this computer under an hour old")
     st.add_argument("--limits", type=parse_limits, metavar="PROCESSORS,PERCENT",
                     help="what jobs here may use (default: half the processors and 60 %% of the memory)")

@@ -17720,6 +17720,7 @@ class P1a(unittest.TestCase):
                 self.assertIn(words, before)
         readme = " ".join(_read(os.path.join(ROOT, "README.md")).split())
         limits = readme.split("**Known limits.**", 1)[1].split("- Status reads", 1)[0]
+        self.assertIn("on this computer (Linux or Windows)", " ".join(M.parser().format_help().split()))  # -h said "(Linux)" (seen 2026-12-23)
         for words in ("sets no processor or memory limit", "does not hold off sleep", "one repository per computer",
                       "Windows 10 was not tried yet", "while you are signed in", "it is never run unwatched",
                       "never asks for your Windows password"):
@@ -19015,7 +19016,8 @@ class P1a(unittest.TestCase):
                         f.close()
                     with open(hook, "wb") as f:
                         f.write(M.job_completed_ps1(folder, recs))
-            for space, where in ((away, "a folder elsewhere"), (os.path.join(folder, "_work", "l", "l"), "a link in its path")):
+            for space, where in ((away, "a folder elsewhere"), (folder, "the runner's own folder"), (os.path.join(folder, "_work"), "all work folders"),
+                                 (os.path.join(folder, "_work", ".."), "a path that climbs out"), (os.path.join(folder, "_work", "l", "l"), "a link in its path")):
                 with self.subTest(shell=shell, case=where):
                     if where.startswith("a link"):
                         os.makedirs(os.path.join(away, "l"), exist_ok=True)
@@ -19024,6 +19026,16 @@ class P1a(unittest.TestCase):
                     self.assertNotIn(emptied, out)
                     self.assertIn(stays + flat(space) + ": it is a link, or not inside this runner's own work folder", out)
             os.rmdir(os.path.join(folder, "_work", "l"))
+            for it, name in ((work, "this job's work folder"), (acts, "the folder of the actions this job fetched"), (temp, "this job's temporary folder")):
+                with self.subTest(shell=shell, case="a link in the place of " + name):  # as R306's test has it: run() reads what it leads to
+                    os.rmdir(it)
+                    _winapi.CreateJunction(away, it)
+                    try:
+                        out = run(shell, plant=False)
+                    finally:
+                        os.rmdir(it)
+                        os.mkdir(it)
+                    self.assertIn(f"minions: NOT emptied: {name}, {flat(it)}: it is a link, or not inside this runner's own work folder", out)
             with self.subTest(shell=shell, case="the record cannot be written"):
                 os.rename(recs, recs + "-away")
                 try:
