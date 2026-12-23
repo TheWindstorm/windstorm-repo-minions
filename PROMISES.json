@@ -4160,7 +4160,7 @@
    "ship_in": "0.1.8",
    "test": "test_G5_33_what_waits_for_the_person_is_in_a_hold_file_until_it_is_over",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 177431d, steered (gh was a stand-in). A hold file came, in the family's form, for a drain, a stopped runner, a changed limit, a repository not read for three passes, a runner GitHub no longer lists, and jobs GitHub does not start; each was gone in the pass that saw it over. Another skill's file in that folder stayed through all of it, also through uninstall --all, which took this tool's own files and, where no other was left, the folder. Not in this walk: the kinds public, offline, memory, record and lock, and setup putting the writer in its place. Log sum eb3c7dad.",
    "issue": 548,
    "moved_why": "It was filed on 2026-12-12 to wait for a real report, as a message at login needed a step as root. On 2026-12-22 the Windstorm skills agreed on one form of file that needs none, so it is built in the version made next.",
    "moved_by_person": ""
@@ -5184,7 +5184,7 @@
    "ship_in": "0.1.8",
    "test": "test_G5_50_the_watch_says_when_github_does_not_start_the_jobs",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 177431d, steered: a computer planted by the tool's own writers, two repositories, the watch's own service started by hand for each pass. With Actions turned off in one and a run that GitHub did not start in the other, the session's line of 0.1.7's code at 4a67b75 said nothing; this version's said it and that there is one more, and each had a hold file. The watch asked at every sixth pass, two calls for each repository. A read that failed took nothing back; three in a row were said as could not be read; when GitHub started them again, line and files were gone. Not in this walk: the real interval, and GitHub itself. Log sum eb3c7dad.",
    "issue": 619,
    "moved_why": "",
    "moved_by_person": ""
@@ -5198,7 +5198,7 @@
    "ship_in": "0.1.8",
    "test": "test_G2_35_setup_switches_updates_on_only_by_the_persons_word_and_uninstall_puts_it_back",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 177431d, steered: Claude Code's own files were made up. Where setup had switched the catalog's updates on and another plugin from it was installed, uninstall --all of 0.1.7's code at 4a67b75 switched them off for that one too and said nothing; this version left them on, named the neighbour and gave the step. Where the list of plugins could not be read it left them on and said so; with no neighbour it put back what was there. Not in this walk: no list at all, and updates that were off before by the person's word. Log sum eb3c7dad.",
    "issue": 620,
    "moved_why": "",
    "moved_by_person": ""
@@ -5240,7 +5240,7 @@
    "ship_in": "0.1.8",
    "test": "test_G8_84_a_spent_limit_is_named_with_its_time_at_the_first_question_too",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 177431d, steered (gh was a stand-in): GitHub refused the first question of look and setup for a spent limit (HTTP 403). 0.1.7's code at 4a67b75 named a proxy and GitHub's side, and no time; this version said that the limit is spent, until when, and to run the same command again then, with no proxy and no login step. Exit 2 each time. Not in this walk: HTTP 429. Log sum eb3c7dad.",
    "issue": 623,
    "moved_why": "",
    "moved_by_person": ""
@@ -5254,7 +5254,7 @@
    "ship_in": "0.1.8",
    "test": "test_G5_52_what_a_company_sends_claude_code_is_never_said_as_nobody_switched_it",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 177431d, steered (gh was a stand-in). With settings that a company sends Claude Code, 0.1.7's code at 4a67b75, in status, said that nobody switched the updates on; this version said that it could not be read, named the file and the place that shows it, and did not print a sent variable's value. Of two company files it took the later one's entry alone. Not in this walk: both kinds at once, a sent file that cannot be read, and Claude Code itself. Log sum eb3c7dad.",
    "issue": 622,
    "moved_why": "",
    "moved_by_person": ""
@@ -5268,7 +5268,7 @@
    "ship_in": "0.1.8",
    "test": "test_G5_51_each_of_many_sessions_has_the_line_once_also_when_they_start_together",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 177431d, steered: the hook was started as 200 sessions in turn and as 24 at one moment, each twice. With 0.1.7's code at 4a67b75 all 200 had the same line a second time, and 6 of the 24; with this version each had it once, and no hook failed. Not in this walk: more than 500 sessions, and a real compaction. Log sum eb3c7dad.",
    "issue": 621,
    "moved_why": "",
    "moved_by_person": ""
@@ -5296,7 +5296,7 @@
    "ship_in": "0.1.8",
    "test": "test_G8_85_b_each_call_that_loses_its_answer_is_said_in_the_same_words",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 177431d, with no GitHub login; steered: gh was a stand-in that ends with no HTTP answer and writes a made-up token and a proxy's password. 0.1.7's code at 4a67b75 said \"HTTP 0\" in look, status, drain, resume and uninstall. This version said at the login's question, in look, status, drain, resume, uninstall and in the watch's own journal that GitHub did not answer, with gh's own words, no token and no password, and nothing said to be refused. An earlier run the same day, before the cure of the login's question and the watch, was red at those two. Not in this walk: move, doctor, a job's rerun, the registration token, setup's release notes, and gh not started; the tests hold those. Log sum eb3c7dad.",
    "issue": 626,
    "moved_why": "",
    "moved_by_person": ""
