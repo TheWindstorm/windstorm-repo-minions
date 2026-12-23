@@ -2507,6 +2507,9 @@ class WinComputer(FakeHost):
     def for_jobs(self, name):
         return self.odd.get("for jobs", {"git": WIN_GIT, "bash": None}).get(name), self.odd.get("for jobs unread", "")
 
+    def git_off_path(self):
+        return self.odd.get("git off the PATH", "")
+
     def owner_of(self, path):
         return next((v for k, v in self.owners.items() if path == k or path.startswith(k + os.sep)), M.SID_ADMINS)
 
@@ -2950,7 +2953,7 @@ class G2(unittest.TestCase):
         # a catalog of claude.ai: a name and a list of its own, and on where nobody said otherwise
         world()
         ours = "windstorm-repo-minions@claudeai-library"
-        theirs = f"{plugins}/known_marketplaces_claudeai.json"
+        theirs = os.path.join(plugins, "known_marketplaces_claudeai.json")  # as the tool puts it together, on Windows too
         data = M.load_state(host)
         data["skill_from"] = {"plugin": ours, "list": f"{plugins}/installed_plugins.json"}
         M.save_state(host, data)
@@ -18352,6 +18355,16 @@ class P1a(unittest.TestCase):
             self.assertNotIn("bin folder", got[1], "no Git here, so nothing is said of its folder")
         with self.subTest("git for the person alone"):
             self.assertIn("will not find it, as the one here is there for you alone.", look_at(mine=True, **{"for jobs": {}})[0])
+        for mine in (False, True):  # seen on a real Windows 11, 2026-12-23: "install it" was said of a Git that was there
+            with self.subTest("Git is installed, and its folder is not on the PATH of every account", on_the_persons_own=mine):
+                got = look_at(mine=mine, **{"for jobs": {}, "git off the PATH": "C:\\Program Files\\Git\\cmd"})
+                self.assertTrue(got[0].startswith("warn git: jobs here will not find it, as its folder C:\\Program Files\\Git\\cmd is not on the PATH "
+                                                  "that every account has. "), got)
+                self.assertIn("a step that calls git fails", got[0])
+                self.assertIn("adding that folder to the PATH under System variables is your own step", got[0])
+                self.assertNotIn("installing", got[0])
+                self.assertNotIn("for you alone", got[0])
+                self.assertIn("in its bin folder", got[1])
         with self.subTest("Git for Windows as its installer leaves it"):
             got = look_at()
             self.assertEqual(got[0], "ok git for jobs: " + WIN_GIT)
@@ -18414,6 +18427,7 @@ class P1a(unittest.TestCase):
         class registry:  # winreg's three names the tool reads, with a PATH for every account
             HKEY_LOCAL_MACHINE = "HKLM"
             path, asked = "%SystemRoot%\\system32;C:\\Both;relative;C:\\Program Files\\Git\\cmd", []
+            git = "C:\\Program Files\\Git"
 
             @classmethod
             @contextlib.contextmanager
@@ -18425,7 +18439,7 @@ class P1a(unittest.TestCase):
 
             @classmethod
             def QueryValueEx(cls, k, name):
-                kept = {"path": cls.path, "tools": "%ProgramFiles%\\Kept"}
+                kept = {"path": cls.path, "tools": "%ProgramFiles%\\Kept"} if "Session Manager" in k else {"installpath": cls.git}
                 if name.lower() not in kept:
                     raise FileNotFoundError(2, "The system cannot find the file specified")
                 return kept[name.lower()], 2
@@ -18446,9 +18460,17 @@ class P1a(unittest.TestCase):
                     there.add("C:\\Users\\Public\\git\\git.exe")
                     registry.path = "%SystemRoot%;" + d
                     self.assertEqual(M.Host().for_jobs("git"), (found, ""))
+            self.assertEqual(M.Host().git_off_path(), "", "its program is not there")
+            there |= {WIN_GIT, "D:\\Git\\cmd\\git.exe", "C:\\Users\\you\\git\\cmd\\git.exe"}
+            for registry.git, want in (("C:\\Program Files\\Git", "C:\\Program Files\\Git\\cmd"), ("D:\\Git\\", "D:\\Git\\cmd"),
+                                       ("C:\\Users\\you\\git", "")):  # a person's folder: on that PATH it would help no job
+                with self.subTest("where Git's installer says it is", folder=registry.git):
+                    self.assertEqual(M.Host().git_off_path(), want)
             registry.path = None
+            self.assertEqual(M.Host().git_off_path(), "", "not read: the line is then the one for a Git that is not here")
             self.assertEqual(M.Host().for_jobs("git"), (None, "Windows' PATH for every account could not be read: Access is denied"))
-        self.assertEqual(set(registry.asked), {("HKLM", r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")})
+        self.assertEqual(set(registry.asked), {("HKLM", r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                                               ("HKLM", r"SOFTWARE\GitForWindows")})
 
     def test_G8_78_on_windows_the_tools_folders_take_their_homes_access_list_and_ask_for_no_mode(self):
         # Row R343, read 2026-12-18 in the code: the tool asked for mode 700. On Windows Python 3.12.4, 3.13.0 and later (and

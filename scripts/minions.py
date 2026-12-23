@@ -1690,6 +1690,18 @@ class Host:
             return None, f"Windows' PATH for every account could not be read: {e.strerror or e}"
         return whole_path(name, [], path_for_jobs(path, known, os.environ), there=os.path.isfile), ""
 
+    def git_off_path(self) -> str:
+        """G8.87: the folder of git.exe where Git for Windows is installed for every account, asked where the PATH of every
+        account has no git: its installer may leave that PATH alone, and an entry can be lost later. "" where there is none,
+        where it lies in a person's own folder, or where Windows' note of it was not read: then nothing is said of it."""
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\GitForWindows") as k:
+                folder = ntpath.join(str(winreg.QueryValueEx(k, "InstallPath")[0]), "cmd")
+        except OSError:
+            return ""
+        return ntpath.dirname(whole_path("git", [], path_for_jobs(folder, {}, os.environ), there=os.path.isfile) or "")
+
     def windows_now(self) -> tuple[dict, dict]:
         """G8.58: what look reads of a Windows computer, and why for each part that was not read. Through Windows' own calls and its
         registry, which any account may read: a PowerShell question for the same is refused over ssh to an account with no
@@ -3066,16 +3078,19 @@ def windows_job_tools(host: Host, rep: Report) -> None:
              "this computer has restarted") if ours else ""  # plain words, no warning: nobody could clear one
     if unread:
         since = f"; whether a runner of this tool is here already, with the PATH of the moment it started, was not read ({unread})"
+    off = "" if git else host.git_off_path()
     if git:
         rep.ok(f"git for jobs: {git}{since}")
     else:
-        rep.warn("git: jobs here will not find it" + (", as the one here is there for you alone" if host.which("git") else "")
+        rep.warn("git: jobs here will not find it" + (f", as its folder {off} is not on the PATH that every account has" if off else
+                                                      ", as the one here is there for you alone" if host.which("git") else "")
                  + ". actions/checkout then downloads the files without git, and a step that calls git fails. If your jobs need git, "
-                 "installing Git for Windows for every account of this computer is your own step" + since)
+                 + ("adding that folder to the PATH under System variables" if off else
+                    "installing Git for Windows for every account of this computer") + " is your own step" + since)
     if not bash:
         rep.warn("bash: jobs here will not find it, so a step that says shell: bash fails. Steps with no shell named run in PowerShell"
                  + (". Git for Windows brings a bash in its bin folder, which its installer leaves off the PATH unless it is told "
-                    "otherwise" if git else ""))
+                    "otherwise" if git or off else ""))
     elif ntpath.basename(ntpath.dirname(bash)).lower() == "system32":
         rep.warn(f"bash for jobs: {bash}, which is Windows' door to a Linux inside it (WSL) and not Git's bash: a step that says "
                  "shell: bash gets that one")
