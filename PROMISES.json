@@ -5011,6 +5011,7 @@
    "id": "R357",
    "seen": "2026-12-21, read in this line's code (row R342's hook, not yet released): on Windows, the line at the start of a session said that the plugin \"sets nothing up here and changes nothing\", while the same hook writes one file, windows-said, in the plugin's own data folder, so that the line is said once. Not seen on a person's computer. Its kind: FALSE.",
    "promise": "On Windows, the line at the start of a session says what the hook does: \"It sets nothing up here and writes nothing but one note in its own data folder, so that this is said once.\" Both of the hook's roads (the shell's and PowerShell's) say the same words, and no line says the hook changes nothing. A test reads the words beside the note on both roads; where the note cannot be written, the line is said and nothing is kept.",
+   "promise_changed": "From 0.2.0 this version runs on Windows, so the line is no longer said and the note is no longer written. The test now reads that no part of the plugin says or writes it. The file 0.1.7 kept, so that the line was said once, stays in Claude Code's own folder for the plugin, and nothing reads it.",
    "codon": "G5.48",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",
