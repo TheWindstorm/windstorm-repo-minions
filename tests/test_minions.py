@@ -20533,13 +20533,16 @@ class RuleTwo(unittest.TestCase):
         # gives, put it on GitHub's side alone, and kept gh's own words back. Here gh is a program that ends so.
         tmp = tempfile.mkdtemp(dir=TMP)
         key, secret = "gh" + "o_" + "A1b2" * 9, "me:" + "hush"
-        with open(os.path.join(tmp, "gh"), "w", encoding="utf-8") as f:
-            f.write("#!/bin/sh\necho \"error connecting to api.github.com $GH_SAYS\" >&2\nexit 1\n")
-        os.chmod(os.path.join(tmp, "gh"), 0o755)
+        machine_guard.stand_in(tmp, "gh", "import os, sys\nprint('error connecting to api.github.com', os.environ['GH_SAYS'], "
+                               "file=sys.stderr)\nsys.exit(1)\n")
+        on_path = mock.patch.dict(os.environ, PATH=machine_guard.path_first(tmp))
+        on_path.start()  # R286: Windows looks for gh on this process's own PATH, never on the child's
+        self.addCleanup(on_path.stop)
 
         class Road(M.Host):
             def gh_env(self):
-                return {"PATH": f"{tmp}:{machine_guard.BIN}:/usr/bin:/bin", "HOME": tmp, "GH_SAYS": f"{key} via http://{secret}@proxy:1"}
+                return {"PATH": machine_guard.path_first(tmp), "HOME": tmp, "GH_SAYS": f"{key} via http://{secret}@proxy:1",
+                        **{k: v for k, v in os.environ.items() if k.upper() == "SYSTEMROOT"}}
         gh = M.GitHub(Road())
         gh._gate = ""
         self.assertEqual(gh.api("GET", f"repos/{REPO}")[0], 0)
@@ -22429,7 +22432,7 @@ class ZRule31(unittest.TestCase):
         self.assertGreater(hook_lines, 10)
         for path in journals():
             with open(path, encoding="utf-8", errors="replace", newline="") as f:  # a carriage return kept in its line
-                for line in f.read().split("\n"):
+                for line in f.read().replace(os.linesep, "\n").split("\n"):  # but for the one Windows ends a line with (seen)
                     if re.search("[`-]", line) or "$(" in line or odd_in(line):
                         bad.append((path, "a journal line", line[:120]))
         self.assertEqual(bad, [])
@@ -25335,12 +25338,15 @@ class G5Holds(unittest.TestCase):
 
         def link(holds, top):
             os.rename(holds, holds + "-real")
-            os.symlink(holds + "-real", holds)
+            plant_link(holds + "-real", holds, folder=True)  # an ordinary account on Windows 10 may make no link (seen)
+
+        def linked(path):  # a junction, which stands in for the link there, is none to os.path.islink
+            return M.points_elsewhere(os.lstat(path))
 
         with self.subTest("a link: it stays, and so does what it leads to"):
             said, holds, top, _ = leave(link)
             self.assertIn(f"the folder {holds} stays: it is a link", said)
-            self.assertTrue(os.path.islink(holds) and os.path.isdir(holds + "-real"))
+            self.assertTrue(linked(holds) and os.path.isdir(holds + "-real"))
         with self.subTest("a link that Windows refuses to read through (seen 2026-12-23): the same, said beside what was not taken"):
             with contextlib.ExitStack() as st:
                 def refused(holds, top):
@@ -25349,7 +25355,7 @@ class G5Holds(unittest.TestCase):
                 said, holds, top, _ = leave(refused)
             self.assertIn(f"this tool's own files in {holds} could not be taken away (", said)
             self.assertIn(f"the folder {holds} stays: it is a link, and this tool takes no link away", said)
-            self.assertTrue(os.path.islink(holds) and os.listdir(holds + "-real"))
+            self.assertTrue(linked(holds) and os.listdir(holds + "-real"))
         for call in ("rmdir", "listdir", "lstat"):
             with self.subTest("a folder that cannot be read or taken away is said as that, never as empty", fails=call):
                 host, _ = g5_host()
