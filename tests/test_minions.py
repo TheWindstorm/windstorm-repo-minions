@@ -2847,7 +2847,7 @@ class G2(unittest.TestCase):
         host, sha = doctor_world()
         base = "/home/you/.claude"
         plugins, managed = f"{base}/plugins", "/etc/claude-code/managed-settings"
-        settings, known = f"{base}/settings.json", f"{plugins}/known_marketplaces.json"
+        settings, known = os.path.join(base, "settings.json"), os.path.join(plugins, "known_marketplaces.json")
         name = "windstorm-repo-minions@the-catalog"
         env = {"PATH": "/usr/bin", "HOME": "/home/you"}
         host.environ = lambda: env
@@ -2977,12 +2977,12 @@ class G2(unittest.TestCase):
         # read past that copy. And of two company files that name one catalog, the later one's entry counts whole.
         host, sha = doctor_world()
         base = "/home/you/.claude"
-        plugins, managed, sent = f"{base}/plugins", "/etc/claude-code/managed-settings", f"{base}/remote-settings.json"
+        plugins, managed, sent = f"{base}/plugins", "/etc/claude-code/managed-settings", os.path.join(base, "remote-settings.json")
         name, lst = "windstorm-repo-minions@the-catalog", f"{plugins}/installed_plugins.json"
         host.environ = lambda: {"PATH": "/usr/bin", "HOME": "/home/you"}
         entry = lambda **kw: {"extraKnownMarketplaces": {"the-catalog": {"source": {"source": "github", "repo": "x/y"}, **kw}}}
         host.files[lst] = json.dumps({"version": 2, "plugins": {name: [{"scope": "user", "installPath": "/x", "version": M.VERSION}]}})
-        host.files[f"{plugins}/known_marketplaces.json"] = json.dumps(entry()["extraKnownMarketplaces"])
+        host.files[os.path.join(plugins, "known_marketplaces.json")] = json.dumps(entry()["extraKnownMarketplaces"])
         data = M.load_state(host)
         data["skill_from"] = {"plugin": name, "list": lst}
         M.save_state(host, data)
@@ -3537,6 +3537,7 @@ class G2(unittest.TestCase):
         self.assertNotIn("userdel", world.order)
         self.assertFalse([a for a in host.ran if a[-1:] == ("minions-runner",) and a[2:3] in (("crontab",), ("loginctl",))])
 
+    @not_for("Windows", "--updates-on, which this version refuses there; that has a test of its own (test_G2_35_on_windows_the_word_is_refused_with_the_step_in_claude_code)")
     def test_G2_35_setup_switches_updates_on_only_by_the_persons_word_and_uninstall_puts_it_back(self):
         # Row R368 (family rule 83 (b)): the switch is the person's. Setup says in a line of its own that updates are off,
         # writes one word in their settings only on --updates-on and Enter, and uninstall --all puts back each of the three
@@ -3906,11 +3907,11 @@ class G2(unittest.TestCase):
         given = lambda v: json.dumps({"extraKnownMarketplaces": entry(autoUpdate=v)})
 
         def read(registry=None, company=None, part=None, user=None, sent=None):
-            host.files = {f"{base}/plugins/known_marketplaces.json": json.dumps(entry())}
+            host.files = {os.path.join(f"{base}/plugins", "known_marketplaces.json"): json.dumps(entry())}
             host.registry = registry or {}
             host.dirs[f"{files}.d"] = ["10-a.json"] if part else []
-            for path, text in ((f"{files}.json", company), (f"{files}.d\\10-a.json", part), (f"{base}/settings.json", user),
-                               (f"{base}/remote-settings.json", sent)):
+            for path, text in ((f"{files}.json", company), (f"{files}.d\\10-a.json", part), (os.path.join(base, "settings.json"), user),
+                               (os.path.join(base, "remote-settings.json"), sent)):
                 if text:
                     host.files[path] = text
             return M.updates_switch(host, src)
@@ -3918,7 +3919,7 @@ class G2(unittest.TestCase):
         on, off = (given(True), None), (given(False), None)
         for what, kw, answer, where in (
                 ("nothing there", {}, "off", "nobody switched them on"),
-                ("the person's own", {"user": given(True)}, "on", f"{base}/settings.json"),
+                ("the person's own", {"user": given(True)}, "on", os.path.join(base, "settings.json")),
                 ("the computer's value", {"registry": {"HKLM": off}, "user": given(True)}, "off", f"HKLM\\{value}"),
                 ("the account's value", {"registry": {"HKCU": on}, "user": given(False)}, "on", f"HKCU\\{value}"),
                 ("the account's value under the computer's", {"registry": {"HKLM": off, "HKCU": on}}, "off", f"HKLM\\{value}"),
@@ -3953,6 +3954,7 @@ class G2(unittest.TestCase):
                 unittest.mock.patch.object(M, "updates_switch", lambda *a: ("off", "nobody switched them on")):
             self.assertIn('choose "Turn on auto-update"', " ".join(win_setup(w, enter=False)[1].split()))
 
+    @not_for("Windows", "--updates-on, which this version refuses there; that has a test of its own (test_G2_35_on_windows_the_word_is_refused_with_the_step_in_claude_code)")
     def test_G2_35_a_persons_file_is_written_whole_with_its_mode_and_through_its_link(self):
         d = tempfile.mkdtemp(dir=TMP)
         host, real, link = M.Host(), os.path.join(d, "real.json"), os.path.join(d, "settings.json")
@@ -13893,7 +13895,7 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
         # error at every command: each world the suite has, the same end.
         env = dict(os.environ, MINIONS_TEST_STREAMS="1")
         p = subprocess.run([sys.executable, "-m", "unittest", "-v", "test_minions"], cwd=os.path.dirname(
-            os.path.abspath(__file__)), env=env, capture_output=True, text=True, timeout=900, encoding="utf-8")
+            os.path.abspath(__file__)), env=env, capture_output=True, text=True, timeout=2700, encoding="utf-8")  # 900 was too short on a laptop with Windows
         wrong = nested_fault(p.stderr, p.returncode, *ci_job.promises(ROOT), system_here())
         self.assertFalse(wrong, wrong)
 
@@ -22770,7 +22772,7 @@ class G6Env(unittest.TestCase):
                             (f"{fine}\n", None), (None, None)):
             with self.subTest(where=where, there=text is not None):
                 gh, world, host = env_world(TOOLS_ENV, M.env_sum(TOOLS_ENV))
-                journal = f"{host.record_dir()}/journal.log"
+                journal = os.path.join(host.record_dir(), "journal.log")
                 if text is not None:
                     host.files[journal] = text
                 _, lines = run_uninstall(gh, host)
