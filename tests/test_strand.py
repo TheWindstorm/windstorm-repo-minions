@@ -2489,6 +2489,7 @@ class Hygiene(unittest.TestCase):
             self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text)
 
 
+    @not_for("Windows", "it makes a repository of its own with git, which is not on this computer", when=shutil.which("git") is None)
     def test_G9_10_main_carries_install_lines_only_pinned_to_a_released_tag(self):
         # Rules 15 and 16 (the maintainer's rulings, 2026-11-23): before a release, main's README has no install
         # lines; after it, every clone there names a version tag that exists. Runs the CI step itself, as written.
