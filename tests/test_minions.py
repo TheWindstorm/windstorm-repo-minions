@@ -19102,6 +19102,7 @@ class P1a(unittest.TestCase):
                         f.close()
                     with open(hook, "wb") as f:
                         f.write(M.job_completed_ps1(folder, recs))
+                self.assertIn(emptied, run(shell, plant=False))  # let go of, they are gone after the next job
             for space, where in ((away, "a folder elsewhere"), (folder, "the runner's own folder"), (os.path.join(folder, "_work"), "all work folders"),
                                  (os.path.join(folder, "_work", ".."), "a path that climbs out"), (os.path.join(folder, "_work", "l", "l"), "a link in its path")):
                 with self.subTest(shell=shell, case=where):
