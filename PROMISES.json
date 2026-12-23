@@ -4938,6 +4938,20 @@
    "issue": 632,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R385",
+   "seen": "2026-12-22, in another project of this family: its next version was built for days on a branch that never got the last release, so it lacked that release's cure, and no test could say so. Read here the same day: the lines for 0.1.6, 0.1.7 and 0.1.8 lack three commits of the 0.1.5 release line, which hold only its labels; no row, test or proven line is missing. Its kind: GATE.",
+   "promise": "The newest release's rows, the test each names and whether it was proven are kept in a small file, made anew from each tag. A test compares this tree with it, names each row, test or proven line that is gone, and refuses a list that is empty or an older release's. The release steps say to merge the tag into every line the same day.",
+   "codon": "G9.41",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.8",
+   "test": "test_G9_41_a_version_holds_every_row_test_and_proof_of_the_newest_release",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 634,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

@@ -44,6 +44,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
 import ci_job  # noqa: E402  R341: what the CI jobs run; its sorter is read here
+import released  # noqa: E402  R385: what the newest release held, and whether this tree still does
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
 import windows_waits  # noqa: E402  R289: the one mark of a test that waits for Windows support
 from windows_waits import not_for, waits_for_windows  # noqa: E402  R289, R341: the two marks of a test not run here
@@ -1681,6 +1682,31 @@ def load_tests(loader, tests, pattern):
             self.assertRegex(jobs[job_name], rf'(?m)^ +{python} tests/ci_job\.py \. "\$RUNNER_TEMP"$', job_name)
             self.assertNotIn("for t in tests/test_*.py", jobs[job_name], job_name)
         self.assertEqual(re.findall(r"(?m)^ *continue-on-error:.*$", text), [])
+
+    def test_G9_41_a_version_holds_every_row_test_and_proof_of_the_newest_release(self):
+        """R385 (the family's rule 87): a version built on a branch that never got the last release would lose its cures,
+        and no test of a lost cure is there to say so. The newest release's rows are kept in a small file."""
+        kept = jload(released.FILE)
+        rows, tests = jload(os.path.join(ROOT, "PROMISES.json"))["rows"], all_test_names()
+        headings = re.findall(r"^## (\d+\.\d+\.\d+)\b", fread(os.path.join(ROOT, "CHANGELOG.md")), re.M)
+        self.assertEqual(released.lost(kept, rows, tests, headings), [])
+        # the check itself, on made-up rows: whole, then each thing taken away
+        row = {"id": "R1", "test": "test_a", "proven": "seen on a day"}
+        was = {"version": "0.1.1", "renamed": {}, "rows": released.held({"rows": [row]})}
+        news = ["0.1.2", "0.1.1", "0.1.0"]
+        self.assertEqual(released.lost(was, [row], {"test_a"}, news), [])
+        for name, args, said in (
+                ("the row is gone", (was, [], {"test_a"}, news), "R1: a row of 0.1.1 is not here"),
+                ("its test is gone", (was, [row], {"test_b"}, news), "R1: its test in 0.1.1, test_a, is not here"),
+                ("its proven line is gone", (was, [dict(row, proven="")], {"test_a"}, news), "R1: it had a proven line in 0.1.1"),
+                ("the new name is gone too", (dict(was, renamed={"test_a": "test_c"}), [row], {"test_a"}, news), "nor is test_c"),
+                ("the list is an older release's", (was, [row], {"test_a"}, ["0.1.3", "0.1.2", "0.1.1"]), "make it anew"),
+                ("the list is empty", (dict(was, rows={}), [row], {"test_a"}, news), "nothing could be compared")):
+            with self.subTest(name):
+                faults = released.lost(*args)
+                self.assertEqual(len(faults), 1, faults)
+                self.assertIn(said, faults[0])
+        self.assertEqual(released.lost(dict(was, renamed={"test_a": "test_b"}), [row], {"test_b"}, news), [])
 
     def test_no_codon_is_used_twice_in_the_plan(self):
         seen = collections.Counter(re.findall(r"^\| ((?:G|INV)[0-9.]+) \|", plan_text(), re.M))

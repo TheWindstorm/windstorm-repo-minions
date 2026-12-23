@@ -1,0 +1,1178 @@
+{
+ "version": "0.1.5",
+ "renamed": {},
+ "rows": {
+  "R1": {
+   "test": "test_G1_4_the_start_test_leaves_nothing_and_names_a_zero_job_startup_failure",
+   "proven": false
+  },
+  "R2": {
+   "test": "test_INV1_never_a_runner_on_a_public_repository",
+   "proven": true
+  },
+  "R3": {
+   "test": "test_G2_2_the_runner_user_has_no_admin_rights",
+   "proven": true
+  },
+  "R4": {
+   "test": "test_G2_8_credential_files_are_the_runner_users_only",
+   "proven": true
+  },
+  "R5": {
+   "test": "test_G1_7_look_names_what_already_lives_on_the_computer",
+   "proven": true
+  },
+  "R6": {
+   "test": "test_G3_3_publishing_jobs_are_never_moved_silently",
+   "proven": true
+  },
+  "R7": {
+   "test": "test_G3_2_jobs_that_cannot_move_are_left_and_named",
+   "proven": true
+  },
+  "R8": {
+   "test": "test_G2_4_each_runner_has_its_own_folders",
+   "proven": true
+  },
+  "R9": {
+   "test": "test_G4_3_the_disk_never_fills_from_jobs",
+   "proven": true
+  },
+  "R10": {
+   "test": "test_G4_2_the_runner_runs_low_and_capped",
+   "proven": true
+  },
+  "R11": {
+   "test": "test_G5_7_a_job_cut_by_a_restart_is_named_and_offered_again",
+   "proven": true
+  },
+  "R12": {
+   "test": "test_INV4_never_kill_a_running_job",
+   "proven": true
+  },
+  "R13": {
+   "test": "test_G5_2_idle_only_when_both_sides_agree",
+   "proven": true
+  },
+  "R14": {
+   "test": "",
+   "proven": false
+  },
+  "R15": {
+   "test": "test_G7_2_storage_is_said_to_count_the_same",
+   "proven": true
+  },
+  "R16": {
+   "test": "test_G7_1_cost_words_are_read_and_dated_never_promised",
+   "proven": true
+  },
+  "R17": {
+   "test": "test_G1_6_look_surveys_the_computer",
+   "proven": false
+  },
+  "R18": {
+   "test": "test_G5_11_drain_before_a_planned_restart_lifts_after_the_boot",
+   "proven": true
+  },
+  "R19": {
+   "test": "test_G11_1_a_laptop_is_named_and_its_limits_said_before_setup",
+   "proven": false
+  },
+  "R20": {
+   "test": "test_G5_12_a_runner_github_removed_is_named_and_registered_again",
+   "proven": true
+  },
+  "R21": {
+   "test": "test_G2_11_a_job_asking_only_for_self_hosted_never_lands_on_ours",
+   "proven": true
+  },
+  "R22": {
+   "test": "",
+   "proven": false
+  },
+  "R23": {
+   "test": "test_G5_13_a_job_waiting_behind_our_hold_is_warned",
+   "proven": true
+  },
+  "R24": {
+   "test": "test_G4_7_a_stop_is_sigterm_and_read_back_never_two_copies",
+   "proven": true
+  },
+  "R25": {
+   "test": "test_G9_4_fixtures_hold_no_token_no_email_no_real_names",
+   "proven": true
+  },
+  "R26": {
+   "test": "test_G1_12_other_peoples_things_are_counted_never_named",
+   "proven": true
+  },
+  "R27": {
+   "test": "test_G4_6_the_service_is_stopped_only_after_a_drain",
+   "proven": true
+  },
+  "R28": {
+   "test": "test_G2_9_the_runner_is_a_boot_service_started_after_its_limits",
+   "proven": true
+  },
+  "R29": {
+   "test": "test_G5_7_a_job_cut_by_a_restart_is_named_and_offered_again",
+   "proven": true
+  },
+  "R30": {
+   "test": "test_G1_13_a_virtual_disk_is_not_called_spinning",
+   "proven": true
+  },
+  "R31": {
+   "test": "test_G1_14_look_offers_only_what_this_setup_does",
+   "proven": true
+  },
+  "R32": {
+   "test": "test_G2_12_admin_steps_stay_on_the_terminal_that_was_asked",
+   "proven": true
+  },
+  "R33": {
+   "test": "test_G6_5_uninstall_stops_the_slice_before_deleting_it",
+   "proven": true
+  },
+  "R34": {
+   "test": "test_G8_5_no_system_call_waits_on_a_pager",
+   "proven": true
+  },
+  "R35": {
+   "test": "test_G5_1_status_reads_both_sides_and_the_queue",
+   "proven": true
+  },
+  "R36": {
+   "test": "test_G4_8_limits_have_floors_and_too_little_is_said_before_setup",
+   "proven": true
+  },
+  "R37": {
+   "test": "test_G5_14_a_job_killed_by_our_limit_is_named_as_such",
+   "proven": true
+  },
+  "R38": {
+   "test": "test_G7_8_the_limits_are_said_in_plain_words_before_setup",
+   "proven": true
+  },
+  "R39": {
+   "test": "test_G8_6_no_command_hangs_on_waiting",
+   "proven": true
+  },
+  "R40": {
+   "test": "test_G8_7_waiting_exits_4_and_names_what_and_what_next",
+   "proven": true
+  },
+  "R41": {
+   "test": "test_G8_8_the_skill_says_waiting_is_not_done",
+   "proven": true
+  },
+  "R42": {
+   "test": "test_G1_15_look_and_move_judge_jobs_alike",
+   "proven": true
+  },
+  "R43": {
+   "test": "test_G9_5_scrubbing_never_changes_paths",
+   "proven": true
+  },
+  "R44": {
+   "test": "test_G9_6_the_gate_counts_only_tests_that_ran",
+   "proven": true
+  },
+  "R45": {
+   "test": "test_G4_9_the_inhibitor_never_holds_a_sleep_the_person_or_hardware_asks_for",
+   "proven": false
+  },
+  "R46": {
+   "test": "test_G6_6_uninstall_runs_as_the_runner_and_github_goes_first",
+   "proven": true
+  },
+  "R47": {
+   "test": "test_G5_7_a_job_cut_by_a_restart_is_named_and_offered_again",
+   "proven": true
+  },
+  "R48": {
+   "test": "test_G4_9_the_delay_said_is_the_one_this_computer_gives",
+   "proven": true
+  },
+  "R49": {
+   "test": "test_G7_9_a_long_sleep_fails_the_job_and_is_said_before_setup",
+   "proven": true
+  },
+  "R50": {
+   "test": "test_G5_7_a_job_cut_by_a_restart_is_named_and_offered_again",
+   "proven": true
+  },
+  "R51": {
+   "test": "test_G6_4_uninstall_again_finishes_an_interrupted_removal",
+   "proven": true
+  },
+  "R52": {
+   "test": "test_G1_10_no_github_cli_or_login_is_the_first_need_you",
+   "proven": true
+  },
+  "R53": {
+   "test": "test_G8_3_commands_and_line_kinds_are_exactly_these",
+   "proven": true
+  },
+  "R54": {
+   "test": "test_G6_7_uninstall_says_the_put_back_checks_before_its_pull_request",
+   "proven": true
+  },
+  "R55": {
+   "test": "test_G8_10_a_persons_step_is_never_done_another_way",
+   "proven": true
+  },
+  "R56": {
+   "test": "test_G7_10_look_prints_what_to_tell_the_person_before_setup",
+   "proven": true
+  },
+  "R57": {
+   "test": "test_G8_11_the_tools_words_are_quoted_exactly_or_not_called_its_words",
+   "proven": true
+  },
+  "R58": {
+   "test": "test_G8_9_every_program_a_service_runs_by_name_is_listed_and_resolved",
+   "proven": true
+  },
+  "R59": {
+   "test": "test_G5_15_a_blind_watch_says_so_and_holds_after_three_passes",
+   "proven": true
+  },
+  "R60": {
+   "test": "",
+   "proven": false
+  },
+  "R61": {
+   "test": "test_G9_7_a_stand_in_grants_nothing_a_real_machine_refuses",
+   "proven": true
+  },
+  "R62": {
+   "test": "test_G5_4_a_repository_no_longer_private_gets_no_job_here_and_our_runner_leaves_it",
+   "proven": true
+  },
+  "R63": {
+   "test": "test_G7_10_look_prints_what_to_tell_the_person_before_setup",
+   "proven": true
+  },
+  "R64": {
+   "test": "test_G8_12_every_stop_and_need_you_line_names_what_happened_and_the_next_step",
+   "proven": true
+  },
+  "R65": {
+   "test": "test_G8_13_a_reader_that_stops_reading_never_cuts_a_command_short",
+   "proven": true
+  },
+  "R66": {
+   "test": "test_G4_3_below_the_floor_the_watch_holds_and_lifts_by_itself",
+   "proven": true
+  },
+  "R67": {
+   "test": "test_G5_1_status_never_begins_with_ok_while_a_job_waits_on_a_runner_that_cannot_take_it",
+   "proven": true
+  },
+  "R68": {
+   "test": "test_G8_14_a_spent_api_limit_is_named_and_never_polled_into",
+   "proven": true
+  },
+  "R69": {
+   "test": "test_G9_4_fixtures_hold_no_token_no_email_no_real_names",
+   "proven": true
+  },
+  "R70": {
+   "test": "",
+   "proven": false
+  },
+  "R71": {
+   "test": "test_G2_12_a_setup_cut_part_way_is_found_again",
+   "proven": true
+  },
+  "R72": {
+   "test": "test_G1_7_setup_asks_before_jobs_run_beside_something_live",
+   "proven": true
+  },
+  "R73": {
+   "test": "test_G2_12_admin_steps_stay_on_the_terminal_that_was_asked",
+   "proven": true
+  },
+  "R74": {
+   "test": "test_G11_4_after_a_wake_or_network_change_the_runner_is_seen_back",
+   "proven": false
+  },
+  "R75": {
+   "test": "test_G1_7_look_names_what_already_lives_on_the_computer",
+   "proven": true
+  },
+  "R76": {
+   "test": "test_G3_6_moved_is_said_only_after_a_real_job_ran",
+   "proven": true
+  },
+  "R77": {
+   "test": "test_G1_10_no_github_cli_or_login_is_the_first_need_you",
+   "proven": true
+  },
+  "R78": {
+   "test": "test_G1_12_other_peoples_things_are_counted_never_named",
+   "proven": true
+  },
+  "R79": {
+   "test": "test_G1_3_look_names_missing_token_rights",
+   "proven": true
+  },
+  "R80": {
+   "test": "test_G1_7_look_names_what_already_lives_on_the_computer",
+   "proven": true
+  },
+  "R81": {
+   "test": "test_G8_2_the_skill_names_the_order_and_the_persons_steps",
+   "proven": true
+  },
+  "R82": {
+   "test": "test_G1_4_the_start_test_leaves_nothing_and_names_a_zero_job_startup_failure",
+   "proven": true
+  },
+  "R83": {
+   "test": "test_G5_3_the_watch_runs_and_its_silence_is_noticed",
+   "proven": true
+  },
+  "R84": {
+   "test": "test_G5_2_idle_only_when_both_sides_agree",
+   "proven": true
+  },
+  "R85": {
+   "test": "test_G11_4_after_a_wake_or_network_change_the_runner_is_seen_back",
+   "proven": true
+  },
+  "R86": {
+   "test": "test_G11_4_after_a_wake_or_network_change_the_runner_is_seen_back",
+   "proven": true
+  },
+  "R87": {
+   "test": "test_G5_16_a_job_held_at_our_memory_limit_is_named",
+   "proven": true
+  },
+  "R88": {
+   "test": "test_G2_9_the_runner_is_a_boot_service_started_after_its_limits",
+   "proven": true
+  },
+  "R89": {
+   "test": "test_G4_4_no_sleep_during_a_job",
+   "proven": true
+  },
+  "R90": {
+   "test": "test_G8_14_a_spent_api_limit_is_named_and_never_polled_into",
+   "proven": true
+  },
+  "R91": {
+   "test": "test_G6_8_uninstall_all_ends_our_leftover_sleep_holds_and_names_anything_else",
+   "proven": true
+  },
+  "R92": {
+   "test": "test_G7_11_setup_limits_changes_an_installed_runner_in_place",
+   "proven": true
+  },
+  "R93": {
+   "test": "test_G5_14_a_job_killed_by_our_limit_is_named_as_such",
+   "proven": true
+  },
+  "R94": {
+   "test": "test_G4_2_the_runner_runs_low_and_capped",
+   "proven": true
+  },
+  "R95": {
+   "test": "test_G8_15_below_its_python_floor_the_tool_stops_before_any_step",
+   "proven": true
+  },
+  "R96": {
+   "test": "test_G6_9_a_runner_whose_setup_was_cut_before_its_unit_was_recorded_is_stopped_by_name",
+   "proven": true
+  },
+  "R97": {
+   "test": "test_G1_3_look_names_missing_token_rights",
+   "proven": true
+  },
+  "R98": {
+   "test": "test_G7_10_look_prints_what_to_tell_the_person_before_setup",
+   "proven": true
+  },
+  "R99": {
+   "test": "test_G6_10_uninstall_keeps_the_persons_record_in_one_folder_they_own",
+   "proven": true
+  },
+  "R100": {
+   "test": "test_G6_11_the_tools_own_copy_alone_runs_uninstall_all_to_the_end",
+   "proven": true
+  },
+  "R101": {
+   "test": "test_G4_10_doctor_and_status_name_an_older_copy_running_the_watch",
+   "proven": true
+  },
+  "R102": {
+   "test": "",
+   "proven": false
+  },
+  "R103": {
+   "test": "test_G9_9_the_evals_are_the_cold_start_cases_and_each_is_whole",
+   "proven": true
+  },
+  "R104": {
+   "test": "test_G7_12_the_tell_block_carries_only_what_the_person_must_hear_within_a_bound",
+   "proven": true
+  },
+  "R105": {
+   "test": "test_G5_17_status_says_when_github_last_handed_this_runner_a_job",
+   "proven": true
+  },
+  "R106": {
+   "test": "test_G1_16_names_are_printed_only_of_what_the_person_chose",
+   "proven": true
+  },
+  "R107": {
+   "test": "test_G6_12_the_runner_says_the_skill_was_removed_and_the_way_off",
+   "proven": true
+  },
+  "R108": {
+   "test": "test_G8_16_every_printed_command_is_registered_with_where_it_was_run_as_printed",
+   "proven": true
+  },
+  "R109": {
+   "test": "test_G7_13_the_block_points_to_githubs_page_for_cost_and_claims_none",
+   "proven": true
+  },
+  "R110": {
+   "test": "test_G8_17_the_agent_never_looks_into_the_persons_keys_or_saved_logins",
+   "proven": true
+  },
+  "R111": {
+   "test": "test_G7_14_each_line_for_the_person_is_said_at_the_stop_where_it_matters",
+   "proven": true
+  },
+  "R112": {
+   "test": "test_G7_15_setup_and_uninstall_show_the_persons_lines_and_wait_for_a_key",
+   "proven": true
+  },
+  "R113": {
+   "test": "test_G7_16_a_relayed_block_has_a_head_and_a_foot_line",
+   "proven": true
+  },
+  "R114": {
+   "test": "test_G3_7_verify_counts_a_job_on_another_computer_of_ours",
+   "proven": true
+  },
+  "R115": {
+   "test": "test_G8_18_the_skill_never_offers_to_delete_what_uninstall_kept",
+   "proven": true
+  },
+  "R116": {
+   "test": "test_G7_17_the_move_pull_request_opens_with_moves_lines",
+   "proven": true
+  },
+  "R117": {
+   "test": "test_G6_13_the_census_names_the_folder_the_skill_was_downloaded_into",
+   "proven": true
+  },
+  "R118": {
+   "test": "test_G5_18_a_stopped_job_is_named_by_its_workflow_file",
+   "proven": true
+  },
+  "R119": {
+   "test": "test_G6_14_the_places_used_in_the_persons_home_are_named_and_listed_alike",
+   "proven": true
+  },
+  "R120": {
+   "test": "test_G5_19_a_watch_pass_in_the_same_second_as_the_last_is_still_seen",
+   "proven": true
+  },
+  "R121": {
+   "test": "test_G6_14_the_places_used_in_the_persons_home_are_named_and_listed_alike",
+   "proven": true
+  },
+  "R122": {
+   "test": "",
+   "proven": false
+  },
+  "R123": {
+   "test": "test_G5_19_a_watch_pass_in_the_same_second_as_the_last_is_still_seen",
+   "proven": false
+  },
+  "R124": {
+   "test": "",
+   "proven": false
+  },
+  "R125": {
+   "test": "",
+   "proven": false
+  },
+  "R127": {
+   "test": "test_G2_13_root_runs_only_what_root_wrote_and_checked",
+   "proven": true
+  },
+  "R128": {
+   "test": "test_G2_17_root_follows_nothing_in_the_runner_users_home",
+   "proven": true
+  },
+  "R129": {
+   "test": "test_G2_14_setup_takes_only_a_runner_user_it_made",
+   "proven": true
+  },
+  "R130": {
+   "test": "test_G6_17_the_last_uninstall_leaves_nothing_of_the_runner_user_alive_or_scheduled",
+   "proven": true
+  },
+  "R131": {
+   "test": "test_G2_18_a_stop_ends_what_a_job_left_running",
+   "proven": true
+  },
+  "R132": {
+   "test": "test_G6_18_a_unit_that_failed_is_not_left_loaded_after_uninstall",
+   "proven": true
+  },
+  "R133": {
+   "test": "test_G5_20_no_line_says_the_hook_holds_without_its_caveat",
+   "proven": true
+  },
+  "R134": {
+   "test": "test_G2_16_setup_under_umask_000_makes_nothing_another_account_can_write",
+   "proven": true
+  },
+  "R135": {
+   "test": "test_G2_15_every_root_step_is_on_the_list",
+   "proven": true
+  },
+  "R136": {
+   "test": "test_G6_19_a_foreign_file_does_not_stop_a_leave",
+   "proven": true
+  },
+  "R137": {
+   "test": "",
+   "proven": false
+  },
+  "R138": {
+   "test": "",
+   "proven": false
+  },
+  "R139": {
+   "test": "test_G2_20_setup_records_the_system_packages_the_dependency_script_added",
+   "proven": true
+  },
+  "R140": {
+   "test": "",
+   "proven": false
+  },
+  "R141": {
+   "test": "",
+   "proven": false
+  },
+  "R142": {
+   "test": "test_G9_12_each_control_is_seen_to_fail",
+   "proven": true
+  },
+  "R143": {
+   "test": "test_G2_21_the_runners_configuration_gets_an_environment_built_by_name",
+   "proven": true
+  },
+  "R144": {
+   "test": "test_G1_17_the_tools_gh_goes_to_github_com_as_the_saved_login",
+   "proven": true
+  },
+  "R145": {
+   "test": "test_G9_13_the_lived_in_list_holds_to_the_code",
+   "proven": true
+  },
+  "R146": {
+   "test": "test_G1_18_the_login_read_has_three_answers",
+   "proven": true
+  },
+  "R147": {
+   "test": "test_G5_21_the_watch_starts_python_isolated",
+   "proven": true
+  },
+  "R148": {
+   "test": "",
+   "proven": false
+  },
+  "R149": {
+   "test": "test_G6_22_the_way_back_in_is_walked",
+   "proven": true
+  },
+  "R150": {
+   "test": "",
+   "proven": false
+  },
+  "R151": {
+   "test": "",
+   "proven": false
+  },
+  "R152": {
+   "test": "test_G5_22_status_reads_the_watch_timer_not_only_its_heartbeat",
+   "proven": false
+  },
+  "R153": {
+   "test": "test_G5_23_lifts_by_itself_is_said_only_with_the_timer_enabled",
+   "proven": false
+  },
+  "R154": {
+   "test": "test_G5_24_a_restart_hold_ends_when_the_person_resumes_or_drains_by_name",
+   "proven": true
+  },
+  "R155": {
+   "test": "test_G2_23_what_will_refuse_is_asked_before_the_first_write_and_a_later_stop_names_what_it_left",
+   "proven": true
+  },
+  "R156": {
+   "test": "",
+   "proven": false
+  },
+  "R157": {
+   "test": "",
+   "proven": false
+  },
+  "R158": {
+   "test": "",
+   "proven": false
+  },
+  "R159": {
+   "test": "test_G8_19_the_public_tests_name_nothing_of_ours",
+   "proven": true
+  },
+  "R160": {
+   "test": "test_G1_19_a_login_the_watch_cannot_read_stops_before_the_first_write",
+   "proven": true
+  },
+  "R161": {
+   "test": "test_G6_26_nothing_setup_writes_names_a_plugin_cache_version_folder",
+   "proven": true
+  },
+  "R162": {
+   "test": "",
+   "proven": false
+  },
+  "R163": {
+   "test": "",
+   "proven": false
+  },
+  "R164": {
+   "test": "",
+   "proven": false
+  },
+  "R165": {
+   "test": "test_G1_22_a_stopped_look_changes_only_its_own_entry",
+   "proven": false
+  },
+  "R166": {
+   "test": "test_G6_33_the_census_names_ghs_plain_text_login",
+   "proven": false
+  },
+  "R167": {
+   "test": "test_G6_27_every_unit_is_read_stopped_before_anything_is_removed",
+   "proven": true
+  },
+  "R168": {
+   "test": "test_G6_28_a_warning_on_standard_error_is_never_part_of_an_answer",
+   "proven": false
+  },
+  "R169": {
+   "test": "test_G9_14_a_run_that_ends_early_or_prints_a_pass_is_never_green",
+   "proven": true
+  },
+  "R170": {
+   "test": "test_G5_1_status_never_says_idle_from_a_job_process_read_that_could_not_answer",
+   "proven": false
+  },
+  "R171": {
+   "test": "test_G4_7_doctor_never_passes_one_copy_from_a_read_that_could_not_answer",
+   "proven": false
+  },
+  "R172": {
+   "test": "test_G6_29_the_words_the_tool_reads_are_never_in_the_persons_language",
+   "proven": true
+  },
+  "R173": {
+   "test": "test_G6_30_a_user_removed_outside_the_tool_leaves_its_home_named_and_the_leave_finishes",
+   "proven": true
+  },
+  "R174": {
+   "test": "test_G7_19_every_stop_of_uninstall_taken_as_printed_twice_does_not_come_back",
+   "proven": true
+  },
+  "R175": {
+   "test": "test_G8_20_a_printed_command_line_quotes_every_path_a_folder_with_a_space",
+   "proven": true
+  },
+  "R176": {
+   "test": "",
+   "proven": false
+  },
+  "R177": {
+   "test": "test_G9_15_the_tests_close_every_file_they_open",
+   "proven": false
+  },
+  "R178": {
+   "test": "test_G6_30_doctor_with_the_runner_user_gone_tries_nothing_as_it_and_names_why",
+   "proven": false
+  },
+  "R179": {
+   "test": "test_G7_19_githubs_refusal_is_named_by_what_it_was",
+   "proven": true
+  },
+  "R180": {
+   "test": "test_G6_30_a_home_left_by_this_tools_own_userdel_is_said_from_the_record",
+   "proven": true
+  },
+  "R181": {
+   "test": "test_G2_14_setup_with_the_user_gone_reads_what_it_left_scheduled_before_useradd",
+   "proven": true
+  },
+  "R182": {
+   "test": "test_rule_31_every_line_every_road_printed",
+   "proven": true
+  },
+  "R183": {
+   "test": "test_G9_12_where_the_suite_starts_does_not_change_what_it_finds",
+   "proven": true
+  },
+  "R184": {
+   "test": "test_G9_2_a_row_that_still_owes_proof_is_not_proven",
+   "proven": true
+  },
+  "R185": {
+   "test": "",
+   "proven": false
+  },
+  "R186": {
+   "test": "test_G2_25_a_version_the_dependency_step_changed_is_recorded",
+   "proven": true
+  },
+  "R187": {
+   "test": "",
+   "proven": false
+  },
+  "R188": {
+   "test": "",
+   "proven": false
+  },
+  "R189": {
+   "test": "",
+   "proven": false
+  },
+  "R190": {
+   "test": "test_G5_27_the_watch_unit_carries_its_values_whole_or_refuses",
+   "proven": true
+  },
+  "R191": {
+   "test": "",
+   "proven": false
+  },
+  "R192": {
+   "test": "",
+   "proven": false
+  },
+  "R193": {
+   "test": "test_G8_23_a_printed_step_never_holds_a_name_in_angle_brackets",
+   "proven": true
+  },
+  "R194": {
+   "test": "test_G9_16_a_gate_reads_a_version_only_where_it_stands_whole",
+   "proven": true
+  },
+  "R195": {
+   "test": "test_G6_32_the_runner_archive_is_ours_by_its_name_on_linux_and_on_a_mac",
+   "proven": true
+  },
+  "R196": {
+   "test": "",
+   "proven": false
+  },
+  "R197": {
+   "test": "test_G3_8_an_include_job_word_that_matches_no_job_stops_before_any_write",
+   "proven": false
+  },
+  "R198": {
+   "test": "test_G8_24_a_step_never_carries_a_name_no_command_may_and_every_step_runs_as_printed",
+   "proven": false
+  },
+  "R199": {
+   "test": "",
+   "proven": false
+  },
+  "R200": {
+   "test": "test_G8_24_a_step_never_carries_a_name_no_command_may_and_every_step_runs_as_printed",
+   "proven": false
+  },
+  "R201": {
+   "test": "",
+   "proven": false
+  },
+  "R202": {
+   "test": "test_G3_11_a_file_whose_jobs_cannot_be_told_apart_is_not_read_and_the_others_go_on",
+   "proven": false
+  },
+  "R203": {
+   "test": "test_G3_12_move_says_what_look_says_of_a_file_with_no_job",
+   "proven": false
+  },
+  "R204": {
+   "test": "test_G1_23_a_gh_with_no_auth_token_is_read_from_its_file_and_a_stop_carries_only_its_error_words",
+   "proven": true
+  },
+  "R205": {
+   "test": "test_G6_35_a_record_that_could_not_be_read_is_never_written_over_and_every_command_names_it",
+   "proven": true
+  },
+  "R206": {
+   "test": "test_G2_29_a_runner_env_that_could_not_be_read_is_never_written_over",
+   "proven": true
+  },
+  "R208": {
+   "test": "test_G6_36_two_real_processes_lose_nothing_and_leave_the_record_and_its_copy_whole",
+   "proven": true
+  },
+  "R209": {
+   "test": "test_G6_37_a_line_the_person_added_to_an_installed_runner_s_env_is_kept_by_uninstall_never_deleted",
+   "proven": true
+  },
+  "R210": {
+   "test": "test_G6_38_road_i_every_command_names_what_was_read_and_none_sends_the_person_to_setup",
+   "proven": true
+  },
+  "R211": {
+   "test": "",
+   "proven": false
+  },
+  "R212": {
+   "test": "test_G6_40_a_cut_after_the_journal_is_kept_does_not_add_it_twice",
+   "proven": false
+  },
+  "R213": {
+   "test": "test_G6_41_a_look_stamped_later_than_the_clock_is_said_so",
+   "proven": false
+  },
+  "R214": {
+   "test": "",
+   "proven": false
+  },
+  "R215": {
+   "test": "",
+   "proven": false
+  },
+  "R216": {
+   "test": "test_G6_44_a_wait_with_no_answer_read_never_says_an_answer_came",
+   "proven": true
+  },
+  "R217": {
+   "test": "test_G8_25_setup_says_the_command_below_only_where_it_hands_over_a_step",
+   "proven": false
+  },
+  "R218": {
+   "test": "",
+   "proven": false
+  },
+  "R219": {
+   "test": "test_G9_19_the_suite_runs_with_the_tag_at_its_head_before_the_push",
+   "proven": false
+  },
+  "R220": {
+   "test": "test_G8_26_an_installed_copy_holds_the_skill_and_runs_its_script",
+   "proven": true
+  },
+  "R221": {
+   "test": "test_G2_30_the_unreadable_env_stop_says_what_the_same_setup_again_does_with_the_file",
+   "proven": true
+  },
+  "R222": {
+   "test": "test_G6_45_what_uninstall_and_setup_say_stayed_is_true_of_this_computer_at_that_run",
+   "proven": true
+  },
+  "R223": {
+   "test": "test_G9_21_a_release_line_differs_from_main_only_in_what_names_its_version",
+   "proven": true
+  },
+  "R224": {
+   "test": "test_G3_6_b_verify_starts_no_run_and_waits_for_the_merges_own",
+   "proven": true
+  },
+  "R225": {
+   "test": "",
+   "proven": false
+  },
+  "R226": {
+   "test": "test_G9_6_b_why_a_test_did_not_pass_reaches_the_gates_message",
+   "proven": true
+  },
+  "R227": {
+   "test": "test_G9_22_the_gates_read_their_version_or_fail",
+   "proven": true
+  },
+  "R229": {
+   "test": "test_G6_46_the_holder_is_named_when_one_read_of_the_list_of_locks_missed_it",
+   "proven": true
+  },
+  "R230": {
+   "test": "test_G7_20_the_stops_and_the_branch_line_name_githubs_answer_by_what_it_was",
+   "proven": true
+  },
+  "R231": {
+   "test": "test_G7_21_every_stop_that_names_githubs_answer_reads_the_limit_first",
+   "proven": false
+  },
+  "R232": {
+   "test": "test_G5_30_each_of_the_six_texts_carries_the_hook_caveat",
+   "proven": true
+  },
+  "R233": {
+   "test": "test_G8_28_an_interrupted_command_names_only_its_own_step",
+   "proven": true
+  },
+  "R234": {
+   "test": "test_G1_24_a_stopped_look_keeps_the_last_good_survey",
+   "proven": true
+  },
+  "R235": {
+   "test": "test_G1_25_jobs_that_could_not_be_read_are_not_no_jobs",
+   "proven": false
+  },
+  "R236": {
+   "test": "test_G6_47_a_later_uninstall_says_only_what_that_run_did",
+   "proven": true
+  },
+  "R237": {
+   "test": "test_G1_26_every_page_and_the_runs_under_way_are_read",
+   "proven": false
+  },
+  "R228": {
+   "test": "test_G8_27_the_readme_tells_an_agent_of_another_kind_first",
+   "proven": true
+  },
+  "R239": {
+   "test": "test_G8_29_on_windows_every_command_says_what_is_not_there_yet",
+   "proven": true
+  },
+  "R240": {
+   "test": "test_G8_33_the_windows_command_is_python",
+   "proven": true
+  },
+  "R241": {
+   "test": "test_G9_23_text_files_keep_lf_on_every_checkout",
+   "proven": true
+  },
+  "R242": {
+   "test": "test_G7_22_a_byte_that_is_not_utf8_before_enter_still_lets_setup_go_on",
+   "proven": true
+  },
+  "R243": {
+   "test": "test_G8_31_who_can_read_a_file_names_this_computers_administrators",
+   "proven": true
+  },
+  "R244": {
+   "test": "test_G8_32_the_readme_says_how_to_report_a_problem",
+   "proven": true
+  },
+  "R245": {
+   "test": "test_G8_33_the_windows_command_is_python",
+   "proven": true
+  },
+  "R246": {
+   "test": "test_G1_27_no_start_test_yes_without_the_workflow_permission",
+   "proven": false
+  },
+  "R247": {
+   "test": "test_G9_24_the_plugin_list_shows_the_version",
+   "proven": false
+  },
+  "R248": {
+   "test": "test_G9_25_ci_has_a_python_3_14_leg_and_an_ubuntu_26_04_leg",
+   "proven": true
+  },
+  "R249": {
+   "test": "test_G9_26_the_gates_limit_stops_every_process_a_test_file_started",
+   "proven": true
+  },
+  "R250": {
+   "test": "test_G8_34_the_readme_opens_by_saying_it_is_not_for_a_chat_gateway_agent",
+   "proven": false
+  },
+  "R251": {
+   "test": "test_G8_35_no_hook_of_ours_speaks_in_a_session_with_no_person_in_it",
+   "proven": false
+  },
+  "R252": {
+   "test": "test_G8_36_a_line_printed_to_a_reader_that_stopped_never_ends_in_a_traceback",
+   "proven": true
+  },
+  "R255": {
+   "test": "test_G1_29_no_login_saved_is_said_as_none_never_as_could_not_be_read",
+   "proven": true
+  },
+  "R256": {
+   "test": "test_G1_30_the_start_test_says_only_what_it_did_with_its_run",
+   "proven": true
+  },
+  "R257": {
+   "test": "test_G1_31_a_late_start_test_run_is_found_at_the_next_look",
+   "proven": true
+  },
+  "R258": {
+   "test": "test_G7_23_on_windows_a_name_outside_the_code_page_comes_through_a_pipe_whole",
+   "proven": true
+  },
+  "R259": {
+   "test": "test_G1_32_the_start_workflow_names_no_time_for_the_delete",
+   "proven": true
+  },
+  "R260": {
+   "test": "test_G1_33_look_counts_runner_services_that_are_not_loaded",
+   "proven": true
+  },
+  "R261": {
+   "test": "test_G7_24_a_program_that_did_not_answer_in_time_is_said_so",
+   "proven": true
+  },
+  "R262": {
+   "test": "test_G2_31_a_sudo_refusal_in_any_words_is_never_a_broken_promise",
+   "proven": true
+  },
+  "R254": {
+   "test": "test_G1_28_a_login_question_that_runs_out_of_time_is_said_as_that",
+   "proven": true
+  },
+  "R263": {
+   "test": "test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home",
+   "proven": true
+  },
+  "R264": {
+   "test": "test_G7_25_after_a_time_limit_no_stop_says_running_it_again_changes_nothing",
+   "proven": true
+  },
+  "R265": {
+   "test": "test_G2_32_a_sudo_refusal_names_no_password_the_person_did_not_type",
+   "proven": true
+  },
+  "R266": {
+   "test": "test_G7_26_a_late_program_is_never_read_as_its_answer",
+   "proven": true
+  },
+  "R267": {
+   "test": "test_G7_27_a_late_read_says_the_program_was_late",
+   "proven": true
+  },
+  "R268": {
+   "test": "test_G9_28_ci_runs_the_gate_on_apples_python_on_a_named_macos_image",
+   "proven": true
+  },
+  "R269": {
+   "test": "test_G9_29_the_release_place_step_is_read_by_a_macs_own_bash",
+   "proven": true
+  },
+  "R270": {
+   "test": "test_G9_30_a_test_that_fails_part_way_leaves_nothing_open",
+   "proven": true
+  },
+  "R271": {
+   "test": "test_G8_38_off_linux_setup_watch_and_uninstall_stop_first_and_change_nothing",
+   "proven": true
+  },
+  "R272": {
+   "test": "test_G6_48_a_census_line_never_says_none_from_a_list_not_read",
+   "proven": true
+  },
+  "R273": {
+   "test": "",
+   "proven": false
+  },
+  "R274": {
+   "test": "test_G1_34_a_stop_says_what_this_run_wrote",
+   "proven": true
+  },
+  "R275": {
+   "test": "",
+   "proven": false
+  },
+  "R276": {
+   "test": "test_G7_29_a_401_in_the_path_of_gh_is_never_read_as_a_refused_login",
+   "proven": true
+  },
+  "R277": {
+   "test": "",
+   "proven": false
+  },
+  "R278": {
+   "test": "test_G3_15_a_job_left_for_a_gpu_names_the_labels_that_ask_for_it",
+   "proven": true
+  },
+  "R279": {
+   "test": "test_G3_16_every_line_that_leaves_a_job_names_the_labels_that_made_it",
+   "proven": true
+  },
+  "R280": {
+   "test": "test_G8_39_the_windows_python_lines_say_what_was_seen_and_never_make_the_manager_install",
+   "proven": false
+  },
+  "R281": {
+   "test": "test_G8_40_a_python3_line_says_it_is_for_linux_and_a_missing_file_can_install_a_python",
+   "proven": true
+  },
+  "R282": {
+   "test": "test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_never_counts",
+   "proven": false
+  },
+  "R283": {
+   "test": "test_G9_32_a_gate_stopped_by_hand_or_by_its_own_error_leaves_nothing_of_its_test_file",
+   "proven": false
+  },
+  "R284": {
+   "test": "",
+   "proven": false
+  },
+  "R285": {
+   "test": "",
+   "proven": false
+  },
+  "R286": {
+   "test": "",
+   "proven": false
+  },
+  "R287": {
+   "test": "",
+   "proven": false
+  },
+  "R288": {
+   "test": "",
+   "proven": false
+  },
+  "R289": {
+   "test": "test_G9_36_a_test_skipped_on_windows_names_the_open_row_it_waits_for",
+   "proven": true
+  },
+  "R290": {
+   "test": "test_G8_42_the_readme_says_what_to_do_where_claude_is_not_found_on_windows",
+   "proven": false
+  },
+  "R291": {
+   "test": "",
+   "proven": false
+  },
+  "R292": {
+   "test": "",
+   "proven": false
+  },
+  "R293": {
+   "test": "",
+   "proven": false
+  },
+  "R294": {
+   "test": "",
+   "proven": false
+  },
+  "R295": {
+   "test": "",
+   "proven": false
+  },
+  "R296": {
+   "test": "test_G8_43_the_readme_says_that_status_reads_the_watch_s_timer",
+   "proven": true
+  },
+  "R299": {
+   "test": "test_G8_44_where_nothing_can_be_set_up_every_command_stops_first",
+   "proven": true
+  }
+ }
+}
