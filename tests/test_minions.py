@@ -3001,27 +3001,90 @@ class G2(unittest.TestCase):
         said, host = leave(host)
         self.assertIn("setup's word is no longer there", said)
         self.assertEqual(host.files[settings], write({**other, **entry(autoUpdate=False)}))
-        gh, host = computer(settings=write(other))
+        # Claude Code's next session copies the word in the settings into its own list of catalogs, and goes on by that copy
+        # when the word is gone (seen in 2.1.356, 2026-12-23). `session` does that here.
+        def session(host):
+            word = json.loads(host.files.get(settings, "{}")).get("extraKnownMarketplaces", {}).get("the-catalog", {}).get("autoUpdate")
+            if word is not None:
+                d = json.loads(host.files[known])
+                d["the-catalog"]["autoUpdate"] = word
+                host.files[known] = json.dumps(d)
+
+        def reads(host):
+            return M.updates_switch(host, {"plugin": "windstorm-repo-minions@the-catalog", "list": f"{plugins}/installed_plugins.json"})[0]
+
+        for what, was, copied, after in (
+                ("no word, the copy says on", write(other), True, write({**other, **entry(autoUpdate=False)})),
+                ("no file, the copy says on", None, True, write(entry(autoUpdate=False))),
+                ("no word, the copy has none", write(other), None, write(other)),
+                ("no word, the copy says off", write(other), False, write(other)),
+                ("off before, the copy says on", write(entry(autoUpdate=False)), True, write(entry(autoUpdate=False)))):
+            for whole in ((False, True) if what == "no word, the copy says on" else (False,)):
+                with self.subTest(what=what, whole=whole):
+                    gh, host = computer(**({} if was is None else {"settings": was}))
+                    set_up(gh, host, True)
+                    if copied:
+                        session(host)
+                    elif copied is False:
+                        host.files[known] = json.dumps({"the-catalog": {"source": source, "autoUpdate": False}})
+                    listed_before = host.files[known]
+                    said, host = leave(host, whole=whole)
+                    self.assertIn("ok Claude Code's updates for the catalog the-catalog are ", said)
+                    left = "This left \"autoUpdate\": false on that catalog's entry in " + settings
+                    (self.assertIn if after != was else self.assertNotIn)(left, said)
+                    self.assertEqual(host.files.get(settings), after)
+                    self.assertEqual(host.files[known], listed_before)  # the copy is Claude Code's own
+                    self.assertEqual(reads(host), "off")
+                    session(host)
+                    self.assertEqual(reads(host), "off")
+                    if after == was and copied is None:
+                        continue
+                    self.assertIs(json.loads(host.files[known])["the-catalog"]["autoUpdate"], False)
+        # the copy could not be read: no word is written, and that is said with the one step
+        for text in ("{", json.dumps({"the-catalog": {"source": source, "autoUpdate": "yes"}})):
+            with self.subTest(copy=text):
+                gh, host = computer(settings=write(other))
+                set_up(gh, host, True)
+                host.files[known] = text
+                said, host = leave(host)
+                self.assertIn("is put back as it was before setup, and Claude Code's updates for the catalog the-catalog could not be read", said)
+                self.assertIn("type /plugin, open the Marketplaces tab, choose the-catalog", said)
+                self.assertEqual(host.files[settings], write(other))
+        # Row R371 (family rule 83 (b)): the switch is the catalog's. Where another plugin from it is installed, or Claude
+        # Code's list of plugins was not read, the switch stays on, and the person is told with the one step.
+        listed = f"{plugins}/installed_plugins.json"
+        ours_row = {"windstorm-repo-minions@the-catalog": [{"scope": "user", "installPath": "/x", "version": M.VERSION}]}
+        for what, text, words in (
+                ("a neighbour", json.dumps({"version": 2, "plugins": {**ours_row, "another@the-catalog": [{"installPath": "/y"}]}}),
+                 "another, from the same catalog, is installed here"),
+                ("ours gone, a neighbour there", json.dumps({"version": 2, "plugins": {"another@the-catalog": [{"installPath": "/y"}]}}),
+                 "another, from the same catalog, is installed here"),
+                ("no such list", None, "could not be read from " + listed), ("half a list", "{", "could not be read from " + listed),
+                ("a list of another form", json.dumps({"plugins": []}), "could not be read from " + listed)):
+            for whole in ((False, True) if what == "a neighbour" else (False,)):
+                with self.subTest(what=what, whole=whole):
+                    gh, host = computer(settings=write(other))
+                    set_up(gh, host, True)
+                    on = host.files[settings]
+                    host.files.pop(listed) if text is None else host.files.update({listed: text})
+                    said, host = leave(host, whole=whole)
+                    self.assertIn("warn Claude Code's updates for the catalog the-catalog, which setup switched on, stay on: ", said)
+                    self.assertIn(words, said)
+                    self.assertIn("type /plugin, open the Marketplaces tab, choose the-catalog", said)
+                    self.assertEqual(host.files[settings], on)
+        gh, host = computer(settings=write(other))  # a plugin of another catalog is no neighbour
         set_up(gh, host, True)
-        host.files[known] = json.dumps({"the-catalog": {"source": source, "autoUpdate": True}})
+        host.files[listed] = json.dumps({"version": 2, "plugins": {**ours_row, "one@not-the-catalog": [{"installPath": "/y"}]}})
         said, host = leave(host)
-        self.assertIn("are off again, as before setup: \"autoUpdate\": false stands in " + settings, said)
-        self.assertEqual(host.files[settings], write({**other, **entry(autoUpdate=False)}))
-        self.assertIs(json.loads(host.files[known])["the-catalog"]["autoUpdate"], True)  # the copy is Claude Code's own
-        # the same with no file before: the file stays, with that one word; and false before is false after
-        for was in (None, write(entry(autoUpdate=False))):
-            gh, host = computer(**({} if was is None else {"settings": was}))
-            set_up(gh, host, True)
-            host.files[known] = json.dumps({"the-catalog": {"source": source, "autoUpdate": True}})
-            said, host = leave(host)
-            self.assertIn("ok Claude Code's updates for the catalog the-catalog are ", said)
-            self.assertEqual(json.loads(host.files[settings]), entry(autoUpdate=False))
-        # its list not read: the word goes, and that is said
-        gh, host = computer(settings=write(other))
+        self.assertIn("are put back as they were before setup", said)
+        self.assertEqual(host.files[settings], write(other))
+        gh, host = computer(settings=write(other))  # a record that does not name the plugin is read too
         set_up(gh, host, True)
-        host.files[known] = "{"
+        data = M.load_state(host)
+        del data["updates_on"]["plugin"], data["updates_on"]["list"]
+        M.save_state(host, data)
         said, host = leave(host)
-        self.assertIn("could not be read", said)
+        self.assertIn("are put back as they were before setup", said)
         self.assertEqual(host.files[settings], write(other))
         # where it is not ours to write, or not read, or refused: said, and the file is as it was
         for what, files, spoil, words in (

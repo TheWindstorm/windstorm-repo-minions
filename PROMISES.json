@@ -4747,7 +4747,7 @@
   {
    "id": "R368",
    "seen": "2026-12-22, read on Claude Code's own pages: a plugin is not updated by itself until the person switches that on for its catalog. Setup neither said so nor offered it, so a person who follows our steps keeps the version of that day. Its kind: REPORT.",
-   "promise": "Where Claude Code's own updates of this skill are off, setup says so before anything changes. Only by the person's word (--updates-on) and Enter it switches them on, in their own settings and after a copy, and uninstall --all switches them off again, also where Claude Code has copied the word into its own list. Another catalog, a company's settings and Claude Code's own list are never written.",
+   "promise": "Where Claude Code's own updates of this skill are off, setup says so before anything changes. Only by the person's word (--updates-on) and Enter it switches them on, in their own settings and after a copy. uninstall --all switches them off again as they were before setup, unless another plugin of the catalog is installed (row R371), also where Claude Code has copied the word into its own list. Another catalog, a company's settings and Claude Code's own list are never written.",
    "codon": "G2.35",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",
@@ -4756,7 +4756,8 @@
    "proven": "",
    "issue": 616,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "promise_changed": "Its clause on uninstall (\"uninstall --all puts back what was there\") changed on 2026-12-22 by the maintainer's ruling, before its release: seen in a virtual machine with the real Claude Code 2.1.356, the file was as before and the updates stayed on, because Claude Code had copied the word into its own list of catalogs."
   },
   {
    "id": "R369",
@@ -4826,6 +4827,20 @@
    "proven": "2026-12-22 (UTC), in the same walk, at fceca56, steered as there, the battery by the kernel's own test module (test_power). The faults were seen first: 0.1.5's resume said \"still held\" where GitHub had taken the labels back and answered with an error, and on battery it said that a drained runner's hold lifts by itself, which it did not. This version read the list again and said resumed; still held where the list had it held; and may be held or free where the list could not be read, which the next pass settled. On battery it said that the hold lifts by itself, and it did; with the runner's service stopped, or the watch's timer stopped, it said to plug in and run the same command again, and that lifted it. Log sum c24d8b7f.",
    "issue": 630,
    "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R371",
+   "seen": "2026-12-22, read in the code of the 0.1.7 line before its release: the switch for Claude Code's updates belongs to a catalog, and one catalog can hold several plugins. Where setup switched it on by the person's word (row R368), uninstall --all puts it back off, also when another plugin from the same catalog is still installed, which then gets no more updates by itself, and nothing says so. Today this skill's own catalog holds this one plugin, so nobody meets it there. Its kind: REPORT.",
+   "promise": "Before uninstall --all puts the switch back, it reads Claude Code's own list of installed plugins. Where another plugin from the same catalog is there, or the list could not be read, the switch stays on, and the person is told so with the one step that switches it off. Only where ours was the last one does it put back what was there. A test holds a neighbour, an unread list and a plugin of another catalog.",
+   "codon": "G2.35",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.7",
+   "test": "test_G2_35_setup_switches_updates_on_only_by_the_persons_word_and_uninstall_puts_it_back",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 620,
+   "moved_why": "Moved into 0.1.7 by the maintainer's word, 2026-12-22: row R368's cure really switches the updates off, so without this rule taking only this skill away would switch them off for every other plugin of its catalog.",
    "moved_by_person": ""
   }
  ],

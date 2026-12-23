@@ -7907,7 +7907,8 @@ def updates_ask(host: Host, yes: bool) -> list[str]:
     if yes:
         return [f"By your word --updates-on, setup switches on Claude Code's own updates for the catalog {catalog}: it "
                 f"writes \"autoUpdate\": true on that catalog's entry in {path}, after a copy of that file. It counts for "
-                f"every plugin you have from {catalog}, not this skill alone. {C0}uninstall --all{C1} switches them off again."]
+                f"every plugin you have from {catalog}, not this skill alone. {C0}uninstall --all{C1} switches them off again, as before "
+                "setup, unless another plugin from it is installed then."]
     return ["Claude Code does not update this skill by itself here: updates are off for the catalog it came from, "
             f"{catalog}. Setup leaves that as it is. If you want them on, press Ctrl-C and give the same command with "
             "--updates-on at its end."]
@@ -7975,7 +7976,7 @@ def updates_on(host: Host, rep: Report, yes: bool) -> None:
             with os.fdopen(os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as f:
                 f.write(raw)
         data = load_state(host)  # before the write, so that a cut between the two still leaves the way back
-        data["updates_on"] = {"file": path, "catalog": catalog, "made_file": raw is None,
+        data["updates_on"] = {"file": path, "catalog": catalog, "plugin": src["plugin"], "list": src["list"], "made_file": raw is None,
                               "had_list": "extraKnownMarketplaces" in d, "had_entry": catalog in extra,
                               **({"was": ours["autoUpdate"]} if "autoUpdate" in ours else {})}
         save_state(host, data)
@@ -7990,23 +7991,39 @@ def updates_on(host: Host, rep: Report, yes: bool) -> None:
     answer, words = updates_switch(host, src)
     (rep.ok if answer == "on" else rep.warn)(
         f"updates of this skill: {'could not be read back' if answer == 'unread' else answer}, {words}"
-        + (f". It counts for every plugin from {catalog}; {C0}uninstall --all{C1} switches them off again"
+        + (f". It counts for every plugin from {catalog}; {C0}uninstall --all{C1} switches them off again, as before "
+             "setup, unless another plugin from it is installed then"
            if answer == "on" else ""))
 
 
+def catalog_neighbours(host: Host, path: str, catalog: str, ours: set) -> list[str] | None:
+    """R371: the other plugins from this catalog that Claude Code's own list names as installed, by name; None when that
+    list could not be read."""
+    try:
+        plugins = json.loads(host.read(path) or "").get("plugins")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(plugins, dict):
+        return None
+    return sorted(k.rsplit("@", 1)[0] for k in plugins if k.endswith(f"@{catalog}") and k not in ours)
+
+
 def updates_back(host: Host, data: dict, rep: Report) -> None:
-    """R368: uninstall --all puts back what stood there before setup wrote: no word, false, or no entry at all. What the
-    person set since is theirs and stays. Claude Code copies setup's true into its own list of catalogs, which this tool
-    never writes, and goes on by that copy when the word is gone (seen in 2.1.356, 2026-12-23): where that list says true
-    and no word stood here before, false is written, which Claude Code copies too. Then the switch is read and said."""
+    """R368: uninstall --all switches the updates that setup switched on off again: what stood in the person's settings
+    before comes back (no word, false, or no entry at all), and what the person set since is theirs and stays. Claude Code
+    copies setup's true into its own list of catalogs, which this tool never writes, and goes on by that copy when the word
+    is gone (seen in 2.1.356, 2026-12-23): where that copy says true and no word stood here before, false is written, which
+    its next session copies too. Then the switch is read again and said as read."""
     kept = data.get("updates_on")
     if not kept:
         return
     path, catalog = kept["file"], kept["catalog"]
     by_hand = (f"In Claude Code: type /plugin, open the Marketplaces tab, choose {catalog}; the line there says whether its "
                "updates are on, and switches them")
-    src = {"plugin": kept_skill_from(data).get("plugin") or f"this@{catalog}",
-           "list": kept_skill_from(data).get("list") or os.path.join(os.path.dirname(path), "plugins", "installed_plugins.json")}
+    from_ = [kept, skill_from(__file__), kept_skill_from(data)]  # a record that does not name the plugin is read too
+    names = [x["plugin"] for x in from_ if x.get("plugin")]
+    src = {"plugin": next((n for n in names if n.endswith(f"@{catalog}")), f"this@{catalog}"),
+           "list": next((x["list"] for x in from_ if x.get("list")), "") or os.path.join(os.path.dirname(path), "plugins", "installed_plugins.json")}
     known, copied = known_catalogs(src), False
     try:
         raw, d = persons_json(host, path)
@@ -8015,17 +8032,22 @@ def updates_back(host: Host, data: dict, rep: Report) -> None:
         if ours.get("autoUpdate") is not True:
             rep.ok(f"Claude Code's updates for the catalog {catalog}: left as {path} has them now; setup's word is no longer there")
             return
-        if "was" in kept:
-            ours["autoUpdate"] = kept["was"]
-        else:
+        others = catalog_neighbours(host, src["list"], catalog, set(names))
+        if others is None or others:  # R371 (family rule 83 (b)): the switch is the catalog's, not this skill's alone
+            rep.warn(f"Claude Code's updates for the catalog {catalog}, which setup switched on, stay on: "
+                     + (f"{', '.join(plain(x)[0] for x in others)}, from the same catalog, {'is' if len(others) == 1 else 'are'} "
+                        "installed here, and the switch counts for every plugin from it" if others else
+                        "whether another plugin from it is installed here could not be read from " + src["list"]) + f". {by_hand}")
+            return
+        if "was" not in kept:
             try:
                 copied = part_of(json_there(host, known) or {}, catalog, known).get("autoUpdate") is True
             except ValueError:
-                pass  # not read: the word goes, and the reading below says that it could not be read
-            if copied:
-                ours["autoUpdate"] = False
-            else:
-                del ours["autoUpdate"]
+                pass  # not read: the word goes, and the reading at the end says that it could not be read
+        if copied or "was" in kept:
+            ours["autoUpdate"] = False if copied else kept["was"]
+        else:
+            del ours["autoUpdate"]
         if not kept["had_entry"] and set(ours) <= {"source"}:
             del extra[catalog]
         if not kept["had_list"] and not extra:
@@ -8039,14 +8061,14 @@ def updates_back(host: Host, data: dict, rep: Report) -> None:
         else:
             persons_json_out(host, path, raw, d)
     except (OSError, ValueError) as e:
-        rep.warn(f"Claude Code's updates for the catalog {catalog}, which setup switched on, were not put back: "
+        rep.warn(f"Claude Code's updates for the catalog {catalog}, which setup switched on, were not switched off again: "
                  f"{e if isinstance(e, ValueError) else e.strerror or type(e).__name__}. {by_hand}")
         return
     answer, words = updates_switch(host, src)
     if copied and answer == "off":
-        rep.ok(f"Claude Code's updates for the catalog {catalog} are off again, as before setup: \"autoUpdate\": false stands in "
-               f"{path} now. Before setup no word stood there, but Claude Code has copied setup's word into {known}, and "
-               "without the false it would go on updating")
+        rep.ok(f"Claude Code's updates for the catalog {catalog} are off again, as before setup. This left \"autoUpdate\": false "
+               f"on that catalog's entry in {path}: no word stood there before, but Claude Code has copied setup's word into its "
+               f"own list, {known}, and without the false it would go on updating")
     elif answer == "off":
         rep.ok(f"Claude Code's updates for the catalog {catalog} are put back as they were before setup, in {path}, and "
                "read off now")
