@@ -21318,6 +21318,33 @@ class G5Voice(unittest.TestCase):
                 self.assertEqual((r.returncode, r.stderr), (0, ""))
                 self.assertIn(words, json.loads(r.stdout)["systemMessage"])
 
+    @waits_for_windows("R288")
+    def test_G5_60_a_session_line_whose_reader_is_gone_ends_by_itself(self):
+        # Row R387: the hook's process waits in a read that never ends (a record on a network folder that went away; a pipe
+        # stands in for it here) and Claude Code is closed meanwhile, so nobody reads the hook's line any more. The line
+        # cannot be written then, and the process must end at its own limit all the same: one was found still there after
+        # two and a half days. With a reader the line is written, as before.
+        for gone in (False, True):
+            with self.subTest(gone=gone):
+                home = tempfile.mkdtemp(dir=TMP)
+                os.mkdir(os.path.join(home, ".minions"))
+                os.mkfifo(os.path.join(home, ".minions", "minions.json"))
+                p = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "scripts", "minions.py"), "session"],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     env={"HOME": home, "PATH": os.environ["PATH"]})
+                try:
+                    if gone:
+                        p.stdout.close()
+                    self.assertEqual(p.wait(M.SESSION_ALL_S + 20), 0)  # the 20: a busy computer starts Python slowly
+                    if not gone:
+                        self.assertIn("the reads did not end within", json.loads(p.stdout.read())["systemMessage"])
+                except subprocess.TimeoutExpired:
+                    self.fail("the process is still there after its own limit")
+                finally:
+                    p.kill()
+                    p.wait()
+                    p.stdout.close()
+
     def test_G5_31_the_hooks_line_has_a_part_for_a_shell_and_a_part_for_powershell(self):
         # Claude Code gives this one line to sh, to Git Bash on Windows, and to PowerShell on a Windows without Git Bash
         # (its hooks page, read 2026-12-13). Seen that day on Windows 11 in PowerShell 5.1: a line that is sh's alone is

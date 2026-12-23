@@ -13323,9 +13323,11 @@ def session_start(host: Host, out, given=None) -> int:
                 out.flush()
 
     def too_long() -> None:
-        say("Repo Minions: could not read how it stands on this computer: the reads did not end within "
-            f"{SESSION_ALL_S} seconds. " + SAY.format("minions status"))
-        os._exit(EXIT_OK)  # the read that hangs cannot be ended from here
+        try:
+            say("Repo Minions: could not read how it stands on this computer: the reads did not end within "
+                f"{SESSION_ALL_S} seconds. " + SAY.format("minions status"))
+        finally:  # R387: also where nobody reads the line any more
+            os._exit(EXIT_OK)  # the read that hangs cannot be ended from here
 
     end = threading.Timer(SESSION_ALL_S, too_long)
     end.daemon = True
