@@ -3057,9 +3057,15 @@ def windows_job_tools(host: Host, rep: Report) -> None:
     if why or bash_why:
         rep.warn(f"whether jobs here will find git and bash: not read ({why or bash_why})")
         return
-    ours = any(m.get("windows") for m in (load_state(host).get("runners") or {}).values())
+    unread, ours = "", False
+    try:
+        ours = any(m.get("windows") for m in (load_state(host).get("runners") or {}).values())
+    except RecordUnread as e:  # it read as look began and went wrong since: nothing is decided on it here, so the lines come all the same (R205)
+        unread = e.why
     since = ("; the runner here has the PATH of the moment it started, so its jobs are sure to find what was installed after that once "
              "this computer has restarted") if ours else ""  # plain words, no warning: nobody could clear one
+    if unread:
+        since = f"; whether a runner of this tool is here already, with the PATH of the moment it started, was not read ({unread})"
     if git:
         rep.ok(f"git for jobs: {git}{since}")
     else:

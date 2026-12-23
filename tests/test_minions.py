@@ -18370,6 +18370,40 @@ class P1a(unittest.TestCase):
                     lines = out.getvalue().splitlines()
                     self.assertEqual([x.count("; the runner here has the PATH of the moment it started") for x in lines], [want, 0], lines)
                     self.assertEqual(lines[0][:7], "ok git " if git else "warn gi", lines)
+        def whole_look(harm=None):  # the record reads as the look begins (the command's own guard stops it if not) and goes wrong while it runs
+            w, out = WinComputer(), Out()
+            w.cpu_count, p = lambda: 8, M.state_path(w)
+            folder, real = os.path.dirname(p), M.survey
+
+            def survey(*a):
+                if harm == "a damaged record":
+                    plant_record(p, b"", b'{"runners": {"example-org/exa')
+                elif harm and os.name == "nt":
+                    _icacls(folder, "/deny", "*S-1-1-0:(OI)(CI)(RD,X,RA)")
+                elif harm:
+                    os.chmod(folder, 0)
+                try:
+                    return real(*a)
+                finally:
+                    if harm == "a closed folder":
+                        self.assertIsNone(M.there_or_why(p, follow=True)[0], "the stand-in's folder was not closed")
+                        unshut(folder, 0o700)
+            with mock.patch.object(M, "survey", survey):
+                M.look(REPO, False, host=w, gh=StandIn(load("look-recent-runs.jsonl")), out=out)
+            return [x.replace(w.drive, "DRIVE") for x in out.getvalue().splitlines()]
+        good = whole_look()
+        self.assertTrue(good[-1].startswith("----- end of the lines for the person"), good)  # the look's last part
+        for harm, why in (("a damaged record", "cut short at line 1 column 14"), ("a closed folder", "cannot be opened: ")):
+            with self.subTest("the record goes unread while look runs", harm=harm):  # said in the plain line; every other line as ever
+                got = whole_look(harm)
+                at = next(i for i, x in enumerate(good) if x.startswith("ok git for jobs: "))
+                self.assertTrue(got[at].startswith(f"{good[at]}; whether a runner of this tool is here already, with the PATH of the moment "
+                                                   f"it started, was not read ({why}"), got)
+                if harm == "a damaged record":  # still so at the next line that decides on it, which stops there by the record's own rule (R205)
+                    self.assertTrue(got.pop().startswith("stop could not read "), got)
+                    self.assertGreater(len(got), at + 1, "bash and what follows it")
+                self.assertEqual(got[:at] + got[at + 1:], good[:at] + good[at + 1:len(got)])
+                self.assertEqual(len(got) == len(good), harm == "a closed folder")  # open again: the look reaches its last part
         with self.subTest("the bash of WSL"):
             got = look_at(**{"for jobs": {"git": WIN_GIT, "bash": "C:\\Windows\\System32\\bash.exe"}})
             self.assertTrue(got[1].startswith("warn bash for jobs: C:\\Windows\\System32\\bash.exe, which is Windows' door"), got)
