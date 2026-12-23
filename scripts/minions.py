@@ -13049,7 +13049,9 @@ def streams_utf8() -> None:
 # ------------------------------------------------------------------- one voice at the start of a session (R291, R292)
 # hooks/hooks.json runs this when a Claude Code session starts, and gives it 10 seconds. Claude Code throws away the
 # words of a hook that runs longer, which would be a silence, so the tool's own ends come before that one.
-SESSION_READS_S, SESSION_ONE_READ_S, SESSION_ALL_S = 5, 2, 8
+# Two starts of Python and the reading of this file come before the tool's own time begins: they have what is left (R389).
+# No read begins after the first number, and one takes the second at most: the last ends by their sum.
+SESSION_READS_S, SESSION_ONE_READ_S, SESSION_ALL_S = 4, 2, 6
 SESSION_KEPT = 500  # sessions whose last line is kept, the newest ones (R372): one home can hold a hundred open ones
 SESSION_LOCK_S = 1  # the longest wait for another session that writes there at the same moment
 SAY = "Your next step: say \"{}\" here"
