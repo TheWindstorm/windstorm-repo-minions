@@ -1,6 +1,8 @@
 {
  "version": "0.1.5",
- "renamed": {},
+ "renamed": {
+  "test_G8_29_on_windows_every_command_says_what_is_not_there_yet": "test_G8_29_on_windows_every_command_starts_and_stops_in_the_tools_own_words"
+ },
  "rows": {
   "R1": {
    "test": "test_G1_4_the_start_test_leaves_nothing_and_names_a_zero_job_startup_failure",
