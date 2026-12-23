@@ -25717,6 +25717,36 @@ class G5Voice(unittest.TestCase):
                     p.wait()
                     p.stdout.close()
 
+    def test_G5_61_the_session_line_leaves_a_slow_computer_time_to_start(self):
+        # Row R389: Claude Code throws the hook's words away after the hook's own time, and that time begins before the
+        # tool's limit does: two starts of Python and the reading of the script come first (2.3 s on a busy Mac). The two
+        # limits are held against each other here, with no clock: a busy computer would turn a measured one red.
+        with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
+            entry = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]
+        self.assertGreaterEqual(entry["timeout"] - M.SESSION_ALL_S, 4)
+        # the last read may begin just before the reads' end and takes its own most: only then is the part that hangs named
+        self.assertGreaterEqual(M.SESSION_ALL_S, M.SESSION_READS_S + M.SESSION_ONE_READ_S)
+        # and so it is said, on a planted clock, however long each read takes: the last one ends inside the tool's own limit
+        for takes in (0.7, 1.1, 1.6, 1.9, 60):
+            with self.subTest(takes=takes):
+                host, data = self.computer()
+                data["runners"] = {f"{REPO}-{n}": dict(data["runners"][REPO]) for n in range(8)}
+                M.save_state(host, data)
+                now = [1000.0]
+
+                def slow(argv, timeout=None, **kw):
+                    now[0] += min(takes, timeout)
+                    if takes > timeout:
+                        raise subprocess.TimeoutExpired(argv, timeout)
+                    return subprocess.CompletedProcess(argv, 0, b"enabled\n" if "is-enabled" in argv else b"active\n", b"")
+                host.run = lambda argv, timeout=20: M.Host.run(host, argv, timeout)
+                with mock.patch.object(M.time, "monotonic", lambda: now[0]), mock.patch.object(M.subprocess, "run", slow):
+                    said = self.line(host)
+                self.assertIn("could not read whether", said)
+                self.assertNotIn("did not end within", said)
+                self.assertGreater(now[0] - 1000, M.SESSION_READS_S - 0.01)  # the reads used their whole time
+                self.assertLessEqual(now[0] - 1000, M.SESSION_ALL_S)
+
     def test_G5_41_on_windows_the_session_hook_says_a_state_folder_it_could_not_read(self):
         # Row R337, read 2026-12-18 in the code and run in PowerShell 7 on Linux: Test-Path answers no on any error, so a state
         # folder that could not be read gave silence, where this hook promises never to be silent on an error (R291).

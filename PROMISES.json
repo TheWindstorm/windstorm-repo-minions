@@ -5443,6 +5443,20 @@
    "issue": 638,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R389",
+   "seen": "2026-12-23, in a run of this project's own tests on a real Mac while another program kept that computer busy: the line at the start of a session came 10.3 seconds after the hook began, and Claude Code throws a hook's words away after 10. The tool's own limit was 8 seconds, but it is counted from the moment the tool itself runs: starting Python twice and reading the script comes before that and took 2.3 seconds there. So where a read hangs on a slow or busy computer, the person would see no line at all. Every version since the line came has these numbers. Its kind: MISS (nothing is lost, nothing runs, nothing false is said; a line that was owed does not come).",
+   "promise": "Where a read hangs, the line at the start of a session still comes on a slow or busy computer: the tool ends by itself after 6 seconds, which leaves 4 of Claude Code's 10 seconds for the start before it. Its limit: where that start alone takes more than 4 seconds, no line comes.",
+   "codon": "G5.61",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.8",
+   "test": "test_G5_61_the_session_line_leaves_a_slow_computer_time_to_start",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 639,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
