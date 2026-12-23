@@ -5150,7 +5150,7 @@
   {
    "id": "R368",
    "seen": "2026-12-22, read on Claude Code's own pages: a plugin is not updated by itself until the person switches that on for its catalog. Setup neither said so nor offered it, so a person who follows our steps keeps the version of that day. Its kind: REPORT.",
-   "promise": "Where Claude Code's own updates of this skill are off, setup says so before anything changes. Only by the person's word (--updates-on) and Enter it switches them on, in their own settings and after a copy, and uninstall --all puts back what was there. Another catalog, a company's settings and Claude Code's own list are never written.",
+   "promise": "Where Claude Code's own updates of this skill are off, setup says so before anything changes. Only by the person's word (--updates-on) and Enter it switches them on, in their own settings and after a copy. uninstall --all switches them off again as they were before setup, unless another plugin of the catalog is installed (row R371), also where Claude Code has copied the word into its own list. Another catalog, a company's settings and Claude Code's own list are never written.",
    "codon": "G2.35",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",
@@ -5159,7 +5159,8 @@
    "proven": "",
    "issue": 616,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "promise_changed": "Its clause on uninstall (\"uninstall --all puts back what was there\") changed on 2026-12-22 by the maintainer's ruling, before its release: seen in a virtual machine with the real Claude Code 2.1.356, the file was as before and the updates stayed on, because Claude Code had copied the word into its own list of catalogs."
   },
   {
    "id": "R369",
@@ -5195,12 +5196,12 @@
    "promise": "Before uninstall --all puts the switch back, it reads Claude Code's own list of installed plugins. Where another plugin from the same catalog is there, or the list could not be read, the switch stays on, and the person is told so with the one step that switches it off. Only where ours was the last one does it put back what was there. A test holds a neighbour, an unread list and a plugin of another catalog.",
    "codon": "G2.35",
    "first_ship_in": "0.1.8",
-   "ship_in": "0.1.8",
+   "ship_in": "0.1.7",
    "test": "test_G2_35_setup_switches_updates_on_only_by_the_persons_word_and_uninstall_puts_it_back",
    "owner": "maintainer",
    "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 177431d, steered: Claude Code's own files were made up. Where setup had switched the catalog's updates on and another plugin from it was installed, uninstall --all of 0.1.7's code at 4a67b75 switched them off for that one too and said nothing; this version left them on, named the neighbour and gave the step. Where the list of plugins could not be read it left them on and said so; with no neighbour it put back what was there. Not in this walk: no list at all, and updates that were off before by the person's word. Log sum eb3c7dad.",
    "issue": 620,
-   "moved_why": "",
+   "moved_why": "Moved into 0.1.7 by the maintainer's word, 2026-12-22: row R368's cure really switches the updates off, so without this rule taking only this skill away would switch them off for every other plugin of its catalog.",
    "moved_by_person": ""
   },
   {
