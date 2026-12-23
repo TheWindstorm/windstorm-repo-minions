@@ -3040,6 +3040,27 @@ class G2(unittest.TestCase):
                     if after == was and copied is None:
                         continue
                     self.assertIs(json.loads(host.files[known])["the-catalog"]["autoUpdate"], False)
+        # setup's word is gone from the settings before uninstall: nothing is written, and the switch is still read. The copy
+        # may go on saying on, and then the person is told with the one step
+        copy_says = lambda **kw: json.dumps({"the-catalog": {"source": source, **kw}})
+        for what, now, text, level, words in (
+                ("the word taken out, the copy says on", write(other), copy_says(autoUpdate=True), "warn", "They still read on, "),
+                ("the file gone, the copy says on", None, copy_says(autoUpdate=True), "warn", "They still read on, "),
+                ("the word taken out, the copy has none", write(other), copy_says(), "ok", "no longer there"),
+                ("switched off by the person", write({**other, **entry(autoUpdate=False)}), copy_says(autoUpdate=True), "ok", "no longer there"),
+                ("the copy could not be read", write(other), "{", "warn", "Whether they are on could not be read: "),
+                ("the catalog taken out of Claude Code", write(other), "{}", "ok", "Claude Code no longer lists the catalog")):
+            with self.subTest(gone=what):
+                gh, host = computer(settings=write(other))
+                set_up(gh, host, True)
+                host.files.pop(settings) if now is None else host.files.update({settings: now})
+                host.files[known] = text
+                said, host = leave(host)
+                self.assertIn(f"{level} Claude Code's updates for the catalog the-catalog: left as {settings} has them now; "
+                              "setup's word is no longer there", said)
+                self.assertIn(words, said)
+                (self.assertIn if level == "warn" else self.assertNotIn)("type /plugin, open the Marketplaces tab, choose the-catalog", said)
+                self.assertEqual((host.files.get(settings), host.files[known]), (now, text))
         # the copy could not be read: no word is written, and that is said with the one step
         for text in ("{", json.dumps({"the-catalog": {"source": source, "autoUpdate": "yes"}})):
             with self.subTest(copy=text):

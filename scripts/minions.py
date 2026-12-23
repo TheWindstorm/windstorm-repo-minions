@@ -8029,8 +8029,16 @@ def updates_back(host: Host, data: dict, rep: Report) -> None:
         raw, d = persons_json(host, path)
         extra = part_of(d, "extraKnownMarketplaces", path)
         ours = part_of(extra, catalog, path)
-        if ours.get("autoUpdate") is not True:
-            rep.ok(f"Claude Code's updates for the catalog {catalog}: left as {path} has them now; setup's word is no longer there")
+        if ours.get("autoUpdate") is not True:  # theirs now, and left; but the copy may still say true (seen, as above)
+            answer, words = updates_switch(host, src)
+            left = f"Claude Code's updates for the catalog {catalog}: left as {path} has them now; setup's word is no longer there"
+            if answer == "off":
+                rep.ok(left)
+            elif words == f"{known} does not name the catalog {catalog}":
+                rep.ok(f"{left}, and Claude Code no longer lists the catalog")
+            else:
+                rep.warn(f"{left}. " + (f"They still read on, {words}" if answer == "on" else
+                                        f"Whether they are on could not be read: {words}") + f". {by_hand}")
             return
         others = catalog_neighbours(host, src["list"], catalog, set(names))
         if others is None or others:  # R371 (family rule 83 (b)): the switch is the catalog's, not this skill's alone
