@@ -3013,6 +3013,28 @@ class G2(unittest.TestCase):
         self.assertIn("--updates-on at its end", said)
         self.assertEqual((host.files[settings], host.files[known]), (before[settings], kept_list))
         self.assertNotIn("updates_on", M.load_state(host))
+        self.assertNotIn("by your own choice, or left so", said)  # nobody chose: off is where Claude Code starts
+        # a false found there is the person's or an earlier uninstall's: never "your choice" alone, and the one word is named
+        for where, files in (("settings", {settings: write(entry(autoUpdate=False))}), ("list", {known: json.dumps(
+                {"the-catalog": {"source": source, "installLocation": "/x", "lastUpdated": "x", "autoUpdate": False}})})):
+            with self.subTest(false_in=where):
+                gh, host = computer()
+                host.files.update(files)
+                said = set_up(gh, host, False)
+                self.assertIn("by your own choice, or left so by an earlier uninstall", said)
+                self.assertIn("--updates-on at its end", said)
+        # off by a word this switch does not reach: the word --updates-on is not offered as the way
+        for where, files in (("every catalog", {settings: write({"env": {"DISABLE_AUTOUPDATER": "1"}})}),
+                             ("a company", {managed: write(entry(autoUpdate=False))})):
+            for updates in (False, True):
+                with self.subTest(off_by=where, updates=updates):
+                    gh, host = computer()
+                    host.files.update(files)
+                    said = set_up(gh, host, updates)
+                    self.assertIn("--updates-on does not change it", said)
+                    self.assertNotIn("If you want them on", said)
+                    self.assertNotIn("setup switches on Claude Code's own updates", said)
+                    self.assertNotIn("by your own choice, or left so", said)
         # no Enter: nothing written either
         gh, host = computer(settings=write(other))
         host.enter = False

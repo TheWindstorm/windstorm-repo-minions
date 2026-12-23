@@ -8010,18 +8010,25 @@ def updates_line(host: Host, data: dict) -> tuple[str, str] | None:
 
 def updates_ask(host: Host, yes: bool) -> list[str]:
     """R368 (family rule 83 (b)): setup's own line on updates, read by the person before anything changes. With the yes
-    in words (--updates-on) it says what will be written; without it, where updates are off, how to say yes."""
+    in words (--updates-on) it says what will be written; without it, where updates are off, how to say yes. A false found
+    there is the person's or one that an earlier uninstall left: the two look the same, so both are said."""
     src = skill_from(__file__)
-    if not src.get("plugin") or updates_switch(host, src)[0] != "off":
+    answer, words = updates_switch(host, src) if src.get("plugin") else ("", "")
+    if answer != "off":
         return []
+    if words.startswith("for every catalog") or MANAGED_SETTINGS in words:  # as updates_on: the word cannot reach these
+        return [f"Claude Code does not update this skill by itself here: updates are off {words}. Setup leaves that as it "
+                "is, and --updates-on does not change it."]
     catalog, path = src["plugin"].rsplit("@", 1)[1], persons_settings(host, src)
     if yes:
         return [f"By your word --updates-on, setup switches on Claude Code's own updates for the catalog {catalog}: it "
                 f"writes \"autoUpdate\": true on that catalog's entry in {path}, after a copy of that file. It counts for "
                 f"every plugin you have from {catalog}, not this skill alone. {C0}uninstall --all{C1} switches them off again, as before "
                 "setup, unless another plugin from it is installed then."]
+    _, false_there, where = words.partition(", as ")
+    found = f" (in {where.removesuffix(' says')}, by your own choice, or left so by an earlier uninstall)" if false_there else ""
     return ["Claude Code does not update this skill by itself here: updates are off for the catalog it came from, "
-            f"{catalog}. Setup leaves that as it is. If you want them on, press Ctrl-C and give the same command with "
+            f"{catalog}{found}. Setup leaves that as it is. If you want them on, press Ctrl-C and give the same command with "
             "--updates-on at its end."]
 
 
