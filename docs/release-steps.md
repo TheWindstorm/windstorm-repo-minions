@@ -36,3 +36,8 @@ and reads each step's own output before the next one. Nothing in this list runs 
 5. **Main's pin:** `git checkout vX.Y.Z -- README.md CHANGELOG.md` on a branch whose name does not start with
    `release-`, into main by pull request. The pull request's release-place check then reads that every clone line
    names a tag that stands.
+6. **The tag into every line, the same day** (row R385): merge vX.Y.Z into main and into each branch a later version is
+   built on, and in the same pull request run `python3 -I tests/released.py vX.Y.Z`, which keeps that release's rows,
+   their tests and which of them were proven. Before a head is named for a later version, ask
+   `git merge-base --is-ancestor vX.Y.Z HEAD`; where the answer is no, `git log --stat HEAD..vX.Y.Z` shows what is
+   missing, and anything but the release's own labels is merged first.
