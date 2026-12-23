@@ -6,6 +6,10 @@
 agent a person reaches through a chat app), and nothing of it should be installed into one, by that agent or by a
 session installing it for someone else.
 
+**On Windows:** this version sets nothing up. The plugin can be added to Claude Code there, but every command except its
+help and its version stops and says so before it does anything. Adding it needs Git for Windows, and its help needs
+Python. The computer that does the jobs has to run Linux with systemd; on a Mac this version stops in the same way.
+
 ## Status: 0.1.6
 
 This is release 0.1.6, tag `v0.1.6`. It is built in the open, in the order its plan,
