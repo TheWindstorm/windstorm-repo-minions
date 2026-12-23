@@ -177,7 +177,12 @@ def walled(link):
                 raise OSError(22, "Invalid argument")
             return real(p, *a, **k)
         return read
+
+    def not_there(real):  # these answer False there and raise nothing; on Windows they ask the system itself and not os.stat
+        return lambda p: False if where(p) else real(p)
     with contextlib.ExitStack() as st:
+        for name in ("isdir", "isfile", "exists"):
+            st.enter_context(mock.patch.object(os.path, name, not_there(getattr(os.path, name))))
         for name, at_too in (("lstat", False), ("stat", True), ("listdir", True), ("scandir", True), ("remove", False),
                              ("unlink", False), ("rmdir", False), ("rename", True), ("replace", True), ("chmod", True),
                              ("mkdir", True), ("makedirs", True)):
