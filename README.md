@@ -104,7 +104,8 @@ The tool the skill runs is `scripts/minions.py`. It uses only Python's standard 
   computer;
 - a yes before the tool sends one test job that runs on no machine: its branch is deleted when the test ends, and
   its run too once GitHub has made it (a run GitHub makes later can stay, waiting for a machine that never comes,
-  until GitHub ends it on its own);
+  until GitHub ends it on its own). Where a repository has never had a run, `setup` needs this one: until a first run,
+  GitHub was seen to offer no runner to download there;
 - a yes in words if Claude Code may update this skill by itself: `setup` says when that is off, and with `--updates-on`
   it switches it on, for every plugin of the same catalog; `uninstall --all` switches it off again,
   as before setup, unless another plugin from that catalog is installed then (it says which it did);

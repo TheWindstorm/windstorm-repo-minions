@@ -6005,8 +6005,18 @@ def runner_release(gh: GitHub, repo: str, host: Host, rep: Report) -> dict | Non
         rep.stop(f"could not read GitHub's list of runners to download ({code_said(s, gh)}): " + github_next(s, repo, gh=gh))
         return None
     if not d:  # R356: a list that names no computer at all says nothing about this one
+        s, runs = gh.api("GET", f"repos/{repo}/actions/runs?per_page=10")
+        n = runs.get("total_count") if s == 200 and isinstance(runs, dict) and isinstance(runs.get("workflow_runs"), list) else None
+        n = n if isinstance(n, int) and not isinstance(n, bool) else None
+        if n == 0 and not runs["workflow_runs"]:  # R386: seen: GitHub gives the list only after a repository's first run
+            rep.stop(f"GitHub's list of runners to download for {repo} came back empty, and GitHub lists no run of this "
+                     "repository. GitHub was seen to give that list only after a repository's first run (seen 2026-12-23). "
+                     f"Nothing was downloaded. Next: {C0}look {repo} --start-test{C1}, which makes one small run that runs on "
+                     "no machine; then setup again")
+            return None
+        unread = "" if n is not None else f" (whether the repository has ever had a run could not be read: {code_said(s, gh)})"
         rep.stop(f"GitHub's list of runners to download for {repo} came back empty: it names no computer at all, so this "
-                 "is GitHub's answer for that repository, not a fact about this computer. Nothing was downloaded. Run setup "
+                 f"is GitHub's answer for that repository, not a fact about this computer{unread}. Nothing was downloaded. Run setup "
                  "again later; if it stops the same way, the cause lies with GitHub for that "
                  "repository and is not known to this tool: open an issue on this project, with no keys or tokens in it")
         return None

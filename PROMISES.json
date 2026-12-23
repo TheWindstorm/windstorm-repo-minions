@@ -5400,6 +5400,20 @@
    "issue": 634,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R386",
+   "seen": "2026-12-23, read from GitHub's own answers: GitHub's list of runners to download was empty for the three private repositories of one organization that had no run, and held seven entries for the eight that had runs. On two of the three, a first run was then made: the list held seven entries while that run still waited for a computer, stayed so when the run was cancelled, and on the one where the start test itself made the run, also after the run and its branch were deleted. A workflow file on the main branch, with no run, did not fill it. Before, setup's stop on an empty list (row R356) said that the cause is not known to this tool and to run setup again later, which does not help such a person. Filled so on two private repositories of that organization; a public repository with no run and a person's own were not looked at. GitHub does not document it. Its kind: MISS.",
+   "promise": "Where GitHub's list of runners to download comes back empty and GitHub lists no run of the repository, setup's stop says that, says that GitHub was seen to give the list only after a repository's first run, with the day it was seen, that nothing was downloaded, and the one step: look with --start-test, which makes one small run that runs on no machine; then setup again. Where the repository has runs, the words of row R356 stand. Where the runs could not be read, the same words stand, and the line says that they were not read. README and SKILL.md say it beside the start test's yes.",
+   "codon": "G2.37",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.8",
+   "test": "test_G2_37_an_empty_runner_list_before_the_first_run_names_the_start_test",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 636,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

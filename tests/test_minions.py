@@ -3326,10 +3326,12 @@ class G2(unittest.TestCase):
         # R356 (seen 2026-12-21 with 0.1.5 on a fresh virtual machine): GitHub answered the list of runners to download with
         # an empty list, and setup said there is no runner of GitHub's for this computer and no step to take. A list that
         # names no computer says nothing about this one. Two cases, held apart: an empty list, and a list without this one.
+        # The repository has runs here; one with none has words of its own (test_G2_37).
+        has_runs = {("GET", f"repos/{REPO}/actions/runs?per_page=10"): (200, {"total_count": 3, "workflow_runs": [{"id": 1}]})}
         rows = load("setup-release.jsonl")
         rows[0]["data"] = []
         rep = M.Report(Out())
-        self.assertIsNone(M.runner_release(StandIn(rows), REPO, linux_host(), rep))
+        self.assertIsNone(M.runner_release(StandIn(rows, has_runs), REPO, linux_host(), rep))
         said = folded(rep.lines)[-1]
         for want in ("came back empty", "names no computer at all", "GitHub's answer for", REPO,
                      "not a fact about this computer", "Nothing was downloaded", "Run setup again later; if it stops the same way",
@@ -3352,10 +3354,57 @@ class G2(unittest.TestCase):
         # through a whole setup: it stops, and nothing is downloaded
         host, sha = setup_host()
         fresh_look(host)
-        code, lines = run_setup(setup_gh(sha, {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, [])}), host)
+        code, lines = run_setup(setup_gh(sha, {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, []), **has_runs}), host)
         self.assertEqual(code, M.EXIT_STOP)
         self.assertTrue([x for x in lines if "came back empty" in x], lines)
         self.assertFalse([x for x in lines if "no step to take" in x], lines)
+
+    def test_G2_37_an_empty_runner_list_before_the_first_run_names_the_start_test(self):
+        # R386 (seen 2026-12-23 on two private repositories): GitHub's list of runners to download is empty until the
+        # repository's first run; a run that only waits fills it, and it stays full when that run is deleted. The step
+        # is said only where GitHub lists no run at all. Three cases, held apart.
+        runs = f"repos/{REPO}/actions/runs?per_page=10"
+        today = ("the cause lies with GitHub for that repository and is not known to this tool", "Run setup again later")
+
+        def said(answer):
+            rows = load("setup-release.jsonl")
+            rows[0]["data"] = []
+            rep = M.Report(Out())
+            self.assertIsNone(M.runner_release(StandIn(rows, {("GET", runs): answer}), REPO, linux_host(), rep))
+            stops = [x for x in folded(rep.lines) if x.startswith("stop")]
+            self.assertEqual(len(stops), 1, rep.lines)
+            self.assertIn("came back empty", stops[0])
+            self.assertIn("Nothing was downloaded", stops[0])
+            return stops[0]
+        # 1. no run listed: the start test is the step, and setup after it
+        one = said((200, {"total_count": 0, "workflow_runs": []}))
+        for want in ("GitHub lists no run of this repository", "only after a repository's first run",
+                     "(seen 2026-12-23)", f"look {REPO} --start-test", "runs on no machine",
+                     "then setup again"):
+            self.assertIn(want, one)
+        for never in today + ("open an issue", "could not be read"):
+            self.assertNotIn(never, one)
+        # 2. a run is there: the cause is another one, and today's words stand
+        two = said((200, {"total_count": 3, "workflow_runs": [{"id": 1}]}))
+        # 3. the runs could not be read: today's words, and that they were not read; never "no run"
+        unread = [said(x) for x in ((502, {"message": "Bad gateway"}), (0, None), (200, None), (200, {}),
+                                    (200, {"total_count": 0}), (200, {"total_count": "0", "workflow_runs": []}))]
+        for line in [two] + unread:
+            for want in today:
+                self.assertIn(want, line)
+            for never in ("--start-test", "lists no run", "first run"):
+                self.assertNotIn(never, line)
+        self.assertNotIn("could not be read", two)
+        for line in unread:
+            self.assertIn("whether the repository has ever had a run could not be read", line)
+        # through a whole setup: it stops with the step, and asks for no token
+        host, sha = setup_host()
+        fresh_look(host)
+        gh = setup_gh(sha, {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, []),
+                            ("GET", runs): (200, {"total_count": 0, "workflow_runs": []})})
+        code, lines = run_setup(gh, host)
+        self.assertEqual(code, M.EXIT_STOP)
+        self.assertTrue([x for x in lines if f"look {REPO} --start-test" in x], lines)
 
     def test_G2_3_the_runner_release_is_checked_before_use(self):
         rep = M.Report(Out())
@@ -12202,7 +12251,8 @@ class G6(unittest.TestCase):
                 no_cause(lines[-1])
         # Read, and the answer is the cause: then, and only then, it is said.
         with self.subTest(stop="read, and the cause is what was read"):
-            gh, rep = StandIn([], {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, [])}), M.Report(Out())
+            gh, rep = StandIn([], {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, []), ("GET",
+                f"repos/{REPO}/actions/runs?per_page=10"): (200, {"total_count": 3, "workflow_runs": [{"id": 1}]})}), M.Report(Out())
             self.assertIsNone(M.runner_release(gh, REPO, linux_host(), rep))
             # R356: an empty list is GitHub's answer for the repository, never a fact about this computer
             self.assertIn(f"GitHub's list of runners to download for {REPO} came back empty", folded(rep.lines)[-1])

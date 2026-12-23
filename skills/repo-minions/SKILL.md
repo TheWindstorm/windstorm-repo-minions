@@ -159,6 +159,8 @@ folder).
   with one workflow file, a job that runs on no machine; the branch is deleted when the test ends, and its run too
   once GitHub has made it; a run GitHub makes later can stay, waiting for a machine that never comes, until GitHub
   ends it on its own.
+  Where look says "no runs to read", say what the test is good for there too: until a repository has had a run, GitHub
+  was seen to offer no runner to download, and setup stops; this one small run ends that.
   Run it only after the person says yes.
 - **A start test's run left behind.** If look names a run of an earlier start test still on the repository, say
   what it names (the run, its branch, when GitHub made it, its state) and that the delete touches nothing else (a
