@@ -19057,10 +19057,10 @@ class P1a(unittest.TestCase):
                     plain = os.path.join(top, "plain")
                     disk = os.path.join(plain, "_work", "r.x", "r.x", "a b", last)
                     os.makedirs("\\\\?\\" + disk)
-                    volume_named("\\\\?\\" + disk)
-                    with open(hook, "wb") as f:
-                        f.write(M.job_completed_ps1(plain, recs))
-                    try:
+                    try:  # from here on: a folder whose name ends in a dot or a space is only taken away by its long path
+                        volume_named("\\\\?\\" + disk)
+                        with open(hook, "wb") as f:
+                            f.write(M.job_completed_ps1(plain, recs))
                         out = run(shell, space=os.path.join(plain, "_work", "r.x", "r.x"), plant=False)
                     finally:
                         os.rmdir("\\\\?\\" + disk)
