@@ -19051,20 +19051,25 @@ class P1a(unittest.TestCase):
                     finally:
                         os.rmdir(disk)
                     self.assertNotIn("NOT emptied", run(shell, plant=False))
-            with self.subTest(shell=shell, case="a disk mounted in a folder with a plain name: the line to paste"):
-                plain = os.path.join(top, "plain")
-                disk = os.path.join(plain, "_work", "r.x", "r.x", "a b", "disk")
-                os.makedirs(disk)
-                volume_named(disk)
-                with open(hook, "wb") as f:
-                    f.write(M.job_completed_ps1(plain, recs))
-                try:
-                    out = run(shell, space=os.path.join(plain, "_work", "r.x", "r.x"), plant=False)
-                finally:
-                    os.rmdir(disk)
+            # Windows drops a dot or a space at the end of a pasted name, so that line would mean the folder beside it: no line then
+            for last, line in (("disk", True), ("disk.", False), ("disk ", False), ("di&sk", False), ("di%sk", False)):
+                with self.subTest(shell=shell, case="a disk mounted in a folder with a plain name: the line to paste", last=last):
+                    plain = os.path.join(top, "plain")
+                    disk = os.path.join(plain, "_work", "r.x", "r.x", "a b", last)
+                    os.makedirs("\\\\?\\" + disk)
+                    volume_named("\\\\?\\" + disk)
                     with open(hook, "wb") as f:
-                        f.write(M.job_completed_ps1(folder, recs))
-                self.assertIn(f'take the mount away with this line: mountvol "{disk}" /D . What is on that disk stays', out)
+                        f.write(M.job_completed_ps1(plain, recs))
+                    try:
+                        out = run(shell, space=os.path.join(plain, "_work", "r.x", "r.x"), plant=False)
+                    finally:
+                        os.rmdir("\\\\?\\" + disk)
+                        with open(hook, "wb") as f:
+                            f.write(M.job_completed_ps1(folder, recs))
+                    self.assertIn(f"another disk or folder is mounted there ({flat(disk)}), ", out)
+                    line = line and bool(re.fullmatch(r"[A-Za-z0-9 :._\\-]+", top))  # an account's own name can have other letters
+                    self.assertIn("take the mount away " + (f'with this line: mountvol "{disk}" /D . What' if line else
+                                                            "with Windows' own mountvol and /D . What"), out)
             with self.subTest(shell=shell, case="a link that cannot be taken away"):
                 os.makedirs(work, exist_ok=True)
                 _put(os.path.join(work, "f"), "x")
@@ -19105,7 +19110,7 @@ class P1a(unittest.TestCase):
                         _winapi.CreateJunction(away, os.path.join(folder, "_work", "l"))
                     out = run(shell, space=space, plant=False)
                     self.assertNotIn(emptied, out)
-                    self.assertIn(stays + flat(space) + ": it is a link, or not inside this runner's own work folder", out)
+                    self.assertIn(stays + flat(space) + ": it is a link or a mounted disk, or not inside this runner's own work folder", out)
             os.rmdir(os.path.join(folder, "_work", "l"))
             for it, name in ((work, "this job's work folder"), (acts, "the folder of the actions this job fetched"), (temp, "this job's temporary folder")):
                 with self.subTest(shell=shell, case="a link in the place of " + name):  # as R306's test has it: run() reads what it leads to
@@ -19116,7 +19121,7 @@ class P1a(unittest.TestCase):
                     finally:
                         os.rmdir(it)
                         os.mkdir(it)
-                    self.assertIn(f"minions: NOT emptied: {name}, {flat(it)}: it is a link, or not inside this runner's own work folder", out)
+                    self.assertIn(f"minions: NOT emptied: {name}, {flat(it)}: it is a link or a mounted disk, or not inside this runner's own work folder", out)
             with self.subTest(shell=shell, case="the record cannot be written"):
                 os.rename(recs, recs + "-away")
                 try:

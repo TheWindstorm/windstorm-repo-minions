@@ -7400,16 +7400,17 @@ foreach ($what in @($env:GITHUB_WORKSPACE, 'this job''s work folder', 'this job'
     if (-not $given) { continue }
     try { $dir = Real $given } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }  # none there
     if (-not $dir) {
-      Say "minions: NOT emptied: $name, ${given}: it is a link, or not inside this runner's own work folder, so nothing in it was touched"
+      Say "minions: NOT emptied: $name, ${given}: it is a link or a mounted disk, or not inside this runner's own work folder, so nothing in it was touched"
       continue
     }
     if ($name -like '*actions*' -and (Gone $dir)) { continue }
     Unlink $dir
     if ($script:holds) {
-      # the line is there to be pasted as an administrator, and a job chose the folder's name: a name with other letters gets no line
+      # the line is there to be pasted as an administrator, and a job chose the folder's name: a name with other letters gets no
+      # line, nor one with a dot or a space at its end, which Windows drops from a line and so means the folder beside it
       $line = "with Windows' own mountvol and /D"
-      if ($script:holds -match '\A[A-Za-z]:[A-Za-z0-9 ._\\-]+\z') { $line = "with this line: mountvol `"$($script:holds)`" /D" }
-      Say "minions: NOT emptied: $name, ${dir}: another disk or folder is mounted there ($($script:holds)), or it could not be told from one, so no file in it was touched (links in it may be gone). On that computer, open a terminal with Run as administrator and take the mount away $line . What is on that disk stays; the end of the next job then empties the folder"
+      if ($script:holds -cmatch '\A[A-Za-z]:(\\[A-Za-z0-9 ._-]*[A-Za-z0-9_-])+\z') { $line = "with this line: mountvol `"$($script:holds)`" /D" }
+      Say "minions: NOT emptied: $name, ${dir}: another disk or folder is mounted there ($($script:holds)), or it could not be told from one, so no file in it was touched (links in it may be gone). On that computer, open a terminal with Run as administrator and take the mount away $line . What is on that disk stays; the end of the next job looks again, and empties the folder if nothing like that is left in it"
       continue
     }
     if ($script:unread) {
