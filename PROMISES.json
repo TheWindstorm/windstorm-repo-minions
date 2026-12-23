@@ -5471,6 +5471,20 @@
    "issue": 640,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R391",
+   "seen": "2026-12-23, by another agent of the maintainer's, on a Windows 11 Home laptop with the released 0.1.5: `py -3` was not there and `python` was (3.13.17). The pages lead with `py`, so on such a computer the first line a person types fails, and only a later sentence names `python` (row R366, in 0.1.6; 0.1.5 has no such sentence). `py` had been missing with `python` there on two Windows 11 Pro computers and one Windows 10 Home too (row R366). Nothing was changed and nothing was lost. Its kind: MISS.",
+   "promise": "On Windows the README and the skill ask for `python` first and for `py -3` second, each by the version it prints, in PowerShell and, in the skill, in Git Bash; each step gives the tool's line in the name it asked; and the step to install a Python comes once, after both, only where neither gives a Python 3.10 or newer.",
+   "codon": "G8.88",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G8_88_on_windows_python_is_asked_then_py_and_only_then_comes_an_install",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 641,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

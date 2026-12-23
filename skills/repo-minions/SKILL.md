@@ -12,28 +12,38 @@ user of their own with no admin rights, inside processor and memory limits, and 
 
 The whole tool is one script: `scripts/minions.py`, two levels above this skill's base directory
 (`../../scripts/minions.py` from there). It uses only the Python standard library and the GitHub CLI (`gh`). On Linux,
-run it with `python3 -I`. On Windows every command of the tool runs too. Run it there, in PowerShell, with
-`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I` in place of `python3 -I`, and the script by its full path
-(in Git Bash, which Claude Code's Bash tool runs there, `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I`),
-so that Python's install manager installs no Python just to run it. Type these lines in PowerShell, as given: each starts with `cd ~`, because the Command Prompt looks for
+run it with `python3 -I`. On Windows every command of the tool runs too. Run it there, in PowerShell, with the Python this
+computer has. It may answer to `python` or to `py`, and where one of the two is missing the other can still work, so ask
+in this order, and give the script by its full path:
+
+1. `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V` (in Git Bash, which Claude Code's Bash tool runs
+   there, `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I -V`). If that prints Python 3.10 or newer, run every
+   command with `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` in place of `python3 -I` (in Git Bash,
+   `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I`).
+2. If it prints anything else, the same with `py`:
+   `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I -V` (in Git Bash,
+   `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I -V`), and if that prints Python 3.10 or newer,
+   `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I` (in Git Bash, `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I`).
+3. Only if neither of the two gives you such a Python, there is none here that this tool can use, and installing one is
+   the person's step: the install manager from python.org, then `cd ~; py install default` in their own PowerShell; then
+   start again at 1.
+
+The variable is set so that Python's install manager installs no Python just to run the tool. Type these lines in PowerShell, as given: each starts with `cd ~`, because the Command Prompt looks for
 `py` in the folder it is in before anywhere else, so in a folder somebody else wrote it could start their program in
 place of Python. These lines are for PowerShell. In
 Command Prompt, open PowerShell before typing them (type powershell and press Enter). A `python3` line typed on Windows,
 with its file missing or with no file at all, can make Python's install manager
-install a Python by itself (seen on Windows 11). `py` leads because python.org's installer, with its defaults, puts
-`py` on the path and leaves `python` off it; there `python` and `python3` either reach the Microsoft Store's stand-in,
+install a Python by itself (seen on Windows 11).
+
+What a person may see where a name has no Python behind it: `python` and `python3` either reach the Microsoft Store's stand-in,
 which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop), or are not recognized at all
-(seen at another Windows 11 desktop), and either way the next step is the same, the `py -3 -I` line;
-`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path. Where Python is not installed,
-the line never reaches the tool: with the Python install manager (python.org's download for Windows today) and no
-Python installed through it, it stops with "No runtimes are installed" (seen on Windows 11 over ssh), and where there
-is no `py` at all, PowerShell and the Command Prompt say "'py' is not recognized" (seen on Windows 11 over ssh). Where
-`py` is not recognized, a Python can still be there under the name `python` (seen on Windows 11): run
-`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V` (in Git Bash,
-`cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I -V`). If that prints Python 3.10 or newer, use the lines above
-with `python` in place of `py`, and without the `-3`. If neither `py` nor `python` gives you such a Python, there is none here that this
-tool can use, and installing one is the person's step: the install manager from python.org, then
-`cd ~; py install default` in their own PowerShell; then run the line again. If the file is not there, this skill was installed
+(seen at another Windows 11 desktop); python.org's installer, with its defaults, puts `py` on the path and leaves
+`python` off it. With the Python install manager (python.org's download for Windows today) and no Python installed
+through it, the `py` line stops with "No runtimes are installed" (seen on Windows 11 over ssh), and where there
+is no `py` at all, PowerShell and the Command Prompt say "'py' is not recognized" (seen on Windows 11 over ssh);
+a Python can still be there under the name `python` (seen on Windows 11).
+
+If the script is not there, this skill was installed
 without its plugin: read step 0 under "Before setup", then get it with
 `cd ~` and then `git clone --branch v0.1.6 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
 person's home folder. If `git` is not installed (a stock Debian has none), installing it is the person's step, like any `need you`:
