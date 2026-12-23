@@ -6012,7 +6012,8 @@ def runner_release(gh: GitHub, repo: str, host: Host, rep: Report) -> dict | Non
             rep.stop(f"GitHub's list of runners to download for {repo} came back empty, and GitHub lists no run of this "
                      "repository. GitHub was seen to give that list only after a repository's first run (seen 2026-12-23). "
                      f"Nothing was downloaded. Next: {C0}look {repo} --start-test{C1}, which makes one small run that runs on "
-                     "no machine; then setup again")
+                     "no machine; then setup again. If the list is still empty after that test, the cause is not known to this "
+                     "tool: open an issue on this project, with no keys or tokens in it")
             return None
         unread = "" if n is not None else f" (whether the repository has ever had a run could not be read: {code_said(s, gh)})"
         rep.stop(f"GitHub's list of runners to download for {repo} came back empty: it names no computer at all, so this "

@@ -3376,13 +3376,15 @@ class G2(unittest.TestCase):
             self.assertIn("came back empty", stops[0])
             self.assertIn("Nothing was downloaded", stops[0])
             return stops[0]
-        # 1. no run listed: the start test is the step, and setup after it
+        # 1. no run listed: the start test is the step, and setup after it. The test deletes its own run, so a person whose
+        # list stays empty after it stands here again: the line has an end for them too.
         one = said((200, {"total_count": 0, "workflow_runs": []}))
         for want in ("GitHub lists no run of this repository", "only after a repository's first run",
                      "(seen 2026-12-23)", f"look {REPO} --start-test", "runs on no machine",
-                     "then setup again"):
+                     "then setup again. If the list is still empty after that test, the cause is not known to this tool: open "
+                     "an issue on this project, with no keys or tokens in it"):
             self.assertIn(want, one)
-        for never in today + ("open an issue", "could not be read"):
+        for never in today + ("could not be read",):
             self.assertNotIn(never, one)
         # 2. a run is there: the cause is another one, and today's words stand
         two = said((200, {"total_count": 3, "workflow_runs": [{"id": 1}]}))
