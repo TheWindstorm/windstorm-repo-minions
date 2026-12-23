@@ -10397,13 +10397,13 @@ def updates_ask(host: Host, yes: bool) -> list[str]:
         return ["Claude Code does not update this skill by itself here: updates are off for the catalog it came from, "
                 f"{catalog}. Setup leaves that as it is. If you want them on, in Claude Code: type /plugin, open the "
                 f"Marketplaces tab, choose {catalog}, choose \"Turn on auto-update\"."]
+    _, false_there, where = words.partition(", as ")
+    found = f" (in {where.removesuffix(' says')}, by your own choice, or left so by an earlier uninstall)" if false_there else ""
     if yes:
         return [f"By your word --updates-on, setup switches on Claude Code's own updates for the catalog {catalog}: it "
                 f"writes \"autoUpdate\": true on that catalog's entry in {path}, after a copy of that file. It counts for "
                 f"every plugin you have from {catalog}, not this skill alone. {C0}uninstall --all{C1} switches them off again, as before "
                 "setup, unless another plugin from it is installed then."]
-    _, false_there, where = words.partition(", as ")
-    found = f" (in {where.removesuffix(' says')}, by your own choice, or left so by an earlier uninstall)" if false_there else ""
     return ["Claude Code does not update this skill by itself here: updates are off for the catalog it came from, "
             f"{catalog}{found}. Setup leaves that as it is. If you want them on, press Ctrl-C and give the same command with "
             "--updates-on at its end."]
