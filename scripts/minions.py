@@ -8016,11 +8016,12 @@ def updates_ask(host: Host, yes: bool) -> list[str]:
     answer, words = updates_switch(host, src) if src.get("plugin") else ("", "")
     if answer != "off":
         return []
-    if words.startswith("for every catalog") or MANAGED_SETTINGS in words:  # as updates_on: the word cannot reach these
+    _, false_there, where = words.removesuffix(" says").partition(", as ")
+    if words.startswith("for every catalog") or false_there and where not in (persons_settings(host, src), known_catalogs(src)):
+        # as updates_on: the word cannot reach these, a variable or a company's own false
         return [f"Claude Code does not update this skill by itself here: updates are off {words}. Setup leaves that as it "
                 "is, and --updates-on does not change it."]
-    _, false_there, where = words.partition(", as ")
-    found = f" (in {where.removesuffix(' says')}, by your own choice, or left so by an earlier uninstall)" if false_there else ""
+    found = f" (in {where}, by your own choice, or left so by an earlier uninstall)" if false_there else ""
     catalog, path = src["plugin"].rsplit("@", 1)[1], persons_settings(host, src)
     if yes:
         return [f"By your word --updates-on, setup switches on Claude Code's own updates for the catalog {catalog}: it "
