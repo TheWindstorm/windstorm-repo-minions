@@ -18920,6 +18920,8 @@ class P1a(unittest.TestCase):
     def test_G5_36_on_windows_what_stays_after_a_job_is_said(self):
         # R308, R306's promise in the Windows hook: "emptied" only after the folder was read empty. Run by the runner's own words.
         import _winapi
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         top = os.path.realpath(tempfile.mkdtemp(dir=TMP))
         folder, recs, hook = os.path.join(top, "o'brien \u65e5\u672c 100%"), os.path.join(top, "rec"), os.path.join(top, "done.ps1")
         work, away = os.path.join(folder, "_work", "r.x", "r.x"), os.path.join(top, "away")
@@ -18947,6 +18949,13 @@ class P1a(unittest.TestCase):
                 _put(os.path.join(work, "ro"), "x")
                 os.chmod(os.path.join(work, "ro"), stat.S_IREAD)
                 _winapi.CreateJunction(away, os.path.join(work, "link"))
+                _winapi.CreateJunction(away, os.path.join(far, "link"))  # as pnpm makes them: deep, and past 260 letters
+                gone = os.path.join(top, "gone")
+                os.mkdir(gone)
+                for d in (os.path.join(work, "dead"), os.path.join(work, "read-only")):
+                    _winapi.CreateJunction(gone, d)
+                os.rmdir(gone)  # both lead nowhere now
+                self.assertTrue(kernel32.SetFileAttributesW(os.path.join(work, "read-only"), 1))
             self.assertTrue(os.path.abspath(space).startswith(top + os.sep), space)  # only ever what this test made just now
             stay = [os.path.join(away, "photo"), *witness]
             self.assertEqual([x for x in stay if not os.path.isfile(x)], [])
@@ -18964,13 +18973,12 @@ class P1a(unittest.TestCase):
         def volume_named(at):
             # what Windows keeps at a mounted disk, by the call that makes a junction: the name of a volume. No disk has this one,
             # so nothing can be reached through it, whatever the hook does
-            import ctypes
             to = "\\??\\Volume{00000000-0000-4000-8000-000000000392}\\".encode("utf-16-le")
             body = struct.pack("<4H", 0, len(to), len(to) + 2, 0) + to + b"\0" * 4
             data = struct.pack("<LHH", 0xA0000003, len(body), 0) + body
-            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            k = kernel32
             k.CreateFileW.restype = ctypes.c_void_p
-            h = k.CreateFileW(ctypes.c_wchar_p(at), 0x40000000, 0, None, 3, 0x02200000, None)
+            h = k.CreateFileW(ctypes.c_wchar_p(at), 0x40000000, 7, None, 3, 0x02200000, None)
             self.assertNotEqual(h, ctypes.c_void_p(-1).value, ctypes.get_last_error())
             try:
                 done = k.DeviceIoControl(ctypes.c_void_p(h), 0x900A4, data, len(data), None, 0, ctypes.byref(ctypes.c_ulong()), None)
@@ -19040,6 +19048,21 @@ class P1a(unittest.TestCase):
                     finally:
                         os.rmdir(disk)
                     self.assertNotIn("NOT emptied", run(shell, plant=False))
+            with self.subTest(shell=shell, case="a link that cannot be taken away"):
+                os.makedirs(work, exist_ok=True)
+                _put(os.path.join(work, "f"), "x")
+                link = os.path.join(work, "held")
+                _winapi.CreateJunction(away, link)
+                kernel32.CreateFileW.restype = ctypes.c_void_p
+                h = kernel32.CreateFileW(ctypes.c_wchar_p(link), 0x80000000, 3, None, 3, 0x02200000, None)  # held open; no delete shared
+                self.assertNotEqual(h, ctypes.c_void_p(-1).value, ctypes.get_last_error())
+                try:
+                    out = run(shell, plant=False)
+                finally:
+                    kernel32.CloseHandle(ctypes.c_void_p(h))
+                self.assertIn(stays + flat(work) + f": a link in it could not be taken away ({flat(link)}: ", out)
+                self.assertTrue(os.path.isfile(os.path.join(work, "f")))
+                self.assertIn(emptied, run(shell, plant=False))
             with self.subTest(shell=shell, case="more than it counts"):
                 many = os.path.join(work, "many")
                 os.makedirs(many)

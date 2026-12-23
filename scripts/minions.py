@@ -7345,15 +7345,32 @@ function Links([string]$path) {
       foreach ($one in (New-Object IO.DirectoryInfo $here).EnumerateDirectories()) {
         $full = "$here\$($one.Name)"
         if (-not ($one.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $todo.Push($full); continue }
-        $item = Get-Item -LiteralPath $full -Force
-        $to = [string]@($item.Target)[0]
-        if ($item.LinkType -eq 'SymbolicLink' -or ($item.LinkType -eq 'Junction' -and $to -match '\A[A-Za-z]:\\')) { $links.Add($full); continue }
+        $to = [string]@($one.Target)[0]
+        if ($one.LinkType -eq 'SymbolicLink' -or ($one.LinkType -eq 'Junction' -and $to -match '\A[A-Za-z]:\\')) { $links.Add($full); continue }
         $script:holds = $full.Substring(4)
         break
       }
     } catch { $script:unread = $_.Exception.GetBaseException().Message }
   }
   return , $links
+}
+function Unlink([string]$path) {
+  # the look, and then each plain link away as the name it is, by the call Windows documents for that: rd meets none. A folder
+  # that a program of the job still changes can fail either: three times, a second apart. $script:stuck: a link that did not go
+  foreach ($time in 1, 2, 3) {
+    if ($time -gt 1) { Start-Sleep -Seconds 1 }
+    $script:stuck = ''
+    $links = Links $path
+    if ($script:holds) { return }
+    if ($script:unread) { continue }
+    foreach ($one in $links) {
+      try {
+        if ([IO.File]::GetAttributes($one) -band [IO.FileAttributes]::ReadOnly) { [IO.File]::SetAttributes($one, [IO.FileAttributes]::Normal) }
+        [IO.Directory]::Delete($one)
+      } catch { $script:stuck = "$($one.Substring(4)): $($_.Exception.GetBaseException().Message)" }
+    }
+    if (-not $script:stuck) { return }
+  }
 }
 function Empty([string]$path) {
   # a program that holds a file for a moment, as a virus scanner does, is waited for: three times, a second apart
@@ -7387,7 +7404,7 @@ foreach ($what in @($env:GITHUB_WORKSPACE, 'this job''s work folder', 'this job'
       continue
     }
     if ($name -like '*actions*' -and (Gone $dir)) { continue }
-    $links = Links $dir
+    Unlink $dir
     if ($script:holds) {
       Say "minions: NOT emptied: $name, ${dir}: another disk or folder is mounted there ($($script:holds)), or it could not be told from one, so nothing in it was touched. On that computer, take the mount away, then empty the folder"
       continue
@@ -7396,8 +7413,10 @@ foreach ($what in @($env:GITHUB_WORKSPACE, 'this job''s work folder', 'this job'
       Say "minions: NOT emptied: $name, ${dir}: whether a disk or a folder is mounted there could not be read ($($script:unread)), so nothing in it was touched. On that computer, look at it as an administrator, then empty it"
       continue
     }
-    # a link goes first, as the name it is, by the call Windows documents for that: rd meets none
-    foreach ($one in $links) { [IO.Directory]::Delete($one) }
+    if ($script:stuck) {
+      Say "minions: NOT emptied: $name, ${dir}: a link in it could not be taken away ($($script:stuck)), so nothing else in it was touched. A program that still runs may hold it. On that computer, delete it when that program has ended, or after a restart"
+      continue
+    }
     Empty $dir
     $did += , @($dir, $name, $words)
   } catch { Say "minions: NOT emptied: $name, ${given}: $($_.Exception.GetBaseException().Message)" }
