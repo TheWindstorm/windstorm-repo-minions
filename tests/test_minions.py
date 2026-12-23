@@ -19070,6 +19070,7 @@ class P1a(unittest.TestCase):
                 _put(os.path.join(work, "f"), "x")
                 link = os.path.join(work, "held")
                 _winapi.CreateJunction(away, link)
+                _winapi.CreateJunction(away, os.path.join(work, "another"))
                 kernel32.CreateFileW.restype = ctypes.c_void_p
                 h = kernel32.CreateFileW(ctypes.c_wchar_p(link), 0x80000000, 3, None, 3, 0x02200000, None)  # held open; no delete shared
                 self.assertNotEqual(h, ctypes.c_void_p(-1).value, ctypes.get_last_error())
@@ -19078,7 +19079,8 @@ class P1a(unittest.TestCase):
                 finally:
                     kernel32.CloseHandle(ctypes.c_void_p(h))
                 self.assertIn(stays + flat(work) + f": a link in it could not be taken away ({flat(link)}: ", out)
-                self.assertTrue(os.path.isfile(os.path.join(work, "f")))
+                self.assertIn("so no file in it was touched (other links in it may be gone)", out)
+                self.assertEqual(sorted(os.listdir(work)), ["f", "held"])
                 self.assertIn(emptied, run(shell, plant=False))
             with self.subTest(shell=shell, case="more than it counts"):
                 many = os.path.join(work, "many")
