@@ -1508,6 +1508,9 @@ def load_tests(loader, tests, pattern):
         for said, how, num, to_group, ends in ways:
             with self.subTest(said), tempfile.TemporaryDirectory() as d:
                 child_pid, head_pid = os.path.join(d, "child.pid"), os.path.join(d, "head.pid")
+                # a gate a signal ends at once takes none of its own temporary folders away: they lie in this test's
+                own = os.path.join(d, "tmp")
+                os.mkdir(own)
                 with open(os.path.join(d, "test_probe.py"), "w", encoding="utf-8") as f:
                     f.write("import os, subprocess, sys, time, unittest\n\n"
                             "class T(unittest.TestCase):\n"
@@ -1521,7 +1524,7 @@ def load_tests(loader, tests, pattern):
                             "        time.sleep(300)\n")
                 with open(os.path.join(d, "said.txt"), "wb") as out:
                     proc = subprocess.Popen([sys.executable, "-c", gate, TESTS, d, how], stdin=subprocess.DEVNULL,
-                                            stdout=out, stderr=out, start_new_session=True,
+                                            stdout=out, stderr=out, env=dict(os.environ, TMPDIR=own), start_new_session=True,
                                             preexec_fn=as_a_terminal_starts_it)
                 head = None
                 try:
