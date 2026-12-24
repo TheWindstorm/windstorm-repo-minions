@@ -16548,6 +16548,12 @@ class P1a(unittest.TestCase):
                 self.assertTrue(said.startswith("stop the watch has not run since setup, so the job hook here refuses each job"), said)
                 self.assertIn("until the watch has read the repository private. It runs only while you are signed in to Windows. Your way out", said)
                 self.assertTrue(session)
+        # a clock set back or forward between setup and the first look: whatever it was set to, ok ends, and within the time of one first pass
+        for jump in (-86400, -3600, -30, 30, 3600):
+            with self.subTest("the clock was set", jump=jump):
+                went = [t for t in range(0, abs(jump) + 1200, 30) if not read(jump + t)[1].startswith("stop the watch has not run since setup")]
+                self.assertLessEqual(len(went), (M.WATCH_EVERY_S + M.FIRST_PASS_GRACE_S) // 30 + 1, went[:20])
+                self.assertEqual(went, list(range(went[0], went[-1] + 30, 30)) if went else [])
         # once it has run, its age alone says it, as before
         data["watch"]["time"] = M.stamp(made + M.dt.timedelta(seconds=60))
         M.save_state(w, data)
