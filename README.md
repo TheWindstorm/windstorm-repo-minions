@@ -309,8 +309,9 @@ The one command that takes them off, on Linux, in your own terminal:
   profile folder, or run only repositories whose code you trust. Its watch runs while you are signed in. A
   job that comes while you are not, after a restart say, still runs: once the watch's last read is 15 minutes old, the job
   hook asks GitHub itself, without a login, whether a stranger can see the repository, and lets the job run only when
-  GitHub shows a stranger no such repository. When GitHub gives no clear answer, the job waits about 6 minutes and then
-  fails on GitHub: with no clear answer no job runs. This tool never asks for your Windows
+  GitHub shows a stranger no such repository. When GitHub gives no clear answer, or that computer cannot reach
+  GitHub without a login (behind a company's proxy, say), the job waits about 6 minutes and then fails on GitHub: with no
+  clear answer no job runs. This tool never asks for your Windows
   password and keeps none: the service's account has no password, and the watch's task runs with your own sign-in. A Windows runner carries the label `minions-windows` where a Linux one
   carries `minions`, so neither takes a job meant for the other.
   `drain` and `resume` need no administrator rights there; stopping and starting the runner's service does, and they print
