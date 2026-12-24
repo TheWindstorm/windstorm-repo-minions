@@ -15783,14 +15783,17 @@ class P1a(unittest.TestCase):
         # that cannot be read, is never called another folder: it is said, and setup goes on to its next question.
         mine = tempfile.mkdtemp(dir=TMP)
         for own, why, wanted in ((mine, "", "another"), (here, "", ""), ("", "this system knows no account with the number 1000", "unread"),
-                                 (os.path.join(mine, "gone"), "", "unread")):
+                                 (os.path.join(mine, "gone"), "", "another")):
             for call in (M.setup, M.move):
                 with self.subTest(own=own, why=why, call=call.__name__):
                     host, gh, out = self.two_homes(here, own, why=why), StandIn(load("look-recent-runs.jsonl")), Out()
                     self.assertEqual(M.moved_home(host)[0], wanted)
                     code, said = call(REPO, host=host, gh=gh, out=out), out.getvalue()
-                    self.assertEqual(f"stop HOME is set to {here} where this command runs, and this account's own home folder is {mine}: " in said,
-                                     wanted == "another", said)
+                    gone = own.endswith("gone")  # not there, so no other name of this one: the watch would find no record there
+                    self.assertEqual(f"stop HOME is set to {here} where this command runs, and this account's own home folder is {own}"
+                                     f"{', which is not there' * gone}: " in said, wanted == "another", said)
+                    self.assertEqual(f"Your next step: make that folder, owned by this account, then run the same command where HOME is {own}, "
+                                     in said, gone, said)
                     self.assertEqual(f"warn whether {here}, the home folder where this command runs, is this account's own could not be read ("
                                      in said, wanted == "unread", said)
                     if wanted == "another":
@@ -15875,6 +15878,26 @@ class P1a(unittest.TestCase):
         self.assertIn(f"a setup of {REPO} here was cut part-way", said)
         self.assertIn(f"{M.python_here(M.tool_cmd())} uninstall {REPO} --home {M.shell_word(here)}", said.splitlines(), said)
         self.assertNotIn("cut part-way", typed(["status"], self.two_homes(mine, mine))[1])
+        # a line that came with the program in front names it too, and restore, which mends the record there
+        program = M.python_here(M.tool_cmd())
+        with mock.patch.object(M, "HOME_NAMED", [here]):
+            for step in (f"{M.tool_cmd()} uninstall --all", "restore"):
+                self.assertEqual(M.render(f"type {M.C0}{step}{M.C1}"),
+                                 ["type the command below", f"{program} {step.split(' ')[-2] + ' --all' if '--all' in step else step} --home {M.shell_word(here)}"])
+            # setup, look and move have no --home: the sentence says whose record they read
+            self.assertEqual(M.render(f"type {M.C0}setup {REPO}{M.C1}"), [
+                "type the command below (typed in a terminal of your own, setup works with the record in this account's own home folder, not "
+                f"with the one in {here})", f"{program} setup {REPO}"])
+        self.assertEqual(M.render(f"type {M.C0}setup {REPO}{M.C1}"), ["type the command below", f"{program} setup {REPO}"])
+        lost = tempfile.mkdtemp(dir=TMP)
+        shutil.copytree(os.path.join(here, ".minions"), os.path.join(lost, ".minions"))
+        with open(os.path.join(lost, ".minions", "minions.json"), "w", encoding="utf-8") as f:
+            f.write("{")
+        code, said = typed(["status", "--home", lost], self.two_homes(mine, mine))
+        self.assertIn(f"{program} restore --home {M.shell_word(lost)}", said.splitlines(), said)
+        code, said = typed(["restore", "--home", lost], self.two_homes(mine, mine))
+        self.assertEqual(code, M.EXIT_OK, said)
+        self.assertEqual(M.load_state(self.two_homes(lost, lost)), M.load_state(there))
         # in the account's own home folder the short form stays
         code, said = typed(["status"], there)
         self.assertIn(f"{M.python_here(M.tool_cmd())} uninstall {REPO}", said.splitlines(), said)
@@ -15892,6 +15915,29 @@ class P1a(unittest.TestCase):
             self.assertEqual((code, host.ran), (M.EXIT_STOP, []), said)
             self.assertIn(words, said)
             self.assertIn("Nothing was changed", said)
+
+    def test_G8_93_on_windows_another_persons_record_is_not_taken(self):
+        # A window with administrator rights opens every person's profile, and uninstall --all --home there took that person's setup away
+        me, other = "S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-1002"
+        home = tempfile.mkdtemp(dir=TMP)
+        os.mkdir(os.path.join(home, ".minions"))
+        profile = "O:{}G:SYD:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)"
+        for name, text, taken in (
+                ("mine", profile.format(me) + f"(A;OICIID;FA;;;{me})", True), ("mine, made with administrator rights", profile.format("BA") + f"(A;OICIID;FA;;;{me})", True),
+                ("an agent's own folder", profile.format("BA") + "(A;OICIID;0x1200a9;;;BU)(A;ID;0x1301bf;;;AU)", True),
+                ("theirs", profile.format(other) + f"(A;OICIID;FA;;;{other})", False), ("theirs, made with administrator rights", profile.format("BA") + f"(A;OICIID;FA;;;{other})", False),
+                ("the system's", profile.format("SY"), False), ("not read", "", False)):
+            with self.subTest(name):
+                w = WinComputer()
+                if os.name != "nt":
+                    w.uid = os.getuid  # the folder is this test's own
+                w.access_list = lambda path, text=text: (text, "" if text else "Access is denied.")
+                why = M.home_named_stop(w, home)
+                self.assertEqual(why == "", taken, why)
+                if not taken:
+                    self.assertIn("so it is not read as this tool's record", why)
+        if os.name == "nt":  # the read itself
+            self.assertEqual(M.others_record(M.Host(), os.path.join(home, ".minions")), "")
 
     def test_G2_38_a_home_folder_whose_mode_cannot_be_read_stops_setup_before_any_change(self):
         # Row R399: until 0.2.0 this was one warning, and setup went on to a runner whose jobs might read the person's files
@@ -18340,7 +18386,9 @@ class P1a(unittest.TestCase):
                 ("as made under the disk", opened, True), ("closed by the person", closed, False),
                 ("services, as in the Public folders", closed + "(A;OICIID;0x1301ff;;;SU)", True), ("everyone", closed + "(A;OICI;FA;;;WD)", True),
                 ("one more person", closed + "(A;OICI;FA;;;S-1-5-21-1-2-3-1002)", False), ("read alone", closed + "(A;OICI;0x1200a9;;;AU)", False),
-                ("new folders, no file changed", closed + "(A;CI;LCDCSWWP;;;BU)", False), ("the folder's own list alone", closed + "(A;;FA;;;AU)", False),
+                ("new folders, no file changed", closed + "(A;CI;LCDCSWWP;;;BU)", False), ("the folder's own list alone: it empties the folder", closed + "(A;;FA;;;AU)", True),
+                ("the folders in it alone", closed + "(A;CI;FA;;;BU)", True), ("in it, by files' own lists alone", closed + "(A;OICIIO;0x1200a9;;;BU)", False),
+                ("may change the list", closed + "(A;OICI;WD;;;BU)", True), ("refused on the folder, not on files", closed.replace("PAI", "PAI(D;;FA;;;WD)") + "(A;OICI;FA;;;AU)", True),
                 ("refused before it is allowed", closed.replace("PAI", "PAI(D;OICI;FA;;;WD)") + "(A;OICI;FA;;;AU)", False),
                 ("allowed before it is refused", closed.replace("PAI", "PAI(A;OICI;FA;;;AU)") + "(D;OICI;FA;;;WD)", True),
                 ("generic bits", closed + "(A;OICI;0x10000000;;;AU)", True), ("no list", "O:SYG:SYD:NO_ACCESS_CONTROL", None),
@@ -18355,6 +18403,8 @@ class P1a(unittest.TestCase):
                                 "Links to other places, not followed: C:\\Elsewhere."]),
                 ("none", [rows[0], rows[2], ("D:\\", "drive", "")],
                  ["No folder straight under C:\\ or D:\\ is open to a job now; one you make there later usually is."]),
+                ("none, and some not read", [rows[0], rows[4]],
+                 ["No folder straight under C:\\ that could be read is open to a job now; one", "Not read, so it may be open too: C:\\Shut (Access is denied.)."]),
                 ("many", [rows[0], *((f"C:\\F{n}", "list", opened) for n in range(23))], ["C:\\F19 and 3 more."]),
                 ("nothing", [], ["is not known: Windows named no disk."])):
             with self.subTest(name):
@@ -22950,6 +23000,7 @@ for name, make, run in runs:
                                                    "known_folders", "record_guard", "guarded", "restore",
                                                    "last_whole_pass", "watch_no_record", "lost_words", "look",
                                                    "not_set_up_stop", "step_saved",
+                                                   "take_holds_away",  # R398: whether another home folder holds a record; no write
                                                    "session_parts",  # R291: read, and named where it was not read
                                                    "record_unsaved_words"})  # R303: named in the stop; no write
         # R300: step_saved asks whether there is a record, so a step never makes one; the write is save_state's
@@ -24493,6 +24544,56 @@ class G6Lock(unittest.TestCase):
                     with self.assertRaises(PermissionError):
                         M.when_free(lambda: os.remove(at), at)
                     self.assertEqual((len(tries), M._HELD["left"]), (1, 0.3))
+        # the first save of a file: its name is not there yet, and the new file itself is what a scan has open
+        at, small = os.path.join(home, "first"), M.Host().write_text
+        with on_windows(2, "replace"):
+            small(at, "x")
+        self.assertEqual((len(tries), os.path.exists(at)), (3, True))
+        # past the limit no half file stays, where the new one was the one held too
+        for name, save in (("write_text", lambda: small(at, "y")), ("write_persons", lambda: M.Host().write_persons(at, b"y"))):
+            with self.subTest(name), on_windows(10 ** 6, "replace"), self.assertRaises(PermissionError):
+                save()
+            self.assertEqual([n for n in os.listdir(home) if n.startswith("first")], ["first"])
+            again, real_unlink = [], os.unlink
+
+            def unlink(path, *a, **kw):  # the half file itself is held for a moment more
+                again.append(path)
+                if len(again) < 3:
+                    e = PermissionError(13, "in use")
+                    e.winerror = 32
+                    raise e
+                return real_unlink(path, *a, **kw)
+            with self.subTest(name, half_file="held a moment more"):
+                with on_windows(10 ** 6, "replace", left=1), mock.patch.object(M, "REPLACE_WAIT_S", 0.3), mock.patch.object(os, "unlink", unlink), \
+                        self.assertRaises(PermissionError):
+                    save()
+                self.assertEqual(([n for n in os.listdir(home) if n.startswith("first")], len(again)), (["first"], 3))
+        # a second copy of the record that is only held is waited for, and never set aside as a damaged one
+        for shut, kept in ((0.7, True), (60, False)):
+            with self.subTest(copy_held_for=shut):
+                at_home = made_home()
+                host, copy = home_host(at_home), os.path.join(at_home, ".minions", "minions.copy.json")
+                M.save_state(host, {"looks": {"o/before": {}}})
+                begun, real_open, real_rename = time.monotonic(), open, os.rename
+
+                def opens(path, *a, **kw):
+                    if path == copy and time.monotonic() < begun + shut:
+                        raise PermissionError(13, "Permission denied", path)
+                    return real_open(path, *a, **kw)
+
+                def renames(a, b):
+                    if a == copy and time.monotonic() < begun + shut:
+                        e = PermissionError(13, "in use")
+                        e.winerror = 32
+                        raise e
+                    return real_rename(a, b)
+                with mock.patch.object(M, "lock_mine", lambda: True), mock.patch.object(os, "name", "nt"), mock.patch("builtins.open", opens), mock.patch.object(os, "rename", renames), \
+                        mock.patch.dict(M._HELD, left=2), contextlib.nullcontext() if kept else self.assertRaises(M.RecordNotSaved) as e:
+                    M.save_state(host, {"looks": {"o/after": {}}})
+                if not kept:
+                    self.assertEqual(e.exception.path, copy)
+                self.assertEqual([n for n in os.listdir(os.path.dirname(copy)) if ".unread-" in n or ".tmp-" in n], [])
+                self.assertEqual([list(M.read_record_file(p)[0]["looks"]) for p in (M.state_path(host), copy)], [["o/after"], ["o/after" if kept else "o/before"]])
         # a guarded command begins with the whole of it
         M._HELD["left"] = 0
         M.record_guard(lambda host=None, out=None: self.assertEqual(M._HELD["left"], M.HELD_WAIT_S))(host=home_host(made_home()), out=Out())
@@ -24504,7 +24605,7 @@ class G6Lock(unittest.TestCase):
             waited = {id(c) for n in ast.walk(fn) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "when_free" for c in ast.walk(n)}
             bare |= {fn.name for n in ast.walk(fn) if isinstance(n, ast.Call) and id(n) not in waited and isinstance(n.func, ast.Attribute)
                      and getattr(n.func.value, "id", "") == "os" and n.func.attr in ("replace", "rename", "remove", "unlink", "rmdir")}
-        self.assertEqual(bare, {"write_persons", "delete_persons", "save_state", "lock_free", "lock_leftovers", "unpack_runner", "session_kept"})
+        self.assertEqual(bare, {"delete_persons", "lock_free", "lock_leftovers", "unpack_runner", "session_kept"})
 
     def test_G6_61_an_own_file_that_uninstall_could_not_delete_is_not_called_a_strangers(self):
         # It was named under "not written by this tool", and the last line said that nothing of this tool's had stayed.
@@ -24531,6 +24632,25 @@ class G6Lock(unittest.TestCase):
                 self.assertNotIn("minions.json, which this tool did not write", said)
                 self.assertEqual("kept: what is left there could not be deleted (said above)" in said, not note)
                 self.assertIn("or is a file of this tool's that could not be deleted, named above", said)
+        # the same in the person's record, whose delete the person typed
+        at, host, real = tempfile.mkdtemp(dir=TMP), M.Host(), os.remove
+        host.record_dir, host.isatty, host.ask = lambda: at, lambda: True, lambda prompt: "delete"
+        with open(os.path.join(at, "my-notes.txt"), "w", encoding="utf-8") as f:
+            f.write("the person's own")
+        for n in ("journal.log", "README.txt"):
+            with open(os.path.join(at, n), "w", encoding="utf-8") as f:
+                f.write("x")
+
+        def keeps(path, *a, **kw):
+            if str(path) == os.path.join(at, "journal.log"):
+                raise PermissionError(1, "Operation not permitted", path)
+            return real(path, *a, **kw)
+        rep = M.Report(out := Out())
+        with mock.patch.object(M.os, "remove", keeps):
+            M.delete_record_if_typed(host, rep)
+        self.assertIn(f"warn left in {at}, as this computer refused to delete it: journal.log. It is yours to delete by hand", " ".join(out.getvalue().split()))
+        self.assertIn(f"your record's other files are deleted, as you typed; left in {at}, not written by this tool: my-notes.txt", " ".join(out.getvalue().split()))
+        self.assertEqual(rep.stayed["record"], ["my-notes.txt"])
         folder = tempfile.mkdtemp(dir=TMP)
         os.mkdir(os.path.join(folder, "minions.json"))  # a folder of that name is not this tool's
         self.assertEqual(M.held_back(folder, ["minions.json", "x", "journal.log", folder]), ["journal.log", folder])
@@ -26073,6 +26193,26 @@ class G5Holds(unittest.TestCase):
                 self.assertEqual(os.path.exists(theirs), other, out.getvalue())
                 self.assertEqual(os.path.isdir(os.path.dirname(host.holds_dir())), other)
                 self.assertFalse([n for n in self.files(host) if n.startswith("repo-minions.")])
+
+    def test_G6_61_a_hold_that_is_over_and_held_open_stops_neither_the_next_one_nor_the_stamp(self):
+        host, _ = g5_host()
+        for repo in ("o/one", "o/two"):
+            self.assertEqual(M.write_holds(host, {"runners": {repo: {"held_for": "drain", "held_at": "2026-11-22T22:50:00Z"}}}), "")
+        at = host.holds_dir()
+        for n in ("aaaaaaaa", "bbbbbbbb"):
+            with open(os.path.join(at, f"repo-minions.held-{n}.json"), "w", encoding="utf-8") as f:
+                f.write("{}\n")
+        real, first = os.unlink, os.path.join(at, "repo-minions.held-aaaaaaaa.json")
+
+        def unlink(path, *a, **kw):
+            if path == first:
+                raise PermissionError(13, "Permission denied", path)
+            return real(path, *a, **kw)
+        os.remove(os.path.join(at, "repo-minions.ran.json"))
+        with mock.patch.object(os, "unlink", unlink):
+            said = M.write_holds(host, {})
+        self.assertEqual(said, f"what no longer waits for you could not be taken away: {first} (Permission denied)")
+        self.assertEqual(sorted(os.listdir(at)), ["repo-minions.held-aaaaaaaa.json", "repo-minions.ran.json"])
 
     def test_G8_93_the_hold_files_the_watch_wrote_in_the_accounts_own_home_go_too(self):
         # Row R398: the record lies in the home folder an agent's run had, the watch runs in the account's own, finds no record there

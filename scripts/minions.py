@@ -79,7 +79,7 @@ _COMMAND = re.compile(re.escape(C0) + "(.*?)" + re.escape(C1), re.S)
 # paste as printed ends in this tool's own stop line, never in a shell's.
 PLACEHOLDER = "OWNER/REPO"
 HOME_PLACEHOLDER = "FOLDER"  # R398: the home folder a setup had, where this tool cannot know it
-HOME_VERBS = ("status", "resume", "drain", "doctor", "uninstall")  # R398: the steps that take --home
+HOME_VERBS = ("status", "resume", "drain", "doctor", "restore", "uninstall")  # R398: the steps that take --home
 HOME_NAMED = [""]  # R398: the home folder of this run where a terminal would read another one: own_program names it
 PLACE_WORDS = f"with your repository's name (owner/name) in place of {PLACEHOLDER}"
 LIMITS_WORDS = "with the number of processors and the percent of memory in place of PROCESSORS and PERCENT"
@@ -375,11 +375,21 @@ def own_clock(text: str) -> str:
 def own_program(command: str) -> str:
     """Row R396: a printed command of this tool's own starts with the program that runs it, this very copy: a verb alone
     is no command in a terminal, and on Windows "move" and "setup" may be another one. render() asks, so no line can forget it.
-    Row R398: where this run's record is not in the home folder a terminal has, the line names that folder."""
+    Row R398: where this run's record is not in the home folder a terminal has, the line names that folder, also a line that
+    came with the program in front."""
+    command = command.removeprefix(tool_cmd() + " ")
     verb = command.split(" ", 1)[0]
     if verb in HOME_VERBS and HOME_NAMED[0] and " --home " not in command:
         command += f" --home {shell_word(HOME_NAMED[0])}"
     return f"{tool_cmd()} {command}" if verb in COMMANDS else command
+
+
+def own_home_only(commands: list[str]) -> str:
+    """Row R398: look, setup and move take no --home, as setup and move work in the account's own home folder alone. In a run that
+    names another one, a sentence that prints such a step says which folder it reads."""
+    verbs = sorted({c.removeprefix(tool_cmd() + " ").split(" ", 1)[0] for c in commands} & set(COMMANDS) - set(HOME_VERBS))
+    return (f" (typed in a terminal of your own, {' and '.join(verbs)} work{'s' if len(verbs) == 1 else ''} with the record in this "
+            f"account's own home folder, not with the one in {HOME_NAMED[0]})") if verbs and HOME_NAMED[0] else ""
 
 
 def render(text: str) -> list[str]:
@@ -388,7 +398,8 @@ def render(text: str) -> list[str]:
     holds shell_word's single quotes, runs a quoted path with &, or sets $env: as the README's Windows line and
     login_command's do, is right in PowerShell alone, so there the sentence says "(in PowerShell)"."""
     # rule 31 (vi): never one whose value is changed
-    commands = [python_here(own_program(c)) for c in _COMMAND.findall(text) if not odd(c)]
+    named = [c for c in _COMMAND.findall(text) if not odd(c)]
+    commands = [python_here(own_program(c)) for c in named]
     n = len(commands)
     names = iter([("the command below" if n == 1 else
                    f"the {_ORDINAL[i] if i < len(_ORDINAL) else str(i + 1) + 'th'} command below")
@@ -398,7 +409,7 @@ def render(text: str) -> list[str]:
                                            else next(names), text))
     if changed:
         sentence += " " + SHOWN_CHANGED
-    return [own_clock(sentence)] + commands
+    return [own_clock(sentence + plain(own_home_only(named))[0])] + commands
 
 
 _STORED = ("\ue001stored\ue002", "\ue003stored\ue004")
@@ -431,7 +442,8 @@ def when_free(act, path: str, wait_s: float | None = None, reading: bool = False
     """R403: act() on a file or folder. Windows refuses to replace, rename or delete one that any other program has open, if
     only for a moment: a virus scan, a backup, or this tool's own status reading the record. So there it is tried again for up
     to REPLACE_WAIT_S, after Windows' errors 5 and 32 alone, and for no more than HELD_WAIT_S in the whole command. A file
-    marked read-only, which no wait changes, and every other system get the one try. Python's open() names no such number:
+    marked read-only, which no wait changes, and every other system get the one try. A name that is not there yet is waited for
+    too: then the new file itself is what is held. Python's open() names no such number:
     `reading` takes its plain refusal, for a file that is there and is no folder."""
     begun, most = time.monotonic(), min(REPLACE_WAIT_S if wait_s is None else wait_s, _HELD["left"])
     waited = False
@@ -441,7 +453,8 @@ def when_free(act, path: str, wait_s: float | None = None, reading: bool = False
                 return act()
             except PermissionError as e:
                 if os.name != "nt" or time.monotonic() >= begun + most or not (
-                        not os.path.isdir(path) if reading else getattr(e, "winerror", None) in (5, 32) and os.access(path, os.W_OK)):
+                        not os.path.isdir(path) if reading else getattr(e, "winerror", None) in (5, 32)
+                        and (os.access(path, os.W_OK) or not os.path.lexists(path))):
                     raise
             waited = True
             time.sleep(0.05)
@@ -453,6 +466,14 @@ def when_free(act, path: str, wait_s: float | None = None, reading: bool = False
 def put_in_place(tmp: str, target: str, wait_s: float | None = None) -> None:
     """A file written whole takes its name ("Access is denied" for a file held open, seen 2026-12-13 on a Windows 11 laptop)."""
     when_free(lambda: os.replace(tmp, target), target, wait_s)
+
+
+def half_away(tmp: str) -> None:
+    """R403: a half-written file of this run's own goes, with the same wait. What is said is the error that left it half-written."""
+    try:
+        when_free(lambda: os.unlink(tmp), tmp)
+    except OSError:
+        pass
 
 
 def quiet_stream(out) -> None:
@@ -1437,15 +1458,13 @@ class Host:
         never followed: (folder, "link", ""). Windows' own hidden system folders are left out."""
         import ctypes
         from ctypes import wintypes
-        k, a = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("advapi32")
-        k.GetDriveTypeW.argtypes, k.LocalFree.argtypes = [wintypes.LPCWSTR], [wintypes.LPVOID]
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.GetDriveTypeW.argtypes = [wintypes.LPCWSTR]
+        k.SetThreadErrorMode.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
         k.GetVolumeInformationW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID,
                                             ctypes.POINTER(wintypes.DWORD), wintypes.LPWSTR, wintypes.DWORD]
-        many = [wintypes.LPVOID] * 4
-        a.GetNamedSecurityInfoW.argtypes = [wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, *many, ctypes.POINTER(wintypes.LPVOID)]
-        a.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
-                                                                           ctypes.POINTER(wintypes.LPWSTR), wintypes.LPVOID]
-        got = []
+        got, was = [], wintypes.DWORD()
+        k.SetThreadErrorMode(1, ctypes.byref(was))  # a drive with nothing in it answers with an error, never with a window to click
         for n in range(26):
             root = f"{chr(65 + n)}:\\"
             if not k.GetLogicalDrives() >> n & 1 or k.GetDriveTypeW(root) not in (2, 3):  # a stick or a card, a disk
@@ -1472,14 +1491,29 @@ class Host:
                 if points_elsewhere(st):
                     got.append((path, "link", ""))
                     continue
-                held, text = wintypes.LPVOID(), wintypes.LPWSTR()
-                code = a.GetNamedSecurityInfoW(path, 1, 7, None, None, None, None, ctypes.byref(held))
-                if code == 0 and a.ConvertSecurityDescriptorToStringSecurityDescriptorW(held, 1, 7, ctypes.byref(text), None):
-                    got.append((path, "list", text.value or ""))
-                else:
-                    got.append((path, "unread", ctypes.FormatError(code).strip() if code else "Windows gave no text of it"))
-                k.LocalFree(ctypes.cast(text, wintypes.LPVOID))
-                k.LocalFree(held)
+                sddl, why = self.access_list(path)
+                got.append((path, "unread", why) if why else (path, "list", sddl))
+        k.SetThreadErrorMode(was.value, None)
+        return got
+
+    def access_list(self, path: str) -> tuple[str, str]:
+        """Who may do what in a folder on Windows, in its one-line form (SDDL), by Windows' own calls: (text, "") or ("", why)."""
+        import ctypes
+        from ctypes import wintypes
+        k, a = ctypes.WinDLL("kernel32"), ctypes.WinDLL("advapi32")
+        k.LocalFree.argtypes = [wintypes.LPVOID]
+        many = [wintypes.LPVOID] * 4
+        a.GetNamedSecurityInfoW.argtypes = [wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, *many, ctypes.POINTER(wintypes.LPVOID)]
+        a.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
+                                                                           ctypes.POINTER(wintypes.LPWSTR), wintypes.LPVOID]
+        held, text = wintypes.LPVOID(), wintypes.LPWSTR()
+        code = a.GetNamedSecurityInfoW(path, 1, 7, None, None, None, None, ctypes.byref(held))
+        if code == 0 and a.ConvertSecurityDescriptorToStringSecurityDescriptorW(held, 1, 7, ctypes.byref(text), None):
+            got = text.value or "", ""
+        else:
+            got = "", ctypes.FormatError(code).strip() if code else "Windows gave no text of it"
+        k.LocalFree(ctypes.cast(text, wintypes.LPVOID))
+        k.LocalFree(held)
         return got
 
     def run_env(self, argv: list[str], env: dict, cwd: str, timeout: int = 600) -> tuple[int, str]:
@@ -1514,10 +1548,14 @@ class Host:
     def write_text(self, path: str, text: str) -> None:
         """A small file written whole (a reader never sees half of it), readable by every user."""
         tmp = f"{path}.{os.getpid()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(text)
-        os.chmod(tmp, 0o644)
-        put_in_place(tmp, path)
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(text)
+            os.chmod(tmp, 0o644)
+            put_in_place(tmp, path)
+        except BaseException:
+            half_away(tmp)
+            raise
 
     def listdir(self, path: str) -> list[str]:
         try:
@@ -1675,8 +1713,7 @@ class Host:
             os.chmod(tmp, mode)
             put_in_place(tmp, real)
         except BaseException:
-            if os.path.lexists(tmp):
-                os.unlink(tmp)
+            half_away(tmp)
             raise
 
     def delete_persons(self, path: str) -> None:
@@ -2477,6 +2514,9 @@ def moved_home(host: Host) -> tuple[str, str]:
             if os.path.samefile(here, own):
                 return "", ""
             return "another", f"{name} is set to {here} where this command runs, and this account's own home folder is {own}"
+        except (FileNotFoundError, NotADirectoryError):  # one of the two is not there, so they are not one folder
+            return "another", (f"{name} is set to {here} where this command runs, and this account's own home folder is {own}"
+                               + (", which is not there" if there_or_why(own, follow=True)[0] is False else ""))
         except OSError as e:
             why = f"{e.filename or own}: {e.strerror or e}"
     return "unread", (f"whether {here}, the home folder where this command runs, is this account's own could not be read ({why}); if it is "
@@ -2487,8 +2527,10 @@ def moved_home_stop(host: Host, rep: Report) -> bool:
     """Row R398, setup and move alone: True when it stopped, as this run's home folder is not the account's own."""
     answer, words = moved_home(host)
     if answer == "another":
+        own = host.own_home()[0]
+        make = "make that folder, owned by this account, then " if there_or_why(own, follow=True)[0] is False else ""
         rep.stop(f"{words}: neither the watch nor a terminal you open yourself would find what this tool records here. {nothing_changed()}. "
-                 f"Your next step: run the same command where {words.split(' ', 1)[0]} is {host.own_home()[0]}, as it is in a terminal you open yourself")
+                 f"Your next step: {make}run the same command where {words.split(' ', 1)[0]} is {own}, as it is in a terminal you open yourself")
     elif answer:
         rep.warn(words)
     return answer == "another"
@@ -2501,8 +2543,8 @@ def other_record(host: Host) -> str:
         return ""
     typed = getattr(host, "typed", "") or "status"
     answer, words = moved_home(host)
-    if answer == "another":
-        own = host.own_home()[0]
+    own = host.own_home()[0]
+    if answer == "another" and there_or_why(own, follow=True)[0] is not False:
         return (f" {words}: this run read the record in {host.state_dir()}. What was set up from a terminal you opened yourself is recorded in "
                 f"{os.path.join(own, '.minions')}, and {C0}{typed} --home {shell_word(own)}{C1} reads it there.")
     return ((f" {words[:1].upper()}{words[1:]}." if answer else "") + " If setup ran where the home folder was another one, as an agent's "
@@ -2523,7 +2565,23 @@ def home_named_stop(host: Host, folder: str) -> str:
         return f"{record} could not be read ({e.strerror or e})"
     if not stat.S_ISDIR(st.st_mode) or (os.name != "nt" and st.st_uid != host.uid()):
         return f"{record} is not a folder of this account's own, so it is not read as this tool's record"
-    return ""
+    return others_record(host, record) if host.system() == "Windows" else ""
+
+
+def others_record(host: Host, record: str) -> str:
+    """Row R398, Windows alone: why a record is not taken for this account's own, "" where it is. A window with administrator rights
+    opens every person's folder, and what it makes belongs to the Administrators; so the folder's list is read too, and one that
+    gives another person's account a right of its own, as every folder in that person's profile does, is that person's."""
+    me, why = person_sid(host)
+    text, unread = host.access_list(record) if me else ("", why)
+    got = read_access(text)
+    if not me or got is None:
+        return f"whose folder {record} is could not be read ({unread or 'its list is of a form this tool does not read'}), so it is not read as this tool's record"
+    others = sorted({x for x in [got[0]] + [r[3] for r in got[2] if r[0] == "A"] if x.startswith("S-1-5-21-") and x != me})
+    if got[0] in (me, SID_ADMINS) and not others:
+        return ""
+    return (f"{record} is not this account's own alone: " + (f"the account with the number {others[0]} has rights of its own there" if others else
+            f"it belongs to {got[0]}") + ", so it is not read as this tool's record")
 
 
 def login_command(host: Host, command: str) -> str:
@@ -4093,12 +4151,12 @@ def copy_path(host: Host) -> str:
     return os.path.join(host.state_dir(), RECORD_COPY)
 
 
-def read_record_file(path: str) -> tuple[dict | None, str | None]:
+def read_record_file(path: str, wait_s: float | None = None) -> tuple[dict | None, str | None]:
     """R205: one reader, three answers: (record, None) read; (None, None) not there; (None, why) could not be
     read. `why` says where the read stopped (0 bytes, cut short or not the format at a line and column, not UTF-8 at
     a byte, a part of another kind, cannot be opened), never a value from the file."""
     try:
-        with when_free(lambda: open(path, "rb"), path, READ_WAIT_S, reading=True) as f:
+        with when_free(lambda: open(path, "rb"), path, READ_WAIT_S if wait_s is None else wait_s, reading=True) as f:
             raw = f.read()
     except FileNotFoundError:
         return None, None
@@ -4193,8 +4251,11 @@ def save_state(host: Host, data: dict) -> None:
     stored = _marks_moved(step_in_record(data), (C0, C1), _STORED)  # R300
     copy = copy_path(host)
     for target in (path, copy):  # the record first, whole; then its copy, whole
-        if target == copy and read_record_file(copy)[1]:
-            set_aside(copy, host.now())
+        if target == copy and read_record_file(copy, REPLACE_WAIT_S)[1]:  # R403: one that is only held is waited for, not set aside
+            try:
+                set_aside(copy, host.now())
+            except PermissionError as e:
+                raise RecordNotSaved(copy, e.strerror or type(e).__name__) from e
         tmp = f"{target}.tmp-{os.getpid()}-{secrets.token_hex(4)}"  # R208: this writer's own
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
@@ -4206,10 +4267,7 @@ def save_state(host: Host, data: dict) -> None:
             except PermissionError as e:
                 raise RecordNotSaved(target, e.strerror or type(e).__name__) from e
         except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
+            half_away(tmp)
             raise
 
 
@@ -5374,12 +5432,12 @@ def delete_ours(folder: str, names: str, wait_s: float | None = None) -> list[st
     return left
 
 
-def held_back(folder: str, left: list[str]) -> list[str]:
+def held_back(folder: str, left: list[str], names: str = STATE_NAMES) -> list[str]:
     """R403: of what delete_ours left, this tool's own files, which could not be deleted, and the folder itself (it could not be
     read or deleted). The rest is not this tool's. A name that cannot be looked at now is among the first: nothing says whose it is."""
     def ours(n: str) -> bool:
         try:
-            return n == folder or bool(re.fullmatch(STATE_NAMES, n)) and stat.S_ISREG(os.lstat(os.path.join(folder, n)).st_mode)
+            return n == folder or bool(re.fullmatch(names, n)) and stat.S_ISREG(os.lstat(os.path.join(folder, n)).st_mode)
         except OSError:
             return True
     return [n for n in left if ours(n)]
@@ -7304,12 +7362,16 @@ def delete_record_if_typed(host: Host, rep: Report) -> None:
     if host.record_count() == (0, 0):
         rep.ok(f"your record ({d}) is deleted, as you typed")
     elif left:
-        theirs = [n for n in left if n != LEFT_BEHIND]
+        held = held_back(d, left, RECORD_NAMES)
+        theirs = [n for n in left if n != LEFT_BEHIND and n not in held]
+        if held:  # R403: never said to be a stranger's
+            rep.warn(f"left in {d}, as this computer refused to delete it: {', '.join(held)}. It is yours to delete by hand")
         if theirs:
             rep.stayed["record"] = theirs  # R136 (rule 8): the person's, named in the census with why
-        kept = [f"left in {d}: {LIST_IS}"] if theirs != left else []  # R310
+        kept = [f"left in {d}: {LIST_IS}"] if LEFT_BEHIND in left else []  # R310
         kept += [f"left in {d}, not written by this tool: {', '.join(theirs)}"] if theirs else []
-        rep.ok("your record's files are deleted, as you typed; " + "; ".join(kept))
+        if kept:
+            rep.ok(f"your record's {'other ' if held else ''}files are deleted, as you typed; " + "; ".join(kept))
     else:
         rep.warn(f"your record ({d}) could not be deleted whole; it is yours to delete by hand")
 
@@ -7754,20 +7816,24 @@ def read_access(text: str) -> tuple[str, bool, list[tuple[str, str, str, str]]] 
 # R401: the groups Windows puts the account of a service in (seen 2026-12-24, Windows 11): everyone, everyone who signed in, users,
 # services, all services, and "local"; and the rights by which a file is changed or deleted, as letters and as bits
 SERVICE_GROUPS = ("WD", "S-1-1-0", "AU", "S-1-5-11", "BU", "S-1-5-32-545", "SU", "S-1-5-6", "S-1-5-80-0", "S-1-2-0")
-RIGHTS_BITS = {"GA": 0x1f01ff, "FA": 0x1f01ff, "GW": 0x120116, "FW": 0x120116, "SD": 0x10000, "DC": 0x2, "LC": 0x4, "DT": 0x40}
-CHANGES = 0x2 | 0x10000  # to write into a file, to delete it
+RIGHTS_BITS = {"GA": 0x1f01ff, "FA": 0x1f01ff, "GW": 0x120116, "FW": 0x120116, "SD": 0x10000, "DC": 0x2, "LC": 0x4, "DT": 0x40, "WD": 0x40000,
+               "WO": 0x80000}
+TAKES = 0x40000 | 0x80000  # to give oneself every other right
+CHANGES = 0x2 | 0x10000 | TAKES  # on a file: to write into it, to delete it
+EMPTIES = 0x40 | TAKES  # on the folder itself: to delete what is in it, whatever the file's own list says
 
 
 def open_to_a_service(sddl: str) -> bool | None:
-    """R401: whether a file made in the folder with this list may be changed or deleted by the account of a Windows service, by the
-    entries that files there take over, in their order: the first word on each right counts, as in Windows. None: not read."""
+    """R401: whether a file made in the folder with this list may be changed or deleted by the account of a Windows service: by the
+    entries that files there take over, or by the folder's own. The first word on each right counts, as in Windows. None: not read."""
     got = read_access(sddl)
     if got is None:
         return None
-    allowed = refused = 0
+    allowed, refused = {"files": 0, "folder": 0}, {"files": 0, "folder": 0}
     for kind, flags, rights, who in got[2]:
         pairs = re.findall("..", flags)
-        if "OI" not in pairs or who not in SERVICE_GROUPS:
+        on = ["files"] * ("OI" in pairs) + ["folder"] * ("IO" not in pairs)
+        if not on or who not in SERVICE_GROUPS:
             continue
         if kind not in ("A", "D"):
             return None  # an entry with a condition: not guessed
@@ -7778,11 +7844,12 @@ def open_to_a_service(sddl: str) -> bool | None:
             bits = 0
             for x in re.findall("..?", rights):
                 bits |= RIGHTS_BITS.get(x, 0)
-        if kind == "A":
-            allowed |= bits & ~refused
-        else:
-            refused |= bits & ~allowed
-    return bool(allowed & CHANGES)
+        for x in on:
+            if kind == "A":
+                allowed[x] |= bits & ~refused[x]
+            else:
+                refused[x] |= bits & ~allowed[x]
+    return bool(allowed["files"] & CHANGES or allowed["folder"] & EMPTIES)
 
 
 OPEN_ON_SCREEN = 20
@@ -7809,7 +7876,8 @@ def open_folders_line(host: Host) -> str:
     if named:
         said.append(f"Open to a job on this computer now: {some(named)}.")
     elif drives:
-        said.append(f"No folder straight under {' or '.join(drives)} is open to a job now; one you make there later usually is.")
+        said.append(f"No folder straight under {' or '.join(drives)} {'that could be read ' if unread else ''}is open to a job now; one you "
+                    "make there later usually is.")
     if unread:
         said.append(f"Not read, so it may be open too: {some(unread)}.")
     if links:
@@ -12049,13 +12117,18 @@ def write_holds(host: Host, data: dict | None, alone: str = "", words: str = "")
         for ident, text in want.items():
             kind = ident if ident in HOLD_SAYS else ident.rsplit("-", 1)[0]
             h.hold(HOLDS_NAME, VERSION, ident, 1, *HOLD_SAYS[kind], every, "other", detail=textwrap.wrap(own_clock(plain(text)[0]), 118))
+        stay = []
         for ident in hold_files(host) if data is not None else []:
             if ident != "ran" and ident not in want and ident.rsplit("-", 1)[-1] not in unsure:
-                h.end(HOLDS_NAME, ident)
+                at = os.path.join(host.holds_dir(), f"{HOLDS_NAME}.{ident}.json")
+                try:  # R403: one that another program holds open stops neither the next one nor the stamp of this pass
+                    when_free(lambda ident=ident: h.end(HOLDS_NAME, ident), at)
+                except OSError as e:
+                    stay.append(f"{at} ({e.strerror or type(e).__name__})")
         h.ran(HOLDS_NAME, VERSION, every)
     except (OSError, ValueError, SyntaxError, AttributeError) as e:
         return f"what waits for you could not be written to {host.holds_dir()} ({type(e).__name__}: {e})"
-    return ""
+    return f"what no longer waits for you could not be taken away: {', '.join(stay)}" if stay else ""
 
 
 def take_holds_away(host: Host, rep: Report) -> None:
@@ -12065,7 +12138,7 @@ def take_holds_away(host: Host, rep: Report) -> None:
     folder_holds_away(host, rep, host.holds_dir())
     if moved_home(host)[0] == "another":
         own = host.own_home()[0]
-        there, why = there_or_why(os.path.join(own, ".minions", "minions.json"))
+        there, why = there_or_why(os.path.join(own, ".minions", os.path.basename(state_path(host))))
         if there is False:
             folder_holds_away(host, rep, os.path.join(own, ".windstorm", "holds"))
         elif there is None:
@@ -16131,8 +16204,8 @@ def parser() -> Parser:
     dr.add_argument("--wait-minutes", type=int, default=DRAIN_WAIT_S // 60, help="how long to wait for a job to end")
     dc = sub.add_parser("doctor", help="read back every promise of the install here; finish or undo a half-done step")
     dc.add_argument("repo", nargs="?", type=repo_arg, help="owner/name (default: every runner here)")
-    sub.add_parser("restore", help="put the second copy of this tool's record in the place of a record that could "
-                   "not be read; that file is kept beside it, never deleted")
+    ro = sub.add_parser("restore", help="put the second copy of this tool's record in the place of a record that could "
+                        "not be read; that file is kept beside it, never deleted")
     rm = sub.add_parser("uninstall", help="take a runner away on both sides; --all leaves nothing of this tool here")
     rm.add_argument("repo", nargs="?", type=repo_arg, help="owner/name (with --all: default every runner here)")
     rm.add_argument("--all", dest="everything", action="store_true",
@@ -16141,7 +16214,7 @@ def parser() -> Parser:
     rm.add_argument("--delete-record", action="store_true",
                     help="also delete your record of what this tool did; asks you to type delete at your terminal")
     rm.add_argument("--wait-minutes", type=int, default=DRAIN_WAIT_S // 60, help="how long to wait for a job to end")
-    for p in (sa, rs, dr, dc, rm):  # HOME_VERBS
+    for p in (sa, rs, dr, dc, ro, rm):  # HOME_VERBS
         p.add_argument("--home", metavar=HOME_PLACEHOLDER, help="read this tool's record in this home folder, where setup ran with another "
                        "home folder than a terminal you open has")
     return ap
