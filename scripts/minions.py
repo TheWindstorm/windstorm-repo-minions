@@ -422,20 +422,37 @@ def _marks_moved(x, src: tuple[str, str], dst: tuple[str, str]):
 REPLACE_WAIT_S = 5
 
 
+HELD_WAIT_S = 10
+READ_WAIT_S = 0.5
+_HELD = {"left": HELD_WAIT_S}  # R403: the seconds this command may still wait for files that other programs hold, all of them together
+
+
+def when_free(act, path: str, wait_s: float | None = None, reading: bool = False):
+    """R403: act() on a file or folder. Windows refuses to replace, rename or delete one that any other program has open, if
+    only for a moment: a virus scan, a backup, or this tool's own status reading the record. So there it is tried again for up
+    to REPLACE_WAIT_S, after Windows' errors 5 and 32 alone, and for no more than HELD_WAIT_S in the whole command. A file
+    marked read-only, which no wait changes, and every other system get the one try. Python's open() names no such number:
+    `reading` takes its plain refusal, for a file that is there and is no folder."""
+    begun, most = time.monotonic(), min(REPLACE_WAIT_S if wait_s is None else wait_s, _HELD["left"])
+    waited = False
+    try:
+        while True:
+            try:
+                return act()
+            except PermissionError as e:
+                if os.name != "nt" or time.monotonic() >= begun + most or not (
+                        not os.path.isdir(path) if reading else getattr(e, "winerror", None) in (5, 32) and os.access(path, os.W_OK)):
+                    raise
+            waited = True
+            time.sleep(0.05)
+    finally:
+        if waited:
+            _HELD["left"] = max(0, _HELD["left"] - (time.monotonic() - begun))
+
+
 def put_in_place(tmp: str, target: str, wait_s: float | None = None) -> None:
-    """A file written whole takes its name. Windows refuses that ("Access is denied", seen 2026-12-13 on a Windows 11
-    laptop) while any other program has the old file open, if only for a moment: a virus scan, or this tool's own
-    status reading the record. So there it is tried again for up to REPLACE_WAIT_S, after Windows' errors 5 and 32
-    alone; a file marked read-only, which no wait changes, and every other system get the one try."""
-    end = time.monotonic() + (REPLACE_WAIT_S if wait_s is None else wait_s)
-    while True:
-        try:
-            return os.replace(tmp, target)
-        except PermissionError as e:
-            if os.name != "nt" or getattr(e, "winerror", None) not in (5, 32) or not os.access(target, os.W_OK) \
-                    or time.monotonic() >= end:
-                raise
-        time.sleep(0.05)
+    """A file written whole takes its name ("Access is denied" for a file held open, seen 2026-12-13 on a Windows 11 laptop)."""
+    when_free(lambda: os.replace(tmp, target), target, wait_s)
 
 
 def quiet_stream(out) -> None:
@@ -4081,7 +4098,7 @@ def read_record_file(path: str) -> tuple[dict | None, str | None]:
     read. `why` says where the read stopped (0 bytes, cut short or not the format at a line and column, not UTF-8 at
     a byte, a part of another kind, cannot be opened), never a value from the file."""
     try:
-        with open(path, "rb") as f:
+        with when_free(lambda: open(path, "rb"), path, READ_WAIT_S, reading=True) as f:
             raw = f.read()
     except FileNotFoundError:
         return None, None
@@ -4138,7 +4155,7 @@ def set_aside(path: str, now: dt.datetime) -> str:
     while os.path.lexists(new):
         n += 1
         new = f"{base}-{n}"
-    os.rename(path, new)
+    when_free(lambda: os.rename(path, new), path)
     return new
 
 
@@ -4923,6 +4940,7 @@ def record_guard(fn=None, *, read: bool = True):
         _GUARD["depth"] += 1
         _ASKED.update(answers={}, last=None, quiet=None, admin=None)
         _WROTE.update(place="", look="")  # R274: each command's own
+        _HELD["left"] = HELD_WAIT_S
         since = journal_size(host) if fn.__name__ != "watch" else None  # R208 (o, 3): what this hold made skipped
         if fn.__name__ == "watch" and read and there_or_why(state_path(host))[0] is False:  # row R324
             _GUARD["depth"] -= 1
@@ -5327,7 +5345,7 @@ STATE_NAMES = (r"minions(\.copy)?\.json(\.tmp(-\d+-[0-9a-f]{8})?)?|minions\.(loc
                + RUNNER_ARCHIVE)
 
 
-def delete_ours(folder: str, names: str) -> list[str]:
+def delete_ours(folder: str, names: str, wait_s: float | None = None) -> list[str]:
     """R129 (family rule 23): in a folder of our own name, only what this tool wrote, file by file by its exact name
     format; the folder itself only when then empty. A thing there that is not ours is left, and named back."""
     try:
@@ -5343,14 +5361,14 @@ def delete_ours(folder: str, names: str) -> list[str]:
         p = os.path.join(folder, n)
         if re.fullmatch(names, n) and os.path.isfile(p) and not os.path.islink(p):
             try:
-                os.remove(p)
+                when_free(lambda p=p: os.remove(p), p, wait_s)
             except OSError:
                 left.append(n)
         else:
             left.append(n)
     if not left:
         try:
-            os.rmdir(folder)
+            when_free(lambda: os.rmdir(folder), folder, wait_s)
         except OSError:
             return [folder]
     return left
@@ -8376,8 +8394,8 @@ def windows_writes(gh: GitHub, host: Host, repo: str, places: dict, ready: dict,
     if why:
         return no(why)
     try:
-        os.remove(archive)
-        os.rmdir(places["download"])
+        when_free(lambda: os.remove(archive), archive)  # just written and unpacked: a virus scan may still read it
+        when_free(lambda: os.rmdir(places["download"]), places["download"])
     except OSError as e:
         return no(f"the download could not be taken away again ({e.strerror or e})")
     rep.ok(f"downloaded {rel['filename']}, checksum checked, unpacked fresh into {places['runner']}")
@@ -8505,7 +8523,7 @@ def windows_in_place(host: Host, path: str, data: bytes, may: dict) -> str:
     journal(host, "write", path)
     try:
         if os.path.lexists(tmp):
-            os.remove(tmp)  # a cut run's: the folder is administrators' alone to write in
+            when_free(lambda: os.remove(tmp), tmp)  # a cut run's: the folder is administrators' alone to write in
         why = put_file(tmp, data) or files_access(host, [tmp], may)
         if not why:
             put_in_place(tmp, path)
@@ -8514,7 +8532,7 @@ def windows_in_place(host: Host, path: str, data: bytes, may: dict) -> str:
     except OSError as e:
         why = str(e.strerror or e)
     try:
-        os.remove(tmp)
+        when_free(lambda: os.remove(tmp), tmp)
     except FileNotFoundError:
         pass
     except OSError as e:
@@ -8932,7 +8950,8 @@ def clear_windows_folder(host: Host, top: str, known, owner: str) -> list[str]:
                 link = stat.S_ISLNK(st.st_mode) or names_elsewhere(getattr(st, "st_file_attributes", 0), getattr(st, "st_reparse_tag", 0))
                 if link:
                     if ours(path, name):
-                        (os.rmdir if os.name == "nt" and getattr(st, "st_file_attributes", 0) & 0x10 else os.remove)(path)
+                        away = os.rmdir if os.name == "nt" and getattr(st, "st_file_attributes", 0) & 0x10 else os.remove
+                        when_free(lambda: away(path), path)
                     else:
                         kept.append(path)
                 elif stat.S_ISDIR(st.st_mode):
@@ -8940,13 +8959,13 @@ def clear_windows_folder(host: Host, top: str, known, owner: str) -> list[str]:
                     kept += more
                     if not more:
                         if ours(path, name):
-                            os.rmdir(path)
+                            when_free(lambda: os.rmdir(path), path)
                         else:
                             kept.append(path)
                 elif ours(path, name):
                     if os.name == "nt" and not st.st_mode & stat.S_IWRITE:  # git keeps its files read-only
                         os.chmod(path, stat.S_IWRITE)
-                    os.remove(path)
+                    when_free(lambda: os.remove(path), path)
                 else:
                     kept.append(path)
             except OSError as e:
@@ -8965,7 +8984,7 @@ def clear_windows_folder(host: Host, top: str, known, owner: str) -> list[str]:
     kept = clear(top, "")
     if not kept:
         try:
-            os.rmdir(top)
+            when_free(lambda: os.rmdir(top), top)
         except OSError as e:
             return [f"{top} ({e.strerror or e})"]
     return kept
@@ -9178,7 +9197,7 @@ def uninstall_all_on_windows(host: Host, gh: GitHub, rep: Report, interactive: b
         return rep.code()
     aside = aside_files(host)
     say_aside(host, rep, aside)
-    delete_ours(host.state_dir(), STATE_NAMES)
+    delete_ours(host.state_dir(), STATE_NAMES, 0)  # no wait: what is held here first is this command's own lock
     lock_free()  # the two lock files can stay for as long as this command itself holds them: let go, then once more
     left = [x for x in delete_ours(host.state_dir(), STATE_NAMES) if x not in (aside or [])]
     if left:
@@ -12047,8 +12066,8 @@ def folder_holds_away(host: Host, rep: Report, folder: str) -> None:
         names = [f"{HOLDS_NAME}.{ident}.json" for ident in hold_files(host, folder)]
         parts = [n for n in (os.listdir(folder) if os.path.isdir(folder) else [])  # one a killed pass left half written
                  if re.fullmatch(rf"{HOLDS_NAME}\.[a-z0-9-]+\.json\.[0-9]+\.tmp", n)]
-        for n in names + parts:
-            os.unlink(os.path.join(folder, n))
+        for at in (os.path.join(folder, n) for n in names + parts):
+            when_free(lambda at=at: os.unlink(at), at)
     except OSError as e:
         rep.warn(f"this tool's own files in {folder} could not be taken away ({e}): they are {HOLDS_NAME}.*.json, and yours to delete")
         try:
@@ -12087,7 +12106,7 @@ def folder_away(path: str, full: str) -> str | None:
             return LINK_STAYS
         inside = sorted({plain(n.split(".")[0] or n)[0] for n in os.listdir(path)})
         if not inside:
-            os.rmdir(path)
+            when_free(lambda: os.rmdir(path), path)
             return ""
     except FileNotFoundError:
         return None

@@ -5597,6 +5597,20 @@
    "issue": 651,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R403",
+   "seen": "2026-12-24, read in this tool's code after a sister skill met it on a real Windows 10 laptop. Windows refuses to rename or delete a file that any other program has open, if only for a moment: a virus scan, a backup, or a second run of this tool. Only the saving of the record and of a job hook waited for that. A setup stopped at taking away its own download; an uninstall left each such file behind, and as the record no longer named a setup then, no later uninstall took it; the note of which session had which line left a half file each time. No version that sets up a runner on Windows is released. Its kind: RUNS.",
+   "promise": "On Windows, every rename over a file and every delete of one that setup, uninstall, restore and the watch do goes through one wait: a file that another program has open is tried again for up to 5 seconds, after Windows' errors 5 and 32 alone, and all the waits of one command together last 10 seconds at most. A record that cannot be opened for reading is tried for half a second. After that the old file is whole, no half file of this tool's stays, and the name is said. A file marked read-only, another error, and every other system get the one try.",
+   "codon": "G6.61",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G6_61_what_another_program_holds_is_waited_for_and_all_waits_of_a_command_have_one_limit",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 653,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

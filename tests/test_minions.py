@@ -24438,6 +24438,94 @@ class G6Lock(unittest.TestCase):
                         got = "refused at 1" if len(tries) == 1 else "refused later"
                 self.assertEqual(got, want)
 
+    def test_G6_61_what_another_program_holds_is_waited_for_and_all_waits_of_a_command_have_one_limit(self):
+        # Seen in a sister skill on a real Windows 10 laptop: a scan or a second run has a file open for a moment, and the command
+        # ended there. A setup stopped at its own download, and an uninstall left files that no later run would take.
+        home, tries = tempfile.mkdtemp(dir=TMP), []
+
+        def held(times, error=32):
+            def act(real, *a):
+                tries.append(a)
+                if len(tries) <= times:
+                    e = PermissionError(13, "The process cannot access the file because it is being used by another process")
+                    e.winerror = error
+                    raise e
+                return real(*a)
+            return act
+
+        def on_windows(times, name, error=32, left=0.3):
+            tries.clear()
+            act, real = held(times, error), getattr(os, name)
+            stack = contextlib.ExitStack()
+            for m in (mock.patch.object(os, "name", "nt"), mock.patch.object(os, name, lambda *a: act(real, *a)), mock.patch.dict(M._HELD, left=left)):
+                stack.enter_context(m)
+            return stack
+        # each kind of taking away: a moment's hold is waited out, a longer one ends in the name being kept and said
+        for times, gone in ((2, True), (10 ** 6, False)):
+            with self.subTest(refused=times):
+                folder = tempfile.mkdtemp(dir=TMP)
+                with open(os.path.join(folder, "journal.log"), "w", encoding="utf-8") as f:
+                    f.write("x")
+                with on_windows(times, "remove"):
+                    left = M.delete_ours(folder, M.STATE_NAMES)
+                self.assertEqual((left, os.path.lexists(folder)), ([], False) if gone else (["journal.log"], True))
+        # one limit for the whole command: what is held for good is waited for once, and every later name gets the one try
+        folder = tempfile.mkdtemp(dir=TMP)
+        for n in ("journal.log", "minions.json", "minions.copy.json", "minions.lock"):
+            with open(os.path.join(folder, n), "w", encoding="utf-8") as f:
+                f.write("x")
+        begun = time.monotonic()
+        with on_windows(10 ** 6, "remove"):
+            self.assertEqual(sorted(M.delete_ours(folder, M.STATE_NAMES)), sorted(os.listdir(folder)))
+            self.assertEqual(M._HELD["left"], 0)
+        self.assertLess(time.monotonic() - begun, 2)
+        self.assertEqual([len([a for a in tries if a[0].endswith(n)]) for n in ("minions.lock", "journal.log", "minions.json")], [1, 1, 1])
+        self.assertGreater(len(tries), 4)
+        # another error, a file marked read-only and every other system get the one try, and nothing of the limit is used
+        for name, error, mode in (("nt", 19, 0o600), ("nt", 5, 0o400), ("posix", 32, 0o600)):
+            with self.subTest(name=name, error=error, mode=mode):
+                at = os.path.join(home, f"f{error}{name}")
+                with open(at, "w", encoding="utf-8") as f:
+                    f.write("x")
+                os.chmod(at, mode)
+                with on_windows(1, "remove", error) as _, mock.patch.object(os, "name", name), \
+                        mock.patch.object(os, "access", lambda p, m: bool(os.stat(p).st_mode & 0o200)):
+                    with self.assertRaises(PermissionError):
+                        M.when_free(lambda: os.remove(at), at)
+                    self.assertEqual((len(tries), M._HELD["left"]), (1, 0.3))
+        # a guarded command begins with the whole of it
+        M._HELD["left"] = 0
+        M.record_guard(lambda host=None, out=None: self.assertEqual(M._HELD["left"], M.HELD_WAIT_S))(host=home_host(made_home()), out=Out())
+        # no rename over a file and no delete of one goes past it, but for this run's own half files and the lock's
+        with open(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        bare = set()
+        for fn in [x for x in ast.walk(tree) if isinstance(x, ast.FunctionDef)]:
+            waited = {id(c) for n in ast.walk(fn) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "when_free" for c in ast.walk(n)}
+            bare |= {fn.name for n in ast.walk(fn) if isinstance(n, ast.Call) and id(n) not in waited and isinstance(n.func, ast.Attribute)
+                     and getattr(n.func.value, "id", "") == "os" and n.func.attr in ("replace", "rename", "remove", "unlink", "rmdir")}
+        self.assertEqual(bare, {"write_persons", "delete_persons", "save_state", "lock_free", "lock_leftovers", "unpack_runner", "session_kept"})
+
+    @only_on_windows("no other system refuses a file's delete while a program has it open")
+    def test_G6_61_on_windows_a_file_held_open_is_taken_away_once_it_is_let_go(self):
+        # The refusal by Windows itself: another process has a file of this tool's folder open for 2 seconds, then past the limit.
+        for hold_s, gone in ((2, True), (60, False)):
+            with self.subTest(held_for=hold_s), mock.patch.dict(M._HELD, left=5):
+                folder = tempfile.mkdtemp(dir=TMP)
+                at = os.path.join(folder, "journal.log")
+                with open(at, "w", encoding="utf-8") as f:
+                    f.write("x")
+                p = started(self, [sys.executable, "-I", "-c", "import sys, time; f = open(sys.argv[1], 'rb'); print('open', flush=True); "
+                                   "time.sleep(float(sys.argv[2]))", at, str(hold_s)], stdout=subprocess.PIPE, encoding="utf-8")
+                self.assertEqual(p.stdout.readline().strip(), "open")
+                begun = time.monotonic()
+                left = M.delete_ours(folder, M.STATE_NAMES)
+                took = time.monotonic() - begun
+                self.assertEqual((left, os.path.lexists(folder)), ([], False) if gone else (["journal.log"], True))
+                self.assertTrue(1 < took < 9, took)
+                p.kill()
+                p.wait(30)
+
     @only_on_windows("no other system refuses a file's new name while a program has it open")
     def test_G6_51_on_windows_a_record_held_open_past_the_wait_is_refused_for_real_and_stays_whole(self):
         # The refusal by Windows itself, none of it given: another process has the record open for longer than the wait.
@@ -24453,7 +24541,7 @@ class G6Lock(unittest.TestCase):
                            "sys.stdin.read()", path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
         self.assertEqual(p.stdout.readline().strip(), "open")
         begun = time.monotonic()
-        with mock.patch.object(M, "REPLACE_WAIT_S", 1), self.assertRaises(M.RecordNotSaved) as e:
+        with mock.patch.object(M, "REPLACE_WAIT_S", 1), mock.patch.dict(M._HELD, left=M.HELD_WAIT_S), self.assertRaises(M.RecordNotSaved) as e:
             M.save_state(host, {"looks": {"o/held": {}}})
         self.assertGreaterEqual(time.monotonic() - begun, 1)
         self.assertIn(f"{path}, could not be saved: the system refused to put the new one in its place",
@@ -26320,6 +26408,7 @@ class G5Voice(unittest.TestCase):
         self.assertEqual([M.session_said(folder, x, line) for x in ("two", "two", "one")], [False, True, True])
         with open(f"{path}.{os.getpid()}", encoding="utf-8") as f:
             self.assertEqual(f.read(), "not this tool's")
+        M._HELD["left"] = M.HELD_WAIT_S
         if os.name == "nt":  # none of it given: another reader has it open for a moment, then for longer than the wait
             for hold_s, had in ((0.4, True), (3, False)):
                 with self.subTest(held_for=hold_s):
