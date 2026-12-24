@@ -24506,6 +24506,35 @@ class G6Lock(unittest.TestCase):
                      and getattr(n.func.value, "id", "") == "os" and n.func.attr in ("replace", "rename", "remove", "unlink", "rmdir")}
         self.assertEqual(bare, {"write_persons", "delete_persons", "save_state", "lock_free", "lock_leftovers", "unpack_runner", "session_kept"})
 
+    def test_G6_61_an_own_file_that_uninstall_could_not_delete_is_not_called_a_strangers(self):
+        # It was named under "not written by this tool", and the last line said that nothing of this tool's had stayed.
+        for note in (False, True):
+            with self.subTest(note=note):
+                gh, world, host = remove_setup(moved=False)
+                at, real = host.state_dir(), os.remove
+                if note:
+                    with open(os.path.join(at, "my-notes.txt"), "w", encoding="utf-8") as f:
+                        f.write("the person's own")
+
+                def refuses(path, *a, **kw):
+                    if str(path) == os.path.join(at, "minions.json"):
+                        raise PermissionError(1, "Operation not permitted", path)
+                    return real(path, *a, **kw)
+                with mock.patch.object(M.os, "remove", refuses):
+                    code, lines = run_uninstall(gh, host, everything=True)
+                self.assertEqual(sorted(os.listdir(at)), ["minions.json"] + ["my-notes.txt"] * note, lines)
+                said = "\n".join(lines)
+                self.assertIn(f"warn left in {at}, as this computer refused to delete it: minions.json. It is this tool's own, and yours to "
+                              "delete by hand", said)
+                self.assertEqual([x for x in lines if "not written by this tool: " in x and at in x],
+                                 [f"ok this tool's other files in {at} are deleted; left there, not written by this tool: my-notes.txt"] * note)
+                self.assertNotIn("minions.json, which this tool did not write", said)
+                self.assertEqual("kept: what is left there could not be deleted (said above)" in said, not note)
+                self.assertIn("or is a file of this tool's that could not be deleted, named above", said)
+        folder = tempfile.mkdtemp(dir=TMP)
+        os.mkdir(os.path.join(folder, "minions.json"))  # a folder of that name is not this tool's
+        self.assertEqual(M.held_back(folder, ["minions.json", "x", "journal.log", folder]), ["journal.log", folder])
+
     @only_on_windows("no other system refuses a file's delete while a program has it open")
     def test_G6_61_on_windows_a_file_held_open_is_taken_away_once_it_is_let_go(self):
         # The refusal by Windows itself: another process has a file of this tool's folder open for 2 seconds, then past the limit.

@@ -5374,6 +5374,17 @@ def delete_ours(folder: str, names: str, wait_s: float | None = None) -> list[st
     return left
 
 
+def held_back(folder: str, left: list[str]) -> list[str]:
+    """R403: of what delete_ours left, this tool's own files, which could not be deleted, and the folder itself (it could not be
+    read or deleted). The rest is not this tool's. A name that cannot be looked at now is among the first: nothing says whose it is."""
+    def ours(n: str) -> bool:
+        try:
+            return n == folder or bool(re.fullmatch(STATE_NAMES, n)) and stat.S_ISREG(os.lstat(os.path.join(folder, n)).st_mode)
+        except OSError:
+            return True
+    return [n for n in left if ours(n)]
+
+
 UNIT_RE = r"actions\.runner\.[A-Za-z0-9_.@-]+\.service"
 
 
@@ -6080,12 +6091,13 @@ def left_words(found: dict) -> str:
             f"\"{README_MAKES_HEAD}\" ({README_MAKES})")
 
 
-def off_words(found: dict | None, aside: bool) -> str:
+def off_words(found: dict | None, aside: bool, held: bool = False) -> str:
     """uninstall --all's off line (R136), and with what carries this tool's names that no record here names and none
     of which can still run (R210): said as read, never as not made by this tool."""
     if not found:
         return ("this tool is off this computer; what stayed was not made by this tool or its runner user, or holds "
                 "what was not" + (", or is a record of this tool's that could not be read, kept for you" if aside else "")
+                + (", or is a file of this tool's that could not be deleted" if held else "")
                 + ", named above with why each stayed")
     things = ([f"the user {RUNNER_USER}"] if found["user"] else []) + [f"the runner service {u} ({run}; {boot})"
                                                                      for u, run, boot, _ in found["units"]]
@@ -15497,6 +15509,7 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
         line("this tool's state folder", [host.state_dir()] if state_left else [],
              (f"kept: it holds {', '.join(foreign)}, which this tool did not write; that and the folder are yours"
               if foreign else f"kept: it holds {', '.join(aside)}, {ASIDE_WHY}" if aside else
+              "kept: what is left there could not be deleted (said above)" if rep.stayed.get("state_held") else
               "kept: its journal could not be moved to your record (said above)") if state_left else "")
     if everything and packages is not None:  # R139 (rule 8): what was added while the dependency script ran stays
         names, unread = packages.get("dependency_packages") or [], packages.get("dependency_packages_unread")
@@ -15751,10 +15764,16 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
             aside = aside_files(host)  # R205: what restore set aside is kept, never deleted, and named as such
             left = [n for n in delete_ours(host.state_dir(), STATE_NAMES) if n not in (aside or [])]  # R129 (rule 23)
             say_aside(host, rep, aside)
-            if left:
-                rep.ok(f"this tool's files in {host.state_dir()} are deleted; left there, not written by this tool: "
-                       f"{', '.join(left)}")
-                rep.stayed["state"] = left  # R136 (rule 8): the person's, named in the census with why
+            held = held_back(host.state_dir(), left)
+            theirs = [n for n in left if n not in held]
+            if held:  # R403: never said to be a stranger's
+                rep.warn(f"left in {host.state_dir()}, as this computer refused to delete it: {', '.join(held)}. It is this tool's own, "
+                         "and yours to delete by hand")
+                rep.stayed["state_held"] = held
+            if theirs:
+                rep.ok(f"this tool's {'other ' if held else ''}files in {host.state_dir()} are deleted; left there, not written by this tool: "
+                       f"{', '.join(theirs)}")
+                rep.stayed["state"] = theirs  # R136 (rule 8): the person's, named in the census with why
         if delete_record:
             delete_record_if_typed(host, rep)
         remove_copy(host, rep, kept_skill_from(data))  # R167 (answer 6): the copy the person runs uninstall from goes last
@@ -15768,7 +15787,7 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
             rep.warn(left_words(left))
             rep.not_off = True
         elif (left or set(rep.stayed) - HANDED_ONLY) and not rep.stopped:  # R136: the leave went to its end
-            rep.ok(off_words(left, bool(rep.stayed.get("aside"))))
+            rep.ok(off_words(left, bool(rep.stayed.get("aside")), bool(rep.stayed.get("state_held"))))
         return rep.code()
     if delete_record:
         delete_record_if_typed(host, rep)
