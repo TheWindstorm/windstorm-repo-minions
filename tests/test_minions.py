@@ -6765,7 +6765,7 @@ class G5(unittest.TestCase):
                "The job hook here takes no job of it {HOOK_CAVEAT} until the watch can",
                "the job hook here lets a job run only while the watch has read that in the last "
                "{SEEN_PASSES * every_s // 60} minutes {HOOK_CAVEAT}",
-               "meanwhile the job hook here refused a job {HOOK_CAVEAT} once the watch's last read of its repository was "
+               "meanwhile the job hook here refused a job {hook_caveat(host)} once the watch's last read of its repository was "
                "{SEEN_PASSES} passes old",
                "was not private at {mine['public_stop']['time']}, so the job hook here refuses its jobs {HOOK_CAVEAT}. ",
                "({code_said(s, gh)}): the job hook here keeps refusing its jobs {HOOK_CAVEAT}. ")
@@ -6788,7 +6788,7 @@ class G5(unittest.TestCase):
         bare = []
         for text in texts:
             for said in re.split(r"(?<=[.;])\s|\n", text):
-                if (stem.search(said) and re.search(r"\bjobs?\b", said) and "HOOK_CAVEAT" not in said
+                if (stem.search(said) and re.search(r"\bjobs?\b", said) and "HOOK_CAVEAT" not in said.replace("hook_caveat", "HOOK_CAVEAT")
                         and "GitHub refus" not in said and not any(w in said for w in needs_none.values())):
                     bare.append(said)
         self.assertEqual(bare, [])
@@ -15410,6 +15410,36 @@ class BlindGH(StatusGH):
         return 0, {"message": self.blind_why}
 
 
+def stranger_hub(test):
+    """R407: a stand-in on this computer for GitHub, asked without a login: it gives `answers` one after the other, the last
+    one again and again, each with GitHub's own mark, unless it is written "of another". 403 where a test sets none."""
+    import http.server
+
+    class Hub(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            srv = self.server
+            srv.asked.append((self.path, {k.lower() for k in self.headers}))
+            answer = str(srv.answers.pop(0) if len(srv.answers) > 1 else srv.answers[0])
+            body = b"{}"
+            self.send_response(int(answer.split()[0]))
+            if "of another" not in answer:
+                self.send_header("X-GitHub-Request-Id", "STAND:IN")
+            if answer == "301":
+                self.send_header("Location", f"{srv.api}/repositories/1")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Hub)
+    srv.api, srv.answers, srv.asked = f"http://127.0.0.1:{srv.server_address[1]}", [403], []
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    test.addCleanup(srv.server_close)
+    test.addCleanup(srv.shutdown)
+    return srv
+
+
 def _put(path, text):
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
@@ -17180,7 +17210,8 @@ class P1a(unittest.TestCase):
                 self.assertEqual((code, session), (M.EXIT_OK, ""), said)
                 self.assertNotIn("not running", said)
                 self.assertIn(f"setup made the watch {M.minutes(after)} ago, and its first pass comes within 5 min of that while you are signed "
-                              "in to Windows. A job that lands before it waits for it, up to 6 min", said)
+                              "in to Windows. A job that lands before it runs once GitHub, asked without a login, shows a stranger no such "
+                              "repository", said)
         # a watch that is stopped is still called stopped, first and as a stop: its first pass overdue, or its task off
         for name, after, odd in (("overdue", M.WATCH_EVERY_S + M.FIRST_PASS_GRACE_S + 1, {}), ("a clock set back", -60, {}),
                                  ("its task off", 44, {"task enabled": False})):
@@ -18106,7 +18137,7 @@ class P1a(unittest.TestCase):
         self.assertIn("lint: stays: asks for GitHub's ubuntu-latest; this computer is Windows", said)
         self.assertIn("deep: stays: asks for this tool's runner on a Linux computer (minions)", said)
         told = " ".join(x for x in lines if x.startswith("tell the person"))
-        for words in ("GitHub cancels a check that has waited 24 hours", "once you have signed in", "does not hold off sleep while a job runs", M.JOB_TOOLS):
+        for words in ("GitHub cancels a check that has waited 24 hours", "The job runs when GitHub shows a stranger no such repository", "does not hold off sleep while a job runs", M.JOB_TOOLS):
             self.assertIn(words, told)
         self.assertNotRegex(told, "does not fall asleep by itself|the lid|status names")
         files.pr.update(state="closed", merged_at="2026-12-13T10:00:00Z")
@@ -18464,14 +18495,15 @@ class P1a(unittest.TestCase):
                       "this version serves one repository per computer",
                       "Setup was tried on Windows 11 alone; Windows 10 was not tried yet.",
                       "while you are signed in",
-                      "refuses each job",
+                      "asks GitHub itself before each job, without a login, whether a stranger can see the repository",
+                      "when GitHub gives no clear answer: run it again on GitHub then",
                       "This tool never asks for your Windows password and keeps none"):
             with self.subTest(said=words):
                 self.assertIn(words, before)
         readme = " ".join(_read(os.path.join(ROOT, "README.md")).split())
         limits = readme.split("**Known limits.**", 1)[1].split("- Status reads", 1)[0]
         for words in ("sets no processor or memory limit", "does not hold off sleep", "one repository per computer",
-                      "Windows 10 was not tried yet", "while you are signed in", "it is never run unwatched",
+                      "Windows 10 was not tried yet", "while you are signed in", "with no clear answer no job runs",
                       "never asks for your Windows password"):
             with self.subTest(readme=words):
                 self.assertIn(words, limits)
@@ -19595,6 +19627,74 @@ class P1a(unittest.TestCase):
 
     @only_on_windows("or where PowerShell is found, and this computer has neither powershell nor pwsh",
                      when=not (shutil.which("powershell") or shutil.which("pwsh")))
+    def test_G5_63_on_windows_a_job_runs_with_nobody_signed_in_once_github_shows_a_stranger_nothing(self):
+        # Row R407: the watch on Windows runs only while the person is signed in. After a restart at night its last read grew
+        # old, and every job was refused until the morning. Now the hook asks GitHub, without a login, whether a stranger can
+        # see the repository. A stand-in on this computer answers for GitHub here.
+        top = tempfile.mkdtemp(dir=TMP)
+        recs, seen, hook, event = (os.path.join(top, x) for x in ("records", "seen", "start.ps1", "event.json"))
+        os.mkdir(recs)
+        now = int(time.time())
+        hub = stranger_hub(self)
+        private = {"repository": {"private": True, "visibility": "private"}}
+        refused = "::error::Windstorm Repo Minions refused this job before any of its steps: "
+
+        def run(shell, read, says=private, wait=0, api=None):
+            for path, value in ((seen, read), (event, json.dumps(says) if says else None)):
+                if value is None:
+                    if os.path.exists(path):
+                        os.unlink(path)
+                else:
+                    _put(path, value)
+            with open(hook, "wb") as f:
+                f.write(M.job_started_ps1(recs, seen, REPO, hold_wait_s=wait, api=api or hub.api))
+            hub.asked.clear()
+            env = dict(os.environ, GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="j", GITHUB_EVENT_PATH=event, NO_PROXY="127.0.0.1",
+                       GITHUB_REPOSITORY="another/one", PSExecutionPolicyPreference="RemoteSigned", POWERSHELL_TELEMETRY_OPTOUT="1",
+                       POWERSHELL_UPDATECHECK="Off")
+            r = subprocess.run([shell, "-command", f". '{hook}'"], env=env, capture_output=True, text=True, timeout=120,
+                               encoding="utf-8", errors="replace")
+            return r.returncode, r.stdout + r.stderr
+        old = str(now - 8 * 3600)
+        for shell in [x for x in ("powershell", "pwsh") if shutil.which(x)]:
+            # what GitHub answers a stranger; who else said something; whether the job runs, how often GitHub was asked
+            for name, answers, read, says, code, words, asked in (
+                    ("a stranger is shown nothing", [404], old, private, 0, "shows a stranger no such repository, so the job goes on", 1),
+                    ("the same on a schedule, whose event names no repository", [404], old, {"schedule": "0 3 * * *"}, 0, "so the job goes on", 1),
+                    ("the watch never ran", [404], None, private, 0, "so the job goes on", 1),
+                    ("anyone is shown it", [200], old, private, 1, "GitHub shows the repository to anyone, without a login", 1),
+                    ("it moved, and anyone is shown it there", [301, 200], old, private, 1, "GitHub shows the repository to anyone", 2),
+                    ("it moved, and a stranger is shown nothing there", [301, 404], old, private, 0, "so the job goes on", 2),
+                    ("asked too often", [403], old, private, 1, "gave no clear answer (HTTP 403)", 2),
+                    ("asked too often, the newer answer", [429], old, private, 1, "gave no clear answer (HTTP 429)", 2),
+                    ("GitHub is not well", [500], old, private, 1, "gave no clear answer (HTTP 500)", 2),
+                    ("not well at first, then a clear answer", [502, 404], old, private, 0, "so the job goes on", 2),
+                    ("something between here and GitHub says not found", ["404 of another"], old, private, 1,
+                     "an answer that is not GitHub's own, HTTP 404", 2),
+                    ("the watch read it private just now", [200], str(now), private, 0, "", 0),
+                    ("the watch read it public", [404], "public", private, 1, "the repository is no longer private", 0),
+                    ("the event says public", [404], old, {"repository": {"private": False}}, 1, "GitHub's own record of this event says", 0)):
+                with self.subTest(shell=shell, name=name):
+                    hub.answers[:] = answers
+                    got, out = run(shell, read, says)
+                    self.assertEqual(got, code, out)
+                    self.assertEqual(refused in out, code == 1, out)
+                    self.assertIn(words, out)
+                    self.assertEqual(len(hub.asked), asked, hub.asked)
+                    for path, sent in hub.asked[:1]:
+                        self.assertEqual(path, f"/repos/{REPO}")  # the name setup read, not one the job gives
+                        self.assertNotIn("authorization", sent)
+            with self.subTest(shell=shell, name="nobody answers there"):
+                with socket.socket() as s:
+                    s.bind(("127.0.0.1", 0))
+                    got, out = run(shell, old, api=f"http://127.0.0.1:{s.getsockname()[1]}")
+                self.assertEqual((got, refused in out), (1, True), out)
+                self.assertIn("asked without a login, gave no clear answer (", out)
+        with open(os.path.join(recs, "jobs.log"), encoding="utf-8") as f:
+            self.assertEqual({x.split()[0] for x in f.read().splitlines()}, {"start", "refused-stale", "refused-public"})
+
+    @only_on_windows("or where PowerShell is found, and this computer has neither powershell nor pwsh",
+                     when=not (shutil.which("powershell") or shutil.which("pwsh")))
     def test_G5_35_on_windows_the_job_hook_refuses_by_its_own_last_word(self):
         # R305, seen 2026-12-13 on a Windows 11 laptop: in PowerShell a command that fails lets the script go on to its end,
         # and that ends 0, which GitHub's runner takes as leave to run the job. The real PowerShell runs the hook here by
@@ -19605,9 +19705,10 @@ class P1a(unittest.TestCase):
         os.mkdir(recs)
         event = os.path.join(top, "event.json")
         now = int(time.time())
+        hub = stranger_hub(self)  # it answers 403: GitHub says neither yes nor no, so the watch's record decides (G5.63)
 
         def text(wait=0):
-            return M.job_started_ps1(recs, seen, hold_wait_s=wait).decode("utf-8")
+            return M.job_started_ps1(recs, seen, REPO, hold_wait_s=wait, api=hub.api).decode("utf-8")
 
         def run(shell, read, says=None, script=None):
             for path, value in ((seen, read), (event, says)):
@@ -19702,7 +19803,7 @@ class P1a(unittest.TestCase):
         os.mkdir(recs)
         with open(seen, "w", encoding="utf-8") as f:
             f.write(str(int(time.time())))  # the watch read it private just now
-        whole = M.job_started_ps1(recs, seen, hold_wait_s=0).decode("utf-8")
+        whole = M.job_started_ps1(recs, seen, REPO, hold_wait_s=0, api=stranger_hub(self).api).decode("utf-8")
         name = "example-org/caf\u00e9-\u65e5\u672c"
         read = "[IO.File]::ReadAllText($env:GITHUB_EVENT_PATH)"
         self.assertEqual(whole.count("GITHUB_EVENT_PATH"), 1, "the hook reads the event file in one place")
@@ -19959,7 +20060,7 @@ class P1a(unittest.TestCase):
             with self.subTest(shell=shell):
                 _put(seen, str(int(time.time()) - 3600))
                 with open(hook, "wb") as f:
-                    f.write(M.job_started_ps1(recs, seen, hold_wait_s=60))
+                    f.write(M.job_started_ps1(recs, seen, REPO, hold_wait_s=60, api=stranger_hub(self).api))
                 p = started(self, [shell, "-command", f". '{hook}'"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                             encoding="utf-8", errors="replace")
                 got = p.stdout.readline()  # it is at work: it says so before it waits
@@ -19979,7 +20080,7 @@ class P1a(unittest.TestCase):
         # Row R394: at every job this hook said that the computer may fall asleep by itself, and it reads no sleep setting:
         # on a laptop set never to sleep on mains power the same line stood in the job's log.
         words = "this version does not hold off sleep: a job is lost when this computer goes to sleep"
-        hook = M.job_started_ps1("C:\\r\\records", "C:\\r\\seen").decode("utf-8-sig")
+        hook = M.job_started_ps1("C:\\r\\records", "C:\\r\\seen", REPO).decode("utf-8-sig")
         self.assertEqual([x.strip() for x in hook.splitlines() if "sleep" in x.lower() and "start-sleep" not in x.lower()],
                          [f"Say 'minions: {words}'"])
         self.assertIn(words.split(": ")[1], M.WIN_NO_LIMIT)  # what setup said to the person before their Enter
@@ -19997,7 +20098,7 @@ class P1a(unittest.TestCase):
                    PSExecutionPolicyPreference="RemoteSigned", POWERSHELL_TELEMETRY_OPTOUT="1", POWERSHELL_UPDATECHECK="Off")
         _put(seen, str(int(time.time())))
         mark = b"[Console]::Out.WriteLine('an older one')\r\n"  # no version before this one had hooks for Windows: an older one is made here
-        new = {"started": M.job_started_ps1(recs, seen), "completed": M.job_completed_ps1(folder, recs)}
+        new = {"started": M.job_started_ps1(recs, seen, REPO, api=stranger_hub(self).api), "completed": M.job_completed_ps1(folder, recs)}
         text = {"new": new, "old": {k: v[:3] + mark + v[3:] for k, v in new.items()}}
 
         def put(which, version):
@@ -20044,7 +20145,7 @@ class P1a(unittest.TestCase):
         note = ["Windstorm Repo Minions refused this job before any of its steps: the watch on that computer has not "
                 "read the repository private in the last 15 minutes"]
         for kind, why in (("stale", "the watch not having read the repository private in the last 15 minutes"),
-                          ("public", "GitHub's own record of the event, or the watch, saying the repository is not "
+                          ("public", "GitHub, or the watch, saying the repository is not "
                                      "private")):
             host, gh, _ = G5._named(self, f"start {t0} 555 1 0 check\nrefused-{kind} {t0 + 360} 555 1 0 check\n",
                                     failed, notes=note)

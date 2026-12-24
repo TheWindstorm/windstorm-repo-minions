@@ -4301,13 +4301,23 @@ def save_state(host: Host, data: dict) -> None:
             raise
 
 
+# R133 (rule 28, A GATE IS NOT KEPT BY THE ONE IT GATES): the start hook is named in the runner's .env, which the
+# runner user (so any job) can rewrite; every line that leans on the hook says so.
+HOOK_CAVEAT = "(unless a job that already ran here switched that hook off)"
+WIN_HOOK_CAVEAT = ("(unless GitHub, which that hook then asks without a login, shows a stranger no such repository, or a job that already ran "
+                   "here switched that hook off)")
+def hook_caveat(host: Host) -> str:
+    """R407 (G5.63): when a job is not refused although the watch's last read is old. Windows' hook asks GitHub itself there."""
+    return WIN_HOOK_CAVEAT if host.system() == "Windows" else HOOK_CAVEAT
+
+
 README_MAKES = ("https://github.com/TheWindstorm/windstorm-repo-minions#what-it-makes-on-a-computer")  # R205
 README_MAKES_HEAD = "What it makes on a computer"
-def watch_unread() -> str:
+def watch_unread(host: Host) -> str:
     """R205: what the watch does not do for the runners while its record could not be read."""
     return ("While this stands, the watch reads nothing for the runners here: it does not read whether a "
                 f"repository is still private, so the job hook here refuses each job once the watch's last read of it "
-                f"is {SEEN_PASSES} passes old {HOOK_CAVEAT}; it takes no runner off GitHub when a repository turns "
+                f"is {SEEN_PASSES} passes old {hook_caveat(host)}; it takes no runner off GitHub when a repository turns "
                 "public (the hook refuses those jobs too, with that same exception); and it does not watch memory, disk or battery")
 
 
@@ -4348,7 +4358,7 @@ def record_unread_words(host: Host, path: str, why: str, begun: bool) -> str:
             "word, nothing is decided or written on it" + (f". It read whole when this command began; the steps before this one are done "
                                      f"(the journal's last step: {last_journal_step(host)}), and nothing more is done"
                                      if begun else ", and nothing was changed"))
-    return f"{head}; {copy_words(host)}{watch_unread()}"
+    return f"{head}; {copy_words(host)}{watch_unread(host)}"
 
 
 def last_watch_said(host: Host) -> str | None:
@@ -4731,7 +4741,7 @@ def say_my_hold_skipped(host: Host, out, since: int) -> None:
          + (f", and {unnamed} more while it ran whose holder it could not name" if unnamed else "") if n else
          f"while this command ran, the watch skipped {unnamed} of its passes whose holder it could not name")
         + (f"; at {SEEN_PASSES} in a row it ended failed, and meanwhile the job hook here refused a job "
-           f"{HOOK_CAVEAT} once the watch's last read of its repository was {SEEN_PASSES} passes old ({cmd('status')} names any job it "
+           f"{hook_caveat(host)} once the watch's last read of its repository was {SEEN_PASSES} passes old ({cmd('status')} names any job it "
            "refused, to run again)" if n + unnamed >= SEEN_PASSES else "")
         + ". Nothing else is for you to do: the watch's next pass reads again by itself")
 
@@ -4756,7 +4766,7 @@ def watch_held(host: Host, out, fd: int) -> int:
         rep.stop(f"the watch has had no whole pass for {n} passes in a row, since its last at {last_whole_pass(host)}: "
                  f"each found this tool's record held by another of its commands, now {who}, so it read nothing for "
                  f"the runners here. While this stands, the job hook here refuses each job once the watch's last read "
-                 f"of its repository is {SEEN_PASSES} passes old {HOOK_CAVEAT}, and no runner is taken off GitHub when "
+                 f"of its repository is {SEEN_PASSES} passes old {hook_caveat(host)}, and no runner is taken off GitHub when "
                  "a repository turns public. Your way out: let that command end, or end it in the terminal where it "
                  "runs; the next pass reads again by itself")
     else:
@@ -7539,7 +7549,8 @@ exit 0
 # One pair of braces holds the whole of it: a file cut short does not parse, and that ends 1. It starts no program.
 JOB_STARTED_PS1 = r"""if ($true) {
 # Windstorm Repo Minions, job started (G5.15, G5.35). Written by setup; only administrators may change it.
-# It refuses the job unless the watch read this repository private in the last @MINUTES@ minutes. A job that
+# It refuses the job unless the watch read this repository private in the last @MINUTES@ minutes or, where the watch
+# did not, unless GitHub itself, asked without a login, shows a stranger no such repository (G5.63). A job that
 # already ran here can have switched this hook off; the watch is the gate.
 $ErrorActionPreference = 'Stop'
 $let = $false
@@ -7580,23 +7591,57 @@ function Event {
   } catch { }
   return 'none'
 }
+function Stranger {
+  # what GitHub shows of this repository to anyone, asked without a login: 'public', 'private' (GitHub's own "not found"),
+  # or '' for every other answer and for none; $script:unasked says why. Only an answer with GitHub's own mark counts.
+  $script:unasked = ''
+  $answer = $null
+  try {
+    $tls = [Net.ServicePointManager]::SecurityProtocol
+    if ([int]$tls -ne 0) { [Net.ServicePointManager]::SecurityProtocol = $tls -bor [Net.SecurityProtocolType]::Tls12 }
+    $ask = [Net.WebRequest]::Create(@ASK@)
+    $ask.UserAgent = 'repo-minions-job-hook'
+    $ask.Timeout = 20000
+    try { $answer = $ask.GetResponse() } catch {
+      $e = $_.Exception
+      while ($e -and $e -isnot [Net.WebException]) { $e = $e.InnerException }
+      if (-not $e -or -not $e.Response) { throw }
+      $answer = $e.Response
+    }
+    $code = [int]$answer.StatusCode
+    if (-not $answer.Headers['X-GitHub-Request-Id']) { $script:unasked = "an answer that is not GitHub's own, HTTP $code"; return '' }
+    if ($code -eq 200) { return 'public' }
+    if ($code -eq 404) { return 'private' }
+    $script:unasked = "HTTP $code"
+  } catch { $script:unasked = $_.Exception.GetBaseException().Message -replace "[`r`n]+", ' ' } finally { if ($answer) { $answer.Close() } }
+  return ''
+}
 Note 'start'
 try {
   $event_says = Event
   $v = Seen
+  $shown = ''
   if ($event_says -ne 'public' -and $v -ne 'public' -and -not (Fresh $v)) {
-    Say 'minions: the watch has not read this repository private in the last @MINUTES@ minutes; waiting up to @WAITMIN@ minutes for it to'
-    $until = [DateTime]::UtcNow.AddSeconds(@WAIT@)
-    while ([DateTime]::UtcNow -lt $until) { Start-Sleep -Seconds @STEP@; $v = Seen; if ($v -eq 'public' -or (Fresh $v)) { break } }
+    $shown = [string](Stranger)
+    if (-not $shown) {
+      Say "minions: the watch has not read this repository private in the last @MINUTES@ minutes, and GitHub, asked without a login, gave no clear answer ($script:unasked); waiting up to @WAITMIN@ minutes for the watch"
+      $until = [DateTime]::UtcNow.AddSeconds(@WAIT@)
+      while ([DateTime]::UtcNow -lt $until) { Start-Sleep -Seconds @STEP@; $v = Seen; if ($v -eq 'public' -or (Fresh $v)) { break } }
+      if ($v -ne 'public' -and -not (Fresh $v)) { $shown = [string](Stranger) }
+    }
   }
   if ($event_says -eq 'public') {
     $kind = 'public'; $why = 'GitHub''s own record of this event says the repository is not private'
   } elseif ($v -eq 'public') {
     $kind = 'public'; $why = 'the repository is no longer private'
-  } elseif (-not (Fresh $v)) {
+  } elseif ($shown -eq 'public') {
+    $kind = 'public'; $why = 'GitHub shows the repository to anyone, without a login, so it is not private'
+  } elseif ($shown -ne 'private' -and -not (Fresh $v)) {
     $why = 'the watch on that computer has not read the repository private in the last @MINUTES@ minutes, so it may not be private now'
     if ($script:unread) { $why = "what the watch on that computer last read could not be read ($($script:unread)), so the repository may not be private now" }
+    $why = "$why; and GitHub, asked without a login, gave no clear answer ($script:unasked)"
   } else {
+    if ($shown -eq 'private') { Say 'minions: the watch has not read this repository private in the last @MINUTES@ minutes; GitHub, asked without a login, shows a stranger no such repository, so the job goes on' }
     $let = $true
   }
 } catch {
@@ -7783,11 +7828,13 @@ def ps_quote(text: str) -> str:
     return "'" + re.sub("(['‘’‚‛])", r"\1\1", text) + "'"
 
 
-def job_started_ps1(records: str, seen: str, every_s: int = 300, hold_wait_s: int = HOLD_WAIT_S) -> bytes:
+def job_started_ps1(records: str, seen: str, repo: str, every_s: int = 300, hold_wait_s: int = HOLD_WAIT_S,
+                    api: str = "https://api.github.com") -> bytes:
     """G5.35: the job-start hook for Windows, as the bytes of its file: UTF-8 with a mark at its start, without which
-    Windows' own PowerShell 5.1 reads a folder's name in the computer's code page."""
+    Windows' own PowerShell 5.1 reads a folder's name in the computer's code page. G5.63: `repo` is the name setup read on
+    GitHub, never one a job gives."""
     fresh_s = SEEN_PASSES * every_s
-    fill = {"RECORDS": ps_quote(records), "SEEN": ps_quote(seen), "FRESH": str(fresh_s), "MINUTES": str(fresh_s // 60),
+    fill = {"RECORDS": ps_quote(records), "SEEN": ps_quote(seen), "ASK": ps_quote(f"{api}/repos/{repo}"), "FRESH": str(fresh_s), "MINUTES": str(fresh_s // 60),
             "WAIT": str(hold_wait_s), "WAITMIN": str(hold_wait_s // 60), "STEP": str(max(1, min(10, hold_wait_s // 2)))}
     return ps1_file(JOB_STARTED_PS1, fill)
 
@@ -8321,10 +8368,10 @@ def windows_hooks(places: dict) -> dict[str, str]:
     return {"STARTED": os.path.join(places["tool"], "job-started.ps1"), "COMPLETED": os.path.join(places["tool"], "job-completed.ps1")}
 
 
-def hook_texts_windows(places: dict) -> dict[str, bytes]:
+def hook_texts_windows(places: dict, repo: str) -> dict[str, bytes]:
     """The two job hooks as this version writes them, by their path."""
     hooks, seen = windows_hooks(places), os.path.join(places["seen"], os.path.basename(places["runner"]))
-    return {hooks["STARTED"]: job_started_ps1(places["records"], seen, WATCH_EVERY_S),
+    return {hooks["STARTED"]: job_started_ps1(places["records"], seen, repo, WATCH_EVERY_S),
             hooks["COMPLETED"]: job_completed_ps1(places["runner"], places["records"])}
 
 
@@ -8504,8 +8551,8 @@ def windows_writes(gh: GitHub, host: Host, repo: str, places: dict, ready: dict,
     hooks = windows_hooks(places)
     copies = tool_files(places)
     journal(host, "write", f"{', '.join(copies)} and the two job hooks beside them")
-    windows_note(host, repo, hooks_written=sorted(hashlib.sha256(x).hexdigest() for x in hook_texts_windows(places).values()))  # R319
-    for path, data in (*copies.items(), *hook_texts_windows(places).items()):
+    windows_note(host, repo, hooks_written=sorted(hashlib.sha256(x).hexdigest() for x in hook_texts_windows(places, repo).values()))  # R319
+    for path, data in (*copies.items(), *hook_texts_windows(places, repo).items()):
         why = put_file(path, data)
         if why:
             return no(why)
@@ -8595,7 +8642,7 @@ def windows_again(host: Host, repo: str, mine: dict, rep: Report, interactive: b
     asked; each file is written beside the old one, its access list read back, and moved over it in one step, so a job that
     runs meanwhile meets the old hook whole or the new one whole. A hook whose text no setup here wrote stays, and is said."""
     places = {**windows_places(host, repo), **{k: v for k, v in (("runner", mine.get("folder")), ("tool", mine.get("tool"))) if v}}
-    hooks, wrote, new = hook_texts_windows(places), set(mine.get("hooks_written") or []), {}
+    hooks, wrote, new = hook_texts_windows(places, repo), set(mine.get("hooks_written") or []), {}
     for path, data in (*hooks.items(), *tool_files(places).items()):
         try:
             with open(path, "rb") as f:
@@ -8936,7 +8983,7 @@ def doctor_on_windows(repo: str | None, host: Host, gh: GitHub, rep: Report) -> 
             if kind == "unread" and what == "tool":
                 tool_unread.append((places[what], words, bool(itself_or_why(places[what])[1])))
         hooks_again = f"{C0}setup {rp}{C1} again, in a terminal with administrator rights, puts this version's there, or says why not"  # R319
-        for path, text in hook_texts_windows(places).items():
+        for path, text in hook_texts_windows(places, rp).items():
             try:
                 with open(path, "rb") as f:
                     same = f.read() == text
@@ -11339,6 +11386,9 @@ def up_s(host: Host) -> float | None:
         return None
 
 
+WIN_JOB_BEFORE_PASS = "A job that lands before it runs once GitHub, asked without a login, shows a stranger no such repository"  # R407
+
+
 def first_pass_to_come(host: Host, data: dict, now: dt.datetime) -> str | None:
     """R298 (G5.34): this computer started so lately that the watch's first pass is still to come: an old heartbeat
     then says the computer was off, not that the watch is stopped. The words for that, or None where it is not so or
@@ -11351,12 +11401,12 @@ def first_pass_to_come(host: Host, data: dict, now: dt.datetime) -> str | None:
         if made is None or not 0 <= (now - made).total_seconds() <= every + FIRST_PASS_GRACE_S:
             return None
         return (f"setup made the watch {minutes((now - made).total_seconds())} ago, and its first pass comes within {minutes(every)} of that "
-                f"while you are signed in to Windows. A job that lands before it waits for it, up to {minutes(HOLD_WAIT_S)}")
+                f"while you are signed in to Windows. {WIN_JOB_BEFORE_PASS}")
     if up is None or up > FIRST_PASS_BY_S or last is None:
         return None
     return (f"this computer started {minutes(up)} ago, and the watch's first pass comes about {minutes(FIRST_PASS_S)} "
-            f"after a start; its last one was at {hms(last)}. A job that lands before it waits for it, up to "
-            f"{minutes(HOLD_WAIT_S)}")
+            f"after a start; its last one was at {hms(last)}. "
+            + (WIN_JOB_BEFORE_PASS if host.system() == "Windows" else f"A job that lands before it waits for it, up to {minutes(HOLD_WAIT_S)}"))
 
 
 @record_guard
@@ -11554,7 +11604,7 @@ def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn
     for rp in repos:  # G5.15: a blind watch is a stop line, first, never "ok"
         b = (w.get("blind") or {}).get(rp)
         if b:
-            first.insert(0, ("stop", blind_words(rp, b, every)))
+            first.insert(0, ("stop", blind_words(rp, b, every, hook_caveat(host))))
     gate = gh.login_gate()  # R160: this run's own gh has no login it can read: said first, with the one step
     if gate:
         rp0 = repos[0] if repos else None
@@ -11566,7 +11616,7 @@ def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn
     if not ok_:
         never = windows and not (data.get("watch") or {}).get("time")  # R395
         first.insert(0, ("stop", ("the watch has not run since setup" if never else "the watch is not running")
-                                 + ", so the job hook here refuses each job before its first step " + HOOK_CAVEAT
+                                 + ", so the job hook here refuses each job before its first step " + hook_caveat(host)
                                  + (" until the watch has read the repository private. " if never else
                                     " until the watch reads the repository private again. ")
                                  + ("It runs only while you are signed in to Windows. " if windows else "") + "Your way out: "
@@ -11723,7 +11773,7 @@ def judge_cut(job: dict, notes: list[str], start: dict, end: dict | None, until:
     if job.get("conclusion") != "failure":
         return None
     if end is not None and end.get("refused"):  # G5.15: both sides: this computer's record, and GitHub's failure
-        return "refused", ("GitHub's own record of the event, or the watch, saying the repository is not private"
+        return "refused", ("GitHub, or the watch, saying the repository is not private"
                            if end["refused"] == "public" else
                            f"the watch not having read the repository private in the last {SEEN_PASSES * WATCH_EVERY_S // 60} minutes")
     t0 = start["t"]
@@ -11958,7 +12008,7 @@ def watch_pass(host: Host, gh: GitHub, rep: Report) -> int:
     journal(host, "watch", "; ".join(said) or "no runner of ours here")
     ask_on_the_board(host, gh)
     for rp, b in (w.get("blind") or {}).items():
-        rep.stop(blind_words(rp, b, w["every_s"]))
+        rep.stop(blind_words(rp, b, w["every_s"], hook_caveat(host)))
     return rep.code()
 
 
@@ -12311,7 +12361,7 @@ def write_seen(host: Host, mine: dict, value: str) -> str:
     return ""
 
 
-def blind_words(repo: str, b: dict, every_s: int) -> str:
+def blind_words(repo: str, b: dict, every_s: int, hook_caveat: str = HOOK_CAVEAT) -> str:
     held = b["passes"] >= SEEN_PASSES
     step = (f"in your own terminal, {b.get('step') or cmd('gh auth login --insecure-storage')} (run {C0}look {repo}{C1} first: "
             "it says where your login is now, and what that step keeps where, before you choose it); the next pass "
@@ -12329,10 +12379,10 @@ def blind_words(repo: str, b: dict, every_s: int) -> str:
            "check this computer's network; the next pass reads again by itself")
     return (f"the watch could not read whether {repo} is still private, {b['passes']} pass(es) in a row since "
             f"{b['since']}: {b['why']}. "
-            + (f"So the job hook here refuses each job of it before its first step {HOOK_CAVEAT}, until the watch "
+            + (f"So the job hook here refuses each job of it before its first step {hook_caveat}, until the watch "
                "reads the repository private again. " if held else
                f"After {SEEN_PASSES} such passes ({SEEN_PASSES * every_s // 60} minutes) the job hook here refuses its "
-               f"jobs {HOOK_CAVEAT} until the watch reads it private again. ")
+               f"jobs {hook_caveat} until the watch reads it private again. ")
             + f"Your way out: {way}")
 
 
@@ -12569,11 +12619,10 @@ def public_now(gh: GitHub, host: Host, repo: str, mine: dict) -> dict:
     return ps
 
 
-# R133 (rule 28, A GATE IS NOT KEPT BY THE ONE IT GATES): the start hook is named in the runner's .env, which the
-# runner user (so any job) can rewrite; every line that leans on the hook says so.
-HOOK_CAVEAT = "(unless a job that already ran here switched that hook off)"
-WIN_NOT_SIGNED_IN = (f"Without that read the job hook here refuses each job {HOOK_CAVEAT}: one that comes while you are not signed in, after a "
-                     f"restart say, waits about {HOLD_WAIT_S // 60} minutes here and then fails on GitHub; run it again there once you have signed in.")
+WIN_NOT_SIGNED_IN = (f"While you are not signed in, after a restart say, that read does not come. Once the last one is {SEEN_PASSES * WATCH_EVERY_S // 60} minutes "
+                     "old, the job hook here asks GitHub itself before each job, without a login, whether a stranger can see the repository. "
+                     f"The job runs when GitHub shows a stranger no such repository. The hook refuses it {HOOK_CAVEAT} when GitHub shows it, "
+                     f"and, after a wait of about {HOLD_WAIT_S // 60} minutes, when GitHub gives no clear answer: run it again on GitHub then.")
 
 
 def public_words(repo: str, ps: dict, windows: bool = False) -> str:
@@ -16421,7 +16470,7 @@ def session_watch(host: Host, data: dict, now: dt.datetime) -> list[tuple[int, s
     every = int((data.get("watch") or {}).get("every_s") or WATCH_EVERY_S)
     # true at whatever moment it is read: the hook lets jobs run until the last read is that old
     refuses = (f"Once the watch's last read of a repository is {SEEN_PASSES * every // 60} minutes old, "
-               f"the job hook here refuses its jobs {HOOK_CAVEAT} until the watch runs again")
+               f"the job hook here refuses its jobs {hook_caveat(host)} until the watch runs again")
     if runs == "no":
         return [(0, f"the watch is stopped (its last pass: {last or 'none yet'}). {refuses}. "
                  + step_of(host.system() == "Windows", "minions setup"))]
@@ -16473,7 +16522,7 @@ def runner_finding(host: Host, data: dict, repo: str, mine: dict, now: dt.dateti
     blind = (w.get("blind") or {}).get(repo)
     if blind and blind.get("passes", 0) >= SEEN_PASSES:
         return ("blind", 0, f"the watch could not read {repo} on GitHub {since_words(now, blind.get('since'))}, so the job "
-                 f"hook here refuses its jobs {HOOK_CAVEAT}. {status_}")
+                 f"hook here refuses its jobs {hook_caveat(host)}. {status_}")
     off = parse_stamp(mine.get("offline_since"))
     if off and (now - off).total_seconds() > 2 * every:
         return ("offline", 0, f"GitHub showed the runner for {repo} offline at each pass of the watch "

@@ -4520,7 +4520,7 @@
   {
    "id": "R305",
    "seen": "2026-12-13, on a Windows 11 lab laptop in Windows PowerShell 5.1, with planted scripts started by the argument text GitHub's runner uses (read in its source, v2.339.0), no real runner: a script in which a command failed (a path that is not there) went on and ended 0; a script whose last line ran a program that ended 5 ended 0; 'exit 1' and a throw ended 1. A runner takes 0 as leave to run the job. No released version has a Windows hook. Its kind is RUNS (the maintainer's ruling, 2026-12-15): the hook is what keeps a job of a repository that is no longer private off the person's computer.",
-   "promise": "On Windows the job hook lets a job run only by its own last word: it ends 0 in one place, reached only after it read that the watch found the repository private in the last 15 minutes. A command of the hook that fails, a record of the watch that is missing, held or cannot be read, an answer that is neither yes nor no, or a hook that is cut short: the job is refused. Where the hook came to its end, its line says why. As on Linux, GitHub's own record of the event that cannot be read or names no repository decides nothing; the watch's record does.",
+   "promise": "On Windows the job hook lets a job run only by its own last word: it ends 0 in one place, reached only after it read that the watch found the repository private in the last 15 minutes or, where it did not, after GitHub itself showed a stranger no such repository (row R407). A command of the hook that fails, an answer that is neither yes nor no, or a hook that is cut short: the job is refused; a record of the watch that is missing, held or cannot be read is no yes. Where the hook came to its end, its line says why. As on Linux, GitHub's own record of the event that cannot be read or names no repository decides nothing; the watch's record does.",
    "codon": "G5.35",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
@@ -4548,7 +4548,7 @@
   {
    "id": "R316",
    "seen": "2026-12-15, from the maintainer's reviewer's ruling on 0.2.0's date: each thing that version leaves out on Windows is said by the tool before the person agrees, and in the README's Windows part, and a test reads those lines. Read in the code of the Windows build the same day: no processor or memory limit, no hold on sleep, one repository per computer and the watch that runs only while the person is signed in were said before Enter; that Windows 10 was not tried was said only on a Windows other than 11; that this tool never asks for the Windows password was said nowhere; the README said neither, nor one repository per computer for Windows, nor that a job before sign-in is never run unwatched. Its kind is FALSE (the maintainer's ruling, 2026-12-15).",
-   "promise": "On Windows, before the person presses Enter, setup says what this version leaves out: no processor or memory limit, no hold on sleep, one repository per computer, and that setup was tried on Windows 11 alone, Windows 10 not yet; that its watch runs while the person is signed in, and a job that comes before that is refused, never run unwatched; and that this tool never asks for the Windows password and keeps none. The README's Windows limits say the same. A test reads both.",
+   "promise": "On Windows, before the person presses Enter, setup says what this version leaves out: no processor or memory limit, no hold on sleep, one repository per computer, and that setup was tried on Windows 11 alone, Windows 10 not yet; that its watch runs while the person is signed in, and what becomes of a job that comes while the person is not signed in (row R407); and that this tool never asks for the Windows password and keeps none. The README's Windows limits say the same. A test reads both.",
    "codon": "G8.66",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
@@ -5517,7 +5517,7 @@
   {
    "id": "R395",
    "seen": "2026-12-23, on a real Windows 11 laptop, over ssh, with stand-ins for GitHub: less than a minute after setup had ended well, status said first, as a stop, that the watch is not running, that each job is refused \"until the watch reads the repository private again\", and ended 2 with the outcome RED. Nothing was broken. The watch's task runs every 5 minutes and its first turn had not come; the job hook waits up to 6 minutes for that turn (read in the code). Row R298 is the same fault after a start of the computer, on Linux. Its kind: FALSE.",
-   "promise": "In the first minutes after setup on Windows, while the watch's first pass is still to come, status does not say that the watch is not running, and the line at a session's start says nothing. Status says when setup made the watch, that its first pass comes within 5 minutes of that while the person is signed in to Windows, and that a job that lands before it waits for it. A watch that has not run by then is a stop: status says that it has not run since setup, that it runs only while the person is signed in to Windows, and the command that starts a pass. The same words about signing in stand in the stop line of a watch that ran before.",
+   "promise": "In the first minutes after setup on Windows, while the watch's first pass is still to come, status does not say that the watch is not running, and the line at a session's start says nothing. Status says when setup made the watch, that its first pass comes within 5 minutes of that while the person is signed in to Windows, and what becomes of a job that lands before it (row R407). A watch that has not run by then is a stop: status says that it has not run since setup, that it runs only while the person is signed in to Windows, and the command that starts a pass. The same words about signing in stand in the stop line of a watch that ran before.",
    "codon": "G8.90",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
@@ -5651,6 +5651,20 @@
    "owner": "maintainer",
    "proven": "",
    "issue": 642,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R407",
+   "seen": "2026-12-24, read in the code of 0.2.0 before any release held it, not met by a person. On Windows the watch is a task that runs only while the person is signed in. After a restart with nobody signed in, as Windows Update makes at night, its last read grew old: from 15 minutes on the job hook held each job for 6 minutes and then refused it, until the person signed in. So the computer did no chores that night, and GitHub showed each one as failed. Asked without a login on the same day, GitHub answered HTTP 200 for a public repository of ours and HTTP 404 for a private one. The cure's hook, run in PowerShell 7 on Linux against GitHub itself, refused the first and let the second run. Not seen: Windows' own PowerShell 5.1, a real job, a computer behind a proxy. Its kind: REFUSES.",
+   "promise": "On Windows a job runs also when nobody is signed in. Where the watch's last read is over 15 minutes old, or not there, the job hook asks GitHub itself, without a login, whether a stranger is shown the repository, by the name setup read and never one a job gives. GitHub's own answer that there is none lets the job run, and the job's log says so. Where GitHub shows the repository, the job is refused as public. Every other answer, one that is not GitHub's own, and no answer at all are no yes: the job waits up to 6 minutes for the watch, GitHub is asked once more, and then the job is refused with the reason. What the event or the watch says of a public repository goes first. The words before Enter, in move, in status, at a session's start and in the README say the same. On Linux nothing changes: the watch there runs with nobody signed in.",
+   "codon": "G5.63",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G5_63_on_windows_a_job_runs_with_nobody_signed_in_once_github_shows_a_stranger_nothing",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 657,
    "moved_why": "",
    "moved_by_person": ""
   }
