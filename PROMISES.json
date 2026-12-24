@@ -5541,6 +5541,20 @@
    "issue": 646,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R397",
+   "seen": "2026-12-23, in this tool's own output on Linux, in a home without a login and with GH_CONFIG_DIR set to another folder: look says that gh then keeps the login in that folder, and the step it prints is gh's login command alone. Typed in a terminal that does not know the variable, that command logs in to gh's everyday folder. So the login lies in a folder the person was not told of, and the next look still finds none. Read in gh's own documentation, not tried: a login with another account becomes the active account of the person's everyday gh; `gh auth switch` puts that back. v0.1.5 prints it so too. Only a person whose agent or shell sets GH_CONFIG_DIR or XDG_CONFIG_HOME, and whose own terminal does not, meets it. Its kind: RUNS.",
+   "promise": "The login step this tool prints is for the folder the tool reads gh's login from. Where a terminal without GH_CONFIG_DIR and XDG_CONFIG_HOME reads that same folder, the line is gh's command alone, as before. Where it does not, the line names the folder: with GH_CONFIG_DIR in front on Linux and Mac, and on Windows in PowerShell's form, which puts the variable back after the command; the sentence says PowerShell. The same holds for the line that the check every 5 minutes leaves for the person. An ask on the Pit Board, which takes no dollar sign, says that status prints that line, never the line without its signs.",
+   "codon": "G8.92",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G8_92_the_login_line_names_the_folder_the_tool_reads_the_login_from",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 647,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

@@ -52,6 +52,7 @@ M.own_clock = lambda text: text  # the instant, in UTC, so they read the same in
 
 FIX = os.path.join(ROOT, "tests", "fixtures")
 TMP = tempfile.mkdtemp(prefix="minions-test-")
+GUARDS_CONFIG = os.environ.get("XDG_CONFIG_HOME")  # as machine_guard left it
 atexit.register(shutil.rmtree, TMP, True)
 REPO = "example-org/example-repo"
 hold_to_denies()  # a planted refusal holds for this run and its children, whatever the account
@@ -733,6 +734,9 @@ class FakeHost(M.Host):
         self.home_mode, self.download, self.validated, self.tty = 0o750, b"a stand-in runner archive", 0, True
         self.enter, self.read_enters = True, 0  # G7.15: the person's own terminal; Enter pressed
         self.broken = False  # rule 7's twice-taken test: a stand-in made to fail until the printed step is taken
+
+    def environ(self):  # the guard's own place for the suite's settings is no choice of this stand-in's person (R397)
+        return {k: v for k, v in super().environ().items() if (k, v) != ("XDG_CONFIG_HOME", GUARDS_CONFIG)}
 
     def _answer(self, argv, input=None):
         if list(argv[:2]) == ["pgrep", "-u"] and str(argv[2]).isdigit():
@@ -6294,7 +6298,7 @@ def printed_system_commands():
             texts.append(node.value)
     found = set()
     for t in texts:
-        for m in re.finditer(r"`((?:sudo|gh|chmod|journalctl|python3|mv|ren|Rename-Item) [^`]*)`", t):
+        for m in re.finditer(r"`((?:(?:sudo|gh|chmod|journalctl|python3|mv|ren|Rename-Item) |GH_CONFIG_DIR=|\$was=)[^`]*)`", t):
             found.add(re.sub(r"\{[^`]*?\}", "{}", m.group(1)))
     return found
 
@@ -15662,6 +15666,82 @@ class P1a(unittest.TestCase):
         self.assertTrue(page.endswith(M.PAGE_STEPS + "\n"), page)
         self.assertNotIn(M.tool_path(), page)  # the page stands on GitHub: never where the tool lies on this computer
 
+    def test_G8_92_the_login_line_names_the_folder_the_tool_reads_the_login_from(self):
+        # Row R397: GH_CONFIG_DIR or XDG_CONFIG_HOME in the shell this tool runs in moves the folder it reads gh's login
+        # from, and a terminal of the person's own may know neither. The line is typed here as printed, in this system's
+        # own shell without the two, with a gh of the test's first on the path that writes down which folder it was given.
+        home, bin_ = tempfile.mkdtemp(dir=TMP), tempfile.mkdtemp(dir=TMP)
+        said = os.path.join(bin_, "said.txt")
+        if os.name == "nt":
+            with open(os.path.join(bin_, "gh.cmd"), "w", encoding="ascii") as f:
+                f.write('@echo off\necho [%GH_CONFIG_DIR%] %*>"%~dp0said.txt"\n')
+        else:
+            with open(os.path.join(bin_, "gh"), "w", encoding="ascii") as f:
+                f.write(f"#!/bin/sh\necho \"[$GH_CONFIG_DIR] $*\" > {shlex.quote(said)}\n")
+            os.chmod(f.name, 0o755)
+
+        class Shell(M.Host):  # the shell this tool runs in, its gh asked nothing
+            def __init__(self, **env):
+                self.env = {**({"APPDATA": os.path.join(home, "AppData")} if os.name == "nt" else {}), **env}
+
+            def home(self):
+                return home
+
+            def environ(self):
+                return self.env
+
+            def run(self, argv, timeout=20):
+                return 0, "  --insecure-storage  Save authentication credentials in plain text\n"
+
+        def typed(line):
+            env = {k: v for k, v in os.environ.items() if k not in M.GH_PLACE_SETTINGS}
+            env["PATH"] = bin_ + os.pathsep + env["PATH"]
+            shell = ["powershell.exe", "-NoProfile", "-Command", line + "; \"after [$env:GH_CONFIG_DIR]\""] if os.name == "nt" \
+                else ["/bin/sh", "-c", line + '; echo "after [$GH_CONFIG_DIR]"']
+            done = subprocess.run(shell, env=env, capture_output=True, encoding="utf-8", timeout=60)
+            self.assertEqual((done.returncode, done.stdout.strip()), (0, "after []"), (line, done))  # the window is as before
+            return _read(said).strip()
+
+        usual = M.gh_config_dir(Shell().environ(), home)
+        moved, xdg = os.path.join(home, "it's another gh"), os.path.join(home, "xdg")
+        for env, place in (({"GH_CONFIG_DIR": moved}, moved), ({"XDG_CONFIG_HOME": xdg}, os.path.join(xdg, "gh")),
+                           ({"GH_CONFIG_DIR": moved, "XDG_CONFIG_HOME": xdg}, moved), ({}, None), ({"GH_CONFIG_DIR": usual}, None),
+                           ({"GH_CONFIG_DIR": usual + os.sep}, None)):
+            with self.subTest(env=env):
+                host = Shell(**env)
+                sentence, line = M.render(f"in your own terminal, {M.login_step(host)}, then")
+                self.assertTrue(typable(line, sentence), (sentence, line))
+                self.assertEqual("(in PowerShell)" in sentence, os.name == "nt" and bool(place), sentence)
+                self.assertEqual(typed(line), f"[{place or ''}] auth login --insecure-storage")
+                self.assertEqual(line == "gh auth login --insecure-storage", place is None, line)
+        # the check itself, red: the same line with its folder left out reaches another folder than the one read
+        self.assertNotIn(moved, typed("gh auth login --insecure-storage"))
+        # the watch runs without the two, and reads the folder setup kept: its line names that one
+        host = Shell()
+        host.gh_place = moved
+        self.assertIn(moved.replace("'", "''") if os.name == "nt" else shlex.quote(moved), M.login_step(host))
+        # look's whole stop: the folder its words promise is the folder its line names; and the line where GitHub refused
+        no_token = (1, "no oauth token found for github.com\n")
+        for runs in ({("gh", "auth", "token"): no_token}, {("gh", "api", "-i", "user"): (4, NO_LOGIN)}):
+            host = linux_host(runs=runs)
+            host.environ = lambda: {"HOME": "/home/person", "PATH": "/usr/bin", "GH_CONFIG_DIR": moved}
+            lines = look(StandIn(load("look-recent-runs.jsonl")), host)[1]
+            self.assertIn(shlex.quote(moved) if os.name != "nt" else M.ps_quote(moved), " ".join(x for x in lines if "auth login" in x), lines)
+        # Windows' form, read on every system: PowerShell's, the apostrophe doubled, and the variable put back after it
+        import ntpath
+        with mock.patch.object(os, "name", "nt"), mock.patch.object(os, "path", ntpath):
+            host = Shell(APPDATA=r"C:\Users\Your Name\AppData\Roaming", GH_CONFIG_DIR=r"D:\it's gh")
+            sentence, line = M.render(f"type {M.login_command(host, 'gh auth login')} now")
+            host.env.pop("GH_CONFIG_DIR")
+            bare = M.login_command(host, "gh auth login")
+        self.assertEqual((sentence, line), ("type the command below (in PowerShell) now",
+                                            r"$was=$env:GH_CONFIG_DIR; $env:GH_CONFIG_DIR='D:\it''s gh'; gh auth login; $env:GH_CONFIG_DIR=$was"))
+        self.assertEqual(bare, M.cmd("gh auth login"))
+        self.assertFalse(typable(line, "type the command below now"))
+        # an ask on the Pit Board takes no dollar sign: a line that needs one is not shown there without it
+        words = M.board_words(f"type {M.cmd(line)} now")
+        self.assertEqual(words, "type the command below now (status prints this one)")
+
     def test_G8_23_a_printed_step_never_holds_a_name_in_angle_brackets(self):
         # R193 (family rule 7, the maintainer's ruling 2026-11-25): a printed step is taken as printed. Where the tool
         # knows the repository, the step carries it as one shell word; where it does not, the step holds the plain
@@ -22648,8 +22728,8 @@ IN_POWERSHELL = ("Move-Item", "Rename-Item", "Restart-Service", "Stop-Service")
 def typable(command, sentence=""):
     """Row R396: whether a plain terminal finds what a printed line begins with: a whole path, quoted or
     not, on Windows with PowerShell's & in front of a quoted one, or a program of the short lists above."""
-    first = words_of(command.removeprefix("& "))[0]
-    if first in IN_POWERSHELL:
+    first = next(w for w in words_of(command.removeprefix("& ")) if not re.match(r"GH_CONFIG_DIR=", w))  # R397
+    if first in IN_POWERSHELL or first.startswith("$was="):
         return "PowerShell" in sentence
     return first in BY_NAME or first.startswith("/") or re.match(r"[A-Za-z]:\\", first) is not None
 

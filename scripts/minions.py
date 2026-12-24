@@ -378,14 +378,14 @@ def own_program(command: str) -> str:
 def render(text: str) -> list[str]:
     """Rule 31: one printed sentence, then each command it names on a line of its own, in the order named. The
     sentence names each where it stood: "the command below", or "the first command below", "the second ...". One that
-    holds shell_word's single quotes, runs a quoted path with &, or sets $env: as the README's Windows line does, is
-    right in PowerShell alone, so there the sentence says "(in PowerShell)"."""
+    holds shell_word's single quotes, runs a quoted path with &, or sets $env: as the README's Windows line and
+    login_command's do, is right in PowerShell alone, so there the sentence says "(in PowerShell)"."""
     # rule 31 (vi): never one whose value is changed
     commands = [python_here(own_program(c)) for c in _COMMAND.findall(text) if not odd(c)]
     n = len(commands)
     names = iter([("the command below" if n == 1 else
                    f"the {_ORDINAL[i] if i < len(_ORDINAL) else str(i + 1) + 'th'} command below")
-                  + (" (in PowerShell)" if os.name == "nt" and re.search(r"^& |^cd ~; \$env:|(^|\s)'", c) else "")
+                  + (" (in PowerShell)" if os.name == "nt" and re.search(r"^& |^cd ~; \$env:|^\$was=|(^|\s)'", c) else "")
                   for i, c in enumerate(commands)])
     sentence, changed = plain(_COMMAND.sub(lambda m: NOT_TYPABLE.format(m.group(1)) if odd(m.group(1))
                                            else next(names), text))
@@ -2097,6 +2097,11 @@ PRINTED_COMMANDS = {
         "2026-11-24, a stock Ubuntu 24.04.5 virtual machine (gh 2.45.0, whose own help names the flag): run as "
         "printed up to GitHub's one-time code, gh's own questions answered with their first choice; the login itself "
         "is the person's own act and was not done",
+    "GH_CONFIG_DIR={} {}": "",  # R397, the login line of a folder that a terminal of the person's own does not read
+    "$was=$env:GH_CONFIG_DIR; $env:GH_CONFIG_DIR={}; {}; $env:GH_CONFIG_DIR=$was":  # the same in PowerShell
+        "2026-12-23, a Windows 11 laptop, a standard account, over ssh, a stand-in for gh that says which folder it was given: "
+        "typed as printed in PowerShell 5.1, the folder's name with a blank and an apostrophe: gh got that folder, and after "
+        "the line the window's own GH_CONFIG_DIR was as before, once none and once one of its own",
     "sudo -v": "2026-11-23, a stock Ubuntu 24.04.5 virtual machine, as printed, the password typed at sudo's prompt",
     "journalctl -u {}.service": "2026-11-23, a stock Ubuntu 24.04.5 virtual machine, as printed, as the person",
     "sudo systemctl start {}.timer":
@@ -2366,17 +2371,33 @@ def login_where(host: Host) -> tuple[str, str]:
     return where, scopes
 
 
+def login_command(host: Host, command: str) -> str:
+    """Row R397: gh's login command, marked, for the folder this tool reads the login from. Where GH_CONFIG_DIR or
+    XDG_CONFIG_HOME moved that folder in the shell this runs in, a terminal of the person's own may know neither: there
+    the bare line logs in to another folder, and gh makes that account the active one of the person's everyday gh. So
+    the line names the folder then, and stays bare where a terminal without the two reads the same one. PowerShell
+    keeps a variable for the window, so there it is put back after the command."""
+    env = host.environ()
+    place = host.gh_env().get("GH_CONFIG_DIR") or gh_config_dir(env, host.home())
+    usual = gh_config_dir({k: v for k, v in env.items() if k not in GH_PLACE_SETTINGS}, host.home())
+    if os.path.normcase(os.path.normpath(place)) == os.path.normcase(os.path.normpath(usual)):
+        return cmd(command)
+    if os.name == "nt":
+        return cmd(f"$was=$env:GH_CONFIG_DIR; $env:GH_CONFIG_DIR={ps_quote(os.path.abspath(place))}; {command}; $env:GH_CONFIG_DIR=$was")
+    return cmd(f"GH_CONFIG_DIR={shlex.quote(os.path.abspath(place))} {command}")
+
+
 def login_step(host: Host) -> str:
     """R160: the one login step that keeps the login in gh's own file, marked as a command (rule 31 B):
     `--insecure-storage` where this gh has that flag, read from gh's own help now; a gh without it has no keyring
     and keeps every login in that file already."""
     rc, out = host.run(["gh", "auth", "login", "--hostname", "github.com", "--help"])
     if late(out):  # R266: a help that gave no answer is not a gh without the flag; both steps are said, by which gh
-        return (cmd("gh auth login --insecure-storage") + " (" + late_words("gh, asked whether it has that flag "
+        return (login_command(host, "gh auth login --insecure-storage") + " (" + late_words("gh, asked whether it has that flag "
                 "(gh auth login --help),", out, "so which gh this is was not read") + "; where gh answers that it "
-                "has no such flag, " + cmd("gh auth login") + " keeps the login in its own file already)")
+                "has no such flag, " + login_command(host, "gh auth login") + " keeps the login in its own file already)")
     out = said(out)  # R168, on purpose: the flag's name is looked for in gh's help, whichever stream it is on
-    return cmd("gh auth login --insecure-storage" if "--insecure-storage" in out else "gh auth login")
+    return login_command(host, "gh auth login --insecure-storage" if "--insecure-storage" in out else "gh auth login")
 
 
 def none_saved(host: Host, hosts: str, where: str) -> str:
@@ -2457,7 +2478,7 @@ def check_gh_road(host: Host, rep: Report, repo: str | None = None) -> bool:
         return False
     answer, name, why = login_read(host)
     if answer == "no":
-        rep.need(f"log in to GitHub: run {C0}gh auth login{C1} and follow its steps ({why}). {GH_ONLY}{unused}")
+        rep.need(f"log in to GitHub: run {login_command(host, 'gh auth login')} and follow its steps ({why}). {GH_ONLY}{unused}")
         return False
     if answer == "unread" and why.startswith(SPENT):
         rep.stop(f"{why}, and it comes back by itself then. Every program logged in as this account shares that limit. "
@@ -11541,7 +11562,8 @@ def board_says(host: Host, board: list[str], verb: str, *argv: str, words: dict 
 
 def board_words(text: str, most: int = 1500) -> str:
     """A sentence of ours as Pit Board takes it: no mark, no backtick, no dollar sign; cut where it is very long."""
-    text = plain(" ".join(render(text)))[0].replace("$", "")
+    sentence, *commands = render(text)  # one that needs its dollar signs (R397) is not shown without them
+    text = plain(" ".join([sentence, *("(status prints this one)" if "$" in c else c for c in commands)]))[0].replace("$", "")
     return text if len(text) <= most else text[:most].rstrip(BLANKS) + " ... (status says the rest)"
 
 
