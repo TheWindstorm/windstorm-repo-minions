@@ -16514,6 +16514,49 @@ class P1a(unittest.TestCase):
             got, said = status(w, win_github(w))
             self.assertEqual((got, "names no setup on this computer" in said), (M.EXIT_STOP, True), said)
 
+    def test_G8_90_on_windows_a_watch_whose_first_pass_is_still_to_come_is_not_called_stopped(self):
+        # Row R395, seen on a real Windows 11 laptop: less than a minute after setup ended well, status said first that the watch is not running
+        # and that each job is refused, and ended 2. The watch's task runs every 5 minutes, and the job hook waits 6 for it.
+        w = WinComputer()
+        gh = win_github(w)
+        for state in ("queued", "in_progress"):
+            gh.overrides[("GET", f"repos/{REPO}/actions/runs?status={state}&per_page=50")] = (200, {"total_count": 0, "workflow_runs": []})
+        gh.overrides[("GET", f"repos/{REPO}")] = (200, {"private": True, "visibility": "private"})
+        self.assertEqual(win_setup(w, gh)[0], M.EXIT_OK)
+        data = M.load_state(w)
+        w.files[os.path.join(data["runners"][REPO]["tool"], "minions.py")] = f'VERSION = "{M.VERSION}"\n'
+        made = M.parse_stamp(data["runners"][REPO]["time"])
+
+        def read(after, **odd):
+            w.odd, w.now = odd, lambda: made + M.dt.timedelta(seconds=after)
+            out = Out()
+            code = M.status_read(w, gh, M.Report(out), None)
+            return code, out.getvalue(), " ".join(x for _, x in M.session_watch(w, M.load_state(w), w.now()))
+        for after in (0, 44, M.WATCH_EVERY_S, M.WATCH_EVERY_S + M.FIRST_PASS_GRACE_S):
+            with self.subTest(after=after):
+                code, said, session = read(after)
+                self.assertEqual((code, session), (M.EXIT_OK, ""), said)
+                self.assertNotIn("not running", said)
+                self.assertIn(f"setup made the watch {M.minutes(after)} ago, and its first pass comes within 5 min of that while you are signed "
+                              "in to Windows. A job that lands before it waits for it, up to 6 min", said)
+        # a watch that is stopped is still called stopped, first and as a stop: its first pass overdue, or its task off
+        for name, after, odd in (("overdue", M.WATCH_EVERY_S + M.FIRST_PASS_GRACE_S + 1, {}), ("a clock set back", -60, {}),
+                                 ("its task off", 44, {"task enabled": False})):
+            with self.subTest(name):
+                code, said, session = read(after, **odd)
+                self.assertEqual(code, M.EXIT_STOP, said)
+                self.assertTrue(said.startswith("stop the watch has not run since setup, so the job hook here refuses each job"), said)
+                self.assertIn("until the watch has read the repository private. It runs only while you are signed in to Windows. Your way out", said)
+                self.assertTrue(session)
+        # once it has run, its age alone says it, as before
+        data["watch"]["time"] = M.stamp(made + M.dt.timedelta(seconds=60))
+        M.save_state(w, data)
+        code, said, _ = read(120)
+        self.assertEqual((code, "the watch ran 1 min ago" in said), (M.EXIT_OK, True), said)
+        code, said, _ = read(7200)
+        self.assertTrue(said.startswith("stop the watch is not running, so the job hook here refuses each job"), said)
+        self.assertIn("until the watch reads the repository private again. It runs only while you are signed in to Windows. Your way out", said)
+
     def test_G8_56_the_session_line_on_windows_says_what_is_not_well_and_names_a_step_that_is_there(self):
         def ready(**odd):
             w = WinComputer()
@@ -19177,10 +19220,19 @@ class P1a(unittest.TestCase):
                 _put(seen, str(int(time.time())))
                 rest = p.communicate(timeout=90)[0]
                 self.assertEqual(p.returncode, 0, rest)
-                self.assertIn("may fall asleep by itself during this job", rest)
+                self.assertIn("this version does not hold off sleep", rest)
                 self.assertNotIn("the next one", rest)
                 r = subprocess.run([shell, "-command", f". '{hook}'"], env=env, capture_output=True, timeout=90)
                 self.assertEqual((r.returncode, r.stdout.strip()), (1, b"the next one"))  # the one that is there now
+
+    def test_G8_89_on_windows_the_start_hook_says_of_sleep_only_what_is_true_on_every_computer(self):
+        # Row R394: at every job this hook said that the computer may fall asleep by itself, and it reads no sleep setting:
+        # on a laptop set never to sleep on mains power the same line stood in the job's log.
+        words = "this version does not hold off sleep: a job is lost when this computer goes to sleep"
+        hook = M.job_started_ps1("C:\\r\\records", "C:\\r\\seen").decode("utf-8-sig")
+        self.assertEqual([x.strip() for x in hook.splitlines() if "sleep" in x.lower() and "start-sleep" not in x.lower()],
+                         [f"Say 'minions: {words}'"])
+        self.assertIn(words.split(": ")[1], M.WIN_NO_LIMIT)  # what setup said to the person before their Enter
 
     @only_on_windows("the hook after a job deletes with Windows' own command")
     def test_G4_17_on_windows_a_job_that_runs_while_its_hooks_are_replaced_ends_clean(self):

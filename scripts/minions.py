@@ -6895,7 +6895,8 @@ SEEN_ROOT = f"{RECORDS_ROOT}/seen"
 SEEN_PASSES = 3  # as for a silent watch (G5.3): one or two missed reads are a blip; three are 15 minutes blind
 HOLD_WAIT_S = 360  # longer than one watch interval: after a boot or a wake the next pass comes within it
 FIRST_PASS_S = 120  # the watch's first pass after a start of the computer (its timer's OnBootSec)
-FIRST_PASS_BY_S = FIRST_PASS_S + 90  # by then it has run: the timer may be 30 s late, and the pass itself takes a while
+FIRST_PASS_GRACE_S = 90
+FIRST_PASS_BY_S = FIRST_PASS_S + FIRST_PASS_GRACE_S  # by then it has run: the timer may be 30 s late, and the pass itself takes a while
 # G8.9 (P1a run B): every program the tool runs by name, and why. setup resolves each to a full path with your PATH,
 # and its services run with exactly those folders (a system service has the system's PATH, not yours: a `gh` in
 # your own folder was not found, in silence). A test fails when the tool runs a program by name not listed here.
@@ -7267,7 +7268,7 @@ try {
   $why = "this computer's guard failed ($($_.Exception.GetBaseException().Message)), so whether the repository is private was not read"
 }
 if ($let -eq $true) {
-  Say 'minions: this computer may fall asleep by itself during this job'
+  Say 'minions: this version does not hold off sleep: a job is lost when this computer goes to sleep'
   exit 0
 }
 Note "refused-$kind"
@@ -10879,8 +10880,16 @@ def up_s(host: Host) -> float | None:
 def first_pass_to_come(host: Host, data: dict, now: dt.datetime) -> str | None:
     """R298 (G5.34): this computer started so lately that the watch's first pass is still to come: an old heartbeat
     then says the computer was off, not that the watch is stopped. The words for that, or None where it is not so or
-    the start was not read. The caller has read the timer as on."""
+    the start was not read. The caller has read the timer as on. R395 (G8.90): on Windows the same holds after setup, whose
+    task runs its first pass within one interval."""
     up, last = up_s(host), parse_stamp((data.get("watch") or {}).get("time"))
+    if last is None and host.system() == "Windows":
+        every = int((data.get("watch") or {}).get("every_s") or WATCH_EVERY_S)
+        made = max(filter(None, (parse_stamp(m.get("time")) for m in (data.get("runners") or {}).values())), default=None)
+        if made is None or not 0 <= (now - made).total_seconds() <= every + FIRST_PASS_GRACE_S:
+            return None
+        return (f"setup made the watch {minutes((now - made).total_seconds())} ago, and its first pass comes within {minutes(every)} of that "
+                f"while you are signed in to Windows. A job that lands before it waits for it, up to {minutes(HOLD_WAIT_S)}")
     if up is None or up > FIRST_PASS_BY_S or last is None:
         return None
     return (f"this computer started {minutes(up)} ago, and the watch's first pass comes about {minutes(FIRST_PASS_S)} "
@@ -11091,8 +11100,12 @@ def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn
                                     "choose it)" if NO_LOGIN in gate else
                                     "settle what it says, then status again")))
     if not ok_:
-        first.insert(0, ("stop", "the watch is not running, so the job hook here refuses each job before its first step " + HOOK_CAVEAT
-                                 + " until the watch reads the repository private again. Your way out: "
+        never = windows and not (data.get("watch") or {}).get("time")  # R395
+        first.insert(0, ("stop", ("the watch has not run since setup" if never else "the watch is not running")
+                                 + ", so the job hook here refuses each job before its first step " + HOOK_CAVEAT
+                                 + (" until the watch has read the repository private. " if never else
+                                    " until the watch reads the repository private again. ")
+                                 + ("It runs only while you are signed in to Windows. " if windows else "") + "Your way out: "
                                  + (TASK_AGAIN if windows else f"{C0}sudo systemctl start {WATCH_UNIT}.timer{C1}, or setup again")))
     cc = data.get("cost_change")
     if cc and not cc.get("told") and shown:  # G5.10: told once, at the next status, first

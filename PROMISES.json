@@ -5499,6 +5499,34 @@
    "issue": 643,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R394",
+   "seen": "2026-12-23, on a real Windows 11 laptop, over ssh, with stand-ins for GitHub and for the job: at every job that the start hook let through it wrote \"this computer may fall asleep by itself during this job\". On that laptop the same tool had read, minutes before, that it never sleeps by itself on mains power. The hook reads no sleep setting, so it could not know either way. No job was harmed. Its kind: FALSE.",
+   "promise": "On Windows the job's log says of sleep only what is true on every computer, in the words setup used: this version does not hold off sleep, and a job is lost when the computer goes to sleep.",
+   "codon": "G8.89",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G8_89_on_windows_the_start_hook_says_of_sleep_only_what_is_true_on_every_computer",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 644,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R395",
+   "seen": "2026-12-23, on a real Windows 11 laptop, over ssh, with stand-ins for GitHub: less than a minute after setup had ended well, status said first, as a stop, that the watch is not running, that each job is refused \"until the watch reads the repository private again\", and ended 2 with the outcome RED. Nothing was broken. The watch's task runs every 5 minutes and its first turn had not come; the job hook waits up to 6 minutes for that turn (read in the code). Row R298 is the same fault after a start of the computer, on Linux. Its kind: FALSE.",
+   "promise": "In the first minutes after setup on Windows, while the watch's first pass is still to come, status does not say that the watch is not running, and the line at a session's start says nothing. Status says when setup made the watch, that its first pass comes within 5 minutes of that while the person is signed in to Windows, and that a job that lands before it waits for it. A watch that has not run by then is a stop: status says that it has not run since setup, that it runs only while the person is signed in to Windows, and the command that starts a pass. The same words about signing in stand in the stop line of a watch that ran before.",
+   "codon": "G8.90",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G8_90_on_windows_a_watch_whose_first_pass_is_still_to_come_is_not_called_stopped",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 645,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
