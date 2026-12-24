@@ -14,21 +14,29 @@ The whole tool is one script: `scripts/minions.py`, two levels above this skill'
 (`../../scripts/minions.py` from there). It uses only the Python standard library and the GitHub CLI (`gh`). On Linux,
 run it with `python3 -I`. On Windows, this version stops and says so, before it does anything: Windows is planned for
 0.2.0. To see that message or the version, run it there, in PowerShell, with
-`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I` in place of `python3 -I` (in the Command Prompt, a line
-`set PYTHON_MANAGER_AUTOMATIC_INSTALL=0` before it; in Git Bash, which Claude Code's Bash tool runs there,
-`export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I`), so that Python's install manager installs no Python just to run
-it. A `python3` line typed on Windows, with its file missing or with no file at all, can make Python's install manager
+`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I` in place of `python3 -I`, and the script by its full path
+(in Git Bash, which Claude Code's Bash tool runs there, `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I`),
+so that Python's install manager installs no Python just to run it. Type these lines in PowerShell, as given: each starts with `cd ~`, because the Command Prompt looks for
+`py` in the folder it is in before anywhere else, so in a folder somebody else wrote it could start their program in
+place of Python. These lines are for PowerShell. In
+Command Prompt, open PowerShell before typing them (type powershell and press Enter). A `python3` line typed on Windows,
+with its file missing or with no file at all, can make Python's install manager
 install a Python by itself (seen on Windows 11). `py` leads because python.org's installer, with its defaults, puts
-`py` on the path and leaves `python` off it, and there `python` and `python3` reach the Microsoft Store's stand-in,
-which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop);
-`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path. Where Python is not installed,
+`py` on the path and leaves `python` off it; there `python` and `python3` either reach the Microsoft Store's stand-in,
+which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop), or are not recognized at all
+(seen at another Windows 11 desktop), and either way the next step is the same, the `py -3 -I` line;
+`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path. Where Python is not installed,
 the line never reaches the tool: with the Python install manager (python.org's download for Windows today) and no
 Python installed through it, it stops with "No runtimes are installed" (seen on Windows 11 over ssh), and where there
-is no `py` at all, PowerShell and the Command Prompt say "'py' is not recognized" (seen on Windows 11 over ssh). If
-`py -3 -I` prints any of these, installing Python is the person's step: the install manager from python.org, then
-`py install default` in their own terminal; then run the line again. If the file is not there, this skill was installed
+is no `py` at all, PowerShell and the Command Prompt say "'py' is not recognized" (seen on Windows 11 over ssh). Where
+`py` is not recognized, a Python can still be there under the name `python` (seen on Windows 11): run
+`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V` (in Git Bash,
+`cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I -V`). If that prints Python 3.10 or newer, use the lines above
+with `python` in place of `py`, and without the `-3`. If neither `py` nor `python` gives you such a Python, there is none here that this
+tool can use, and installing one is the person's step: the install manager from python.org, then
+`cd ~; py install default` in their own PowerShell; then run the line again. If the file is not there, this skill was installed
 without its plugin: read step 0 under "Before setup", then get it with
-`cd ~` and then `git clone --branch v0.1.5 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
+`cd ~` and then `git clone --branch v0.1.6 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
 person's home folder. If `git` is not installed (a stock Debian has none), installing it is the person's step, like any `need you`:
 ask them to run `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. Nothing that `setup`
 installs runs from the clone, but `status` and `uninstall` are run from it later, and a clone under `/tmp` is gone
@@ -207,9 +215,10 @@ amount, a promise that something costs nothing, or that the person spends less: 
   logins or any other saved login. Reach GitHub only as the tool does: through the GitHub CLI and its own login.
 - **The person's home.** In the person's home folder this skill uses only these: the clone
   (`~/windstorm-repo-minions`), the GitHub CLI's own login (`~/.config/gh`, written by the person's `gh auth login`),
-  the tool's notes (`~/.minions`), and after uninstall the person's record (`~/repo-minions-record`). It changes no
-  other file of theirs; neither do you. Installing the plugin is Claude Code's own act: it writes only Claude Code's
-  plugin places. The skill itself makes nothing until the person asks for runners to be set up.
+  the tool's notes (`~/.minions`), the person's record (`~/repo-minions-record`, after uninstall, or when setup kept a
+  runner's settings file for them), and, where it is a plugin, a note of which line each session has had, in the folder
+  Claude Code gives the plugin for its data. It changes no other file of theirs; neither do you. Installing
+  the plugin is Claude Code's own act: it writes only Claude Code's plugin places. The skill itself makes nothing until the person asks for runners to be set up.
 - **What uninstall kept.** Never delete, and never offer to delete, what an uninstall kept (the person's record of
   what this tool did), unless the person asks for it in their own words in this conversation.
 - **Merge rules.** Never tell the person that required checks or branch protection hold their merges unless look

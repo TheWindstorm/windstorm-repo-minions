@@ -1,5 +1,137 @@
 # Changelog
 
+## 0.1.6 (2026-12-24)
+
+If a runner is set up on your computer already, run `minions setup OWNER/REPO` once for each repository after this
+update: the job hooks are files that setup writes, and this version's do more. It does not touch the runner, its service
+or a job that runs.
+
+- If you uninstalled 0.1.5 or older, or ran its setup again after one that was cut: look in `~/repo-minions-record` for
+  a file whose name starts `kept-env-` before you share or back up that folder. It is a runner's settings file that was
+  kept for you, with your own lines, and such a line can be a key or a password. The folder's README.txt and our README
+  said that nothing secret is in there, which was false in every version since 0.1.0. Both now say what can be there, and
+  so does uninstall's last line (row R362).
+- Nothing that somebody mounted is deleted. After a job, the job hook leaves a disk or a folder that is mounted inside
+  the job's work folder alone and says so, and where it cannot read what is mounted it empties nothing and says that.
+  Before, a folder of yours that was mounted there could lose its files (row R306). Uninstall reads what is mounted
+  before it asks, and again right before each delete; where something is mounted, or that cannot be read, it stops,
+  deletes nothing there and names the step that takes the mount away (row R309).
+- The job hook says "this job's work folder was emptied" only after it read the folder empty. What stays is said, with
+  where, how much at least, and what to do. It also opens folders that a job closed to its own user, as Go's module
+  store does (row R306).
+- `setup` on a computer that is set up already puts this version's job hooks in the place of the old ones, and `status`
+  says when they are an older version's. A hook this tool did not write is left and said (row R307). This is read in
+  the code and held by its tests; it was not yet seen on a machine.
+- The lines this tool prints to delete the runner's user no longer hold `-r`, which deletes its home with everything in
+  it. The line to delete a home that uninstall left says that your own files in it go too, and names the list to read
+  first (row R309).
+- `uninstall --all` keeps its record when GitHub did not take the pull request that puts your moved jobs back. Before,
+  it deleted the record, the only place on your computer that names each line as it was, and "run the same command
+  again" then opened nothing (row R313).
+- After `uninstall --all --delete-record` the tool no longer says that it did not write its own list, `left-behind.txt`
+  (row R310).
+- A Claude Code session on your computer says one line at its start when something needs you: the watch is stopped, its
+  copy is older than this skill, a newer release is out, or a unit or a limit is not as setup wrote it. When all is well
+  it says nothing (rows R291, R292, R293, R294). A unit or a limit the watch could not read is said as not read, and
+  never taken for unchanged; `status` marks what it leaves to `doctor` as warn, never ok (row R294).
+- In the first minutes after your computer starts, `status` says that the watch's first pass is still to come, and no
+  longer that the watch is not running (row R298).
+- An answer from GitHub that arrives cut off or cannot be read is said to be not read. Before, so in every version since
+  0.1.0, it could be taken for an empty list: a runner or a run could be said not to be there, and `uninstall` could end,
+  and delete its record, while the runner was still on GitHub's list. If you uninstalled an earlier version, look once
+  at the repository's Settings, Actions, Runners, and remove a runner of this computer that is still listed. It was read
+  in the code and made to happen in tests; a real connection that ends inside an answer was not seen (row R353).
+- An admin step is never cut at a time limit. At the limit the tool stops waiting, says so, and the next command knows
+  that the step may still be at work (row R300). Closing the terminal does not end such a step either, unless it is
+  asking you something at that terminal, as sudo does for your password; the tool's line says that closing the terminal
+  may not end it. No admin step waits on a question you cannot see (row R302).
+- Setup writes down what it is about to make before it makes it, so a setup that was cut knows its own user and packages
+  on the next run (row R301).
+- Each job hook ends well when GitHub's runner starts it, as it does, with `bash -e -o pipefail`, whatever its own reads
+  and deletes answer, and says in the job's log what it could not do. In 0.1.5 and earlier, after a job that was cut
+  midway, the start hook refused every later job before its steps with no words; and when the runner's own user could
+  not delete something in the work folder, the end hook stopped before its words, GitHub marked the job failed and the
+  folder was not emptied. Both were read in the code and made to happen in tests; neither was yet seen on a machine
+  (row R332).
+- On Windows, every command and the session hook now say that this version does not run there yet without starting any
+  program first. 0.1.5 asked Python's platform module before that stop, and that module can start cmd.exe; with ComSpec
+  set to a bare name, a program called cmd.exe in the folder you typed the command in ran, with your rights (row R312).
+- The README and the skill give the clone as two lines, `cd ~` and then the clone, which Windows PowerShell 5.1 runs as
+  written (row R314). On Windows every line they give that starts `py` comes after `cd ~`, and the README says to type
+  them in PowerShell, in your home folder, and why (row R315).
+- Where the pages say why `py` leads on Windows, they say both ways `python` and `python3` were seen to answer, the
+  Microsoft Store's stand-in or not recognized at all, and that the next step is the same either way (row R330).
+- The release's tag is lightweight, so cloning it prints no "is not a commit!" warning (row R317).
+- Corrected: the README said that the check every 5 minutes spends one GitHub call for each job that has ended. One that
+  failed costs two, or three when `status` can say why it was stopped (row R363).
+- Corrected: the README's and the skill's list of what the tool uses in your home folder names the note that the line at
+  a session's start keeps, in the folder Claude Code gives the plugin for its data (row R364).
+- The README's install steps say that Claude Code does not update this plugin by itself until you switch that on, and give
+  the one step. If you installed an earlier version as a plugin, automatic updates are most likely off for it (row R365).
+- On Windows, where `py` is not recognized, the README and the skill say to look for a Python under the name `python`
+  before installing one. Before, they said to install Python on a computer that could have it (row R366).
+- The README says what the check every 5 minutes does and that it cannot start a runner that stopped, names the runner's
+  own dependency script among what your admin password is used for, and says that this project is not made or endorsed by
+  Anthropic.
+- Corrected: the README named Claude Code 2.1.330 as the only version that followed the skill from a cold start. The last
+  of those walks, on 2026-11-23, ran on 2.1.331, read from the session's own record; the 0.1.0 entry below has the same
+  slip and stays as released.
+- R252's test does not run on Windows yet; it was written as if it did (R287, 0.2.0).
+- The README says plainly that on Windows no promise of this project is checked by its tests yet; that check comes
+  with Windows support in 0.2.0 (row R288).
+- Not yet, due 0.1.7: `status` does not yet see it when GitHub stops starting your jobs after setup, by a billing lock
+  on the account or GitHub Actions turned off for the repository: it can say all is well while no job of yours runs.
+  Until 0.1.7 (row R333): if your jobs stop running, run `look OWNER/REPO`; when GitHub did not start the last finished
+  run, it says so. With Actions turned off no workflow runs at all, and `look` does not see that either: the
+  repository's Settings, under Actions, on GitHub, shows it.
+- Not yet, due 0.1.7 (row R334, issue #582): after this computer's clock is changed (a day forward or back), status
+  can say the watch ran "-N min ago" or that it is not running, for up to 5 minutes, until its next pass. Run status
+  again after 5 minutes.
+- Known, due 0.1.8 (row R374, issue #623; so in every version since 0.1.0): if `look` or `setup` says that GitHub could
+  not be asked, with "API rate limit exceeded" or "HTTP 429" in the line, wait up to an hour and run it again; nothing on
+  your computer needs a change.
+- Known, due 0.1.8 (row R377, issue #626; so in every version since 0.1.0): where a line of this tool says "HTTP 0", it
+  read no answer from GitHub, which never gives that number. The cause can be GitHub's side, or your own network or
+  proxy: check those and https://www.githubstatus.com, then run the same command again. The words around it, such as
+  that GitHub refused a change or did not remove the runner, were not read from GitHub then.
+- Known, due 0.1.8 (row R378, issue #627; so in every version since 0.1.0): if GitHub gives no answer at the one moment
+  `setup` asks it for a registration token, `setup` stops half-way and says what it left on your computer. Run the same
+  `setup` command again: it goes on from there.
+- Known, due 0.1.7 (row R346, issue #594; so in every version since 0.1.0): if GitHub refuses to start one workflow
+  file of yours (seen with a file that calls another workflow which asks for more than the file allows it) and that was
+  the last run to finish, `look` says that this is the account's or repository's setting or billing, and `setup` then
+  stops. That can be false: your other workflows may run. `look OWNER/REPO --start-test` tells the two apart: it pushes
+  a temporary branch with one small workflow file, sees whether GitHub starts it, and deletes the branch again.
+- Known, to be cured in 0.1.7, planned for 2026-12-26 (row R350, issue #598; so in every version since 0.1.0): `look`
+  says "no Actions secrets a job of this repository can read" also where GitHub answered 404 for the list of
+  environments. Look at the repository's Settings, Environments page on GitHub.
+- Known, to be cured in 0.1.7, planned for 2026-12-26 (row R351, issue #599; so in every version since 0.1.0): after a
+  start test, "deleted ..., but GitHub gave no clear answer when asked whether it is gone" can stand where GitHub
+  refused the delete; since 0.1.3 also after `look OWNER/REPO --delete-start-test-runs`. Look at the repository's
+  Actions and branches pages on GitHub.
+- Known, to be cured in 0.1.7, planned for 2026-12-26 (row R352, issue #601): on a Linux computer whose system-wide
+  `LC_CTYPE` or `LC_ALL` is not a UTF-8 one, the check that refuses jobs from a public repository can miss that it is
+  public, until the watch next reads the repository. Until then set that one (both, where both are set) to a UTF-8
+  value on the computer that runs your jobs, and restart it.
+- Known, to be cured in 0.1.7, planned for 2026-12-26 (rows R379 and R381, issues #628 and #630; so in every version
+  since 0.1.0): when GitHub refuses a hold of the runner (for `drain`, for low disk or on battery) or does not answer,
+  our record still says held, the watch does not ask again, and jobs go on landing here. `status` says "held for" only
+  when GitHub lists the runner as held. Where it does not, and jobs should wait, run `drain OWNER/REPO`, which asks
+  GitHub again, and `resume OWNER/REPO` when it is over. When GitHub answers an error to `resume`, its line "the
+  runner is still held" can be false too; `status` says how it is. On battery, `resume` says that any hold lifts by
+  itself once the computer is plugged in; after a `drain` it does not: plug it in and run `resume` again.
+- Known, to be cured in 0.1.7, planned for 2026-12-26 (row R380, issue #629; so in every version since 0.1.0): when
+  `drain --restart` stopped at a refusal of GitHub's, or ended while a job still ran, and the computer was restarted
+  without it being run again, the runners it had held stay held, and their jobs wait. Run it again until it says "safe
+  to restart now". After such a restart, `status` names each runner that is held; `resume OWNER/REPO` lets its jobs land
+  again.
+
+Every row built for 0.1.6 in `PROMISES.json` has its test, and says whether, where and how it was seen on a real
+machine. R295, due in this version, is filed and not built; its row says what it is. Seen: R312 on a Windows 11 laptop,
+R315 on a stock Windows 11 computer. Not seen yet on a real machine, held by their tests only: R291, R292, R293, R294,
+R298, R300, R301, R302, R306, R307, R309, R310, R313, R314, R317, R330, R332,
+R353, R362, R363, R364, R365.
+
 ## 0.1.5 (2026-12-13)
 
 The tool names a program that was late, and the Windows lines of the README and the skill are the ones we walked.

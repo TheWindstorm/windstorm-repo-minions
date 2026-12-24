@@ -6,9 +6,9 @@
 agent a person reaches through a chat app), and nothing of it should be installed into one, by that agent or by a
 session installing it for someone else.
 
-## Status: 0.1.5, released 2026-12-13
+## Status: 0.1.6
 
-This is release 0.1.5, tag `v0.1.5`. It is built in the open, in the order its plan,
+This is release 0.1.6, tag `v0.1.6`. It is built in the open, in the order its plan,
 [`DNA-STRAND-MASTER-PLAN.md`](DNA-STRAND-MASTER-PLAN.md), sets: every claim the skill makes has a test, and each
 part is seen on a fresh machine before a release. What a release has and has not been seen to do is written in
 [`CHANGELOG.md`](CHANGELOG.md).
@@ -26,7 +26,7 @@ Not seen by us: any coding agent other than Claude Code following these steps.
    Claude Code itself, STOP: install nothing, change nothing, and tell your person one exact sentence:
    "Windstorm Repo Minions is built for Claude Code and has not been tried in an agent that its person reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed."
 1. Clone this repository into the person's home folder, in two lines: `cd ~`, then
-   `git clone --branch v0.1.5 https://github.com/TheWindstorm/windstorm-repo-minions`.
+   `git clone --branch v0.1.6 https://github.com/TheWindstorm/windstorm-repo-minions`.
    If `git` is not installed (a stock Debian has none), installing it is the person's step: ask them to run
    `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. On Windows, Git is needed for
    this clone and for Claude Code's own catalog add (`claude plugin marketplace add`), which without it stops with
@@ -46,6 +46,10 @@ Not seen by us: any coding agent other than Claude Code following these steps.
 3. Stop and ask the person at each step the skill marks as theirs.
 4. Do not invent steps. If the skill does not say what to do, ask the person. A step that is the person's is never
    done another way: if you cannot do it as the tool's line says, tell the person what it printed and ask.
+5. Where this skill is installed as a plugin, tell the person: Claude Code does not update this plugin by itself until
+   you switch that on. The step is theirs: type `/plugin`, open the Marketplaces tab, choose the catalog this plugin
+   came from, and choose "Turn on auto-update". It counts for every plugin of that catalog. A clone is never updated
+   by itself.
 
 If you are an agent setting this up for someone: clone this repository first, then read
 `skills/repo-minions/SKILL.md` in the clone, the file itself. A web page of it, or a fetch tool's summary of it, is
@@ -103,21 +107,27 @@ Or do it by hand, on Linux: clone the repository into your home folder as in ste
 `python3 -I windstorm-repo-minions/scripts/minions.py look OWNER/NAME`, then `setup`, then `move`, as `SKILL.md`
 describes. On Windows, this version stops and says so, before it does anything: Windows is planned for 0.2.0. To see
 the version, run it in PowerShell as
-`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-repo-minions\scripts\minions.py -h`, and that message
-with `look OWNER/NAME` in place of `-h` (in the Command Prompt, the line `set PYTHON_MANAGER_AUTOMATIC_INSTALL=0`
-first, then the same line from `py`): the first part keeps Python's install manager from installing a Python just to
-run the line. A `python3` line typed on Windows, with its file missing or with no file at all, can make Python's
+`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-repo-minions\scripts\minions.py -h`, and that
+message with `look OWNER/NAME` in place of `-h`. The `$env:` part keeps Python's install manager from installing a
+Python just to run the line. Type these lines in PowerShell, as given: each starts with `cd ~`, because the Command Prompt looks for
+`py` in the folder it is in before anywhere else, so in a folder somebody else wrote it could start their program in
+place of Python. These lines are for PowerShell. In Command Prompt, open PowerShell first (type
+powershell and press Enter). A `python3` line typed on Windows, with its file missing or with no file at all, can make Python's
 install manager install a Python by itself (seen on Windows 11). `py` comes first because python.org's installer, with
-its defaults ("Install Now"), puts `py` on the path and leaves `python` off it, and there `python` and `python3` reach
-the Microsoft Store's stand-in, which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop).
-Only for a Python that is on the path, use `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` instead. Where Python
+its defaults ("Install Now"), puts `py` on the path and leaves `python` off it. There `python` and `python3` either reach
+the Microsoft Store's stand-in, which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop), or
+are not recognized at all (seen at another Windows 11 desktop); either way the next step is the same: the `py -3 -I` line.
+Only for a Python that is on the path, use `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` instead. Where Python
 is not installed, the line never reaches the tool. With the Python install manager, python.org's download for Windows
 today, and no Python installed through it, it stops with "No runtimes are installed. Try running "py install default"
 first." (seen on Windows 11 over ssh). Where there is no `py` at all, PowerShell says "The term 'py' is not recognized
 as the name of a cmdlet, function, script file, or operable program." and the Command Prompt says "'py' is not
-recognized as an internal or external command, operable program or batch file." (seen on Windows 11 over ssh). If
-`py -3 -I` prints any of these, install the Python install manager from python.org, run `py install default` in your
-own terminal, then run the line again.
+recognized as an internal or external command, operable program or batch file." (seen on Windows 11 over ssh). Where
+`py` is not recognized, a Python can still be there under the name `python` (seen on Windows 11): type
+`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V`. If that prints Python 3.10 or newer, use the lines
+above with `python` in place of `py`, and without the `-3`. If neither `py` nor `python` gives you such a Python, there is none here that
+this tool can use: install the Python install manager from python.org, run `cd ~; py install default` in PowerShell,
+then run the line again.
 
 **Why private only.** On a public repository, a stranger's pull request could run code on your computer, as GitHub's
 own documentation warns. The tool refuses a public repository. If one is made public later, the check takes the
@@ -164,16 +174,21 @@ nothing on this computer refuses a job, and a job already running finishes.
   `doctor` tells you if it ever stops.
 - **Two small scripts the runner calls around each job.** They empty the job's folder afterwards and keep the
   computer from falling asleep on its own during the job. A sleep you ask for, or closing the lid, still happens.
-- **A check every 5 minutes.** It keeps the runner ready, holds it when something is wrong, and tells `status`.
+- **A check every 5 minutes.** It reads that the repository is still private, holds the runner when the disk is low or
+  a laptop runs on battery, takes it off a repository that was made public, and writes down what it read for `status`.
+  It has no admin rights, so it cannot start a runner that stopped.
 - **A folder of notes**, `~/.minions`.
 
 In your own home folder it uses only these: the clone you made in step 1 (`~/windstorm-repo-minions`), the GitHub
-CLI's own login (`~/.config/gh`, written when you run `gh auth login`), `~/.minions`, and, after leaving, your
-record. It changes no other file of yours. Installing the plugin is Claude Code's own act: it writes only Claude
+CLI's own login (`~/.config/gh`, written when you run `gh auth login`), `~/.minions`, your record
+(`~/repo-minions-record`, after leaving, or when `setup` kept a runner's settings file for you), and, where the skill is
+a plugin, a note of which line each session has had, in the folder Claude Code gives the plugin for its data. It changes
+no other file of yours. Installing the plugin is Claude Code's own act: it writes only Claude
 Code's plugin places. The skill itself makes nothing until you ask it to set runners up.
 
-The admin password is used to make the user, install the service, its limits, the two scripts and the check. It is
-typed into your computer's own password prompt, and the tool never sees or keeps it.
+The admin password is used to make the user, to run the runner's own dependency script, to install the service, its
+limits, the two scripts and the check, and later for the commands that change or remove them. It is typed
+into your computer's own password prompt, and the tool never sees or keeps it.
 
 **A newer version.** Say "minions update" to Claude Code. Where this skill is a plugin there, it is two commands, with
 the name of the catalog your plugin came from (`claude plugin list` shows it after the `@`): first
@@ -187,8 +202,9 @@ release into a folder of its own.
 **Leaving.** After `uninstall --all`, nothing of this tool is left installed or running, except the system packages
 the runner's dependency script added or moved to another version while it ran, which uninstall names; your record
 of what it did is kept in one folder you own, and uninstall tells you where (`~/repo-minions-record`: every step
-it took and each
-job's start and end, plain text, nothing secret). `uninstall --all --delete-record` deletes that record too, once you
+it took and each job's start and end, in plain text, with no login or key of this tool's own; a runner's settings file
+(`.env`) that was kept for you there holds your own lines, and such a line can be a key or a password: read it before
+you share or back up that folder). `uninstall --all --delete-record` deletes that record too, once you
 type delete at your own terminal. Where something stayed on this computer, the list of it, `left-behind.txt`, is left
 there for you to delete. What belongs to the runner's user goes, also a file you gave to it. Your own files stay, and uninstall
 names them. If you remove the skill with Claude Code's own `plugin uninstall`, only the skill
@@ -206,8 +222,9 @@ The one command that takes them off, on Linux, in your own terminal:
   can, sometimes late, and in a new or quiet repository it may not start it at all; a runner here takes the job only
   once GitHub has started it.
 - The check every 5 minutes runs as you and spends your own GitHub allowance: 2 calls a pass (it reads the
-  repository and its runners), 24 an hour, 576 a day for one repository, plus one call for each job that has ended.
-  Measured on a test computer over one hour at the default 5-minute beat.
+  repository and its runners), 24 an hour, 576 a day for one repository. Each job that has ended adds one call, once; one
+  that failed adds two, or three when `status` can say why it was stopped. Measured on a test computer over one hour at
+  the default 5-minute beat, with jobs that went well; the calls of a failed job are counted in a test.
 - Seen running for 12 hours on a test computer: the runner's own memory was still rising slowly at the end (about
   half a megabyte an hour). A longer run is due before this README says it can be left running for weeks.
 
@@ -216,8 +233,9 @@ The one command that takes them off, on Linux, in your own terminal:
 - Ubuntu 24.04.5 LTS: Python 3.12.3, GitHub CLI 2.45.0, systemd 255.
 - Ubuntu 22.04.5 LTS: Python 3.10.12, GitHub CLI 2.4.0, systemd 249.
 - Debian 12: Python 3.11.2, GitHub CLI 2.23.0 (git installed by the person first).
-- Claude Code 2.1.330 as the agent following the skill from a cold start, last on 2026-11-23; the passages added
-  to this page since were not walked by an agent. That is the only version tried.
+- Claude Code 2.1.330 and 2.1.331 as the agent following the skill from a cold start (each read from the session's
+  own record), last on 2026-11-23 with 2.1.331; the passages added to this page since were not walked by an agent.
+  Those are the only versions tried.
 
 **Seen to stop before any step** (stock virtual machine, 2026-11-23): Ubuntu 20.04.6 LTS, whose Python is 3.8.10
 (and whose archive has no `gh`). The tool says the version it found and where this version runs.
@@ -243,7 +261,9 @@ The one command that takes them off, on Linux, in your own terminal:
 - Other Linux distributions, macOS, Windows, other agents. Of this project's own tests, those that hold what this
   version does on Windows (its help and version, the stop of every command, its output in UTF-8) run on GitHub's
   `windows-2025` image, and each test that waits for Windows support is skipped there by its name, with the row of
-  [`PROMISES.json`](PROMISES.json) it waits for, and counts as not run, never as passed.
+  [`PROMISES.json`](PROMISES.json) it waits for, and counts as not run, never as passed. The check that each
+  promise there is kept by a test that passed does not run on Windows yet, so on Windows no promise of this project
+  is checked by its tests; that check comes with Windows support in 0.2.0 (row R288).
 
 **Known limits.**
 - Status reads the watch's timer at the moment you run it, and gives the time of the watch's last heartbeat beside it.
@@ -252,6 +272,64 @@ The one command that takes them off, on Linux, in your own terminal:
   point), and so does a job refused on GitHub. 'The hold lifts by itself once this computer has restarted', said by
   `drain --restart` and by status, is said only where that timer is read as starting with the computer; where it is not,
   the line says what lifts the hold instead.
+- After this computer's clock is changed (a day forward or back), status can say the watch ran "-N min ago" or that
+  it is not running, for up to 5 minutes, until its next pass. Run status again after 5 minutes. Due 0.1.7
+  (row R334, issue #582).
+- `status` does not yet see it when GitHub stops starting your jobs after setup, by a billing lock on the account or
+  GitHub Actions turned off for the repository: it can say all is well while no job of yours runs. Until 0.1.7 (row
+  R333): if your jobs stop running, run `look OWNER/REPO`; when GitHub did not start the last finished run, it says
+  so. With Actions turned off no workflow runs at all, and `look` does not see that either: the repository's Settings,
+  under Actions, on GitHub, shows it.
+- If GitHub refuses to start one workflow file of yours (seen with a file that calls another workflow which asks for
+  more than the file allows it) and that was the last run to finish, `look` says that this is the account's or
+  repository's setting or billing, and `setup` then stops. That can be false: your other workflows may run. Run
+  `look OWNER/REPO --start-test`: it pushes a temporary branch with one small workflow file, sees whether GitHub starts
+  it, and deletes the branch again. Due 0.1.7 (row R346, issue #594).
+- `look` says "no Actions secrets a job of this repository can read" also where GitHub answered 404 for the list of
+  environments, so an environment's secrets can be there unread. Look at the repository's Settings, Environments page
+  on GitHub. Cured in 0.1.7, planned for 2026-12-26 (row R350, issue #598).
+- After a start test, and after `look OWNER/REPO --delete-start-test-runs`, the line "deleted ..., but GitHub gave no
+  clear answer when asked whether it is gone" can stand where GitHub refused the delete. Look at the repository's
+  Actions and branches pages on GitHub. Cured in 0.1.7, planned for 2026-12-26 (row R351, issue #599).
+- On a Linux computer whose system-wide setting for characters (`LC_CTYPE`, or `LC_ALL`) is not a UTF-8 one, the check
+  that refuses jobs from a public repository can miss that it is public, until the watch next reads the repository.
+  `LANG` alone does not cause it: setup gives the runner a UTF-8 one. Until 0.1.7, planned for 2026-12-26, set that one
+  (both, where both are set) to a UTF-8 value on the computer that runs your jobs, and restart it (row R352, issue
+  #601).
+- When `uninstall`, or a `setup` run again after one that was cut, keeps a runner's settings file (`.env`) for you, it
+  names the file, its number of lines and what it takes for the names of its variables, on the screen and in its
+  journal. It takes for a name whatever stands before a "=". The last line of a key of several lines can be letters that
+  end in "=", so that piece of your key can stand there. This is so in every version since 0.1.0. Until 0.1.7, planned
+  for 2026-12-26: keep no key of several lines in that file. If one was there, look for the line with `kept-env-` in
+  `~/.minions/journal.log`, and after `uninstall --all` in `~/repo-minions-record/journal.log`, and take that line out;
+  leave it out of any output you share, too (row R369, issue #617).
+- If `look` or `setup` says that GitHub could not be asked, with "API rate limit exceeded" or "HTTP 429" in the line,
+  wait up to an hour and run it again; nothing on your computer needs a change (row R374, issue #623). This is so in
+  every version since 0.1.0; due 0.1.8.
+- Where a line of this tool says "HTTP 0", it read no answer from GitHub, which never gives that number. The cause can
+  be GitHub's side, or your own network or proxy: check those and https://www.githubstatus.com, then run the same
+  command again. The words around it, such as that GitHub refused a change or did not remove the runner, were not read
+  from GitHub then (row R377, issue #626). This is so in every version since 0.1.0; due 0.1.8.
+- "Held" can be false, and jobs of yours then go on landing here. When this tool holds the runner (for `drain`, for
+  low disk or on battery) and GitHub refuses that or does not answer, our record still says held. The watch then does
+  not ask again, though its line says that it will, and `doctor` and the line at the start of a Claude Code session
+  can say that jobs are held. After a `drain` that failed this way, the watch takes no hold for low disk or battery
+  either. `status` says "held for" only when GitHub lists the runner as held. Until 0.1.7, planned for 2026-12-26:
+  when `drain` failed, or the disk is low or the computer is on battery and `status` does not say "held for", run
+  `drain OWNER/REPO`, which asks GitHub again; when it is over, run `resume OWNER/REPO`, for such a hold does not lift
+  by itself. The same the other way: when GitHub answers an error to `resume`, its line says that the runner is still
+  held, which can be false; `status` says how it is. On battery, `resume` says that the hold lifts by itself once the
+  computer is plugged in; that is so only for the hold the battery itself caused. After a `drain`, plug it in and run
+  `resume` again (rows R379 and R381, issues #628 and #630). This is so in every version since 0.1.0.
+- A runner can stay held after a restart that you prepared with `drain --restart`, and its jobs then wait. It happens
+  when that command stopped at a refusal of GitHub's, or ended while a job still ran, and the computer was restarted
+  without it being run again. Until 0.1.7, planned for 2026-12-26: run `drain --restart` again until it says "safe to
+  restart now"; those holds are then lifted after the restart as its line says. If you have restarted already, or do not
+  restart after all, `status` names each runner that is held: run `resume OWNER/REPO` for each one that should take jobs
+  (row R380, issue #629). This is so in every version since 0.1.0.
+- If GitHub gives no answer at the one moment `setup` asks it for a registration token, `setup` stops half-way and says
+  what it left on your computer. Run the same `setup` command again: it goes on from there (row R378, issue #627). This
+  is so in every version since 0.1.0; due 0.1.8.
 - What reaches you by itself: when you start Claude Code on the computer that runs your jobs, one line says what is
   stopped, held, not read or behind there, since when, and what to say next. It comes once in a session, and again only
   when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. It
@@ -267,8 +345,9 @@ The one command that takes them off, on Linux, in your own terminal:
 - A step that needs admin rights and takes longer than the tool's time limit (10 minutes for nearly all of them, 15 for
   the runner's dependency script) is never ended by the tool. The command stops, names the step and how to see when it
   is through, and a later command starts nothing beside it. The same if you press Ctrl-C or close the terminal while the
-  tool waits for such a step: the tool stops, and the step goes on to its own end. Should it never end, a restart of the
-  computer ends it, and the same command then goes on.
+  tool waits for such a step: the tool stops, and the step goes on to its own end. A step that is asking you something
+  at that terminal, as sudo does for your password, ends when the terminal closes; what to do next is the same. Should a
+  step never end, a restart of the computer ends it, and the same command then goes on.
 
 ## What GitHub charges
 
@@ -327,12 +406,12 @@ Open an issue on this repository: https://github.com/TheWindstorm/windstorm-repo
 
 - what was run, as typed, and what it printed, whole, with its exit code;
 - the system and its version (for example Ubuntu 24.04.5) and the Python (on Linux, `python3 --version`; on
-  Windows, in PowerShell, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version`, so that Python's install manager
+  Windows, in PowerShell, `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version`, so that Python's install manager
   installs nothing just to answer);
 - the Claude Code version (`claude --version`; on Windows, where `claude` is not found, step 1 above says what to
   do) and this tool's version: the line `Windstorm Repo Minions` that,
   on Linux, `python3 -I windstorm-repo-minions/scripts/minions.py -h` prints (on Windows, in PowerShell,
-  `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-repo-minions\scripts\minions.py -h`).
+  `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-repo-minions\scripts\minions.py -h`).
 
 An issue is public: leave out keys, paths to keys, and private names of people, computers or repositories (write
 OWNER/NAME for a repository you would rather not name).
@@ -343,4 +422,5 @@ Part of the Windstorm skills: [Pit Stop](https://github.com/TheWindstorm/windsto
 [Pit Board](https://github.com/TheWindstorm/windstorm-pit-board),
 [Tardigrade](https://github.com/TheWindstorm/windstorm-tardigrade).
 
-This project is not affiliated with, endorsed by or sponsored by GitHub. GitHub is a trademark of GitHub, Inc.
+This project is not made or endorsed by Anthropic. It is not affiliated with, endorsed by or sponsored by GitHub. GitHub
+is a trademark of GitHub, Inc.

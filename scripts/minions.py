@@ -49,7 +49,7 @@ try:  # R239: Unix only; on Windows main() stops every command first, in its own
 except ImportError:
     fcntl = grp = pwd = None
 
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 
 # Family rule 31 (B), (iv), (v), 2026-11-24: no line this tool prints or logs carries
 # a backtick or a dollar-parenthesis; a command the person is to type stands alone on a line of its own, its last
@@ -550,6 +550,8 @@ def answer_kind(s: int, gh=None) -> str:
         return "limit"
     if s == 0 and getattr(gh, "late", 0):  # R261: gh gave no answer within its limit; its words are gh.why
         return "late"
+    if s == 0 and getattr(gh, "unread", False):  # R353: GitHub did answer, and its text could not be read
+        return "unread"
     return {429: "calls", 401: "login", 404: "access", 403: "rights", 0: "none"}.get(
         s, "unheld" if 200 <= s < 300 else "github")
 
@@ -567,6 +569,7 @@ def answer_named(s: int, gh=None) -> str:
             "rights": "GitHub refused this login: the account gh is logged in as lacks the rights for it",
             "none": "no answer from GitHub" + (f" ({gh.why})" if getattr(gh, "why", "") else ""),
             "late": getattr(gh, "why", ""),  # R261
+            "unread": getattr(gh, "why", ""),  # R353
             "unheld": "GitHub's answer did not hold what was asked",
             }.get(kind, "an answer from GitHub's own side, which often clears within minutes")
 
@@ -583,6 +586,10 @@ def github_next(s: int, repo: str, cmd: str = "run the same command again", gh=N
                 f"{until.strftime('%H:%MZ')} first; then {cmd}")
     if kind == "late":  # R261: the call, its limit, what it changed, and the late call's one next step
         return f"{gh.why}. Your next step: {late_step(cmd)}"
+    if kind == "unread":  # R353: the call, what GitHub said, what it may have changed, and what may spoil its answers
+        return (f"{gh.why}. Your next step: {cmd}; if this same line comes back, check that your terminal's language "
+                "setting is a UTF-8 one, and that nothing between this computer and GitHub (a network's sign-in page, "
+                f"a proxy) changes GitHub's answers, first; then {cmd}")
     if kind == "calls":
         return came_back("GitHub", "GitHub refused for too many calls (HTTP 429) and named no time; that clears by "
                          "itself", "GitHub must take calls from this login again")
@@ -891,7 +898,7 @@ def step_stop(step: dict) -> str:
     Ctrl-C (no limit)."""
     n = step["limit"]
     was = f"did not answer in time (no answer within {n} second{'' if n == 1 else 's'})" if n else "was at work then"
-    return (f"the admin step {step['what']} {was}. This tool did not end it, and closing this terminal does not either: it "
+    return (f"the admin step {step['what']} {was}. This tool did not end it, and closing this terminal may not end it either: it "
             "may still be at work, so no other admin step was started after it. "
             + step_next(step, ": what was done is read back, never done twice" if n else
                         "; doctor finishes or undoes a half-done step"))
@@ -1323,6 +1330,7 @@ class GitHub:
     def __init__(self, host: Host):
         self.host = host
         self.why = ""  # G5.15: why the last call got no HTTP answer, in words
+        self.unread = False  # R353: the last call's answer came, said it went well, and could not be read
         self.limited_until: dt.datetime | None = None  # G8.14: GitHub's API limit for this login, spent until then
 
     def limited(self) -> bool:
@@ -1344,6 +1352,9 @@ class GitHub:
         return self._gate
 
     def api(self, method: str, path: str, body: dict | None = None) -> tuple[int, object]:
+        """GitHub's status and the answer read, or 0 with why (`why`) when there is no answer to lean on: none came,
+        or (R353) one that says the call went well and cannot be read. That one is never given as an empty answer."""
+        self.unread = False
         gate = self.login_gate()
         if gate:
             self.why = gate
@@ -1389,11 +1400,20 @@ class GitHub:
         rec = os.environ.get("MINIONS_RECORD")
         if rec:
             kept = data
-            if isinstance(data, dict) and "token" in data:  # a registration or removal token is never recorded
+            if isinstance(data, Unread) and status < 300:  # R353: text not read may hold a token, so it is not kept
+                kept = {"text": "(not read, so not kept)"}
+            elif isinstance(data, dict) and "token" in data:  # a registration or removal token is never recorded
                 kept = dict(data, token="RECORDED-TOKEN-REMOVED")
             with open(rec, "a", encoding="utf-8") as f:
                 f.write(json.dumps({"method": method, "path": path, "body": body, "status": status,
                                     "data": kept}) + "\n")
+        spoiled = unread_answer(method, path, status, data, p.returncode)
+        if spoiled:
+            self.unread = True
+            self.why = (f"GitHub answered HTTP {status} to a call (gh api {method} {path}), and the answer could not be "
+                        f"read: {spoiled}" + ("; it only reads, so nothing was changed by it" if method == "GET" else
+                                              ", so GitHub may have done what the call asked"))
+            return 0, {"message": self.why}
         return status, data
 
     def get(self, path: str):
@@ -1432,8 +1452,28 @@ def limit_words(until: dt.datetime) -> str:
             f"{WATCH_CALLS_PER_HOUR} calls an hour of it, and at most {WATCH_CALLS_PER_JOB} more for each job that ends here")
 
 
+class Unread(dict):
+    """R353: an answer's text that is not JSON (cut off on its way, or another page in its place), never its meaning."""
+
+
+def unread_answer(method: str, path: str, status: int, data: object, rc: int) -> str:
+    """R353 (seen 2026-12-20: a list of runners cut in its middle was read as an empty one, and uninstall ended with the
+    runner still on GitHub): why an answer that says the call went well is not read, or "" for an answer. GitHub's
+    refusals keep their own status. An answer with no text is one only where GitHub gives none by its nature: a
+    delete, a 202, 204 or 205 (a cancel, a switch), and a job asked to run again."""
+    if not 200 <= status < 300:
+        return ""
+    if rc != 0:
+        return f"the GitHub CLI (gh) gave it and ended with an error (exit {rc})"
+    if isinstance(data, Unread):
+        return "its text was cut off, or is not what GitHub sends"
+    if data is None and method != "DELETE" and status not in (202, 204, 205) and not path.endswith("/rerun"):
+        return "it holds no text, where GitHub sends some"
+    return ""
+
+
 def parse_include(raw: str) -> tuple[int, object]:
-    """Split `gh api -i` output into the HTTP status and the JSON body (None when empty or not JSON)."""
+    """Split `gh api -i` output into the HTTP status and the JSON body (None when empty, Unread when not JSON)."""
     status = 0
     m = re.match(r"HTTP/[0-9.]+ (\d{3})", raw)
     if m:
@@ -1446,7 +1486,7 @@ def parse_include(raw: str) -> tuple[int, object]:
     try:
         return status, json.loads(body)
     except ValueError:
-        return status, {"text": body[:500]}
+        return status, Unread(text=body[:500])
 
 
 # --------------------------------------------------------------------------------------------------- G1.10, G1.11
@@ -2156,7 +2196,7 @@ def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, ru
     the branch is gone), the branch alone is said deleted, and the person is told that GitHub may still make a run
     later, that it waits for a machine that never comes until GitHub ends it, and where to see it."""
     left, unread = [], []
-    took_run = bool(run_id)
+    took_run, late_read = bool(run_id), True
 
     def note(what: str, gone: bool | None) -> None:
         if gone is False:
@@ -2181,6 +2221,10 @@ def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, ru
             # GitHub may make the run late, after the branch is gone: look once more and take it away too
             host.sleep(10)
             s, d = gh.api("GET", f"repos/{repo}/actions/runs?branch={branch}&per_page=5")
+            late_read = s == 200
+            if not late_read:  # R353: a list not read is never "no run was seen"
+                rep.warn(f"start test: whether GitHub made a run of it late could not be read (HTTP {s}: "
+                         f"{answer_named(s, gh)}); look for it on the repository's Actions page")
             for late in ((d or {}).get("workflow_runs", []) if s == 200 else []):
                 gh.api("POST", f"repos/{repo}/actions/runs/{late['id']}/cancel")
                 host.sleep(3)
@@ -2195,7 +2239,8 @@ def cleanup_start_test(gh: GitHub, host: Host, repo: str, branch: str | None, ru
                      "whether it is gone (three tries); look for it on the repository's Actions and branches pages")
         if not left and not unread:
             rep.ok("start test: the run and the branch are deleted, read back gone" if took_run else
-                   "start test: the branch is deleted, read back gone; no run was seen, so none was deleted")
+                   "start test: the branch is deleted, read back gone" + ("; no run was seen, so none was deleted"
+                                                                          if late_read else ""))
         if branch and not took_run:
             rep.warn(late_run_words(repo, branch))
 
@@ -5653,6 +5698,7 @@ def both_sides(gh: GitHub, host: Host, repo: str, name: str, unit: str, labels: 
     while True:
         s, d = gh.api("GET", f"repos/{repo}/actions/runners?per_page=100")
         mine = [r for r in ((d or {}).get("runners", []) if s == 200 else []) if r.get("name") == name]
+        seen = seen if s == 200 else f"not known: its list could not be read (HTTP {s}: {answer_named(s, gh)})"  # R353
         rc, active = host.run(systemctl("is-active", unit))
         active = answer_or_words(active) if rc != 0 and not active.strip(BLANKS) else active.strip(BLANKS)
         if mine:
@@ -5935,7 +5981,11 @@ RECORD_README = ("What Windstorm Repo Minions did on this computer, kept for you
                  "journal.log: every step it took, written before the step ran.\n"
                  "jobs-*.log: each job's start and end on this computer (start or end, the time in seconds since 1970, "
                  "the run, its attempt, the memory limit's kill count, the job).\n"
-                 "Nothing secret is in here. The folder is yours: keep it, or delete it whenever you like.\n")
+                 "kept-env-*: there only if this tool kept a runner's settings file (.env) for you. It holds that "
+                 "file's lines as they were, your own too, and such a line can be a key or a password. Read it before "
+                 "you share this folder or put it in a backup.\n"
+                 "No login or key of this tool's own is in here.\n"
+                 "The folder is yours: keep it, or delete it whenever you like.\n")
 RECORDS_ROOT = "/var/lib/windstorm-repo-minions"  # G5.7, G5.14: each job's start and end, as this computer saw them
 # G5.15 (P1a): the watch writes, as you, the time it last READ the repository private; the job-start hook, as the
 # runner user, refuses a job when that is older than SEEN_FRESH_S (after waiting HOLD_WAIT_S for a fresh one) or says
@@ -6138,9 +6188,10 @@ def delete_record_if_typed(host: Host, rep: Report) -> None:
 def record_line(kind: str, records: str) -> str:
     """G5.7, G5.14: one line per job start or end: the time, the run, its attempt, the slice's kill count, the job."""
     return (f'REC={sh_quote([records + "/jobs.log"])}\n'
-            f'oom="$(awk \'/^oom_kill /{{print $2}}\' {sh_quote([MEMORY_EVENTS])} 2>/dev/null)"\n'
-            f'[ -w "$(dirname "$REC")" ] && printf \'{kind} %s %s %s %s %s\\n\' "$(date -u +%s)" '
-            '"${GITHUB_RUN_ID:-?}" "${GITHUB_RUN_ATTEMPT:-?}" "${oom:-?}" "${GITHUB_JOB:-?}" >> "$REC"\n')
+            f'oom="$(awk \'/^oom_kill /{{print $2}}\' {sh_quote([MEMORY_EVENTS])} 2>/dev/null)" || oom=\n'
+            f'if [ -w "$(dirname "$REC")" ]; then {{ printf \'{kind} %s %s %s %s %s\\n\' "$(date -u +%s)" '
+            '"${GITHUB_RUN_ID:-?}" "${GITHUB_RUN_ATTEMPT:-?}" "${oom:-?}" "${GITHUB_JOB:-?}" >> "$REC"; } 2>/dev/null || '
+            'echo "minions: could not write this job\'s line in the record ($REC)"; fi\n')
 
 
 # G5.15: read in the job-start hook. "public", "private", or "none" when the event's record names no repository.
@@ -6173,7 +6224,11 @@ def job_started_script(folder: str, records: str | None = None, path: str | None
 {path_line(path)}FOLDER={sh_quote([folder])}
 STATE="$FOLDER/_minions"
 SEEN={sh_quote([seen or seen_path(folder)])}
-mkdir -p "$STATE" && chmod 700 "$STATE"
+own_folder() {{
+  if ! mkdir -p -- "$STATE" 2>/dev/null; then echo "minions: could not make this hook's own folder ($STATE). What it keeps there is not written"
+  elif ! chmod 700 -- "$STATE" 2>/dev/null; then echo "minions: could not close this hook's own folder ($STATE) to other users. It may be readable by others"; fi
+}}
+own_folder
 {record_line("start", recs)}seen_ok() {{
   v="$(cat "$SEEN" 2>/dev/null)"
   case "$v" in ''|*[!0-9]*) return 1 ;; esac
@@ -6183,7 +6238,7 @@ mkdir -p "$STATE" && chmod 700 "$STATE"
 # GitHub's own record of the event that started this job names the repository and whether it is private (push,
 # pull_request and workflow_dispatch seen; a schedule's record has no repository). When the record cannot be read or
 # names no repository, the watch's record alone decides: that is neither a refusal nor a pass by itself.
-event="$(python3 -I -c '{EVENT_PY}' 2>/dev/null)"
+event="$(python3 -I -c '{EVENT_PY}' 2>/dev/null)" || event=
 if [ "$event" = public ]; then
 {record_line("refused-public", recs)}  echo "::error::Windstorm Repo Minions refused this job before any of its steps: GitHub's own record of this event says the repository is not private. On that computer, status says what to do."
   exit 1
@@ -6201,19 +6256,26 @@ if ! seen_ok; then
   exit 1
 fi
 # R89: a hold left by an earlier job whose end hook never ran (its service stopped mid-job) ends here first.
+# Three answers: no file (no hold), read (ended here), or there and unread (said, and left as it is).
 if [ -f "$STATE/inhibit.pid" ]; then
-  old="$(cat "$STATE/inhibit.pid")"
-  case "$old" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$old" 2>/dev/null || kill -TERM "$old" 2>/dev/null ;; esac
-  rm -f "$STATE/inhibit.pid"
+  if old="$(cat "$STATE/inhibit.pid" 2>/dev/null)"; then
+    case "$old" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$old" 2>/dev/null || kill -TERM "$old" 2>/dev/null || : ;; esac
+    rm -f -- "$STATE/inhibit.pid" 2>/dev/null || echo "minions: the file of the hold an earlier job left could not be deleted ($STATE/inhibit.pid). It stays"
+  elif [ -e "$STATE/inhibit.pid" ]; then
+    echo "minions: the hold left by an earlier job could not be read ($STATE/inhibit.pid); it was not ended"
+  fi
 fi
 if command -v systemd-inhibit >/dev/null 2>&1; then
   env -u RUNNER_TRACKING_ID setsid {sh_quote(inhibitor_argv())} </dev/null >/dev/null 2>&1 &
   pid="$!"
-  echo "$pid" > "$STATE/inhibit.pid"
+  wrote='yes'; {{ echo "$pid" > "$STATE/inhibit.pid"; }} 2>/dev/null || wrote=no
   # Each systemd-inhibit takes its lock before it starts what it runs: once the last one's sleep runs, both
   # locks are held. Wait for that (5 s at most), so the job's first step already runs under them.
   for _ in $(seq 50); do pgrep -g "$pid" -x sleep >/dev/null 2>&1 && break; sleep 0.1; done
-  if pgrep -g "$pid" -x sleep >/dev/null 2>&1; then
+  if [ "$wrote" = no ]; then  # nothing could end a hold whose file is not there: it ends now
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || :
+    echo "minions: could not write the hold's file ($STATE/inhibit.pid); the hold was ended now so it is not left on, and this computer may fall asleep by itself during this job"
+  elif pgrep -g "$pid" -x sleep >/dev/null 2>&1; then
     echo "minions: this computer will not fall asleep by itself during this job (a sleep you ask for still happens)"
   else
     echo "minions: the locks against sleep were not seen taken; this computer may fall asleep by itself during this job"
@@ -6234,11 +6296,18 @@ def job_completed_script(folder: str, records: str | None = None, path: str | No
 # Windstorm Repo Minions, job completed (G4.3, G4.4, G5.7). Written by setup; owned by root.
 {path_line(path)}FOLDER={sh_quote([folder])}
 STATE="$FOLDER/_minions"
-mkdir -p "$STATE" && chmod 700 "$STATE"
+own_folder() {{
+  if ! mkdir -p -- "$STATE" 2>/dev/null; then echo "minions: could not make this hook's own folder ($STATE). What it keeps there is not written"
+  elif ! chmod 700 -- "$STATE" 2>/dev/null; then echo "minions: could not close this hook's own folder ($STATE) to other users. It may be readable by others"; fi
+}}
+own_folder
 {record_line("end", records or records_dir_of(folder))}if [ -f "$STATE/inhibit.pid" ]; then
-  pid="$(cat "$STATE/inhibit.pid")"
-  case "$pid" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null ;; esac
-  rm -f "$STATE/inhibit.pid"
+  if pid="$(cat "$STATE/inhibit.pid" 2>/dev/null)"; then
+    case "$pid" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || : ;; esac
+    rm -f -- "$STATE/inhibit.pid" 2>/dev/null || echo "minions: the file of this job's hold could not be deleted ($STATE/inhibit.pid). It stays"
+  elif [ -e "$STATE/inhibit.pid" ]; then
+    echo "minions: the hold against sleep could not be read ($STATE/inhibit.pid); it was not ended; a hold ends by itself at the latest {JOB_HOURS_MOST} hours after the job that made it began"
+  fi
 fi
 # R306: what this job left is deleted, and said to be gone only after it was read gone. All of it as the runner's own user.
 # the folder $1 by its own path, only when it is inside this runner's _work and is no link itself
@@ -6294,15 +6363,15 @@ for what in ws temp acts; do
   if ! dir="$(real "$given")"; then
     echo "minions: NOT emptied: $name, $given: it is a link, or not inside this runner's own work folder, so nothing in it was touched"; continue
   fi
-  on="$(mounted "$dir")"
-  case $? in
+  on="$(mounted "$dir")" && rc=0 || rc=$?
+  case $rc in
     0) echo "minions: NOT emptied: $name, $dir: another disk or folder is mounted there ($on), so nothing in it was touched"; continue ;;
     1) ;;
     *) echo "minions: NOT emptied: $name, $dir: whether a disk or a folder is mounted there could not be read, so nothing in it was touched"; continue ;;
   esac
   # the actions are downloaded before any hook runs, even for a job the start hook refuses (seen)
   [ "$what" = acts ] && gone "$dir" && continue
-  empty "$dir"
+  empty "$dir" || :  # what stays is read and said below
   case "$what" in ws) ws="$dir" ;; temp) temp="$dir" ;; acts) acts="$dir" ;; esac
 done
 # read once more a moment later, so that a program of this job that still writes there is met
@@ -6310,12 +6379,12 @@ done
 [ -z "$ws" ] || say_gone "this job's work folder" "$ws" "this job's work folder was emptied"
 [ -z "$temp" ] || say_gone "this job's temporary folder" "$temp" ""
 [ -z "$acts" ] || say_gone "the folder of the actions this job fetched" "$acts" "the actions this job fetched were deleted"
-avail="$(df --output=avail -B1 "$FOLDER" 2>/dev/null | tail -n 1 | tr -d ' ')"
+avail="$(df --output=avail -B1 "$FOLDER" 2>/dev/null | tail -n 1 | tr -d ' ')" || avail=
 case "$avail" in
   ''|*[!0-9]*) ;;
-  *) if [ "$avail" -lt {DISK_FLOOR} ]; then date -u +%Y-%m-%dT%H:%M:%SZ > "$STATE/disk-low"
+  *) if [ "$avail" -lt {DISK_FLOOR} ]; then date -u +%Y-%m-%dT%H:%M:%SZ > "$STATE/disk-low" || :
        echo "minions: less than {DISK_FLOOR // 1024 ** 3} GB free for the work folders: run drain before the disk fills"
-     else rm -f "$STATE/disk-low"; fi ;;
+     else rm -f "$STATE/disk-low" || :; fi ;;
 esac
 exit 0
 """
@@ -6448,7 +6517,7 @@ def install_hooks(host: Host, repo: str, folder: str, rep: Report) -> bool:
         return False
     journal(host, "write", f"{d}/job-started.sh, {d}/job-completed.sh and their lines in {folder}/.env")
     sudo(host, ["install", "-d", "-o", "root", "-g", "root", "-m", "0755", HOOKS_ROOT, d])
-    # G5.7, G5.14: the jobs' records, written by the runner, read by you (nothing secret in them).
+    # G5.7, G5.14: the jobs' records, written by the runner, read by you (no login or key of this tool's in them).
     rc, grp_ = host.run(["id", "-gn"])
     if late(grp_):  # R266: never a group guessed from an id that gave no answer
         rep.stop(late_words("id, asked for your own group (id -gn),", grp_, "so the jobs' records folder was not made")
@@ -6645,6 +6714,7 @@ def keep_copy(host: Host, repo: str, path: str, text: str, got: str) -> tuple[st
     kept = ""
     for n in range(1, 100):
         try:
+            host.keep_in_record("README.txt", RECORD_README, append=False)  # R362: beside the copy, what it can hold
             kept = host.keep_private(base + ("" if n == 1 else f"-{n}"), data)
             break
         except FileExistsError:
@@ -6870,7 +6940,11 @@ def hold_runner(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, why:
         ls, got = set_labels(gh, repo, r["id"], [HELD_LABEL])
         if got != [HELD_LABEL]:
             # GitHub can answer an error and still take the change (HTTP 502, seen): what it lists decides.
-            back = listed_runner(gh, repo, mine["name"])
+            bs, back = read_runner(gh, repo, mine["name"])
+            if bs != 200:  # R353: neither taken nor not taken: not read
+                rep.stop(f"whether GitHub took the hold label (HTTP {ls}) could not be read back (HTTP {bs}), so the "
+                         "runner may be held; nothing else was changed. " + github_next(bs, repo, gh=gh))
+                return None
             if back is None or sorted(x.get("name") for x in back.get("labels", [])) != [HELD_LABEL]:
                 rep.stop(f"GitHub did not take the hold label (HTTP {ls}): nothing else was changed. "  # R231
                          + github_next(ls, repo, gh=gh))
@@ -6890,17 +6964,20 @@ def hold_runner(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, why:
 
 
 def wait_idle(gh: GitHub, host: Host, repo: str, mine: dict, wait_s: int, poll_s: float, rep: Report,
-              next_cmd: str) -> str:
+              next_cmd: str, lines: str = "") -> str:
     """G5.2, G5.6: wait until both sides say idle, with a deadline said in the line (G8.6). Returns "idle",
-    "offline" (no job process here and GitHub says offline) or "running" (the deadline passed: a `waiting` line)."""
+    "offline" (no job process here and GitHub says offline) or "running" (the deadline passed: a `waiting` line; or,
+    R353, GitHub's list not read: said so, with `lines`, uninstall's own words for the jobs move brought here)."""
     deadline = host.now() + dt.timedelta(seconds=wait_s)
     said = False
     key = ("idle", repo, next_cmd)
     if key in _ASKED["answers"]:
         outside_hold(key, None)  # R208 (k): the round after the wait; what follows is read afresh, under the lock
     let_go = False
+    blind = 0  # R353: GitHub's list not read, times in a row
     while True:
-        r = listed_runner(gh, repo, mine["name"]) or {}
+        s, r = read_runner(gh, repo, mine["name"])
+        r, blind = r or {}, 0 if s == 200 else blind + 1
         if gh.limited():  # G8.14: never poll into a spent limit
             rep.wait(f"for GitHub: {gh.why}. Held, nothing stopped. Next: {C0}{next_cmd}{C1} again after that time")
             return "running"
@@ -6910,6 +6987,17 @@ def wait_idle(gh: GitHub, host: Host, repo: str, mine: dict, wait_s: int, poll_s
         except PidsUnread as e:  # R167: never "no job runs" from a read that could not answer
             rep.wait(f"whether a job process runs here could not be read ({e}). Held, nothing stopped. "
                      + settle_first(f"{C0}{next_cmd}{C1} again"))
+            return "running"
+        if blind and not worker:  # R353: never "offline" or "idle" from a list that was not read: asked three times
+            if s == 404:  # an answer, the same one when asked again: this login is not shown the repository's runners
+                rep.stop(f"GitHub does not show this login {repo}'s runners (HTTP 404), so whether a job runs on "
+                         f"{mine['name']} is not known. Held, nothing stopped. " + github_next(s, repo, gh=gh) + lines)
+                return "running"
+            if blind < 3:
+                host.sleep(poll_s)
+                continue
+            rep.wait(f"whether a job runs on {mine['name']} could not be read from GitHub (HTTP {s}, asked three times: "
+                     f"{answer_named(s, gh)}). Held, nothing stopped. Next: {C0}{next_cmd}{C1} again" + lines)
             return "running"
         if not busy and not worker:
             if let_go:  # R208 (k): the wait ran with the lock let go; the command runs again from its first line
@@ -7112,9 +7200,9 @@ def lift_hold(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, tries:
     """Our labels back, once GitHub lists the runner online."""
     mine = data["runners"][repo]
     want = sorted(mine.get("labels_before_hold") or mine.get("labels") or [])
-    r = None
+    r, s = None, 0
     for i in range(tries):
-        r = listed_runner(gh, repo, mine["name"])
+        s, r = read_runner(gh, repo, mine["name"])
         if r and r.get("status") == "online":
             break
         if i == 0 and tries > 1:  # G8.6: the deadline is said once the command really waits
@@ -7122,6 +7210,10 @@ def lift_hold(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, tries:
                    f"{(host.now() + dt.timedelta(seconds=5 * (tries - 1))).strftime('%H:%M:%SZ')} at the latest")
         if i < tries - 1:
             host.sleep(5)
+    if not r and s != 200:  # R353
+        rep.stop(f"whether GitHub lists our runner {mine['name']} for {repo} could not be read (HTTP {s}): the runner is "
+                 "still held. " + github_next(s, repo, gh=gh))
+        return False
     if not r:
         rep.stop(f"GitHub does not list our runner {mine['name']} for {repo}: {C0}status {repo}{C1} says why and what to do")
         return False
@@ -8011,9 +8103,12 @@ def watch_one(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> tup
         why = gh.why or (f"GitHub answers that {repo} is not there for this login (HTTP 404): it was renamed or "
                          "deleted, or the login lost its access to it" if s == 404 else
                          f"GitHub answered HTTP {s} for the repository: {answer_named(s, gh)}")  # R231
-    r = listed_runner(gh, repo, mine["name"])
+    s_r, r = read_runner(gh, repo, mine["name"])
     if r is not None and not r.get("busy"):
         name_cut_jobs(gh, host, repo, mine, data, None)  # named and kept now, while this computer has its record
+    if r is None and s == 200 and s_r != 200:  # R353: a list not read is never a runner gone
+        why = why or f"GitHub's list of {repo}'s runners could not be read (HTTP {s_r}): {answer_named(s_r, gh)}"
+        return f"{repo}: whether GitHub lists {mine['name']} could not be read (HTTP {s_r})", why
     if r is None and s == 200:
         if not mine.get("gone_on_github"):
             gone_on_github(host, repo, data, rep)
@@ -8790,7 +8885,11 @@ def our_runner_online(gh: GitHub, host: Host, repo: str, rep: Report) -> dict | 
         rep.stop(f"no runner of ours serves {repo} on this computer: run {C0}setup {repo}{C1} first")
         return None
     s, d = gh.api("GET", f"repos/{repo}/actions/runners?per_page=100")
-    listed = [r for r in ((d or {}).get("runners", []) if s == 200 else []) if r.get("name") == mine["name"]]
+    if s != 200:  # R353: not read is not "not listed"
+        rep.stop(f"whether our runner {mine['name']} is online for {repo} could not be read (HTTP {s}): no job is moved. "
+                 + github_next(s, repo, gh=gh))
+        return None
+    listed = [r for r in (d or {}).get("runners", []) if r.get("name") == mine["name"]]
     if not listed or listed[0].get("status") != "online":
         seen = listed[0].get("status") if listed else "not listed"
         rep.stop(f"GitHub says our runner {mine['name']} is {seen}: no job is moved to a runner that is not there. "
@@ -8971,6 +9070,10 @@ def move(repo: str, verify: bool = False, include: list[str] | None = None, host
         if s == 200 and pr.get("state") == "open":
             rep.need(f"pull request #{last['pr']} is still open ({pr.get('html_url')}): merge it yourself, then "
                      f"run {C0}move {repo} --verify{C1}; no second one is opened")
+            return rep.code()
+        if s not in (200, 404):  # R353: it may still be open
+            rep.stop(f"whether pull request #{last['pr']} is still open could not be read (HTTP {s}), so no second one is "
+                     "opened. " + github_next(s, repo, gh=gh))
             return rep.code()
     s, d = gh.api("GET", f"repos/{repo}")
     base = (d or {}).get("default_branch") if s == 200 else None
@@ -9890,7 +9993,7 @@ def remove_one(gh: GitHub, host: Host, repo: str, data: dict, rep: Report, wait_
     if listed is not None:
         if hold_runner(gh, host, repo, data, rep, "removal") is None:
             return False
-        state = wait_idle(gh, host, repo, mine, wait_s, poll_s, rep, next_cmd)
+        state = wait_idle(gh, host, repo, mine, wait_s, poll_s, rep, next_cmd, moved_lines_words(data, repo))
         if state == "running":
             return False
         rep.ok(f"drained: no job runs on {mine['name']}")
@@ -10075,7 +10178,7 @@ def held_lines(host: Host, data: dict) -> list[tuple[str, str]]:
         out.append(("warn", f"could not read {'; '.join(unread)}, so this is not said to be as setup wrote it"))
     if not differ and not unread:
         out.append(("ok", "the boot service and the limits for jobs are as setup wrote them, as systemd holds them now"))
-    out.append(("ok", f"not read here, as it needs admin rights: {DOCTORS_OWN}. {C0}doctor{C1} reads them back"))
+    out.append(("warn", f"not read here, as it needs admin rights: {DOCTORS_OWN}. {C0}doctor{C1} reads them back"))  # never ok: not read
     return out
 
 
@@ -10321,6 +10424,10 @@ def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> bool
             rep.need(f"read and merge pull request #{mv['put_back_pr']} yourself ({pr.get('html_url')}): it puts the moved jobs back "
                      "where they ran before; until then they wait for a runner, and no second one is opened")
             return True
+        if s not in (200, 404):  # R353: it may still be open
+            rep.stop(f"whether pull request #{mv['put_back_pr']}, which puts the moved jobs of {repo} back, is still open "
+                     f"could not be read (HTTP {s}), so no second one is opened. " + github_next(s, repo, gh=gh))
+            return False
     s, d = gh.api("GET", f"repos/{repo}")
     if s == 404:  # R313: gone, or not this login's to see: an empty list of workflows would read as "nothing to put back"
         rep.warn(f"GitHub does not show {repo} to this login (HTTP 404): it is gone, or this login may not see it, so no pull request "
@@ -11289,8 +11396,12 @@ def census(gh: GitHub, host: Host, repos: list[str], everything: bool, rep: Repo
     elif host.record_names() == [LEFT_BEHIND]:  # R310: a typed delete took the rest; the same command never takes it
         rep.ok(f"census: your record folder: {host.record_dir()}, kept: it holds {LIST_IS}")
     elif n != (0, 0):
+        envs = kept_envs(host)  # R362: the person's own lines, said where the folder is named
         rep.ok(f"census: your record of what this tool did: {host.record_dir()}, {plural(n[1], 'line')} in "
-               f"{plural(n[0], 'file')}, kept: it is yours. Delete it whenever you like, or run {C0}uninstall --all "
+               f"{plural(n[0], 'file')}, kept: it is yours. "
+               + (f"It holds {', '.join(envs)}, with the lines of a runner's settings file, your own too, and such a line "
+                  "can be a key or a password: read it before you share or back up that folder. " if envs else "")
+               + f"Delete it whenever you like, or run {C0}uninstall --all "
                f"--delete-record{C1} in your own terminal")
 
 
@@ -11847,7 +11958,7 @@ def streams_utf8() -> None:
     Python version check (R95), so the floor's own words pass through it: getattr and a try, the grammar of the
     oldest Python the floor check reads. A stream with no way to be changed so (one a caller replaced) is left as it
     is, and nothing raises. Elsewhere nothing is changed."""
-    if platform.system() != "Windows":
+    if sys.platform != "win32":  # R312: never platform.system() before the Windows stop (see main())
         return
     for stream in (sys.stdout, sys.stderr):
         change = getattr(stream, "reconfigure", None)
@@ -12073,15 +12184,16 @@ def session_said(folder: str | None, session: str, line: str, day: str = "") -> 
 
 
 def no_person(env) -> bool:
-    """R251: a session with no person in it, by Claude Code's own facts (seen on 2.1.346: print mode says attended 0
-    and entrypoint sdk-cli, a terminal 1 and cli). A fact that is not there is not read as "no person"."""
+    """R251: a session with no person in it, by Claude Code's own facts (seen, each from the session's own record:
+    print mode says attended 0 and entrypoint sdk-cli on 2.1.348, a terminal 1 and cli on 2.1.346). A fact that is
+    not there is not read as "no person"."""
     return env.get("CLAUDE_CODE_SESSION_ATTENDED") == "0" or (env.get("CLAUDE_CODE_ENTRYPOINT") or "").startswith("sdk")
 
 
 def session_start(host: Host, out, given=None) -> int:
     """G5.31: run by the plugin's hook. Always ends 0 and prints one JSON object or nothing: an error of this
     command is said as "could not read", never as a failed hook and never as silence."""
-    if platform.system() == "Windows" or no_person(host.environ()):  # R239: this version sets nothing up on Windows
+    if sys.platform == "win32" or no_person(host.environ()):  # R239: this version sets nothing up on Windows; R312
         return EXIT_OK
     lock, done = threading.Lock(), []
 
@@ -12137,7 +12249,11 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
     streams_utf8()  # R258: next, before any line, so the lines below come through whole on Windows too
     if a.cmd == "session":  # R291: the plugin's hook; it says nothing where this version sets nothing up
         return session_start(host, out)
-    if platform.system() == "Windows":  # R239: before anything of this computer is read or made
+    # R312: on Windows, platform.system() itself may start a program: Python reads the Windows version by running cmd.exe
+    # ("ver"), found by ComSpec, and a ComSpec set to a bare name is looked for in the folder the command was typed in
+    # first (seen 2026-12-15 on Windows 11, Python 3.10 and 3.14). So every check on a road that runs on Windows reads
+    # sys.platform, which starts nothing; platform.system() stays only on the Linux and Mac roads after this stop.
+    if sys.platform == "win32":  # R239: before anything of this computer is read or made
         say_lines(WINDOWS_NOT_YET, out)
         return EXIT_STOP
     host.own_step = ""  # R233: no step of this command yet

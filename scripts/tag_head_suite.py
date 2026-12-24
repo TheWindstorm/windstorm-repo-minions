@@ -5,7 +5,7 @@
     python3 scripts/tag_head_suite.py vX.Y.Z [COMMIT] [--source REPO] [--catalog FILE]
 
 Makes a fresh clone of REPO (default: the repository this script is in), with none of its tags; makes the
-annotated tag vX.Y.Z on COMMIT (default: REPO's HEAD) in that clone only; checks the tag out, so the clone's head is
+lightweight tag vX.Y.Z on COMMIT (default: REPO's HEAD) in that clone only (row R317); checks the tag out, so the clone's head is
 that tag; then runs every test file to its end, each in its own process as CI does (its own "Ran N tests" and "OK"
 lines), and then the gate, tests/test_strand.py, whose own last line must say "gate: passed: ".
 
@@ -83,15 +83,14 @@ def main(argv):
         git("clone", "--quiet", "--no-tags", "--no-hardlinks", source, clone)
         if git("tag", "--list", cwd=clone):
             raise Stop("the fresh clone already holds a tag; the tag must be made in the clone only")
-        git("-c", "user.name=tag-head-suite", "-c", "user.email=tag-head-suite@invalid", "tag", "-a", tag, "-m",
-            f"{tag} (made in this clone only, to run the suite)", commit, cwd=clone)
+        git("tag", tag, commit, cwd=clone)
         git("-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", tag, cwd=clone)
-        if git("cat-file", "-t", tag, cwd=clone) != "tag":
-            raise Stop(f"{tag} in the clone is not an annotated tag")
+        if git("cat-file", "-t", tag, cwd=clone) != "commit":
+            raise Stop(f"{tag} in the clone is not a lightweight tag")
         head = git("rev-parse", "HEAD", cwd=clone)
         if head != commit or git("rev-parse", f"{tag}^{{commit}}", cwd=clone) != head:
             raise Stop(f"the clone's head is not {tag} on {commit}")
-        print(f"clone {clone}: head {head}, annotated tag {tag} made there only")
+        print(f"clone {clone}: head {head}, lightweight tag {tag} made there only")
         names = sorted(n for n in os.listdir(os.path.join(clone, "tests"))
                        if n.startswith("test_") and n.endswith(".py"))
         if GATE not in names:

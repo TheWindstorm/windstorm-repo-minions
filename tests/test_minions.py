@@ -61,6 +61,15 @@ def _read(*args, **kw):
         return f.read()
 
 
+def as_windows() -> str:
+    """R312: the lines that make a child Python read its system as Windows the way the tool reads it: sys.platform. The
+    modules the tool imports at its top are imported first, as they are on Linux (subprocess, for one, reads
+    sys.platform as it is imported); then sys.platform says win32. Python's own platform module is never asked."""
+    tree = ast.parse(_read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8"))
+    names = sorted({a.name for n in tree.body if isinstance(n, ast.Import) for a in n.names})
+    return "import " + ", ".join(names) + "\nsys.platform = 'win32'\n"
+
+
 def close_pipes(p):
     """R177: a child's pipes, closed once it has ended (Popen leaves them to the collector: a ResourceWarning)."""
     for f in (p.stdin, p.stdout, p.stderr):
@@ -1770,6 +1779,10 @@ def no_event():
     env.pop("GITHUB_EVENT_PATH", None)
     return env
 
+
+# R332: GitHub's runner starts each job hook as `/usr/bin/bash --noprofile --norc -e -o pipefail {0}` (its own job
+# log, a Linux lab runner, run 49930239224). Every test that runs a hook runs it so.
+RUNNER_BASH = ("bash", "--noprofile", "--norc", "-e", "-o", "pipefail")
 
 def refuse_sudo(host):
     """G9.7: what a system timer run as the person meets: `sudo -n` is refused (no ticket), whatever else is set."""
@@ -4176,7 +4189,7 @@ class G4(unittest.TestCase):
                 os.makedirs(os.path.join(acts, "someone", "an-action", "v1"), exist_ok=True)
                 open(os.path.join(acts, "someone", "an-action", "v1.completed"), "w").close()
                 env = dict(os.environ, GITHUB_WORKSPACE=ws)
-                r = subprocess.run(["bash", script], env=env, capture_output=True, text=True, timeout=30)
+                r = subprocess.run([*RUNNER_BASH, script], env=env, capture_output=True, text=True, timeout=30)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(os.listdir(ws), [])
                 self.assertTrue(os.path.exists(outside))
@@ -4185,7 +4198,7 @@ class G4(unittest.TestCase):
                 self.assertIn("minions: the actions this job fetched were deleted", r.stdout)
             # A workspace outside the runner's work folder, or one that climbs out of it, is never touched.
             for bad in (folder, os.path.join(folder, "_work", "..")):
-                r = subprocess.run(["bash", script], env=dict(os.environ, GITHUB_WORKSPACE=bad), capture_output=True,
+                r = subprocess.run([*RUNNER_BASH, script], env=dict(os.environ, GITHUB_WORKSPACE=bad), capture_output=True,
                                    text=True, timeout=30)
                 self.assertTrue(os.path.exists(outside))
         # Under the floor: setup sets nothing up, and resume does not release a held runner.
@@ -4224,7 +4237,7 @@ class G4(unittest.TestCase):
             env = self._hooks_for_real(folder, log)
             pid = None
             try:
-                r = subprocess.run(["bash", os.path.join(folder, "start.sh")], env=env, capture_output=True,
+                r = subprocess.run([*RUNNER_BASH, os.path.join(folder, "start.sh")], env=env, capture_output=True,
                                    text=True, timeout=30)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertIn("will not fall asleep by itself", r.stdout)
@@ -4240,7 +4253,7 @@ class G4(unittest.TestCase):
                 with open(f"/proc/{pid}/environ", "rb") as f:
                     self.assertNotIn(b"RUNNER_TRACKING_ID=", f.read())  # its own, ended by our hook
                 self.assertEqual(os.getpgid(pid), pid)  # its own process group, so the hook ends all of it
-                r = subprocess.run(["bash", os.path.join(folder, "done.sh")], env=env, capture_output=True,
+                r = subprocess.run([*RUNNER_BASH, os.path.join(folder, "done.sh")], env=env, capture_output=True,
                                    text=True, timeout=30)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 for _ in range(50):
@@ -4278,7 +4291,7 @@ class G4(unittest.TestCase):
             pids = []
             try:
                 for _ in range(2):
-                    r = subprocess.run(["bash", os.path.join(folder, "start.sh")], env=env, capture_output=True,
+                    r = subprocess.run([*RUNNER_BASH, os.path.join(folder, "start.sh")], env=env, capture_output=True,
                                        text=True, timeout=30)
                     self.assertEqual(r.returncode, 0, r.stderr)
                     with open(pidfile) as f:
@@ -5584,6 +5597,248 @@ class G5(unittest.TestCase):
                 self.assertIn(f"{kind} {REPO}: " if kind == "ok" else kind, shown)
                 self.assertIn(words, shown)
 
+    def test_G4_16_every_hook_test_runs_the_hook_as_the_runner_starts_it(self):
+        # R332: GitHub's runner starts each job hook as `/usr/bin/bash --noprofile --norc -e -o pipefail {0}` (its own job
+        # log). Tests that ran the hooks with plain bash passed while the hook ended the job on a real runner.
+        self.assertEqual(RUNNER_BASH, ("bash", "--noprofile", "--norc", "-e", "-o", "pipefail"))
+        for name in sorted(os.listdir(os.path.join(ROOT, "tests"))):
+            if not name.endswith(".py"):
+                continue
+            with open(os.path.join(ROOT, "tests", name), encoding="utf-8") as f:
+                text = f.read()
+            with self.subTest(name):
+                self.assertEqual(re.findall(r'\[\s*"bash"\s*,(?!\s*"-c")[^\]\n]*', text), [])  # a file run by plain bash
+                self.assertEqual(re.findall(r'\[\s*"bash"\s*,\s*"-c"\s*,\s*(?:script|text|hook|short)\b', text), [])
+
+    @waits_for_windows("R284")
+    def test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell(self):
+        # R332, seen on a Linux lab runner (run 49930239224): under the runner's -e, a command of the hook that answers
+        # "no" in a normal way ended the hook, and the runner marked a good job failed and left its work folder. One case
+        # for each such line; each hook must end 0 with its own words, read whole. Stand-ins: a program on PATH that
+        # answers no (python3, cat, df, chmod, find through its delete), a pid that has ended, a file of the slice that is
+        # not there, a mount table that is not there, a program of the job that still writes. NOT SEEN here: files a
+        # container job left as root (no root in a test).
+        if os.geteuid() == 0:
+            self.skipTest("as root every file can be written and deleted")
+        with tempfile.TemporaryDirectory(dir=TMP) as d:
+            top = os.path.realpath(d)
+            folder, recs, stand = os.path.join(top, "r"), os.path.join(top, "records"), os.path.join(top, "bin")
+            ws, state = os.path.join(folder, "_work", "repo", "repo"), os.path.join(folder, "_minions")
+            pidfile, log, pids = os.path.join(state, "inhibit.pid"), os.path.join(recs, "jobs.log"), os.path.join(top, "pids")
+            os.makedirs(recs)
+            os.mkdir(stand)
+            seen = fresh_seen(top)
+            no_slice = os.path.join(top, "no-such-slice", "memory.events")  # as a Mac has none, and a slice not running
+
+            def plain(text):
+                self.assertIn(M.MEMORY_EVENTS, text)
+                return text.replace(M.MEMORY_EVENTS, no_slice)
+            begin = plain(M.job_started_script(folder, recs, seen=seen)).replace("command -v systemd-inhibit", "false")
+            end = plain(M.job_completed_script(folder, recs))
+
+            def stand_in(name, body):
+                with open(os.path.join(stand, name), "w", encoding="utf-8") as f:
+                    f.write(body if body.startswith("#!") else "#!/bin/sh\n" + body + "\n")
+                os.chmod(os.path.join(stand, name), 0o755)
+
+            def run(text, *planted):
+                for x in os.listdir(stand):
+                    os.remove(os.path.join(stand, x))
+                for name, body in planted:
+                    stand_in(name, body)
+                script = os.path.join(top, "hook.sh")
+                with open(script, "w", encoding="utf-8") as f:
+                    f.write(text)
+                env = dict(no_event(), PATH=stand + os.pathsep + os.environ["PATH"], GITHUB_WORKSPACE=ws,
+                           GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="j", MINIONS_TEST_LOG=os.path.join(top, "inhibit.log"),
+                           MINIONS_TEST_PIDS=pids)
+                r = subprocess.run([*RUNNER_BASH, script], env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                return r.stdout, r.stderr
+
+            def ended_pid():
+                with subprocess.Popen(["true"]) as p:
+                    p.wait()
+                return p.pid
+            real = {x: shutil.which(x) for x in ("cat", "find")}
+            no_sleep_lock = "minions: systemd-inhibit is missing, so this computer may fall asleep by itself during this job\n"
+            emptied = "minions: this job's work folder was emptied\n"
+            made_not = f"minions: could not make this hook's own folder ({state}). What it keeps there is not written\n"
+            open_to = f"minions: could not close this hook's own folder ({state}) to other users. It may be readable by others\n"
+            no_record = f"minions: could not write this job's line in the record ({log})\n"
+            unread = {"start": f"minions: the hold left by an earlier job could not be read ({pidfile}); it was not ended\n",
+                      "end": f"minions: the hold against sleep could not be read ({pidfile}); it was not ended; a hold ends "
+                             f"by itself at the latest {M.JOB_HOURS_MOST} hours after the job that made it began\n"}
+            stays = {"start": f"minions: the file of the hold an earlier job left could not be deleted ({pidfile}). It stays\n",
+                     "end": f"minions: the file of this job's hold could not be deleted ({pidfile}). It stays\n"}
+
+            def job(*files):
+                if os.path.isdir(ws):  # each case meets only its own plant
+                    for root, dirs, _ in os.walk(ws):
+                        for x in dirs:
+                            os.chmod(os.path.join(root, x), 0o700)
+                    shutil.rmtree(ws)
+                os.makedirs(ws)
+                for x in files:
+                    with open(os.path.join(ws, x), "w") as f:
+                        f.write("x")
+            # the start hook
+            with self.subTest("start: the slice's memory.events is not there"):
+                self.assertFalse(os.path.exists(no_slice))
+                self.assertEqual(run(begin), (no_sleep_lock, ""))
+                self.assertRegex(_read(log).splitlines()[-1], r"^start \d+ 77 1 \? j$")
+            for rc in (1, 127):
+                with self.subTest("start: python3 for the event's record answers no", rc=rc):
+                    self.assertEqual(run(begin, ("python3", f"exit {rc}")), (no_sleep_lock, ""))
+            for which, text, words in (("start", begin, no_sleep_lock), ("end", end, emptied)):
+                with self.subTest(f"{which}: the hold an earlier job left names a process that has ended"):
+                    job("a")
+                    os.makedirs(state, exist_ok=True)
+                    with open(pidfile, "w") as f:
+                        f.write(f"{ended_pid()}\n")
+                    self.assertEqual(run(text), (words, ""))
+                    self.assertFalse(os.path.exists(pidfile))
+                with self.subTest(f"{which}: the hold's file is gone between the look and the read"):
+                    job("a")
+                    with open(pidfile, "w") as f:
+                        f.write(f"{ended_pid()}\n")
+                    planted = ("cat", f'case "$*" in *inhibit.pid) rm -f -- "$1"; exit 1 ;; esac\nexec {shlex.quote(real["cat"])} "$@"')
+                    self.assertEqual(run(text, planted), (words, ""))  # gone: no hold, nothing to say
+                    self.assertFalse(os.path.exists(pidfile))
+                with self.subTest(f"{which}: the hold's file is there and cannot be read"):
+                    job("a")
+                    with open(pidfile, "w") as f:
+                        f.write(f"{ended_pid()}\n")
+                    os.chmod(pidfile, 0)
+                    try:
+                        self.assertEqual(run(text), (unread[which] + words, ""))
+                        self.assertTrue(os.path.exists(pidfile))  # not taken for "no hold", and not deleted
+                    finally:
+                        os.chmod(pidfile, 0o600)
+                        os.remove(pidfile)
+            for which, text, words in (("start", begin, no_sleep_lock), ("end", end, emptied)):
+                with self.subTest(f"{which}: the hold's file cannot be deleted"):
+                    job("a")
+                    with open(pidfile, "w") as f:
+                        f.write(f"{ended_pid()}\n")
+                    os.chmod(state, 0o500)
+                    try:
+                        out, err = run(text, ("chmod", "exit 1"))
+                    finally:
+                        os.chmod(state, 0o700)
+                    self.assertEqual(out, open_to + stays[which] + words)
+                    self.assertTrue(os.path.exists(pidfile))  # the next job's start hook meets it again, and goes on
+                    os.remove(pidfile)
+            for which, text, words in (("start", begin, no_sleep_lock), ("end", end, emptied)):
+                with self.subTest(f"{which}: the record cannot be written"):
+                    job("a")
+                    before = _read(log)
+                    os.chmod(log, 0o400)
+                    try:
+                        self.assertEqual(run(text), (no_record + words, ""))
+                    finally:
+                        os.chmod(log, 0o600)
+                    self.assertEqual(_read(log), before)
+                with self.subTest(f"{which}: the hook's own folder cannot be made"):
+                    job("a")
+                    shutil.rmtree(state)
+                    with open(state, "w") as f:
+                        f.write("a file in its place\n")
+                    try:
+                        self.assertEqual(run(text), (made_not + words, ""))
+                    finally:
+                        os.remove(state)
+                        os.mkdir(state, 0o700)
+            with self.subTest("start: the hook's own folder cannot be closed or written, the locks taken"):
+                inhibit = FAKE_INHIBIT.replace("exec \"$@\"", 'echo $$ >> "$MINIONS_TEST_PIDS"\nexec "$@"')
+                os.chmod(state, 0o500)
+                try:
+                    out, err = run(plain(M.job_started_script(folder, recs, seen=seen)), ("chmod", "exit 1"),
+                                   ("systemd-inhibit", inhibit))
+                finally:
+                    os.chmod(state, 0o700)
+                    for x in _read(pids).split() if os.path.exists(pids) else []:
+                        self.addCleanup(_end_lock, int(x))
+                self.assertEqual(out, open_to + f"minions: could not write the hold's file ({pidfile}); the hold was ended now so it "
+                                 "is not left on, and this computer may fall asleep by itself during this job\n")
+                self.assertFalse(os.path.exists(pidfile))
+                held = [int(x) for x in _read(pids).split()]
+                self.assertTrue(held)
+                self.assertTrue(_gone_soon(held[0]), "a hold whose file could not be written stayed on")
+                for x in held:
+                    _end_lock(x)
+            # the end hook
+            with self.subTest("end: nothing is mounted in the work folder (the runner's own table)"):
+                job("a", "b")
+                self.assertEqual(run(end), (emptied, ""))
+                self.assertEqual(os.listdir(ws), [])
+                self.assertRegex(_read(log).splitlines()[-1], r"^end \d+ 77 1 \? j$")
+            with self.subTest("end: the mount table could not be read"):
+                job("a")
+                out, err = run(end.replace("MOUNTS=/proc/self/mountinfo\n", f"MOUNTS={shlex.quote(os.path.join(top, 'none'))}\n"))
+                self.assertEqual((out, err), (f"minions: NOT emptied: this job's work folder, {ws}: whether a disk or a folder "
+                                              "is mounted there could not be read, so nothing in it was touched\n", ""))
+                self.assertEqual(os.listdir(ws), ["a"])
+            with self.subTest("end: a folder the job closed to its own user (the first delete answers no)"):
+                job("a")
+                os.makedirs(os.path.join(ws, "closed"))
+                with open(os.path.join(ws, "closed", "f"), "w") as f:
+                    f.write("x")
+                os.chmod(os.path.join(ws, "closed"), 0o500)
+                self.assertEqual(run(end), (emptied, ""))
+                self.assertEqual(os.listdir(ws), [])
+            with self.subTest("end: every delete answers no"):
+                job("a", "b")
+                planted = ("find", f'case "$*" in *-delete*) exit 1 ;; esac\nexec {shlex.quote(real["find"])} "$@"')
+                out, err = run(end, planted)
+                self.assertEqual((out, err), (f"minions: NOT emptied: this job's work folder, {ws}: at least 2 files and folders are "
+                                              "still there after this job. The runner's own user did not get all of it deleted, or "
+                                              "something of this job still writes there; the next job can meet what is left. On that "
+                                              "computer, delete it as its owner or as an administrator\n", ""))
+                self.assertEqual(sorted(os.listdir(ws)), ["a", "b"])
+            with self.subTest("end: a program of the job still writes there; the job is not failed for what stays"):
+                job()
+                with subprocess.Popen(["bash", "-c", 'while :; do : > "$1/late"; sleep 0.1; done', "late", ws]) as busy:
+                    try:
+                        out, err = run(end)
+                    finally:
+                        busy.kill()
+                self.assertEqual((out, err), (f"minions: NOT emptied: this job's work folder, {ws}: at least 1 files and folders are "
+                                              "still there after this job. The runner's own user did not get all of it deleted, or "
+                                              "something of this job still writes there; the next job can meet what is left. On that "
+                                              "computer, delete it as its owner or as an administrator\n", ""))
+                self.assertEqual(os.listdir(ws), ["late"])  # read from the disk: it stayed
+                os.remove(os.path.join(ws, "late"))
+            with self.subTest("end: df answers no"):
+                job("a")
+                self.assertEqual(run(end, ("df", "exit 1")), (emptied, ""))
+                self.assertFalse(os.path.exists(os.path.join(state, "disk-low")))
+            with self.subTest("end: the hook's own folder cannot be closed or written, the disk under the floor"):
+                job("a")
+                with mock.patch.object(M, "DISK_FLOOR", 1 << 62):
+                    low = plain(M.job_completed_script(folder, recs))
+                os.chmod(state, 0o500)
+                try:
+                    out, err = run(low, ("chmod", "exit 1"))
+                finally:
+                    os.chmod(state, 0o700)
+                self.assertEqual(out, open_to + emptied + f"minions: less than {(1 << 62) // 1024 ** 3} GB free for the work folders: "
+                                 "run drain before the disk fills\n")
+                self.assertFalse(os.path.exists(os.path.join(state, "disk-low")))
+            with self.subTest("end: the disk is above the floor again, and its mark cannot be deleted"):
+                job("a")
+                with mock.patch.object(M, "DISK_FLOOR", 0):
+                    high = plain(M.job_completed_script(folder, recs))
+                with open(os.path.join(state, "disk-low"), "w") as f:
+                    f.write("2026-12-16T00:00:00Z\n")
+                os.chmod(state, 0o500)
+                try:
+                    out, err = run(high, ("chmod", "exit 1"))
+                finally:
+                    os.chmod(state, 0o700)
+                self.assertEqual(out, open_to + emptied)
+                os.remove(os.path.join(state, "disk-low"))
+
     @waits_for_windows("R284")
     def test_G4_15_a_job_that_runs_while_its_hooks_are_replaced_ends_clean(self):
         # R307: setup may run while a job does. The hooks are named by their path, so a job that began under the old start
@@ -5604,7 +5859,11 @@ class G5(unittest.TestCase):
                     t = f.read().replace("/home/minions-runner/runners/example-org-example-repo", folder)
                 t = t.replace(M.seen_path(folder), seen).replace("/var/lib/windstorm-repo-minions/example-org-example-repo", recs)
                 t = t.replace("/var/lib/windstorm-repo-minions/seen/example-org-example-repo", seen)
+                t = t.replace(M.MEMORY_EVENTS, slice_events)  # R332: a computer that setup made has its slice
                 return re.sub(r"(?m)^export PATH=.*$", f"export PATH={shlex.quote(path)}", t)
+            slice_events = os.path.join(os.path.realpath(d), "memory.events")
+            with open(slice_events, "w", encoding="utf-8") as f:
+                f.write("low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\n")
             begin = {"old": old("job-started-0.1.5.sh"), "new": M.job_started_script(folder, recs, path, seen)}
             end = {"old": old("job-completed-0.1.5.sh"), "new": M.job_completed_script(folder, recs, path)}
             hooks = {x: os.path.join(folder, f"job-{x}.sh") for x in ("started", "completed")}
@@ -5618,7 +5877,7 @@ class G5(unittest.TestCase):
                 with self.subTest(began=a, ended=b):
                     put("started", begin[a])
                     put("completed", end["old"])
-                    r = subprocess.run(["bash", hooks["started"]], env=env, capture_output=True, text=True, timeout=60)
+                    r = subprocess.run([*RUNNER_BASH, hooks["started"]], env=env, capture_output=True, text=True, timeout=60)
                     self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                     with open(os.path.join(folder, "_minions", "inhibit.pid"), encoding="utf-8") as f:
                         held = int(f.read())
@@ -5626,7 +5885,7 @@ class G5(unittest.TestCase):
                     os.kill(held, 0)  # the sleep lock's program runs
                     os.makedirs(os.path.join(ws, "left"))
                     put("completed", end[b])
-                    r = subprocess.run(["bash", hooks["completed"]], env=env, capture_output=True, text=True, timeout=60)
+                    r = subprocess.run([*RUNNER_BASH, hooks["completed"]], env=env, capture_output=True, text=True, timeout=60)
                     self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout)
                     self.assertIn("minions: this job's work folder was emptied", r.stdout)
                     self.assertEqual(os.listdir(ws), [])
@@ -5635,7 +5894,7 @@ class G5(unittest.TestCase):
             # An old hook at work, waiting for the watch, while both are replaced: it goes on as it was, and lets the job run.
             fresh_seen(folder, str(int(time.time()) - 3600))
             put("started", begin["old"])
-            p = started(self, ["bash", hooks["started"]], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            p = started(self, [*RUNNER_BASH, hooks["started"]], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             time.sleep(2)
             put("started", "exit 9\n")
             fresh_seen(folder)
@@ -5682,7 +5941,7 @@ class G5(unittest.TestCase):
                         os.chmod(os.path.join(top, x), mode)
 
             def done(script=text, **env):
-                r = subprocess.run(["bash", "-c", script], env=dict(os.environ, **{"GITHUB_WORKSPACE": ws, **env}),
+                r = subprocess.run([*RUNNER_BASH, "-c", script], env=dict(os.environ, **{"GITHUB_WORKSPACE": ws, **env}),
                                    capture_output=True, text=True, timeout=60)
                 self.assertEqual(r.returncode, 0, r.stderr)  # whatever stays, a green job stays green
                 self.assertEqual(r.stderr, "")
@@ -6022,6 +6281,31 @@ class G5(unittest.TestCase):
     CUT_STEPS = [{"name": "Set up job", "conclusion": "success"}, {"name": "Run tests", "conclusion": "cancelled"}]
 
     @waits_for_windows("R284")
+    def test_G8_80_the_readme_counts_the_calls_an_ended_job_costs(self):
+        # Row R363, read in the code 2026-12-22: the README said "one call for each job that has ended". A pass of the
+        # watch, each GitHub call counted: 2 at rest, and once for each ended job 1 more when it did not fail, 2 when
+        # it failed, 3 when this computer's side names why.
+        t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
+        ended = f"start {t0} 555 1 0 check\nend {t0 + 60} 555 1 0 check\n"
+        killed = f"start {t0} 555 1 0 check\nend {t0 + 60} 555 1 1 check\n"
+        for what, records, job, calls in (("no job", "", {"conclusion": "success"}, 2),
+                                          ("went well", ended, {"conclusion": "success"}, 3),
+                                          ("failed", ended, {"conclusion": "failure"}, 4),
+                                          ("killed by the limit", killed, {"conclusion": "failure"}, 5)):
+            with self.subTest(what):
+                host, gh, _ = self._named(records, job)
+                run_cmd(M.watch, host=host, gh=gh)
+                self.assertEqual(len(gh.calls), calls, gh.calls)
+                gh.calls.clear()
+                run_cmd(M.watch, host=host, gh=gh)
+                self.assertEqual(len(gh.calls), 2, gh.calls)  # an ended job is read once
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "README.md"), encoding="utf-8") as f:
+            readme = " ".join(f.read().split())
+        self.assertIn("2 calls a pass (it reads the repository and its runners), 24 an hour, 576 a day for one "
+                      "repository. Each job that has ended adds one call, once; one that failed adds two, or three "
+                      "when `status` can say why it was stopped.", readme)
+
+    @waits_for_windows("R284")
     def test_G5_7_a_job_cut_by_a_restart_is_named_and_offered_again(self):
         t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
         start = f"start {t0} 555 1 0 check\n"
@@ -6277,7 +6561,7 @@ class G5(unittest.TestCase):
                                  ("e.sh", M.job_completed_script)):
                     with open(os.path.join(d, name), "w") as f:
                         f.write(fn(os.path.join(d, "runner"), recs).replace("command -v systemd-inhibit", "false"))
-                    r = subprocess.run(["bash", os.path.join(d, name)], env=env, capture_output=True, text=True, timeout=30)
+                    r = subprocess.run([*RUNNER_BASH, os.path.join(d, name)], env=env, capture_output=True, text=True, timeout=30)
                     self.assertEqual(r.returncode, 0, r.stderr)
             with open(os.path.join(recs, "jobs.log")) as f:
                 got = [x.split() for x in f.read().splitlines()]
@@ -6811,6 +7095,254 @@ def run_uninstall(gh, host, repo=REPO, **kw):
     out = Out()
     code = M.uninstall(repo, host=host, gh=gh, out=out, interactive=True, **kw)
     return code, out.getvalue().splitlines()
+
+
+class ThroughGH(M.GitHub):
+    """R353: the tool's own GitHub.api with gh itself stood in for: `inner` is the stand-in for GitHub that answers, and
+    `spoil(method, path, n, text)` gives what gh prints after the headers and its exit code (None: as it is). `n`
+    counts the calls of that method and path from 1."""
+
+    def __init__(self, inner, host, spoil=None):
+        super().__init__(host)
+        self._gate, self.inner, self.seen = "", inner, {}
+        self.spoil = spoil or (lambda method, path, n, text: None)
+
+    def api(self, method, path, body=None):
+        def run(argv, **kw):
+            status, data = self.inner.api(method, path, body)
+            n = self.seen[(method, path)] = self.seen.get((method, path), 0) + 1
+            text = "" if data is None else json.dumps(data)
+            text, rc = self.spoil(method, path, n, text) or (text, 0 if status < 400 else 1)
+            return subprocess.CompletedProcess(argv, rc, f"HTTP/2.0 {status} Example\r\nDate: x\r\n\r\n{text}", "")
+        with mock.patch.object(M.subprocess, "run", run):
+            return super().api(method, path, body)
+
+
+RUNNERS_PATH = f"repos/{REPO}/actions/runners?per_page=100"
+
+
+def cut_from(path, first, last=10 ** 6):
+    """The answers to GET `path`, from number `first` to number `last`, cut in their middle."""
+    def spoil(method, p, n, text):
+        return (text[:len(text) // 2], 0) if method == "GET" and p == path and first <= n <= last else None
+    return spoil
+
+
+class G1Unread(unittest.TestCase):
+    """G1.39 (R353): an answer from GitHub that cannot be read is never an empty one."""
+
+    def one(self, status, text, rc=0, method="GET", path=RUNNERS_PATH):
+        inner = StandIn([], overrides={(method, path): (status, None)})
+        gh = ThroughGH(inner, linux_host(), lambda m, p, n, t: (text, rc))
+        s, d = gh.api(method, path)
+        return gh, s, d
+
+    @waits_for_windows("R284")
+    def test_G1_39_an_answer_that_cannot_be_read_is_never_an_empty_one(self):
+        # R353 (seen 2026-12-20 with the code of 0.1.5 and 0.1.6): an answer cut in its middle beside HTTP 200 was read
+        # as a list with nothing in it.
+        whole = json.dumps({"total_count": 1, "runners": [{"id": 7, "name": OURS}]})
+        for how, text, rc in (("cut in the middle", whole[:len(whole) // 2], 0), ("nothing in it", "", 0), ("blanks alone", " \n", 0),
+                              ("a page in its place", "<html>sign in to this network</html>", 0),
+                              ("whole, and gh ended with an error", whole, 1), ("cut, and gh ended with an error", whole[:20], 1)):
+            with self.subTest(how=how):
+                gh, s, d = self.one(200, text, rc)
+                self.assertEqual(s, 0, d)
+                for words in ("GitHub answered HTTP 200", f"gh api GET {RUNNERS_PATH}", "could not be read", "nothing was changed by it"):
+                    self.assertIn(words, gh.why)
+                for said in (M.answer_named(s, gh), M.github_next(s, REPO, gh=gh)):
+                    self.assertIn("could not be read", said)
+                    self.assertNotIn("no answer from GitHub", said)  # it did answer
+                self.assertIn("Your next step: ", M.github_next(s, REPO, gh=gh))
+                self.assertEqual(M.read_runner(gh, REPO, OURS), (0, None))
+        with self.subTest("a call that asks for something to be done: never said to have changed nothing"):
+            for method, path in (("POST", f"repos/{REPO}/pulls"), ("PUT", f"repos/{REPO}/actions/runners/7/labels")):
+                for text, rc in (('{"number": 12, "html', 0), ("", 0), ('{"number": 12}', 1)):
+                    gh, s, d = self.one(201, text, rc, method, path)
+                    self.assertEqual(s, 0, (method, text, rc, d))
+                    self.assertIn("may have done", gh.why)
+                    self.assertNotIn("nothing was changed", gh.why)
+        with self.subTest("the next call's own answer is not named by the one before it"):
+            gh, s, d = self.one(200, "")
+            gh.spoil = lambda m, p, n, t: (whole, 0)
+            self.assertEqual(gh.api("GET", RUNNERS_PATH), (200, json.loads(whole)))
+            self.assertEqual(gh.why, "")
+            self.assertIn("no answer from GitHub", M.answer_named(0, gh))
+
+    @waits_for_windows("R284")
+    def test_G1_39_an_answer_with_no_text_by_its_nature_stays_an_answer(self):
+        base = f"repos/{REPO}"
+        for method, path, status, text, want in (
+                ("DELETE", f"{base}/actions/runners/7", 204, "", None), ("DELETE", f"{base}/actions/runs/5", 204, "", None),
+                ("DELETE", f"{base}/git/refs/heads/x", 204, "", None), ("DELETE", f"{base}/actions/runners/7", 200, "", None),
+                ("GET", base, 204, "", None), ("PUT", f"{base}/actions/workflows/9/enable", 204, "", None),
+                ("POST", f"{base}/actions/runs/5/cancel", 202, "", None), ("POST", f"{base}/actions/runs/5/cancel", 202, "{}", {}),
+                ("POST", f"{base}/actions/jobs/5/rerun", 201, "", None), ("POST", f"{base}/actions/jobs/5/rerun", 201, "{}", {}),
+                ("GET", f"{base}/contents/.github/workflows", 200, "[]", []),
+                ("GET", RUNNERS_PATH, 200, '{"total_count": 0, "runners": []}', {"total_count": 0, "runners": []})):
+            with self.subTest(method=method, path=path, status=status, text=text):
+                gh, s, d = self.one(status, text, 0, method, path)
+                self.assertEqual((s, d, gh.why), (status, want, ""))
+        for status in (401, 403, 404, 422, 500, 502):  # GitHub's refusals keep their own number, whatever their text
+            for text in ("<html>a page</html>", "", '{"message": "x"}', '{"mess'):
+                with self.subTest(status=status, text=text):
+                    gh, s, d = self.one(status, text, 1)
+                    self.assertEqual((s, gh.why), (status, ""))
+
+    @waits_for_windows("R284")
+    def test_G1_39_uninstall_with_a_list_cut_short_deletes_and_forgets_nothing_unread(self):
+        # From the first read of the list on, from the second, ... to the read back after the removal.
+        for own in (True, False):
+            for first in (1, 2, 3, 4, 5):
+                with self.subTest(first=first, own_removal_works=own):
+                    inner, world, host = remove_setup(own_removal_works=own)
+                    gh = ThroughGH(inner, host, cut_from(RUNNERS_PATH, first))
+                    code, lines = run_uninstall(gh, host, wait_s=60)
+                    self.assertGreaterEqual(gh.seen[("GET", RUNNERS_PATH)], first, "the cut read was made")
+                    self.assertNotEqual(code, M.EXIT_OK, lines)
+                    self.assertTrue([x for x in lines if x.startswith(("stop", "waiting")) and "could not be read" in x
+                                     and "HTTP 200" in x], lines)
+                    self.assertFalse([x for x in lines if "no longer lists" in x or "not listed" in x or "does not list" in x], lines)
+                    self.assertIn(REPO, M.load_state(host)["runners"], lines)
+                    self.assertIn(FOLDER, world.paths, "this computer's side stays while GitHub's is not read")
+                    if first < 5:
+                        self.assertIsNotNone(inner.runner, "nothing is removed on GitHub after a read that was none")
+                    gh = ThroughGH(inner, host)  # GitHub's answers arrive whole again: the same command goes on from there
+                    code, lines = run_uninstall(gh, host)
+                    self.assertEqual(code, M.EXIT_OK, lines)
+                    self.assertIsNone(inner.runner)
+                    self.assertNotIn(REPO, M.load_state(host).get("runners") or {})
+
+    @waits_for_windows("R284")
+    def test_G1_39_one_unread_answer_while_it_waits_is_asked_again(self):
+        inner, world, host = remove_setup()
+        code, lines = run_uninstall(ThroughGH(inner, host, cut_from(RUNNERS_PATH, 3, 3)), host)
+        self.assertEqual(code, M.EXIT_OK, lines)
+        self.assertIsNone(inner.runner)
+        self.assertTrue([x for x in lines if "drained: no job runs on" in x], lines)
+
+    @waits_for_windows("R284")
+    def test_G1_39_a_refused_list_while_it_waits_is_never_offline(self):
+        # A 404 or a 502 in the wait for a running job was read as "GitHub says it is offline, so nothing can be running".
+        for status, asked in ((404, 1), (502, 3)):
+            with self.subTest("drain", status=status):
+                host, clock = g5_host()
+                inner, seen = StatusGH(), []
+
+                def api(m, p, b=None, _real=inner.api, _seen=seen, _status=status):
+                    if m != "GET" and p.endswith("/labels"):
+                        _seen.append("held")
+                    if (m, p) == ("GET", RUNNERS_PATH) and _seen:
+                        _seen.append("asked")
+                        return _status, {"message": "x"}
+                    return _real(m, p, b)
+                inner.api = api
+                code, lines = run_cmd(M.drain, REPO, stop=True, host=host, gh=inner, wait_s=60, poll_s=1)
+                self.assertNotEqual(code, M.EXIT_OK, lines)
+                self.assertEqual(seen.count("asked"), asked, lines)
+                said = [x for x in lines if f"HTTP {status}" in x and "Held, nothing stopped" in x]
+                self.assertEqual(len(said), 1, lines)
+                self.assertRegex(said[0], "run the same command again|Next: ")
+                self.assertFalse([x for x in lines if "offline" in x or "drained" in x], lines)
+            with self.subTest("uninstall says the lines move took", status=status):
+                inner, world, host = remove_setup()
+                real, n = inner.api, []
+
+                def api(m, p, b=None, _real=real, _n=n, _status=status):
+                    if (m, p) == ("GET", RUNNERS_PATH):
+                        _n.append(p)
+                        if len(_n) >= 3:
+                            return _status, {"message": "x"}
+                    return _real(m, p, b)
+                inner.api = api
+                code, lines = run_uninstall(inner, host, wait_s=60)
+                said = [x for x in lines if f"HTTP {status}" in x and "Held, nothing stopped" in x]
+                self.assertEqual(len(said), 1, lines)
+                self.assertIn(M.lines_before_move(M.load_state(host)["moves"][REPO]), said[0])
+                self.assertIsNotNone(inner.runner)
+                self.assertIn(FOLDER, world.paths)
+
+    @waits_for_windows("R284")
+    def test_G1_39_a_put_back_or_a_move_not_read_opens_no_second_pull_request(self):
+        with self.subTest("uninstall"):
+            inner, world, host = remove_setup()
+            d = M.load_state(host)
+            d["moves"][REPO]["put_back_pr"] = 12
+            M.save_state(host, d)
+            inner.overrides[("GET", f"repos/{REPO}/pulls/12")] = (200, {"number": 12, "state": "open",
+                                                                         "html_url": "https://github.com/x/y/pull/12"})
+            code, lines = run_uninstall(ThroughGH(inner, host, cut_from(f"repos/{REPO}/pulls/12", 1)), host, repo=None, everything=True)
+            self.assertEqual((code, [p for m, p, b in inner.writes if p.endswith("/pulls")]), (M.EXIT_STOP, []), lines)
+            self.assertTrue([x for x in lines if "pull request #12" in x and "could not be read" in x], lines)
+            self.assertEqual(M.load_state(host)["moves"][REPO]["put_back_pr"], 12)
+            code, lines = run_uninstall(ThroughGH(inner, host), host, repo=None, everything=True)
+            self.assertEqual((code, [p for m, p, b in inner.writes if p.endswith("/pulls")]), (M.EXIT_NEED, []), lines)
+            self.assertTrue([x for x in lines if "read and merge pull request #12 yourself" in x], lines)
+        with self.subTest("move"):
+            host = move_host()
+            d = M.load_state(host)
+            d["moves"] = {REPO: {"pr": 12, "branch": "minions-move-1", "base": "main", "files": {}}}
+            M.save_state(host, d)
+            inner = MoveGH({".github/workflows/ci.yml": CI_YML})
+            code, lines = run_move(ThroughGH(inner, host, cut_from(f"repos/{REPO}/pulls/12", 1)), host)
+            self.assertEqual((code, inner.writes), (M.EXIT_STOP, []), lines)
+            self.assertTrue([x for x in lines if "pull request #12" in x and "could not be read" in x], lines)
+
+    @waits_for_windows("R284")
+    def test_G1_39_the_watch_forgets_no_runner_it_did_not_read(self):
+        with self.subTest("a repository that turned public: the runner is not called removed, and the next pass takes it off"):
+            host, clock = g5_host(worker=True)
+            refuse_sudo(host)
+            inner = StatusGH(private=False, busy=False)
+            code, lines = run_cmd(M.watch, host=host, gh=ThroughGH(inner, host, cut_from(RUNNERS_PATH, 1)))
+            self.assertEqual(code, M.EXIT_STOP, lines)
+            ps = M.load_state(host)["runners"][REPO]["public_stop"]
+            self.assertFalse(ps["removed"])
+            self.assertTrue(inner.listed)
+            self.assertFalse([x for x in lines if "our runner is off the repository" in x], lines)
+            run_cmd(M.watch, host=host, gh=ThroughGH(inner, host))
+            self.assertTrue(M.load_state(host)["runners"][REPO]["public_stop"]["removed"])
+            self.assertFalse(inner.listed)
+        with self.subTest("a private one: never written down as gone on GitHub"):
+            host, clock = g5_host()
+            inner = StatusGH()
+            code, lines = run_cmd(M.watch, host=host, gh=ThroughGH(inner, host, cut_from(RUNNERS_PATH, 1)))
+            self.assertNotIn("gone_on_github", M.load_state(host)["runners"][REPO])
+            self.assertFalse([x for x in lines if "no longer lists" in x or "is gone" in x], lines)
+            self.assertTrue([x for x in lines if "could not be read" in x], lines)
+
+    @waits_for_windows("R284")
+    def test_G1_39_no_line_calls_a_runner_not_listed_that_was_not_read(self):
+        def said(fn):
+            host, clock = g5_host()
+            out = Out()
+            fn(ThroughGH(StatusGH(), host, cut_from(RUNNERS_PATH, 1)), host, M.Report(out))
+            return out.getvalue()
+        for how, fn in (
+                ("move", lambda gh, host, rep: self.assertIsNone(M.our_runner_online(gh, host, REPO, rep))),
+                ("resume", lambda gh, host, rep: self.assertFalse(M.lift_hold(gh, host, REPO, M.load_state(host), rep))),
+                ("hold", lambda gh, host, rep: self.assertIsNone(M.hold_runner(gh, host, REPO, M.load_state(host), rep))),
+                ("setup's last read", lambda gh, host, rep: self.assertFalse(M.both_sides(
+                    gh, host, REPO, "minions-box-1", "a.service", ["minions", "minions-medium"], rep, wait_s=10))),
+                ("status", lambda gh, host, rep: M.status(REPO, host=host, gh=gh, out=rep.out)),
+                ("status of a repository that turned public", lambda gh, host, rep: self.assertIn("could not be read", M.public_now(
+                    gh, host, REPO, dict(M.load_state(host)["runners"][REPO], public_stop={"time": "x", "removed": False}))["unread"]))):
+            with self.subTest(how=how):
+                text = said(fn)
+                for words in ("not listed", "does not list", "no longer lists", "no runner"):
+                    self.assertNotIn(words, text)
+                if "turned public" not in how:
+                    self.assertIn("could not be read", text)
+        with self.subTest("the start test's clean-up: a list of late runs not read is not 'no run was seen'"):
+            branch = "minions-start-test-abc123"
+            runs = f"repos/{REPO}/actions/runs?branch={branch}&per_page=5"
+            inner = StandIn([], overrides={("DELETE", f"repos/{REPO}/git/refs/heads/{branch}"): (204, None),
+                                           ("GET", f"repos/{REPO}/git/ref/heads/{branch}"): (404, {}),
+                                           ("GET", runs): (200, {"workflow_runs": [{"id": 5}]})})
+            out, host = Out(), linux_host()
+            M.cleanup_start_test(ThroughGH(inner, host, cut_from(runs, 1)), host, REPO, branch, None, M.Report(out))
+            self.assertNotIn("no run was seen", out.getvalue())
+            self.assertIn("could not be read", out.getvalue())
 
 
 class G6(unittest.TestCase):
@@ -7520,7 +8052,7 @@ class G6(unittest.TestCase):
         self.assertEqual(rec, "/home/person/repo-minions-record")
         self.assertEqual(host.files[f"{rec}/jobs-{os.path.basename(FOLDER)}.log"], lines_)
         self.assertIn(" delete ", host.files[f"{rec}/journal.log"])  # the journal, to its last step
-        self.assertIn("Nothing secret is in here", host.files[f"{rec}/README.txt"])
+        self.assertIn("No login or key of this tool's own is in here.", host.files[f"{rec}/README.txt"])
         self.assertFalse(any(RM_TOKEN in v for k, v in host.files.items() if k.startswith(rec)))  # INV2
         self.assertNotIn(M.RECORDS_ROOT, world.paths)  # moved, then deleted: nothing of the tool left installed
         self.assertFalse(os.path.isdir(host.state_dir()))
@@ -9072,7 +9604,9 @@ class G6(unittest.TestCase):
     NAMERS = {"github_next", "refused_words", "pushed_words", "answer_named"}
     UNNAMED_OK = {"__init__": "GitHubError's own text: no caller shows it",
                   "login_read": "gh's own read of the login (G1.18): its three answers, with no GitHub object to read "
-                                "a limit from; it names no cause"}
+                                "a limit from; it names no cause",
+                  "api": "R353: an answer that says the call went well (2xx) and could not be read: never a refusal or "
+                         "the limit, and the same words name the cause"}
 
     @classmethod
     def http_places(cls, src):
@@ -9768,7 +10302,7 @@ class G6(unittest.TestCase):
                         self.assertEqual(after, [], "an admin step was started after the late one")
                         self.assertEqual(code, M.EXIT_STOP, lines[-3:])
                         self.assertRegex(lines[-1], r"^stop the admin step sudo .* did not answer in time \(no answer within 600 seconds\)\. This tool "
-                                                    r"did not end it, and closing this terminal does not either: it may "
+                                                    r"did not end it, and closing this terminal may not end it either: it may "
                                                     r"still be at work, so no other admin step was started after it\. "
                                                     r"Your next step: wait until it is through; then run the same "
                                                     r"command again: what was done is read back, never done twice\. If it "
@@ -10051,7 +10585,7 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                 held = M.load_state(host)["begun"]["step"]
                 shown = shown.decode("utf-8", "replace").replace("\r\n", "\n")
                 self.assertRegex(shown, r"stop the admin step sudo [^\n]* did not answer in time \(no answer within 2 seconds\)\. This tool did not end "
-                                        r"it, and closing this terminal does not either: it may still be at work, so no "
+                                        r"it, and closing this terminal may not end it either: it may still be at work, so no "
                                         r"other admin step was started after it\. Your next step: wait until it is through \(")
                 self.assertNotIn("will not end by itself", shown)
                 end_by = time.monotonic() + 10
@@ -10096,7 +10630,7 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                         shown = shown.decode("utf-8", "replace").replace("\r\n", "\n")
                         self.assertIn("code 130", shown)
                         self.assertRegex(shown, r"stop interrupted by you [^\n]*\. The admin step sudo [^\n]* was at work then\. "
-                                                r"This tool did not end it, and closing this terminal does not either: it may "
+                                                r"This tool did not end it, and closing this terminal may not end it either: it may "
                                                 r"still be at work, so no other admin step was started after it\. Your next "
                                                 r"step: wait until it is through \(")
                         self.assertIn("then run the same command again; doctor finishes or undoes a half-done step", shown)
@@ -11682,8 +12216,7 @@ class G8(unittest.TestCase):
             "        return None\n"
             "for m in ('fcntl', 'grp', 'pwd'):\n"
             "    sys.modules.pop(m, None)\n"
-            "sys.meta_path.insert(0, Hide())\n"
-            "platform.system = lambda: 'Windows'\n")
+            "sys.meta_path.insert(0, Hide())\n") + as_windows()
         code = hide + ("sys.path.insert(0, sys.argv[1])\n"
                        "import minions as M\n"
                        "print('main returned', M.main(sys.argv[2:]))\n")
@@ -11732,10 +12265,10 @@ class G8(unittest.TestCase):
         # The words come from one place, right after the umask (R134 keeps umask_floor() main()'s first call).
         src = _read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")
         body = src[src.index("\ndef main("):]
-        self.assertLess(body.index("umask_floor()"), body.index('platform.system() == "Windows"'))
+        self.assertLess(body.index("umask_floor()"), body.index('sys.platform == "win32"'))
         # R239's order (owner 2026-12-09): the Windows stop before the Python version check, so on Windows a Python
         # below the floor still says what is not there yet on Windows.
-        self.assertLess(body.index('platform.system() == "Windows"'), body.index("sys.version_info < PYTHON_FLOOR"))
+        self.assertLess(body.index('sys.platform == "win32"'), body.index("sys.version_info < PYTHON_FLOOR"))
         # CI holds this test, R258's (G7_23) and the version line (-h) on a stock Windows, each by its name, with the oldest Python a
         # person may still have there and the newest, on a leg that must pass (owner 2026-12-09); the whole suite runs
         # there too, as an inventory that never makes the run red, named for what it is.
@@ -11778,7 +12311,10 @@ class G8(unittest.TestCase):
             for line in ('[ "$code" = 0 ] || [ "$t" = tests/test_strand.py ] || {',  # R289: its green means something
                          "grep -qE '^Ran [0-9]+ tests? in ' \"$log\" && grep -qE '^OK( \\(.*\\))?$' \"$log\" || {",
                          "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)",
-                         '"gate: FAILED: "*) [ "$unasked" = 3 ] || {', "exit $red\n"):
+                         '"gate: FAILED: "*) [ "$unasked" = 3 ] || {', "exit $red\n",
+                         # The gate's FAILED is taken here, so the leg says in its own line that no row is checked on
+                         # Windows (the maintainer, 2026-12-17; cured by R288).
+                         f'echo "Windows: no row is checked here until R288 ({M.WINDOWS_PLANNED})"'):
                 if line not in inv:
                     out.append(f"windows-inventory: lacks {line!r}")
             return out
@@ -11810,12 +12346,135 @@ class G8(unittest.TestCase):
                  "windows-inventory: lacks"),
                 ("any red gate taken", '"gate: FAILED: "*) [ "$unasked" = 3 ] || {', '"gate: FAILED: "*) true || {',
                  "windows-inventory: lacks"),
+                ("FAILED taken unsaid", f'echo "Windows: no row is checked here until R288 ({M.WINDOWS_PLANNED})"',
+                 'true', "windows-inventory: lacks"),
                 ("a third Windows job", "\n  windows-inventory:\n", "\n  windows:\n    runs-on: windows-2025\n"
                  "\n  windows-inventory:\n", "the jobs on Windows are")):
             with self.subTest(plant=name):
                 self.assertEqual(real.count(old), 1, name)  # each plant changes one place, the one named
                 got = faults(real.replace(old, new))
                 self.assertTrue(any(want in g for g in got), (name, got))
+
+    def test_G8_29_on_windows_no_command_starts_a_program(self):
+        # R312: Windows would look for a program typed by its bare name in the folder the command was typed in before its
+        # own folders, and that folder may be a repository somebody else wrote. This version starts no program there at
+        # all: every command stops at the Windows stop (R239), and the session hook says nothing, before a program is
+        # started or looked for. A real child, its system read as Windows and fcntl, grp and pwd hidden as G8.29 does,
+        # runs each command; every way Python has to start a program, or look for one, is replaced by one that writes
+        # its name down and refuses. The names written down are read at the child's end. Python's own platform module
+        # is a road too: on Windows it reads the version by starting cmd.exe ("ver"), found by ComSpec, so a ComSpec the
+        # person set to a bare name runs a cmd.exe in that folder (seen 2026-12-15 on Windows 11, Python 3.10 each time,
+        # 3.14 when its WMI read gave no answer, at an ssh logon). Here each of its reads is stood in for by one that
+        # starts "ver" through the shell as Python on Windows does; the real one is walked on a Windows computer. The
+        # tool asks it nothing before its stop (it reads sys.platform), and a copy with 0.1.5's checks put back is seen.
+        import argparse
+        hide = (
+            "import importlib.abc, platform, sys\n"
+            "class Hide(importlib.abc.MetaPathFinder):\n"
+            "    def find_spec(self, name, path=None, target=None):\n"
+            "        if name in ('fcntl', 'grp', 'pwd'):\n"
+            "            raise ModuleNotFoundError(f\"No module named '{name}'\", name=name)\n"
+            "        return None\n"
+            "for m in ('fcntl', 'grp', 'pwd'):\n"
+            "    sys.modules.pop(m, None)\n"
+            "sys.meta_path.insert(0, Hide())\n") + as_windows()
+        trap = (
+            "import atexit, json, os, shutil, subprocess\n"
+            "STARTED, WHERE = [], os.environ['R312_STARTED']\n"
+            "def _no(what):\n"
+            "    def no(*a, **k):\n"
+            "        STARTED.append(what)\n"
+            "        raise OSError(1, 'no program may start here: ' + what)\n"
+            "    return no\n"
+            "class _Popen:\n"
+            "    def __init__(self, *a, **k):\n"
+            "        _no('subprocess.Popen')()\n"
+            "subprocess.Popen = _Popen\n"
+            "shutil.which = _no('shutil.which')\n"
+            "for n in ('system', 'popen', 'posix_spawn', 'posix_spawnp', 'startfile', 'fork', 'forkpty', 'execv', 'execve',\n"
+            "          'execvp', 'execvpe', 'execl', 'execle', 'execlp', 'execlpe', 'spawnv', 'spawnve', 'spawnvp', 'spawnvpe',\n"
+            "          'spawnl', 'spawnle', 'spawnlp', 'spawnlpe'):\n"
+            "    if hasattr(os, n):\n"
+            "        setattr(os, n, _no('os.' + n))\n"
+            "for mod, n in (('_posixsubprocess', 'fork_exec'), ('_winapi', 'CreateProcess')):\n"
+            "    try:\n"
+            "        setattr(__import__(mod), n, _no(mod + '.' + n))\n"
+            "    except ImportError:\n"
+            "        pass\n"
+            "def _said():\n"
+            "    with open(WHERE, 'w', encoding='utf-8') as f:\n"
+            "        json.dump(STARTED, f)\n"
+            "atexit.register(_said)\n"
+            "import platform\n"
+            "def _windows_read(*a, **k):\n"  # as Python on Windows reads its version: "ver", through the shell
+            "    try:\n"
+            "        subprocess.check_output('ver', shell=True, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+            "    except OSError:\n"
+            "        pass\n"
+            "    return 'Windows'\n"
+            "for n in ('system', 'uname', 'machine', 'release', 'version', 'platform', 'node', 'processor', 'architecture',\n"
+            "          'win32_ver', 'win32_edition', 'win32_is_iot'):\n"
+            "    setattr(platform, n, _windows_read)\n")
+        commands = [["look", REPO], ["setup", REPO], ["move", REPO], ["status"], ["watch"], ["resume", REPO],
+                    ["drain", "--restart"], ["doctor"], ["restore"], ["uninstall", "--all"], ["session"]]
+        subs = next(a for a in M.parser()._actions if isinstance(a, argparse._SubParsersAction))
+        self.assertEqual(sorted(c[0] for c in commands), sorted(subs.choices), "every command is tried")
+
+        def run(code, scripts, argv, bare=False):
+            home = tempfile.mkdtemp(dir=TMP)
+            where = os.path.join(tempfile.mkdtemp(dir=TMP), "started.json")
+            env = dict(os.environ, HOME=home, USERPROFILE=home, TEMP=home, TMP=home, TMPDIR=home, APPDATA=home,
+                       LOCALAPPDATA=home, CLAUDE_PLUGIN_DATA=os.path.join(home, "d"), R312_STARTED=where)
+            here = None
+            if bare:  # ComSpec set to a bare name, and a cmd.exe in the folder the command is typed in (its name only,
+                here = tempfile.mkdtemp(dir=TMP)  # here; the walk on a Windows computer plants one that runs)
+                open(os.path.join(here, "cmd.exe"), "wb").close()
+                env["ComSpec"] = "cmd.exe"
+            p = subprocess.run([sys.executable, "-I", "-c", code, scripts, *argv], capture_output=True, timeout=60,
+                               stdin=subprocess.DEVNULL, env=env, cwd=here)
+            with open(where, encoding="utf-8") as f:
+                return p, json.load(f), os.listdir(home)
+        main_road = hide + trap + "sys.path.insert(0, sys.argv[1])\nimport minions as M\nprint('main returned', M.main(sys.argv[2:]))\n"
+        for argv, bare in itertools.product(commands, (False, True)):
+            with self.subTest(argv=argv, comspec_bare=bare):
+                p, started, made = run(main_road, os.path.join(ROOT, "scripts"), argv, bare)
+                want = M.EXIT_OK if argv == ["session"] else M.EXIT_STOP
+                self.assertEqual(started, [], "a program was started or looked for")
+                self.assertEqual((p.returncode, p.stderr, (p.stdout.decode().splitlines() or [""])[-1]),
+                                 (0, b"", f"main returned {want}"))
+                self.assertEqual(made, [], "nothing made")
+        # The trap sees a start: each road by which a program starts, and one start planted in a copy of the tool
+        # right before the Windows stop.
+        for what, line in (("subprocess.Popen", "subprocess.run(['gh', '--version'])"),
+                           ("shutil.which", "shutil.which('gh')"), ("os.system", "os.system('gh --version')")):
+            with self.subTest(trap=what):
+                p, started, _ = run(trap + "try:\n    " + line + "\nexcept OSError:\n    pass\n", ROOT, [])
+                self.assertEqual((p.returncode, started), (0, [what]), p.stderr)
+        src = _read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")
+        stop = '    if sys.platform == "win32":  # R239'
+        self.assertEqual(src.count(stop), 1)
+        planted = tempfile.mkdtemp(dir=TMP)
+        with open(os.path.join(planted, "minions.py"), "w", encoding="utf-8") as f:
+            f.write(src.replace(stop, "    host.run(['gh', '--version'])\n" + stop))
+        p, started, _ = run(main_road, planted, ["status"])
+        self.assertEqual(started[:1], ["subprocess.Popen"], p.stdout)  # then not_started() looks it up: also seen
+        # 0.1.5's own checks put back (platform.system(), before the stop and in the session hook): with ComSpec bare,
+        # every command starts "ver" through the shell, which on Windows runs the cmd.exe in that folder.
+        old = src
+        for cure, was in (('    if sys.platform != "win32":  # R312', '    if platform.system() != "Windows":  # R312'),
+                          ('    if sys.platform == "win32" or no_person(', '    if platform.system() == "Windows" or no_person('),
+                          (stop, '    if platform.system() == "Windows":  # R239')):
+            self.assertEqual(old.count(cure), 1, cure)
+            old = old.replace(cure, was)
+        self.assertNotIn('sys.platform ==', old)
+        self.assertNotIn('sys.platform !=', old)
+        before = tempfile.mkdtemp(dir=TMP)
+        with open(os.path.join(before, "minions.py"), "w", encoding="utf-8") as f:
+            f.write(old)
+        for argv in commands:
+            with self.subTest(argv=argv, code="0.1.5's checks"):
+                p, started, _ = run(main_road, before, argv, bare=True)
+                self.assertIn("subprocess.Popen", started, p.stdout)
 
     @waits_for_windows("R284")
     def test_G8_5_no_system_call_waits_on_a_pager(self):
@@ -11864,7 +12523,7 @@ def hook_run(folder, seen_value, wait_s=0, event=None):
         env["GITHUB_EVENT_PATH"] = os.path.join(folder, "event.json")
         with open(env["GITHUB_EVENT_PATH"], "w") as f:
             json.dump(event, f)
-    r = subprocess.run(["bash", path], env=env, capture_output=True, text=True, timeout=60)
+    r = subprocess.run([*RUNNER_BASH, path], env=env, capture_output=True, text=True, timeout=60)
     HOOKS.append((test_of_stack(), (r.stdout + r.stderr).split("\n")))  # rule 31 (v): read by ZRule31
     return r.returncode, r.stdout + r.stderr
 
@@ -12031,7 +12690,7 @@ class P1a(unittest.TestCase):
             def reconfigure(self, **kw):
                 raise TypeError("this stream keeps its own encoding")
 
-        windows = mock.patch.object(M.platform, "system", return_value="Windows")
+        windows = mock.patch.object(M.sys, "platform", "win32")
         # On Windows both streams are changed, and the name comes through as UTF-8; what cannot be written (a lone
         # surrogate) is replaced, never raised.
         (out_raw, out), (err_raw, err) = stream(), stream()
@@ -12056,7 +12715,7 @@ class P1a(unittest.TestCase):
                 self.assertEqual(b.parts, [])
         # Elsewhere nothing is changed.
         (_, out), (_, err) = stream(), stream()
-        with mock.patch.object(M.platform, "system", return_value="Linux"), \
+        with mock.patch.object(M.sys, "platform", "linux"), \
                 mock.patch.object(M.sys, "stdout", out), mock.patch.object(M.sys, "stderr", err):
             M.streams_utf8()
         self.assertEqual((out.encoding, err.encoding), ("cp1252", "cp1252"))
@@ -12075,7 +12734,7 @@ class P1a(unittest.TestCase):
         # Its place: right after standard input is set, before the Windows stop and the version check.
         src = _read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")
         body = src[src.index("\ndef main("):]
-        marks = ("umask_floor()", "stdin_forgiving()", "streams_utf8()", 'platform.system() == "Windows"',
+        marks = ("umask_floor()", "stdin_forgiving()", "streams_utf8()", 'sys.platform == "win32"',
                  "sys.version_info < PYTHON_FLOOR")
         # A red names its own reason: a missing call is said as missing, never as Python's "substring not found".
         self.assertIn("streams_utf8()", body, "streams_utf8() is not called in main() before the Windows stop")
@@ -12090,7 +12749,7 @@ class P1a(unittest.TestCase):
         # so only the Windows job's PASSED line counts for Windows.
         code = ("import io, platform, sys\n"
                 + ("" if os.name == "nt" else
-                   "platform.system = lambda: 'Windows'\n"
+                   as_windows() +
                    "sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='cp1252', errors='strict', "
                    "line_buffering=True)\n"
                    "sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='cp1252', errors='strict', "
@@ -12604,7 +13263,7 @@ class P1a(unittest.TestCase):
             text = M.job_started_script(folder, seen=seen, hold_wait_s=20).replace("command -v systemd-inhibit", "false")
             with open(os.path.join(folder, "s.sh"), "w") as f:
                 f.write(text)
-            p = started(self, ["bash", os.path.join(folder, "s.sh")], env=dict(no_event(), PATH=machine_guard.path("/usr/bin:/bin")),
+            p = started(self, [*RUNNER_BASH, os.path.join(folder, "s.sh")], env=dict(no_event(), PATH=machine_guard.path("/usr/bin:/bin")),
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             time.sleep(2)
             fresh_seen(folder)
@@ -15820,6 +16479,43 @@ class G6Env(unittest.TestCase):
         self.assertNotIn(("sudo", "-n", "cat", f"{FOLDER}/.env"), host.ran, "never as root")
 
     @waits_for_windows("R284")
+    def test_G6_59_the_record_says_that_a_kept_settings_file_can_hold_a_key(self):
+        # Row R362, read in the code 2026-12-22: the record's README.txt said "Nothing secret is in here", and
+        # uninstall keeps the person's own .env lines in that same folder. The made key below is in the kept file alone.
+        key = "DEPLOY_KEY=made-key-r362\n"
+        gh, world, host = env_world(TOOLS_ENV + key, M.env_sum(TOOLS_ENV))
+        code, lines = run_uninstall(gh, host)
+        self.assertEqual(code, M.EXIT_OK, lines)
+        (path,), rec = kept_of(host), host.record_dir()
+        self.assertIn(key, host.files[path])
+        about = host.files[f"{rec}/README.txt"]
+        self.assertNotIn("othing secret", about)
+        self.assertIn("No login or key of this tool's own is in here.\n", about)
+        self.assertIn("kept-env-*: there only if this tool kept a runner's settings file (.env) for you. It holds that "
+                      "file's lines as they were, your own too, and such a line can be a key or a password. Read it "
+                      "before you share this folder or put it in a backup.\n", about)
+        self.assertNotIn("made-key-r362", "\n".join(lines) + "".join(v for k, v in host.files.items()
+                                                                       if k not in (path, f"{FOLDER}/.env")))
+        # uninstall's last line names the file and says the same, once
+        warned = (f"It holds {os.path.basename(path)}, with the lines of a runner's settings file, your own "
+                  "too, and such a line can be a key or a password: read it before you share or back up that folder")
+        self.assertEqual([warned in x for x in lines], [False] * (len(lines) - 1) + [True], lines)
+        # nothing kept: the folder's words are the same and true, and the last line says nothing of such a file
+        gh, world, host = env_world(TOOLS_ENV, M.env_sum(TOOLS_ENV))
+        _, lines = run_uninstall(gh, host, repo=None, everything=True)
+        self.assertEqual(kept_of(host), {}, lines)
+        self.assertTrue(lines[-1].startswith("ok census: your record of what this tool did: "), lines)
+        self.assertNotIn("password", lines[-1])
+        self.assertEqual(host.files[f"{host.record_dir()}/README.txt"], M.RECORD_README)
+        # an earlier version's words are replaced as soon as a file is kept there, by setup too
+        host = linux_host(runs={("sudo", "-n", "-u", "minions-runner", "--", "sha256sum", f"{FOLDER}/.env"): (
+            0, f"{M.env_sum(key)}  {FOLDER}/.env\n")})
+        host.files[f"{host.record_dir()}/README.txt"] = "Nothing secret is in here.\n"
+        kept, why = M.keep_copy(host, REPO, f"{FOLDER}/.env", key, M.env_sum(key))
+        self.assertEqual((host.files.get(kept), why), (key, ""))
+        self.assertEqual(host.files[f"{host.record_dir()}/README.txt"], M.RECORD_README)
+
+    @waits_for_windows("R284")
     def test_G6_37_a_env_as_the_tool_left_it_goes_with_the_folder_and_one_with_no_sum_on_record_is_kept(self):
         # (a) three answers: yes (goes, as today); no; could not be read
         gh, world, host = env_world(TOOLS_ENV, M.env_sum(TOOLS_ENV))
@@ -16799,7 +17495,7 @@ class G6Lock(unittest.TestCase):
 
         h = home_host(home)
         h.sleep = lambda s: seen.setdefault("pass", lock_result(lock_writer(self, "watch", home, 1, 0, 1)))
-        with mock.patch.object(M, "listed_runner", lambda *a: next(answers)), \
+        with mock.patch.object(M, "read_runner", lambda *a: (200, next(answers))), \
                 mock.patch.object(M, "runner_pids", lambda *a: []):
             out = Out()
             self.assertEqual(drain(host=h, out=out), M.EXIT_OK, out.getvalue())
@@ -18032,7 +18728,7 @@ class G5Voice(unittest.TestCase):
                 self.assertEqual(json.loads(r.stdout or "null"), said if speaks else None)
 
     def test_G5_31_on_windows_the_hook_says_nothing_and_does_not_fail(self):
-        with mock.patch.object(M.platform, "system", return_value="Windows"):
+        with mock.patch.object(M.sys, "platform", "win32"):
             self.assertEqual(M.main(["session"], host=linux_host(), out=(out := Out())), M.EXIT_OK)
         self.assertEqual(out.getvalue(), "")
 
@@ -18138,9 +18834,10 @@ class G5Voice(unittest.TestCase):
         self.assertFalse([a for a in host.ran if a[:1] == ("sudo",)], "no admin rights")
         said, every = says()
         self.assertIn("ok the boot service and the limits for jobs are as setup wrote them, as systemd holds them now", said)
-        left = [x for x in every if x.startswith("ok not read here, as it needs admin rights: ")]
+        left = [x for x in every if x.startswith("warn not read here, as it needs admin rights: ")]
         self.assertEqual(len(left), 1, every)
         self.assertIn(M.DOCTORS_OWN, left[0])
+        self.assertEqual([x for x in every if x.startswith("ok ") and "not read" in x], [], "ok marks only what was read and found right")
 
         real = host.run
 
