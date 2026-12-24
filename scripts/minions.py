@@ -78,6 +78,9 @@ _COMMAND = re.compile(re.escape(C0) + "(.*?)" + re.escape(C1), re.S)
 # "<" for itself), and the line's own words say to put the name there. The tool refuses the word itself (main), so a
 # paste as printed ends in this tool's own stop line, never in a shell's.
 PLACEHOLDER = "OWNER/REPO"
+HOME_PLACEHOLDER = "FOLDER"  # R398: the home folder a setup had, where this tool cannot know it
+HOME_VERBS = ("status", "resume", "drain", "doctor", "uninstall")  # R398: the steps that take --home
+HOME_NAMED = [""]  # R398: the home folder of this run where a terminal would read another one: own_program names it
 PLACE_WORDS = f"with your repository's name (owner/name) in place of {PLACEHOLDER}"
 LIMITS_WORDS = "with the number of processors and the percent of memory in place of PROCESSORS and PERCENT"
 
@@ -371,8 +374,12 @@ def own_clock(text: str) -> str:
 
 def own_program(command: str) -> str:
     """Row R396: a printed command of this tool's own starts with the program that runs it, this very copy: a verb alone
-    is no command in a terminal, and on Windows "move" and "setup" may be another one. render() asks, so no line can forget it."""
-    return f"{tool_cmd()} {command}" if command.split(" ", 1)[0] in COMMANDS else command
+    is no command in a terminal, and on Windows "move" and "setup" may be another one. render() asks, so no line can forget it.
+    Row R398: where this run's record is not in the home folder a terminal has, the line names that folder."""
+    verb = command.split(" ", 1)[0]
+    if verb in HOME_VERBS and HOME_NAMED[0] and " --home " not in command:
+        command += f" --home {shell_word(HOME_NAMED[0])}"
+    return f"{tool_cmd()} {command}" if verb in COMMANDS else command
 
 
 def render(text: str) -> list[str]:
@@ -1493,8 +1500,24 @@ class Host:
                 pass
         return names
 
+    home_at = ""  # R398: the folder named with --home
+
     def home(self) -> str:
-        return os.path.expanduser("~")
+        return self.home_at or os.path.expanduser("~")
+
+    def own_home(self) -> tuple[str, str]:
+        """R398: this account's own home folder as the system holds it, by the account's number and never from HOME or
+        USERPROFILE: (folder, ""), or ("", why it could not be read)."""
+        if os.name == "nt":
+            import ctypes
+            buf = ctypes.create_unicode_buffer(1024)
+            rc = ctypes.windll.shell32.SHGetFolderPathW(None, 0x28, None, 0, buf) & 0xffffffff  # CSIDL_PROFILE
+            return (buf.value, "") if rc == 0 and buf.value else ("", f"Windows answered 0x{rc:08x}")
+        try:
+            own = pwd.getpwuid(self.uid()).pw_dir
+        except KeyError:
+            return "", f"this system knows no account with the number {self.uid()}"
+        return own, "" if own else "this system names no home folder for this account"
 
     def holds_dir(self) -> str:
         """R295: the folder every Windstorm skill keeps its hold files in (docs/HOLD-FILE.md); nothing is made here."""
@@ -2371,15 +2394,78 @@ def login_where(host: Host) -> tuple[str, str]:
     return where, scopes
 
 
+def moved_home(host: Host) -> tuple[str, str]:
+    """Row R398: whether this run's home folder is the account's own, read as the same folder and never as the same text
+    (a link, a short name, a drive letter and other case are ordinary homes): ("", "") it is, ("another", words that name
+    both) or ("unread", words that say why). This tool's record lies in the home folder, and the watch and a terminal the
+    person opens have the account's own."""
+    here, (own, why) = host.home(), host.own_home()
+    if here == own:
+        return "", ""
+    name = "USERPROFILE" if host.system() == "Windows" else "HOME"
+    if own:
+        try:
+            if os.path.samefile(here, own):
+                return "", ""
+            return "another", f"{name} is set to {here} where this command runs, and this account's own home folder is {own}"
+        except OSError as e:
+            why = f"{e.filename or own}: {e.strerror or e}"
+    return "unread", (f"whether {here}, the home folder where this command runs, is this account's own could not be read ({why}); if it is "
+                      "not, neither the watch nor a terminal you open yourself finds what this tool records here")
+
+
+def moved_home_stop(host: Host, rep: Report) -> bool:
+    """Row R398, setup and move alone: True when it stopped, as this run's home folder is not the account's own."""
+    answer, words = moved_home(host)
+    if answer == "another":
+        rep.stop(f"{words}: neither the watch nor a terminal you open yourself would find what this tool records here. {nothing_changed()}. "
+                 f"Your next step: run the same command where {words.split(' ', 1)[0]} is {host.own_home()[0]}, as it is in a terminal you open yourself")
+    elif answer:
+        rep.warn(words)
+    return answer == "another"
+
+
+def other_record(host: Host) -> str:
+    """Row R398: where this tool's record may stand when the one read here does not name what is there, with the one line
+    that reads it there: this same step, where it takes --home, else status. "" where --home named the folder read here."""
+    if host.home_at:
+        return ""
+    typed = getattr(host, "typed", "") or "status"
+    answer, words = moved_home(host)
+    if answer == "another":
+        own = host.own_home()[0]
+        return (f" {words}: this run read the record in {host.state_dir()}. What was set up from a terminal you opened yourself is recorded in "
+                f"{os.path.join(own, '.minions')}, and {C0}{typed} --home {shell_word(own)}{C1} reads it there.")
+    return ((f" {words[:1].upper()}{words[1:]}." if answer else "") + " If setup ran where the home folder was another one, as an agent's "
+            f"shell or a container can have it, its record is there: {C0}{typed} --home {HOME_PLACEHOLDER}{C1}, with that home folder in place "
+            f"of {HOME_PLACEHOLDER}, reads it.")
+
+
+def home_named_stop(host: Host, folder: str) -> str:
+    """Row R398: why --home FOLDER is not taken, "" where it is: a folder with a record of this tool that this account owns."""
+    if folder == HOME_PLACEHOLDER:
+        return f"{HOME_PLACEHOLDER} stands for the home folder that setup had: put that folder's path there"
+    record = os.path.join(os.path.abspath(folder), ".minions")
+    try:
+        st = os.lstat(record)
+    except (FileNotFoundError, NotADirectoryError):
+        return f"there is no {record}, so no record of this tool is in the folder named with --home"
+    except OSError as e:
+        return f"{record} could not be read ({e.strerror or e})"
+    if not stat.S_ISDIR(st.st_mode) or (os.name != "nt" and st.st_uid != host.uid()):
+        return f"{record} is not a folder of this account's own, so it is not read as this tool's record"
+    return ""
+
+
 def login_command(host: Host, command: str) -> str:
     """Row R397: gh's login command, marked, for the folder this tool reads the login from. Where GH_CONFIG_DIR or
-    XDG_CONFIG_HOME moved that folder in the shell this runs in, a terminal of the person's own may know neither: there
-    the bare line logs in to another folder, and gh makes that account the active one of the person's everyday gh. So
+    XDG_CONFIG_HOME (or HOME, row R398) moved that folder in the shell this runs in, a terminal of the person's own may
+    know neither: there the bare line logs in to another folder, and gh makes that account the active one of the person's everyday gh. So
     the line names the folder then, and stays bare where a terminal without the two reads the same one. PowerShell
     keeps a variable for the window, so there it is put back after the command."""
     env = host.environ()
     place = host.gh_env().get("GH_CONFIG_DIR") or gh_config_dir(env, host.home())
-    usual = gh_config_dir({k: v for k, v in env.items() if k not in GH_PLACE_SETTINGS}, host.home())
+    usual = gh_config_dir({k: v for k, v in env.items() if k not in GH_PLACE_SETTINGS}, host.own_home()[0] or host.home())
     if os.path.normcase(os.path.normpath(place)) == os.path.normcase(os.path.normpath(usual)):
         return cmd(command)
     if os.name == "nt":
@@ -5886,7 +5972,7 @@ def lost_words(host: Host, found: dict) -> str:
         words += (" GitHub may still list a runner for the repository whose owner and name "
                   + ("that service's name carries" if len(found["units"]) == 1 else "each service's name carries")
                   + f" ({', '.join(unit_repo_words(u) for u, *_ in found['units'])}).")
-    return (words + " Your way out is by hand: the README's section "
+    return (words + other_record(host) + " Your way out is by hand: the README's section "
             f"\"{README_MAKES_HEAD}\" ({README_MAKES}) lists every place this tool makes on a computer, and GitHub lists "
             "a repository's runners in its Settings, under Actions, then Runners")
 
@@ -5955,18 +6041,23 @@ def lost_all_stop(host: Host, rep: Report, found: dict) -> None:
 def lost_stop(host: Host, rep: Report, data: dict | None = None, alone: bool = False) -> bool:
     """R210: True when it stopped (what carries this tool's names here and its record does not name). A command that
     would send the person to setup stops on a runner service of this tool's form, or on the runner user with more of
-    this tool's names beside it; setup (alone=True) stops on the runner user alone too, as it cannot take that user."""
+    this tool's names beside it; setup (alone=True) stops on the runner user alone too, as it cannot take that user.
+    Row R398: the record may stand in another home folder: that is said with the line that reads it there."""
     if host.system() == "Windows":
         there, why = left_on_windows(host)
         if there or why:
             rep.stop(f"{' and '.join(there)} is here, and this tool's record names no setup on this computer. Your next step: look at what it is; "
-                     "if you do not need it, remove it" if there else f"whether {why}. Run the same command again")
+                     "if you do not need it, remove it." + other_record(host) if there else f"whether {why}. Run the same command again")
+        elif moved_home(host)[0]:
+            rep.warn(other_record(host).strip())
         return bool(there or why)
     found = lost_setup(host, load_state(host) if data is None else data)
     if found and not alone and not (found["units"] or found["more"] or found["unread"]):
         found = None  # the runner user alone: setup says what was read of it, and its step
     if found:
         rep.stop(lost_words(host, found))
+    elif not alone and moved_home(host)[0]:
+        rep.warn(other_record(host).strip())
     return bool(found)
 
 
@@ -6098,12 +6189,22 @@ def ensure_runner_user(host: Host, rep: Report) -> bool:
     return True
 
 
+def home_unread(host: Host) -> str:
+    """Row R399: "" where who may enter the home folder was read, else the words that name the folder and the system's answer.
+    Not asked on Windows, where setup reads no such thing."""
+    if host.system() == "Windows" or host.mode_of(host.home()) is not None:
+        return ""
+    return f"who may enter your home folder {host.home()} could not be read ({there_or_why(host.home(), follow=True)[1] or 'no answer'})"
+
+
 def check_persons_home(host: Host, rep: Report) -> bool:
     """G2.2: the person's own files are not reachable from the runner user."""
+    unread = home_unread(host)
+    if unread:  # R399: until 0.2.0 one warning, and setup went on
+        rep.stop(f"{unread}, so whether a job here could read your files is not known. {nothing_changed()}. Your next step: settle that first "
+                 "(your account must be able to read who may enter that folder); then run the same command again")
+        return False
     mode = host.mode_of(host.home())
-    if mode is None:
-        rep.warn("could not read who may enter your home folder")
-        return True
     if mode & 0o005:
         rep.need(f"your home folder can be entered by every user of this computer (mode {mode:o}), so a job could "
                  f"read your files: run {C0}chmod 750 {shlex.quote(host.home())}{C1} first; then setup again")
@@ -6681,6 +6782,8 @@ def setup(repo: str, host: Host | None = None, gh: GitHub | None = None, out=Non
     rep = Report(out)
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
         rep.stop(f"not a repository name: {repo!r} (write owner/name)")
+        return rep.code()
+    if moved_home_stop(host, rep):  # R398: before any read of the home folder and before any change
         return rep.code()
     if host.system() == "Windows":  # G8.59
         if limits:
@@ -8062,7 +8165,8 @@ def windows_ready(host: Host, repo: str, places: dict, rep: Report) -> dict | No
         return None
     if there:
         rep.stop(f"{' and '.join(there)} is here already, and this tool's record names no setup on this computer, so it was not touched. "
-                 f"{nothing_changed()}. Your next step: look at what it is; if you do not need it, remove it; then run the same command again")
+                 f"{nothing_changed()}. Your next step: look at what it is; if you do not need it, remove it; then run the same command again."
+                 + other_record(host))
         return None
     return {"setting": setting, "person": person, "source": source}
 
@@ -10937,6 +11041,8 @@ def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn
     """G5.1, G8.55: what status reads and says, the same on each system but for what it reads of this computer. Not shown
     (R348): the watch reads the outcome with it, so nothing is marked as told to the person."""
     windows = host.system() == "Windows"
+    if shown and home_unread(host):  # R399
+        rep.warn(home_unread(host))
     data = load_state(host)
     runners = data.get("runners") or {}
     repos = [repo] if repo else sorted(runners)
@@ -12897,6 +13003,8 @@ def move(repo: str, verify: bool = False, include: list[str] | None = None, host
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
         rep.stop(f"not a repository name: {repo!r} (write owner/name)")
         return rep.code()
+    if moved_home_stop(host, rep):  # R398
+        return rep.code()
     if verify:
         move_verify(gh, host, repo, rep, wait_s, poll_s)
         return rep.code()
@@ -13901,6 +14009,8 @@ def doctor(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
         return rep.code()
     if host.system() == "Windows":
         return doctor_on_windows(repo, host, gh, rep)
+    if home_unread(host):  # R399
+        rep.warn(home_unread(host))
     data = load_state(host)
     wanted = None if repo is None else {repo}
     half = sorted(r for r in (data.get("setting_up") or {}) if wanted is None or r in wanted)
@@ -15557,6 +15667,12 @@ def _look(repo: str, start: bool, host: Host, gh: GitHub, rep: Report, found: di
     data = check_repository(gh, host, repo, rep)
     if data is None:
         return rep.code()
+    answer, words = moved_home(host)
+    if answer:  # R398
+        rep.warn(words + (", so setup stops here" if answer == "another" else ""))
+    unread = home_unread(host)
+    if unread:  # R399
+        rep.warn(f"{unread}, so setup stops here")
     late_start_runs(gh, host, repo, rep, delete_start_runs)  # R257: before a new test, so its own run is not mixed in
     if start:
         start_test(gh, host, repo, rep)
@@ -15840,6 +15956,9 @@ def parser() -> Parser:
     rm.add_argument("--delete-record", action="store_true",
                     help="also delete your record of what this tool did; asks you to type delete at your terminal")
     rm.add_argument("--wait-minutes", type=int, default=DRAIN_WAIT_S // 60, help="how long to wait for a job to end")
+    for p in (sa, rs, dr, dc, rm):  # HOME_VERBS
+        p.add_argument("--home", metavar=HOME_PLACEHOLDER, help="read this tool's record in this home folder, where setup ran with another "
+                       "home folder than a terminal you open has")
     return ap
 
 
@@ -16240,9 +16359,11 @@ def session_start(host: Host, out, given=None) -> int:
 
 def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: GitHub | None = None) -> int:
     """G8.3's table: the command's own code (0, 2, 3, 4); 64 typed wrong; 1 the tool failed; 130 interrupted."""
+    argv = sys.argv[1:] if argv is None else argv
     a = parser().parse_args(argv)
     host = host or Host()
     out = out or sys.stdout
+    HOME_NAMED[0] = ""
     umask_floor()  # R134: before anything else
     stdin_forgiving()  # R242: next, before anything is read from standard input
     streams_utf8()  # R258: next, before any line, so the lines below come through whole on Windows too
@@ -16260,6 +16381,15 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
         say_lines(f"stop {PLACEHOLDER} is the placeholder of a step this tool printed: run that step again "
                   f"{PLACE_WORDS}. Nothing was changed, on this computer or on GitHub", out)
         return EXIT_STOP
+    if a.cmd in HOME_VERBS:  # R398
+        if a.home is not None:
+            why = home_named_stop(host, a.home)
+            if why:
+                say_lines(f"stop {why}. Nothing was changed, on this computer or on GitHub", out)
+                return EXIT_STOP
+            host.home_at = os.path.abspath(a.home)
+        host.typed = " ".join(shell_word(x) for x in argv)
+        HOME_NAMED[0] = host.home() if moved_home(host)[0] and (a.home is not None or moved_home(host)[0] == "another") else ""
     try:
         if a.cmd == "look":
             return look(a.repo, a.start_test, host=host, gh=gh, out=out, show_names=a.show_names,

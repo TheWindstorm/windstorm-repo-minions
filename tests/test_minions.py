@@ -903,6 +903,9 @@ class FakeHost(M.Host):
     def home(self):
         return "/home/person"
 
+    def own_home(self):  # R398: this stand-in's shell has the account's own home folder, whatever a test calls it
+        return self.home(), ""
+
     def holds_dir(self):  # R295: real files, beside this stand-in's record and never inside it
         return os.path.join(self._state + "-windstorm", "holds")
 
@@ -15687,6 +15690,9 @@ class P1a(unittest.TestCase):
             def home(self):
                 return home
 
+            def own_home(self):
+                return self.home(), ""
+
             def environ(self):
                 return self.env
 
@@ -15741,6 +15747,182 @@ class P1a(unittest.TestCase):
         # an ask on the Pit Board takes no dollar sign: a line that needs one is not shown there without it
         words = M.board_words(f"type {M.cmd(line)} now")
         self.assertEqual(words, "type the command below now (status prints this one)")
+
+    @staticmethod
+    def two_homes(here, own, system="Linux", why="", **kw):
+        """R398: a computer whose record lies in the run's home folder, and an account with a home folder of its own."""
+        host = linux_host(**kw)
+        host.home = lambda: host.home_at or here
+        host.state_dir = lambda: os.path.join(host.home(), ".minions")
+        host.own_home = lambda: (own, why)
+        if os.name != "nt":
+            host._uid = os.getuid()  # the folders are this test's own
+        if system != "Linux":
+            host.system = lambda: system
+        return host
+
+    def test_G8_93_a_run_in_another_home_folder_says_so_and_setup_and_move_stop(self):
+        # Row R398: with HOME (on Windows USERPROFILE) set to another folder the tool read another record, said that a setup's record
+        # was lost, and setup called that other folder "your home folder ... closed". First the tool itself, as it is typed.
+        own = M.Host().own_home()
+        self.assertEqual((os.path.realpath(own[0]), own[1]), (machine_guard.REAL_HOME, ""))
+        here, name = tempfile.mkdtemp(dir=TMP), "USERPROFILE" if os.name == "nt" else "HOME"
+        for verb in ("setup", "move"):
+            with self.subTest(typed=verb):
+                r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "minions.py"), verb, REPO], capture_output=True,
+                                   encoding="utf-8", env=dict(os.environ, HOME=here, USERPROFILE=here), stdin=subprocess.DEVNULL, timeout=120)
+                self.assertEqual(r.returncode, M.EXIT_STOP, r.stdout + r.stderr)
+                self.assertEqual(r.stdout.count(f"stop {name} is set to {here} where this command runs, and this account's own home folder is "
+                                                f"{own[0]}"), 1, r.stdout)
+                self.assertIn(f"run the same command where {name} is {own[0]}, ", r.stdout)
+        self.assertFalse(os.path.lexists(os.path.join(here, ".minions")))
+        # setup and move in the stand-in: nothing run, nothing asked of GitHub. An account the system does not know, or a home folder
+        # that cannot be read, is never called another folder: it is said, and setup goes on to its next question.
+        mine = tempfile.mkdtemp(dir=TMP)
+        for own, why, wanted in ((mine, "", "another"), (here, "", ""), ("", "this system knows no account with the number 1000", "unread"),
+                                 (os.path.join(mine, "gone"), "", "unread")):
+            for call in (M.setup, M.move):
+                with self.subTest(own=own, why=why, call=call.__name__):
+                    host, gh, out = self.two_homes(here, own, why=why), StandIn(load("look-recent-runs.jsonl")), Out()
+                    self.assertEqual(M.moved_home(host)[0], wanted)
+                    code, said = call(REPO, host=host, gh=gh, out=out), out.getvalue()
+                    self.assertEqual(f"stop HOME is set to {here} where this command runs, and this account's own home folder is {mine}: " in said,
+                                     wanted == "another", said)
+                    self.assertEqual(f"warn whether {here}, the home folder where this command runs, is this account's own could not be read ("
+                                     in said, wanted == "unread", said)
+                    if wanted == "another":
+                        self.assertEqual((code, host.ran, gh.calls), (M.EXIT_STOP, [], []))
+                    else:
+                        self.assertNotIn("HOME is set to", said)
+                        self.assertIn(why, said)
+            lines = look(StandIn(load("look-recent-runs.jsonl")), self.two_homes(here, own, why=why))[1]
+            self.assertEqual(sum("so setup stops here" in x for x in lines), int(wanted == "another"), lines)
+            self.assertEqual(sum("is this account's own could not be read" in x for x in lines), int(wanted == "unread"), lines)
+        # R397's line: gh's everyday folder is the one in the account's own home
+        if os.name != "nt":  # there gh's folder goes by APPDATA, not by the home folder
+            for own, line in ((mine, f"GH_CONFIG_DIR={here}/.config/gh gh auth login"), (here, "gh auth login")):
+                self.assertEqual(M.login_command(self.two_homes(here, own), "gh auth login"), M.cmd(line))
+
+    def test_G8_93_the_account_the_system_does_not_know_is_not_another_folder(self):
+        if os.name != "nt":
+            with mock.patch.object(M.pwd, "getpwuid", side_effect=KeyError("uid not found")):
+                own, why = M.Host().own_home()
+            self.assertEqual((own, why), ("", f"this system knows no account with the number {M.Host().uid()}"))
+        host = self.two_homes(tempfile.mkdtemp(dir=TMP), tempfile.mkdtemp(dir=TMP))
+        with mock.patch.object(M.os.path, "samefile", side_effect=PermissionError(13, "Permission denied")):
+            answer, words = M.moved_home(host)
+        self.assertEqual(answer, "unread")
+        self.assertIn("could not be read", words)
+        self.assertIn("Permission denied", words)
+
+    def test_G8_93_another_name_for_the_same_home_folder_is_no_other_folder(self):
+        # each name is another text than the account's own, so a comparison of texts is red here
+        home = tempfile.mkdtemp(prefix="A Longer Name For Home ", dir=TMP)
+        names = {}
+        if os.name != "nt":
+            names["a link"] = os.path.join(tempfile.mkdtemp(dir=TMP), "me")
+            os.symlink(home, names["a link"])
+        if os.path.exists(home.upper()):
+            names["other case"] = home.upper()
+        if os.name == "nt":
+            import ctypes
+            buf = ctypes.create_unicode_buffer(1024)
+            self.assertTrue(ctypes.windll.kernel32.GetShortPathNameW(home, buf, 1024))
+            if buf.value.lower() != home.lower():  # a disk can be set to make none
+                names["short"] = buf.value
+            print("R398 windows: short name", "tried" if "short" in names else "NOT TRIED: this disk makes none")
+            letter = next(x for x in "ZYXWVUTSRQP" if not os.path.exists(f"{x}:\\"))
+            subprocess.run(["subst", f"{letter}:", os.path.dirname(home)], check=True, timeout=30)
+            self.addCleanup(subprocess.run, ["subst", f"{letter}:", "/d"], timeout=30)
+            names["another drive letter"] = f"{letter}:\\{os.path.basename(home)}"
+        self.assertTrue(names)
+        for what, text in names.items():
+            for here, own in ((text, home), (home, text)):
+                with self.subTest(what=what, here=here):
+                    self.assertNotEqual(here, own)
+                    self.assertEqual(M.moved_home(self.two_homes(here, own)), ("", ""))
+
+    def test_G8_93_the_other_steps_go_on_and_print_the_line_that_reaches_the_record(self):
+        here, mine = tempfile.mkdtemp(dir=TMP), tempfile.mkdtemp(prefix="with a space ", dir=TMP)
+        unit = {("systemctl", "list-units"): (0, f"{UNIT} loaded active running x\n")}
+        steps = (["status"], ["status", REPO], ["drain", REPO], ["resume", REPO], ["doctor"], ["uninstall", REPO])
+
+        def typed(argv, host):
+            out = Out()
+            with contextlib.redirect_stdout(out):
+                code = M.main(argv, host=host, gh=StandIn([], {("GET", f"repos/{REPO}/actions/runners?per_page=100"): (200, {"runners": []})}))
+            return code, "\n".join(out.printed())
+        for argv in steps:
+            for parts in (True, False):
+                with self.subTest(argv=argv, parts=parts):
+                    # the run's home folder is not the account's own: the line names the account's own, whole
+                    code, said = typed(argv, self.two_homes(here, mine, runs=unit if parts else {}))
+                    line = f"{M.python_here(M.tool_cmd())} {' '.join(argv)} --home {M.shell_word(mine)}"
+                    self.assertIn(line, said.splitlines(), said)
+                    self.assertIn(f"recorded in {os.path.join(mine, '.minions')}", said)
+                    self.assertNotIn("run the same command where HOME is", said)
+                    # an ordinary terminal over what a setup in another home folder left: the tool cannot know that folder, and says so
+                    code, said = typed(argv, self.two_homes(mine, mine, runs=unit if parts else {}))
+                    self.assertEqual(f"{M.python_here(M.tool_cmd())} {' '.join(argv)} --home FOLDER" in said.splitlines(), parts, said)
+        # that line, with the folder in it, reads the record there; and each step printed then names the folder again
+        os.mkdir(os.path.join(here, ".minions"), 0o700)
+        there = self.two_homes(here, here)
+        M.save_state(there, {"setting_up": {REPO: {}}})
+        code, said = typed(["status", "--home", here], self.two_homes(mine, mine))
+        self.assertIn(f"a setup of {REPO} here was cut part-way", said)
+        self.assertIn(f"{M.python_here(M.tool_cmd())} uninstall {REPO} --home {M.shell_word(here)}", said.splitlines(), said)
+        self.assertNotIn("cut part-way", typed(["status"], self.two_homes(mine, mine))[1])
+        # in the account's own home folder the short form stays
+        code, said = typed(["status"], there)
+        self.assertIn(f"{M.python_here(M.tool_cmd())} uninstall {REPO}", said.splitlines(), said)
+        # what is not a record of this account's is not read, and nothing is run
+        os.mkdir(os.path.join(mine, "x"))
+        wrong = [("FOLDER", "stands for the home folder that setup had"), (os.path.join(mine, "x"), "there is no ")]
+        if os.name != "nt":
+            os.symlink(os.path.join(here, ".minions"), os.path.join(mine, "x", ".minions2"))
+            os.mkdir(os.path.join(mine, "y"))
+            os.symlink(os.path.join(here, ".minions"), os.path.join(mine, "y", ".minions"))
+            wrong.append((os.path.join(mine, "y"), "is not a folder of this account's own"))
+        for folder, words in wrong:
+            host = self.two_homes(mine, mine)
+            code, said = typed(["uninstall", REPO, "--home", folder], host)
+            self.assertEqual((code, host.ran), (M.EXIT_STOP, []), said)
+            self.assertIn(words, said)
+            self.assertIn("Nothing was changed", said)
+
+    def test_G2_38_a_home_folder_whose_mode_cannot_be_read_stops_setup_before_any_change(self):
+        # Row R399: until 0.2.0 this was one warning, and setup went on to a runner whose jobs might read the person's files
+        words = f"who may enter your home folder {linux_host().home()} could not be read ("
+        for again in (False, True):  # a second time with a runner that is there already: it stays as it is
+            with self.subTest(again=again):
+                host, sha = setup_host()
+                if again:
+                    fresh_look(host)
+                    self.assertEqual(run_setup(setup_gh(sha), host)[0], M.EXIT_OK)
+                    self.assertIn(REPO, M.load_state(host)["runners"])
+                else:
+                    fresh_look(host)
+                before = M.load_state(host)
+                host.home_mode, host.ran[:] = None, []
+                gh = setup_gh(sha)
+                code, lines = run_setup(gh, host)
+                self.assertEqual(code, M.EXIT_STOP, lines)
+                self.assertTrue(lines[-1].startswith("stop " + words), lines)
+                self.assertIn("so whether a job here could read your files is not known. Nothing was changed", lines[-1])
+                self.assertFalse(any("your home folder is closed" in x for x in lines), lines)
+                self.assertEqual([a for a in admin_steps(host) if a != ("sudo", "-n", "true")], [])
+                self.assertFalse([c for c in gh.calls if c[0] != "GET"], gh.calls)
+                self.assertEqual({k: v for k, v in M.load_state(host).items() if k != "gh"}, {k: v for k, v in before.items() if k != "gh"})
+        # the other steps say it and go on
+        for call in (M.status, M.doctor):
+            host, out = linux_host(), Out()
+            host.home_mode = None
+            call(host=host, gh=StandIn([]), out=out)
+            self.assertEqual(out.getvalue().count("warn " + words), 1, out.getvalue())
+        host = linux_host()
+        host.home_mode = None
+        lines = look(StandIn(load("look-recent-runs.jsonl")), host)[1]
+        self.assertEqual(sum(words in x and "so setup stops here" in x for x in lines), 1, lines)
 
     def test_G8_23_a_printed_step_never_holds_a_name_in_angle_brackets(self):
         # R193 (family rule 7, the maintainer's ruling 2026-11-25): a printed step is taken as printed. Where the tool
@@ -25974,13 +26156,14 @@ class G5Voice(unittest.TestCase):
             gate.wait(30)
             said.append(M.session_said(together, name, line))
 
-        for again in (False, True):
+        for again in (False, True):  # the wait for one another is ended here by the test's limit: a busy computer is no finding
             said.clear()
             threads = [threading.Thread(target=start, args=(f"t{i}",)) for i in range(24)]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join(30)
+            with mock.patch.object(M, "SESSION_LOCK_S", 25):
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join(30)
             self.assertEqual(said, [again] * 24)
         # the file has an end: the oldest go first, and a full one is still small
         with open(os.path.join(folder, "session-lines.json"), "w", encoding="utf-8") as f:

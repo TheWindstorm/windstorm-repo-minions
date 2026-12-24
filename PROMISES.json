@@ -5555,6 +5555,34 @@
    "issue": 647,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R398",
+   "seen": "2026-12-23, read in this tool's code while every printed command was gone through; `status` typed on Linux with HOME set to an empty folder read that folder's record and no other. Read, not tried: setup in such a run says \"your home folder is closed to other users\" of the other folder, so the account's own home folder can be open to every user, the runner's among them; the watch starts with the account's own home folder and finds no record, so setup stops half-way with the runner made; and any step typed in the person's own terminal afterwards stops, changes nothing, and calls the record lost. Only a person whose agent or shell sets HOME or USERPROFILE to another folder meets it. Its kind: FALSE.",
+   "promise": "Where HOME (on Windows USERPROFILE) names another folder than the account's own home folder, as the system holds it by the account's number, setup and move stop before any change, name both folders, and say to run the same command where HOME is the account's own. Whether it is another one is read as the same folder, never as the same text: a link, a short name, another drive letter or other case is an ordinary home. Where the system does not know the account, or one of the two folders cannot be read, that is said with what follows from it, never that it is another folder, and setup goes on. No other step stops for this. Where status, resume, drain, doctor or uninstall finds no runner of its own in the record it read, it names the folder it read and the one the record may stand in, and prints the one line that reads it there: the same step with --home and that folder. In a terminal of the person's own, the tool cannot know the home folder an earlier setup had: where parts of this tool are there that the record does not name, it says so and prints the line with the word FOLDER, to be replaced by that folder's path. --home takes only a folder that holds a record of this tool owned by this account; each step printed in such a run names the folder again. look says it in one line and goes on. The login line compares gh's folder with the one in the account's own home. The line at the start of a Claude Code session reads the record of the home folder that session has: in such a run it finds none and says nothing.",
+   "codon": "G8.93",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G8_93_a_run_in_another_home_folder_says_so_and_setup_and_move_stop",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 648,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R399",
+   "seen": "2026-12-23, read in this tool's code: where the mode of the person's home folder could not be read, setup gave one warning, \"could not read who may enter your home folder\", and went on, so jobs would run behind a protection nobody saw hold. An error was read as if nothing were wrong. Not seen on a computer: an account that cannot read its own home folder's mode is rare. Its kind: RUNS.",
+   "promise": "On Linux and Mac setup reads who may enter the person's home folder before it makes anything. Where that cannot be read, setup stops, names the folder and what the system answered, says that whether a job could read the person's files is not known, and changes nothing. With a runner already there it says the same, and that runner stays as it is and goes on. look, status and doctor say it in one line and go on; uninstall, drain and resume do not ask. On Windows setup reads no such thing yet.",
+   "codon": "G2.38",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G2_38_a_home_folder_whose_mode_cannot_be_read_stops_setup_before_any_change",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 649,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
