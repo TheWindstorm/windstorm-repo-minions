@@ -2624,6 +2624,19 @@ def _held_lock(test, pid):
     return held
 
 
+def _in_group(pid):
+    """The processes of the group `pid` leads that have not ended, by their numbers."""
+    found = []
+    for n in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            state, _, group = _read(f"/proc/{n}/stat").rsplit(")", 1)[1].split()[:3]
+        except (ProcessLookupError, FileNotFoundError):
+            continue
+        if int(group) == pid and state != "Z":
+            found.append(int(n))
+    return sorted(found)
+
+
 def _gone_soon(pid):
     """True when that process has ended, or does within 5 seconds."""
     for _ in range(50):
@@ -5767,7 +5780,7 @@ class G4(unittest.TestCase):
             folder = os.path.realpath(d)
             env = self._hooks_for_real(folder, os.path.join(folder, "inhibit.log"))
             pidfile = os.path.join(folder, "_minions", "inhibit.pid")
-            pids = []
+            pids, every = [], []
             for _ in range(2):
                 r = subprocess.run([*RUNNER_BASH, os.path.join(folder, "start.sh")], env=env, capture_output=True,
                                    text=True, timeout=30, encoding="utf-8")
@@ -5775,10 +5788,15 @@ class G4(unittest.TestCase):
                 with open(pidfile, encoding="utf-8") as f:
                     pids.append(int(f.read()))
                 self.assertTrue(_held_lock(self, pids[-1]))
-            self.assertTrue(gone(pids[0]), "the next job's start ends an earlier hold")
+                every.append(_in_group(pids[-1]))
+                self.assertEqual(len(every[-1]), 3)  # the two locks and what they run
+                for x in every[-1][1:]:
+                    self.addCleanup(Held(x, "systemd-inhibit", "sleep").end, 15)
+            self.assertTrue(all(map(gone, every[0])), "the next job's start ends an earlier hold")
             r = subprocess.run(stop_post(folder), capture_output=True, text=True, timeout=30, encoding="utf-8")
             self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
-            self.assertTrue(gone(pids[1]), "the service's stop ends the hold")
+            # all of it: Ubuntu's sh refuses `kill -TERM -- -N`, and then only the first of the three was ended (R405)
+            self.assertTrue(all(map(gone, every[1])), "the service's stop ends the hold")
             self.assertFalse(os.path.exists(pidfile))
         # The lock ends by itself after GitHub's longest default job, if a runner dies before its hook runs.
         self.assertEqual(M.inhibitor_argv()[-2:], ["sleep", str(6 * 3600)])
@@ -5802,7 +5820,8 @@ class G4(unittest.TestCase):
             places = {"the job's start": [*RUNNER_BASH, "-c", _read(os.path.join(folder, "start.sh")).replace(*no_hold)],
                       "the job's end": [*RUNNER_BASH, "-c", _read(os.path.join(folder, "done.sh"))],
                       "the service's stop": stop_post(folder)}
-            self.assertEqual({k: v[-1].count("kill -TERM -- ") for k, v in places.items()},
+            term = {k: "-s TERM" if k == "the service's stop" else "-TERM" for k in places}  # sh there, bash in the hooks
+            self.assertEqual({k: v[-1].count(f"kill {term[k]} -- ") for k, v in places.items()},
                              {"the job's start": 2, "the job's end": 1, "the service's stop": 1})
 
             def run(argv, holds, stub=True):
@@ -5826,7 +5845,8 @@ class G4(unittest.TestCase):
                 for what, words in (("another program", ["sleep", "60"]),
                                     ("a hold another program took", [theirs, "--what=idle", "--who=A film", "sleep", "60"])):
                     with self.subTest(place, number_of=what):
-                        other = started(self, words, env=env, stdout=subprocess.DEVNULL, start_new_session=True)
+                        other = started(self, words, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                        start_new_session=True)
                         while words[-1] not in _read(f"/proc/{other.pid}/cmdline"):  # it is its own program by now
                             time.sleep(0.01)
                         self.addCleanup(Held(other.pid, "sleep").end, 9, True)  # with the sleep it may have started
@@ -5835,14 +5855,20 @@ class G4(unittest.TestCase):
                             other.wait(1)
                         self.assertIn(over, out)
                 with self.subTest(place, number_of="this tool's own hold"):  # the way it has to go on
-                    hold = started(self, M.inhibitor_argv(), env=env, stdout=subprocess.DEVNULL, start_new_session=True)
-                    while "Windstorm" not in _read(f"/proc/{hold.pid}/cmdline"):
-                        time.sleep(0.01)
+                    hold = started(self, M.inhibitor_argv(), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   start_new_session=True)
+                    while len(_in_group(hold.pid)) < 3 or "Windstorm" not in _read(f"/proc/{hold.pid}/cmdline"):
+                        time.sleep(0.01)  # the two locks and what they run
                     out, said = run(argv, f"{hold.pid}\n")
-                    self.assertEqual((said, over in out), (f"-TERM -- -{hold.pid}\n", False))
+                    self.assertEqual((said, over in out), (f"{term[place]} -- -{hold.pid}\n", False))
                     out, said = run(argv, f"{hold.pid}\n", stub=False)
                     self.assertNotIn(over, out)
-                    self.assertEqual(hold.wait(10), -15)
+                    end = time.monotonic() + 5
+                    while (left := _in_group(hold.pid)) and time.monotonic() < end:
+                        time.sleep(0.05)
+                    if left:  # not waited for yet, so the number is still its own
+                        os.killpg(hold.pid, 9)
+                    self.assertEqual((hold.wait(10), left), (-15, []), "a part of the hold stayed on")
 
     def test_G4_20_setup_again_brings_what_the_service_does_when_it_stops(self):
         # R405: the cure at the service's stop stands in a file an earlier version's setup wrote; one text in every version
@@ -6354,7 +6380,6 @@ def g5_host(runs=None, repos=(REPO,), worker=False):
                                "unit": f"actions.runner.{o}-{n}.minions-box-1.service",
                                "labels": ["minions", "minions-medium"]}
         plant_hooks(host, rp)
-        host.files[M.dropin_path(data["runners"][rp]["unit"])] = M.dropin_text(data["runners"][rp]["folder"])
     M.save_state(host, data)
     return host, clock
 
@@ -6366,8 +6391,9 @@ def py_i():
 
 
 def plant_hooks(host, rp):
-    """The two job hooks as this version's setup leaves them (R307)."""
+    """The two job hooks as this version's setup leaves them (R307), and the drop-in of the runner's service (R405)."""
     folder = M.runner_folder(rp)
+    host.files[M.dropin_path(f"actions.runner.{rp.replace('/', '-')}.minions-box-1.service")] = M.dropin_text(folder)
     host.files[f"{M.hook_dir(rp)}/job-started.sh"] = M.job_started_script(folder, path="/usr/bin:/bin")
     host.files[f"{M.hook_dir(rp)}/job-completed.sh"] = M.job_completed_script(folder, path="/usr/bin:/bin")
 
@@ -18773,7 +18799,8 @@ class P1a(unittest.TestCase):
                     "the script itself"}
         printed = {"runner_env_read", "keep_env"}  # sudo chown ... && sudo -u ..., for the runner's .env on Linux
         tables = {"INSTALL_GH", "PRINTED_COMMANDS"}  # read by the kind of Linux, and by no line at all
-        scripts = {"CONFIG_SCRIPT", "REMOVE_SCRIPT", "dropin_text", "record_line", "job_started_script", "job_completed_script"}
+        scripts = {"CONFIG_SCRIPT", "REMOVE_SCRIPT", "dropin_text", "record_line", "job_started_script", "job_completed_script",
+                   "hold_ours_sh"}
 
         def read(text):
             found = JoinedCommands(text)

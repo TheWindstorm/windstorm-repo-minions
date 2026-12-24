@@ -5424,12 +5424,13 @@ def dropin_text(folder: str = "") -> str:
     """G2.9; R88: when the kernel kills a job's process at our memory max, systemd's default (OOMPolicy=stop) stops
     the whole runner service (seen: the runner offline 30 s, the job marked cancelled). The job's process is the one
     that ends; the runner goes on. R89: a stop of the service mid-job skips the job-completed hook, so the stop
-    itself ends the idle-sleep hold the job-started hook took (seen: left running, it would hold for 6 hours)."""
+    itself ends the idle-sleep hold the job-started hook took (seen: left running, it would hold for 6 hours).
+    `kill -s TERM -- -N`, not `kill -TERM -- -N`: Debian's and Ubuntu's sh refuses the second (R405, seen 2026-12-24)."""
     stop_post = ""
     if folder:
         pidf = f"{folder}/_minions/inhibit.pid"
         stop_post = (f"ExecStopPost=-/bin/sh -c 'if [ -f {pidf} ]; then p=\"$(cat {pidf} 2>/dev/null)\"; if {hold_ours_sh('p')}; "
-                     "then kill -TERM -- \"-$p\" 2>/dev/null || kill -TERM \"$p\" 2>/dev/null; "
+                     "then kill -s TERM -- \"-$p\" 2>/dev/null || kill -s TERM \"$p\" 2>/dev/null; "
                      f"else echo \"minions: {pidf} {HOLD_OVER}\"; fi; rm -f {pidf}; fi'\n")
     return ("# Windstorm Repo Minions (G2.9): the runner's own unit has Restart=no and does not ask for the network.\n"
             "[Unit]\nWants=network-online.target\n\n"

@@ -213,8 +213,9 @@ the name of the catalog your plugin came from (`claude plugin list` shows it aft
 where `claude` is not found, step 1 above says what to do, and what to do where the first one stops on Git. The newer
 version is used from the next start of Claude Code. The watch on your computer goes on with the copy that `setup` put
 there, until you run `setup` again, and so does each runner with its two job hooks: run it once for each repository (a
-job may be running meanwhile); on Windows, in a terminal with administrator rights, as the first time. The line at the
-start of a session says so. `status` says whether Claude Code updates this
+job may be running meanwhile); on Windows, in a terminal with administrator rights, as the first time. On Linux it also
+puts this version's settings file of the runner's service in place and has the system read it again; nothing is stopped.
+The line at the start of a session says so. `status` says whether Claude Code updates this
 skill by itself: on, off, or could not be read, and what switched it off. A clone has no such commands: clone the newer
 release into a folder of its own.
 
@@ -402,7 +403,8 @@ places it makes, so you can look by hand:
 
 - the user `minions-runner`, and its home, with one folder per repository under `/home/minions-runner/runners/`;
 - one service per runner, named `actions.runner.` then the repository and the runner's name, `.service`, with a
-  drop-in folder beside it in `/etc/systemd/system/`;
+  drop-in folder beside it in `/etc/systemd/system/` that holds its settings file, `50-minions.conf`. `setup`, run
+  again, brings that file to its own version; one you changed yourself stays as it is, and `setup` names it;
 - the slice `minions.slice`, which holds the limits for jobs, in `/etc/systemd/system/`;
 - the watch, `minions-watch.timer` and `minions-watch.service`, in `/etc/systemd/system/`;
 - the job hooks and the copy of this tool the watch runs, in `/usr/local/lib/windstorm-repo-minions/`;
