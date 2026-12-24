@@ -9061,10 +9061,20 @@ def programs_of(host: Host, sid: str, end: bool = False, shell: str = "powershel
     return [x[len("program="):] for x in lines if x.startswith("program=")], ""
 
 
-def clear_windows_folder(host: Host, top: str, known, owner: str) -> list[str]:
+def names_a_volume(path: str) -> bool:
+    """R392: whether a name that points elsewhere on Windows is a mounted disk: it then names a volume, where a junction names a
+    folder. Read from the name itself; nothing of the disk is opened."""
+    try:
+        return bool(re.match(r"\\\\[?]\\Volume\{", os.readlink(path)))
+    except (OSError, ValueError):
+        return False
+
+
+def clear_windows_folder(host: Host, top: str, known, owner: str, mounts: list[str] | None = None) -> list[str]:
     """G8.53: empties one of setup's folders on Windows and takes it away, but for what somebody else put there: each thing that
     `known` does not name and the runner's account does not own stays where it is, and is said. A link, a junction or a mounted
-    disk is never entered: it is taken away as the name it is, or it stays. Nothing of the runner's account runs by then."""
+    disk is never entered: it is taken away as the name it is, or it stays. Nothing of the runner's account runs by then. The
+    places where a mounted disk was taken off go into `mounts` (row R392): its files stay on it, and the person is told."""
     def ours(path: str, rel: str) -> bool:
         return known(UPDATED.sub(r"\1", rel)) or (bool(owner) and host.owner_of(path) == owner)
 
@@ -9085,8 +9095,11 @@ def clear_windows_folder(host: Host, top: str, known, owner: str) -> list[str]:
                 link = stat.S_ISLNK(st.st_mode) or names_elsewhere(getattr(st, "st_file_attributes", 0), getattr(st, "st_reparse_tag", 0))
                 if link:
                     if ours(path, name):
+                        disk = names_a_volume(path)
                         away = os.rmdir if os.name == "nt" and getattr(st, "st_file_attributes", 0) & 0x10 else os.remove
                         when_free(lambda: away(path), path)
+                        if disk and mounts is not None:
+                            mounts.append(path)
                     else:
                         kept.append(path)
                 elif stat.S_ISDIR(st.st_mode):
@@ -9261,7 +9274,7 @@ def uninstall_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interac
         why = windows_jobs_record(host, mine["records"])
         if why:
             return no(why)
-    kept = []
+    kept, mounts = [], []
     if root:
         list_ = os.path.join(mine.get("tool") or root, RUNNER_LIST)
         try:
@@ -9278,7 +9291,7 @@ def uninstall_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interac
         for what, known in rules:
             if mine.get(what):
                 journal(host, "delete", mine[what])
-                kept += clear_windows_folder(host, mine[what], known, sid if what in ("runner", "records") else "")
+                kept += clear_windows_folder(host, mine[what], known, sid if what in ("runner", "records") else "", mounts)
         kept += [x for x in clear_windows_folder(host, root, lambda rel: False, "") if not any(k.startswith(x) for k in kept)]
     journal(host, "removed", f"{repo} {name}")
     data = load_state(host)
@@ -9288,6 +9301,8 @@ def uninstall_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interac
     if not data.get("runners"):
         data.pop("watch", None)
     save_state(host, data)
+    for at in mounts:
+        rep.warn(f"a disk was mounted at {at}, in the runner's own folder: the disk is no longer mounted there; its files stay on it")
     if kept:
         shown = "; ".join(kept[:20]) + (f"; and {len(kept) - 20} more" if len(kept) > 20 else "")
         rep.warn(f"left in {root}, as neither setup nor the runner put it there, or it could not be deleted: {shown}. It is yours to look at")

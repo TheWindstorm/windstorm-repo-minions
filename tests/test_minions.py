@@ -2599,6 +2599,24 @@ def win_setup(w, gh=None, enter=True):
     return code, out.getvalue()
 
 
+def volume_named(case, at):
+    """R392: what Windows keeps at a mounted disk, by the call that makes a junction: the name of a volume. No disk has this one,
+    so nothing can be reached through it, whatever the code under test does. Windows only."""
+    import ctypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    to = "\\??\\Volume{00000000-0000-4000-8000-000000000392}\\".encode("utf-16-le")
+    body = struct.pack("<4H", 0, len(to), len(to) + 2, 0) + to + b"\0" * 4
+    data = struct.pack("<LHH", 0xA0000003, len(body), 0) + body
+    k.CreateFileW.restype = ctypes.c_void_p
+    h = k.CreateFileW(ctypes.c_wchar_p(at), 0x40000000, 7, None, 3, 0x02200000, None)
+    case.assertNotEqual(h, ctypes.c_void_p(-1).value, ctypes.get_last_error())
+    try:
+        done = k.DeviceIoControl(ctypes.c_void_p(h), 0x900A4, data, len(data), None, 0, ctypes.byref(ctypes.c_ulong()), None)
+        case.assertTrue(done, ctypes.get_last_error())
+    finally:
+        k.CloseHandle(ctypes.c_void_p(h))
+
+
 def unread_at(path):
     """R335: os.lstat of this one name is refused as Windows refuses it, and every other name is read as it is."""
     real, want = os.lstat, os.path.normcase(os.path.abspath(path))
@@ -17975,6 +17993,48 @@ class P1a(unittest.TestCase):
             self.assertTrue(os.path.isfile(odd))
             self.assertFalse(os.path.exists(plain))
 
+    def test_G5_62_uninstall_on_windows_says_which_mounted_disk_it_took_off(self):
+        # Row R392, seen 2026-12-24 in a Windows 11 guest: a disk mounted in the runner's folder lost no file, but uninstall took
+        # it off its place and said nothing. A mounted disk names a volume, a junction a folder: only the first is said.
+        volume = "\\\\?\\Volume{00000000-0000-4000-8000-000000000392}\\"
+
+        def point(at, to):  # Linux keeps the same words in a link; on Windows they are planted as Windows keeps them
+            os.makedirs(os.path.dirname(at), exist_ok=True)
+            if os.name != "nt":
+                os.symlink(to, at)
+            elif to == volume:
+                os.mkdir(at)
+                volume_named(self, at)
+            else:
+                import _winapi
+                _winapi.CreateJunction(to, at)
+        away = tempfile.mkdtemp(dir=TMP)
+        _put(os.path.join(away, "photo.txt"), "mine")
+        w = WinComputer()
+        w.uid = os.getuid() if hasattr(os, "getuid") else w.uid
+        gh = win_github(w)
+        self.assertEqual(win_setup(w, gh)[0], M.EXIT_OK)
+        mine = M.load_state(w)["runners"][REPO]
+        disk, junction = (os.path.join(mine["runner"], "_work", "r", "r", x) for x in ("disk", "junction"))
+        sid = M.service_sid(w.svc["StartName"].split("\\", 1)[1])  # the runner's own account made all of it
+        point(disk, volume)
+        point(junction, away)
+        self.assertEqual([M.names_a_volume(x) for x in (disk, junction, away, disk + "-none")], [True, False, False, False])
+        with mock.patch.object(w, "owner_of", lambda path: sid):
+            code, said = win_uninstall(w, gh)
+        self.assertEqual(code, M.EXIT_OK, said)
+        self.assertEqual(said.count("a disk was mounted at "), 1, said)
+        self.assertIn(f"warn a disk was mounted at {disk}, in the runner's own folder: the disk is no longer mounted there; its files stay on it\n", said)
+        self.assertFalse([x for x in (disk, junction) if os.path.lexists(x)])
+        self.assertEqual(_read(os.path.join(away, "photo.txt")), "mine")
+        with self.subTest("a mounted disk that is not the runner's stays, and is named among what was left"):
+            top, mounts = os.path.join(tempfile.mkdtemp(dir=TMP), "runner"), []
+            disk = os.path.join(top, "disk")
+            point(disk, volume)
+            self.assertEqual(M.clear_windows_folder(M.Host(), top, lambda rel: False, "", mounts), [disk])
+            self.assertEqual(mounts, [])
+            self.assertTrue(os.path.lexists(disk))
+
     def test_G8_61_a_windows_computer_and_a_linux_one_never_take_each_others_jobs(self):
         # Found 2026-12-13 before any release for Windows: both kinds of runner carried the label `minions`, and GitHub gives a
         # job to any runner that carries every label it asks for, so a Linux job could have landed on the Windows computer.
@@ -19735,22 +19795,6 @@ class P1a(unittest.TestCase):
                     self.assertEqual(f.read(), "mine", x)
             return flat(r.stdout)
 
-        def volume_named(at):
-            # what Windows keeps at a mounted disk, by the call that makes a junction: the name of a volume. No disk has this one,
-            # so nothing can be reached through it, whatever the hook does
-            to = "\\??\\Volume{00000000-0000-4000-8000-000000000392}\\".encode("utf-16-le")
-            body = struct.pack("<4H", 0, len(to), len(to) + 2, 0) + to + b"\0" * 4
-            data = struct.pack("<LHH", 0xA0000003, len(body), 0) + body
-            k = kernel32
-            k.CreateFileW.restype = ctypes.c_void_p
-            h = k.CreateFileW(ctypes.c_wchar_p(at), 0x40000000, 7, None, 3, 0x02200000, None)
-            self.assertNotEqual(h, ctypes.c_void_p(-1).value, ctypes.get_last_error())
-            try:
-                done = k.DeviceIoControl(ctypes.c_void_p(h), 0x900A4, data, len(data), None, 0, ctypes.byref(ctypes.c_ulong()), None)
-                self.assertTrue(done, ctypes.get_last_error())
-            finally:
-                k.CloseHandle(ctypes.c_void_p(h))
-
         def flat(text):  # a console whose code page lacks a letter of the folder's name prints a question mark for it
             return re.sub(r"[^\n -~]", "?", text)
         for shell in [x for x in ("powershell", "pwsh") if shutil.which(x)]:
@@ -19803,8 +19847,8 @@ class P1a(unittest.TestCase):
                 with self.subTest(shell=shell, case="a disk mounted in " + name):
                     disk = os.path.join(at, "sub", "disk")
                     os.makedirs(disk)
-                    volume_named(disk)
                     try:
+                        volume_named(self, disk)
                         out = run(shell)
                         self.assertIn(f"minions: NOT emptied: {name}, {flat(at)}: another disk or folder is mounted there ({flat(disk)}), ", out)
                         # its line is only given for a name with plain letters: this folder's own name has others
@@ -19823,7 +19867,7 @@ class P1a(unittest.TestCase):
                     disk = os.path.join(plain, "_work", "r.x", "r.x", "a b", last)
                     os.makedirs("\\\\?\\" + disk)
                     try:  # from here on: a folder whose name ends in a dot or a space is only taken away by its long path
-                        volume_named("\\\\?\\" + disk)
+                        volume_named(self, "\\\\?\\" + disk)
                         with open(hook, "wb") as f:
                             f.write(M.job_completed_ps1(plain, recs))
                         out = run(shell, space=os.path.join(plain, "_work", "r.x", "r.x"), plant=False)

@@ -5639,6 +5639,20 @@
    "issue": 655,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R392",
+   "seen": "2026-12-23, read in the code of 0.2.0 before any release held it: the hook after a job on Windows had no look for a disk mounted inside the folders it empties, which the Linux hook has since row R306. It gave the folder to Windows' own rd /s /q, and Microsoft's pages do not say what that does at a mounted disk. Then seen once, 2026-12-24, in a throwaway Windows 11 virtual machine (build 26100.9457), with a disk that is a file in that machine, the hook run as an administrator and as the service account LOCAL SERVICE, no runner and no job of GitHub's: 0 files of the disk were lost by either hook, in any place. But the hook before the cure took the disk off the folder it was mounted in without a word, and said that the folder was emptied. With the cure's hook the disk stayed mounted, no file in that folder was touched, and the job's log named the folder and the place; the mountvol line it printed, run as it stands in the Command Prompt and in PowerShell 5.1, took the mount away, the files stayed, and the next run emptied the folder. The look costs time: 20,000 files in 2,000 folders took 48.4 s, 26.6 s before the cure, once, on a busy computer. The runner sets no time limit for this hook (its own code at v2.339.1, and GitHub's documentation); only after a job was cancelled does it end what still runs when GitHub's time for that is over, five minutes on GitHub's page. In the same machine, uninstall's own emptying of the runner's folder also took such a disk off its place and said nothing; its files stayed. No released version sets a runner up on Windows. Not seen: Windows 10, a second physical disk, PowerShell 7, a real job. Its kind: RUNS.",
+   "promise": "On Windows, as on Linux (row R306), the hook after a job empties a folder only after it looked through it for a mounted disk. Where one is mounted anywhere in it, or a link cannot be told from one, or a part of it cannot be read, no file in that folder is touched, and the job's log names the folder, the place and the step that takes the mount away. A plain link goes as a link, before the rest, and what it leads to stays. Where uninstall takes the runner's folder away and a disk was mounted in it, it says where, that the disk is no longer mounted there, and that its files stay on it.",
+   "codon": "G5.62",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G5_62_uninstall_on_windows_says_which_mounted_disk_it_took_off",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 642,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
