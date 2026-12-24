@@ -2616,6 +2616,24 @@ def win_uninstall(w, gh, enter=True):
     code = M.uninstall_on_windows(REPO, w, gh, M.Report(out), True, wait_s=0, poll_s=0)
     return code, out.getvalue()
 
+def _released_code(source: bytes):
+    """The tool as a release had it, from that tag's own scripts/minions.py: loaded beside this one, never in its place."""
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "released_minions.py")
+        with open(path, "wb") as f:
+            f.write(source)
+        spec = importlib.util.spec_from_file_location("released_minions", path)
+        old = importlib.util.module_from_spec(spec)
+        sys.modules["released_minions"], was = old, sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(old)
+        finally:
+            sys.modules.pop("released_minions", None)
+            sys.dont_write_bytecode = was
+    return old
+
+
 def _held_lock(test, pid):
     """The sleep lock a start hook took, held from the moment its number is read, and ended with its group at the test's end
     where the hook after the job did not do it (R405: never by a number read earlier)."""
@@ -5930,6 +5948,26 @@ class G4(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP)
         self.assertIn(f"could not read {path} ", lines[-1])
 
+    def test_G4_20_every_release_wrote_a_service_file_this_version_knows(self):
+        # R405: each release's own code, read from its tag, writes the service's settings file; this version takes each of
+        # them for the tool's own, so no computer set up by one of them is told that a stranger wrote it.
+        def git(*a):
+            return subprocess.run(["git", *a], cwd=ROOT, capture_output=True)
+        listed = git("tag", "-l", "v*") if os.path.exists(os.path.join(ROOT, ".git")) else None
+        found = re.findall(rb"(?m)^v(\d+)\.(\d+)\.(\d+)$", listed.stdout) if listed and listed.returncode == 0 else []
+        here = tuple(int(x) for x in M.VERSION.split("."))
+        tags = sorted(v for v in (tuple(map(int, x)) for x in found) if v < here)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            self.assertIn((0, 1, 0), tags, "CI could not list the release tags: its checkout needs them (fetch-depth: 0)")
+        for v in tags:
+            tag = "v%d.%d.%d" % v
+            with self.subTest(tag=tag):
+                src = git("show", f"{tag}:scripts/minions.py")
+                self.assertEqual(src.returncode, 0, src.stderr)
+                text = _released_code(src.stdout).dropin_text(FOLDER)
+                self.assertIn("ExecStopPost=", text)
+                self.assertIn(M.hook_shape(text, FOLDER), {M.RELEASED_DROPIN, M.hook_shape(M.dropin_text(FOLDER), FOLDER)})
+
     def test_G4_9_the_inhibitor_never_holds_a_sleep_the_person_or_hardware_asks_for(self):
         argv = M.inhibitor_argv()
         locks = []
@@ -8148,19 +8186,7 @@ class G5(unittest.TestCase):
                             f"CI could not read {tag}: its checkout needs the whole history (fetch-depth: 0)")
         if src is None or src.returncode != 0:
             return  # a copy without git history (a release archive): the fixtures above stand alone
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "released_minions.py")
-            with open(path, "wb") as f:
-                f.write(src.stdout)
-            spec = importlib.util.spec_from_file_location("released_minions", path)
-            old = importlib.util.module_from_spec(spec)
-            sys.modules["released_minions"], was = old, sys.dont_write_bytecode
-            sys.dont_write_bytecode = True
-            try:
-                spec.loader.exec_module(old)
-            finally:
-                sys.modules.pop("released_minions", None)
-                sys.dont_write_bytecode = was
+        old = _released_code(src.stdout)
         kw = {"path": "/usr/bin:/bin"}
         if "every_s" in inspect.signature(old.job_started_script).parameters:
             kw["every_s"] = old.WATCH_EVERY_S
