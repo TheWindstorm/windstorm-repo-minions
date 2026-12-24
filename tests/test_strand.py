@@ -2014,7 +2014,7 @@ def load_tests(loader, tests, pattern):
                  "{tempfile.gettempdir()})", still, "faults (0)", []),
                 ("a folder left", "os.mkdir(os.path.join(tempfile.gettempdir(), 'any-name'))", still,
                  "::error::test_one.py: left 1 behind in its temporary folder: any-name\n", []),
-                ("two things left by the gate's file", still, "[open(os.path.join(tempfile.gettempdir(), x), 'w').close() for x in 'ab']",
+                ("two things left by the gate's file", still, "[open(os.path.join(tempfile.gettempdir(), x), 'wb').close() for x in 'ab']",
                  "::error::test_strand.py: left 2 behind in its temporary folder: a, b\n", []),
                 ("one of ours beside its folder", beside.format("minions-test-x"), still, " behind in {start}: minions-test-x\n",
                  ["minions-test-x"]),
