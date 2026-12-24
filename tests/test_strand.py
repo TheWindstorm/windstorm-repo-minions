@@ -48,6 +48,7 @@ import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reach
 import ci_job  # noqa: E402  R341: what the CI jobs run; its sorter is read here
 import released  # noqa: E402  R385: what the newest release held, and whether this tree still does
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
+from held_process import Held  # noqa: E402  R405: a process whose number a test read
 import windows_waits  # noqa: E402  R289: the one mark of a test that waits for Windows support
 from windows_waits import not_for  # noqa: E402  R289, R341: the mark of a test not run here
 
@@ -489,28 +490,6 @@ def group_left(pgid: int) -> tuple:
         return "could not be read", []
     left = [pid for pid, group, stat in rows if group == pgid and not stat.startswith("Z")]
     return ("some left" if left else "none left"), left
-
-
-def end_planted(pid: int) -> None:
-    """R249: end one process a test planted itself, by its exact pid, so no test leaves it behind."""
-    if os.name == "nt":
-        import ctypes
-        from ctypes import wintypes
-        k = ctypes.WinDLL("kernel32", use_last_error=True)
-        k.OpenProcess.restype = wintypes.HANDLE
-        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        k.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
-        k.CloseHandle.argtypes = [wintypes.HANDLE]
-        h = k.OpenProcess(0x0001, False, pid)  # PROCESS_TERMINATE
-        if h:
-            k.TerminateProcess(h, 1)
-            k.CloseHandle(h)
-        return
-    import signal
-    try:
-        os.kill(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
 
 
 def why_not_passed(names) -> str:
@@ -1312,14 +1291,16 @@ def load_tests(loader, tests, pattern):
                 said = f"{type(e).__name__}: {e}"
             took = time.monotonic() - start
             pid = int(fread(pid_file)) if os.path.exists(pid_file) else None
+            # held from here on: by its own script's name, or on Windows by the program that runs it
+            held = Held(pid, sys.executable if os.name == "nt" else planted) if pid else None
             try:
                 deadline = time.monotonic() + 15
                 while pid and still_running(pid) and time.monotonic() < deadline:
                     time.sleep(0.2)
                 left = bool(pid) and still_running(pid)
             finally:
-                if pid and still_running(pid):
-                    end_planted(pid)
+                if held is not None:
+                    held.end()
         self.assertIsNotNone(pid, "the planted process never started, so this test read nothing")
         self.assertFalse(left, "a process the test file started was still running after the gate's limit")
         self.assertLess(took, limit + margin, f"the gate took {took:.0f} seconds to return from a {limit}-second limit")
@@ -1539,8 +1520,10 @@ def load_tests(loader, tests, pattern):
                     self.assertEqual(group_left(head), ("none left", []), said)
                     self.assertIn(code, ends, fread(os.path.join(d, "said.txt")))
                 finally:
-                    for pid in [proc.pid] * (proc.poll() is None) + [p for p in (group_left(head)[1] if head else [])]:
-                        end_planted(pid)
+                    if proc.poll() is None:
+                        proc.kill()
+                    for pid in group_left(head)[1] if head else []:  # the file's own run names this folder, its child this line
+                        Held(pid, d, "import time; time.sleep(300)").end()
                     proc.wait(timeout=60)
         # could not be read is never none left
         for bad in (mock.Mock(side_effect=FileNotFoundError("ps")), mock.Mock(side_effect=subprocess.TimeoutExpired("ps", 30)),

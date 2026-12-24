@@ -39,6 +39,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
+from held_process import Held  # noqa: E402  R405: a process whose number a test read
 import ci_job  # noqa: E402  R341: what is a fault and what is owed, for the suite run again inside one test
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
 from windows_waits import bash_here, git_bash, hold_to_denies, not_for, only_on_windows, system_here  # noqa: E402  R289, R341: the marks of a test not run here
@@ -753,8 +754,9 @@ class FakeHost(M.Host):
         self.ran.append(tuple(argv))
         self.fed.append((tuple(argv), input))
         rc, out = self.warned(argv, *self.answer_marked(argv, input))
-        if rc == 0 and list(argv[:3]) == ["sudo", "-n", "tee"] and argv[-1].startswith(M.HOOKS_ROOT + "/"):
-            self.files[argv[-1]] = input  # R306: a job hook is there, to be read again by a later setup
+        if rc == 0 and list(argv[:3]) == ["sudo", "-n", "tee"] and \
+                (argv[-1].startswith(M.HOOKS_ROOT + "/") or argv[-1].endswith((DROPIN_NAME, DROPIN_NAME + ".new"))):
+            self.files[argv[-1]] = input  # R306: a job hook is there, to be read again by a later setup; R405: the drop-in
         return rc, out
 
     def state_dir(self):
@@ -2614,12 +2616,12 @@ def win_uninstall(w, gh, enter=True):
     code = M.uninstall_on_windows(REPO, w, gh, M.Report(out), True, wait_s=0, poll_s=0)
     return code, out.getvalue()
 
-def _end_lock(pid):
-    """The sleep lock a start hook left, by its own process group; nothing when the hook after the job ended it."""
-    try:
-        os.killpg(pid, 15)
-    except (ProcessLookupError, PermissionError):
-        pass
+def _held_lock(test, pid):
+    """The sleep lock a start hook took, held from the moment its number is read, and ended with its group at the test's end
+    where the hook after the job did not do it (R405: never by a number read earlier)."""
+    held = Held(pid, "systemd-inhibit")
+    test.addCleanup(held.end, 15, True)
+    return held
 
 
 def _gone_soon(pid):
@@ -5580,12 +5582,18 @@ class G3(unittest.TestCase):
             self.assertFalse([x for x in lines if "no run" in x or "not seen" in x or x.startswith("ok moved")], lines)
 
 FAKE_INHIBIT = """#!/bin/bash
-# a stand-in for systemd-inhibit: writes down its options, then runs the rest as the real one does
+# a stand-in for systemd-inhibit: writes down its options, then runs the rest as its child, as the real one does
 opts=()
 while [ "${1#--}" != "$1" ]; do opts+=("$1"); shift; done
 printf '%s\\n' "${opts[*]}" >> "$MINIONS_TEST_LOG"
-exec "$@"
+"$@"
 """
+
+
+def stop_post(folder):
+    """What systemd runs when the runner's service has stopped: the drop-in's own line, as a list of arguments."""
+    post = next(x for x in M.dropin_text(folder).splitlines() if x.startswith("ExecStopPost="))
+    return shlex.split(post.split("=", 1)[1].lstrip("-"))
 
 
 def held_state(host, labels=("minions", "minions-medium")):
@@ -5711,42 +5719,37 @@ class G4(unittest.TestCase):
             folder = os.path.realpath(d)
             log = os.path.join(folder, "inhibit.log")
             env = self._hooks_for_real(folder, log)
-            pid = None
-            try:
-                r = subprocess.run([*RUNNER_BASH, os.path.join(folder, "start.sh")], env=env, capture_output=True,
-                                   text=True, timeout=30, encoding="utf-8")
-                self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertIn("will not fall asleep by itself", r.stdout)
-                with open(os.path.join(folder, "_minions", "inhibit.pid"), encoding="utf-8") as f:
-                    pid = int(f.read())
-                os.kill(pid, 0)  # the locks are held while the job runs
-                for _ in range(50):
-                    if os.path.exists(log) and len(_read(log).splitlines()) == 2:
+            r = subprocess.run([*RUNNER_BASH, os.path.join(folder, "start.sh")], env=env, capture_output=True,
+                               text=True, timeout=30, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("will not fall asleep by itself", r.stdout)
+            with open(os.path.join(folder, "_minions", "inhibit.pid"), encoding="utf-8") as f:
+                pid = int(f.read())
+            self.assertTrue(_held_lock(self, pid))
+            os.kill(pid, 0)  # the locks are held while the job runs
+            for _ in range(50):
+                if os.path.exists(log) and len(_read(log).splitlines()) == 2:
+                    break
+                M.time.sleep(0.1)
+            self.assertEqual(_read(log).splitlines(),
+                             [" ".join(M.INHIBIT_IDLE[1:]), " ".join(M.INHIBIT_SLEEP_DELAY[1:])])
+            with open(f"/proc/{pid}/environ", "rb") as f:
+                self.assertNotIn(b"RUNNER_TRACKING_ID=", f.read())  # its own, ended by our hook
+            self.assertEqual(os.getpgid(pid), pid)  # its own process group, so the hook ends all of it
+            r = subprocess.run([*RUNNER_BASH, os.path.join(folder, "done.sh")], env=env, capture_output=True,
+                               text=True, timeout=30, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            for _ in range(50):
+                try:
+                    os.kill(pid, 0)
+                    if _read(f"/proc/{pid}/stat").split()[2] == "Z":
                         break
-                    M.time.sleep(0.1)
-                self.assertEqual(_read(log).splitlines(),
-                                 [" ".join(M.INHIBIT_IDLE[1:]), " ".join(M.INHIBIT_SLEEP_DELAY[1:])])
-                with open(f"/proc/{pid}/environ", "rb") as f:
-                    self.assertNotIn(b"RUNNER_TRACKING_ID=", f.read())  # its own, ended by our hook
-                self.assertEqual(os.getpgid(pid), pid)  # its own process group, so the hook ends all of it
-                r = subprocess.run([*RUNNER_BASH, os.path.join(folder, "done.sh")], env=env, capture_output=True,
-                                   text=True, timeout=30, encoding="utf-8")
-                self.assertEqual(r.returncode, 0, r.stderr)
-                for _ in range(50):
-                    try:
-                        os.kill(pid, 0)
-                        if _read(f"/proc/{pid}/stat").split()[2] == "Z":
-                            break
-                    except (ProcessLookupError, FileNotFoundError):
-                        break
-                    M.time.sleep(0.1)
-                else:
-                    self.fail("the lock outlived the job")
-                self.assertFalse(os.path.exists(os.path.join(folder, "_minions", "inhibit.pid")))
-                pid = None
-            finally:
-                if pid:
-                    os.kill(pid, 15)
+                except (ProcessLookupError, FileNotFoundError):
+                    break
+                M.time.sleep(0.1)
+            else:
+                self.fail("the lock outlived the job")
+            self.assertFalse(os.path.exists(os.path.join(folder, "_minions", "inhibit.pid")))
         # R89 (seen on a stock machine): a job whose end hook never ran, because its service stopped mid-job, left the
         # hold for up to 6 hours. The next job's start hook ends the old hold first, and the service's own stop ends
         # it too (ExecStopPost in our drop-in).
@@ -5765,29 +5768,141 @@ class G4(unittest.TestCase):
             env = self._hooks_for_real(folder, os.path.join(folder, "inhibit.log"))
             pidfile = os.path.join(folder, "_minions", "inhibit.pid")
             pids = []
-            try:
-                for _ in range(2):
-                    r = subprocess.run([*RUNNER_BASH, os.path.join(folder, "start.sh")], env=env, capture_output=True,
-                                       text=True, timeout=30, encoding="utf-8")
-                    self.assertEqual(r.returncode, 0, r.stderr)
-                    with open(pidfile, encoding="utf-8") as f:
-                        pids.append(int(f.read()))
-                self.assertTrue(gone(pids[0]), "the next job's start ends an earlier hold")
-                post = next(x for x in M.dropin_text(folder).splitlines() if x.startswith("ExecStopPost="))
-                r = subprocess.run(shlex.split(post.split("=", 1)[1].lstrip("-")), capture_output=True, text=True,
-                                   timeout=30, encoding="utf-8")
+            for _ in range(2):
+                r = subprocess.run([*RUNNER_BASH, os.path.join(folder, "start.sh")], env=env, capture_output=True,
+                                   text=True, timeout=30, encoding="utf-8")
                 self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertTrue(gone(pids[1]), "the service's stop ends the hold")
-                self.assertFalse(os.path.exists(pidfile))
-                pids = []
-            finally:
-                for p in pids:
-                    try:
-                        os.kill(p, 15)
-                    except ProcessLookupError:
-                        pass
+                with open(pidfile, encoding="utf-8") as f:
+                    pids.append(int(f.read()))
+                self.assertTrue(_held_lock(self, pids[-1]))
+            self.assertTrue(gone(pids[0]), "the next job's start ends an earlier hold")
+            r = subprocess.run(stop_post(folder), capture_output=True, text=True, timeout=30, encoding="utf-8")
+            self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+            self.assertTrue(gone(pids[1]), "the service's stop ends the hold")
+            self.assertFalse(os.path.exists(pidfile))
         # The lock ends by itself after GitHub's longest default job, if a runner dies before its hook runs.
         self.assertEqual(M.inhibitor_argv()[-2:], ["sleep", str(6 * 3600)])
+
+    @not_for("Windows", "the hold against sleep of systemd; on Windows nothing holds off sleep (G8.62)")
+    @reads_linux("a process's command line in Linux's /proc")
+    def test_G4_20_a_number_a_power_cut_left_ends_no_other_program(self):
+        # R405, read in v0.1.5 on 2026-12-24: the file with the number of a job's hold outlives a power cut, and after the
+        # restart that number can be another program of the runner's account. Three places sent it a signal as read: a job's
+        # start, a job's end and the service's stop. The other program here is this test's own child at the head of its own
+        # group; where the number itself is the fault (0, 1, a file cut short) `kill` is a function that writes down what
+        # it was asked, so no signal is sent whatever the code does.
+        with tempfile.TemporaryDirectory(dir=TMP) as d:
+            folder = os.path.realpath(d)
+            env = self._hooks_for_real(folder, os.path.join(folder, "inhibit.log"))
+            state, asked = os.path.join(folder, "_minions"), os.path.join(folder, "asked")
+            pidfile = os.path.join(state, "inhibit.pid")
+            os.mkdir(state, 0o700)
+            over = f"minions: {pidfile} names no hold of this tool that still runs, so nothing was ended\n"
+            no_hold = "command -v systemd-inhibit", "false"  # a start hook that takes no hold of its own
+            places = {"the job's start": [*RUNNER_BASH, "-c", _read(os.path.join(folder, "start.sh")).replace(*no_hold)],
+                      "the job's end": [*RUNNER_BASH, "-c", _read(os.path.join(folder, "done.sh"))],
+                      "the service's stop": stop_post(folder)}
+            self.assertEqual({k: v[-1].count("kill -TERM -- ") for k, v in places.items()},
+                             {"the job's start": 2, "the job's end": 1, "the service's stop": 1})
+
+            def run(argv, holds, stub=True):
+                with open(pidfile, "w", encoding="utf-8") as f:
+                    f.write(holds)
+                script = ('kill() { echo "$*" >> ' + shlex.quote(asked) + "; }\n" if stub else "") + argv[-1]
+                r = subprocess.run([*argv[:-1], script], env=env, capture_output=True, text=True, timeout=60, encoding="utf-8")
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertFalse(os.path.exists(pidfile))
+                said = _read(asked) if os.path.exists(asked) else ""
+                if said:
+                    os.remove(asked)
+                return r.stdout, said
+            theirs = os.path.join(folder, "bin-stand-in", "systemd-inhibit")
+            for place, argv in places.items():
+                for holds in ("0\n", "1\n", "", "\n", "00\n", "-1\n", "12 34\n", "4\x07", "x\n", "99999999999\n"):
+                    with self.subTest(place, holds=holds):
+                        out, said = run(argv, holds)
+                        self.assertEqual(said, "")
+                        self.assertIn(over, out)
+                for what, words in (("another program", ["sleep", "60"]),
+                                    ("a hold another program took", [theirs, "--what=idle", "--who=A film", "sleep", "60"])):
+                    with self.subTest(place, number_of=what):
+                        other = started(self, words, env=env, stdout=subprocess.DEVNULL, start_new_session=True)
+                        while words[-1] not in _read(f"/proc/{other.pid}/cmdline"):  # it is its own program by now
+                            time.sleep(0.01)
+                        self.addCleanup(Held(other.pid, "sleep").end, 9, True)  # with the sleep it may have started
+                        out, said = run(argv, f"{other.pid}\n", stub=False)
+                        with self.assertRaises(subprocess.TimeoutExpired, msg="it was ended"):
+                            other.wait(1)
+                        self.assertIn(over, out)
+                with self.subTest(place, number_of="this tool's own hold"):  # the way it has to go on
+                    hold = started(self, M.inhibitor_argv(), env=env, stdout=subprocess.DEVNULL, start_new_session=True)
+                    while "Windstorm" not in _read(f"/proc/{hold.pid}/cmdline"):
+                        time.sleep(0.01)
+                    out, said = run(argv, f"{hold.pid}\n")
+                    self.assertEqual((said, over in out), (f"-TERM -- -{hold.pid}\n", False))
+                    out, said = run(argv, f"{hold.pid}\n", stub=False)
+                    self.assertNotIn(over, out)
+                    self.assertEqual(hold.wait(10), -15)
+
+    def test_G4_20_setup_again_brings_what_the_service_does_when_it_stops(self):
+        # R405: the cure at the service's stop stands in a file an earlier version's setup wrote; one text in every version
+        # from 0.1.0 to 0.1.8, and no setup wrote it again. Three answers, as for the job hooks.
+        host, sha = setup_host()
+        fresh_look(host)
+        self.assertEqual(run_setup(setup_gh(sha), host)[0], M.EXIT_OK)
+        path, reload = M.dropin_path(UNIT), ("sudo", "-n", *M.systemctl("daemon-reload"))
+        now = host.files[path]
+        self.assertEqual(now, M.dropin_text(FOLDER))
+        with open(os.path.join(FIX, "50-minions-0.1.5.conf"), encoding="utf-8") as f:
+            old = f.read().replace("/home/minions-runner/runners/example-org-example-repo", FOLDER)
+        self.assertEqual(M.hook_shape(old, FOLDER), M.RELEASED_DROPIN)
+        self.assertIn('*) kill -TERM -- "-$p"', old)  # any number, as it was read
+
+        def again():
+            n = len(host.ran)
+            code, lines = run_setup(setup_gh(sha), host)
+            return code, lines, host.ran[n:]
+        code, lines, ran = again()
+        self.assertEqual((code, [a for a in ran if path in " ".join(a)]), (M.EXIT_OK, []))
+        always = ran.count(reload)  # the watch's own, each time
+        for was in (old, None):
+            with self.subTest(was=was and "0.1.5's"):
+                data = M.load_state(host)
+                data["runners"][REPO]["hook_sums"].pop(DROPIN_NAME, None)  # as those versions left the record
+                M.save_state(host, data)
+                host.files[path] = was
+                if was is None:
+                    del host.files[path]
+                kind, words = M.hooks_line(host, REPO, data["runners"][REPO])
+                self.assertEqual(kind, "warn")
+                self.assertIn("the job hooks here are an older version's (50-minions.conf, what the runner's service does when it "
+                              "stops)" if was else f"{path} is not there", words)
+                kept = host.runs.get(reload)
+                host.runs[reload] = (1, "Failed to reload daemon: a planted failure\n")
+                code, lines, ran = again()
+                self.assertEqual(code, M.EXIT_STOP)
+                self.assertIn("systemd did not read it again: Failed to reload daemon: a planted failure", lines[-1])
+                self.assertEqual(host.files[path], now)
+                host.runs[reload] = kept or (0, "")
+                code, lines, ran = again()  # the file is there already: systemd is asked again all the same
+                self.assertEqual((code, ran.count(reload)), (M.EXIT_OK, always + 1), lines[-1])
+                code, lines, ran = again()
+                self.assertEqual((code, ran.count(reload)), (M.EXIT_OK, always), lines[-1])
+                host.files[path] = old
+                code, lines, ran = again()
+                self.assertEqual((code, host.files[path]), (M.EXIT_OK, now), lines[-1])
+                self.assertIn("ok what the runner's service does when it stops is this version's now (50-minions.conf); the service "
+                              "was not stopped", lines)
+                self.assertFalse([a for a in ran if "stop" in a or "restart" in a])
+        host.files[path] = now + "# mine\n"
+        code, lines, ran = again()
+        self.assertEqual((code, host.files[path]), (M.EXIT_STOP, now + "# mine\n"))
+        self.assertIn(f"{path} is not as this tool wrote it, so it was left as it is", lines[-1])
+        host.files[path] = now
+        host.unreadable = (path,)
+        code, lines, ran = again()
+        self.assertEqual(code, M.EXIT_STOP)
+        self.assertIn(f"could not read {path} ", lines[-1])
 
     def test_G4_9_the_inhibitor_never_holds_a_sleep_the_person_or_hardware_asks_for(self):
         argv = M.inhibitor_argv()
@@ -6239,6 +6354,7 @@ def g5_host(runs=None, repos=(REPO,), worker=False):
                                "unit": f"actions.runner.{o}-{n}.minions-box-1.service",
                                "labels": ["minions", "minions-medium"]}
         plant_hooks(host, rp)
+        host.files[M.dropin_path(data["runners"][rp]["unit"])] = M.dropin_text(data["runners"][rp]["folder"])
     M.save_state(host, data)
     return host, clock
 
@@ -7501,6 +7617,7 @@ class G5(unittest.TestCase):
             real = {x: shutil.which(x) for x in ("cat", "find")}
             no_sleep_lock = "minions: systemd-inhibit is missing, so this computer may fall asleep by itself during this job\n"
             emptied = "minions: this job's work folder was emptied\n"
+            over = f"minions: {pidfile} names no hold of this tool that still runs, so nothing was ended\n"  # R405
             made_not = f"minions: could not make this hook's own folder ({state}). What it keeps there is not written\n"
             open_to = f"minions: could not close this hook's own folder ({state}) to other users. It may be readable by others\n"
             no_record = f"minions: could not write this job's line in the record ({log})\n"
@@ -7534,7 +7651,7 @@ class G5(unittest.TestCase):
                     os.makedirs(state, exist_ok=True)
                     with open(pidfile, "w", encoding="utf-8") as f:
                         f.write(f"{ended_pid()}\n")
-                    self.assertEqual(run(text), (words, ""))
+                    self.assertEqual(run(text), (over + words, ""))
                     self.assertFalse(os.path.exists(pidfile))
                 with self.subTest(f"{which}: the hold's file is gone between the look and the read"):
                     job("a")
@@ -7564,7 +7681,7 @@ class G5(unittest.TestCase):
                         out, err = run(text, ("chmod", "exit 1"))
                     finally:
                         os.chmod(state, 0o700)
-                    self.assertEqual(out, open_to + stays[which] + words)
+                    self.assertEqual(out, open_to + over + stays[which] + words)
                     self.assertTrue(os.path.exists(pidfile))  # the next job's start hook meets it again, and goes on
                     os.remove(pidfile)
             for which, text, words in (("start", begin, no_sleep_lock), ("end", end, emptied)):
@@ -7588,7 +7705,7 @@ class G5(unittest.TestCase):
                         os.remove(state)
                         os.mkdir(state, 0o700)
             with self.subTest("start: the hook's own folder cannot be closed or written, the locks taken"):
-                inhibit = FAKE_INHIBIT.replace("exec \"$@\"", 'echo $$ >> "$MINIONS_TEST_PIDS"\nexec "$@"')
+                inhibit = FAKE_INHIBIT.replace('\n"$@"\n', '\necho $$ >> "$MINIONS_TEST_PIDS"\n"$@"\n')
                 os.chmod(state, 0o500)
                 try:
                     out, err = run(plain(M.job_started_script(folder, recs, seen=seen)), ("chmod", "exit 1"),
@@ -7596,15 +7713,14 @@ class G5(unittest.TestCase):
                 finally:
                     os.chmod(state, 0o700)
                     for x in _read(pids).split() if os.path.exists(pids) else []:
-                        self.addCleanup(_end_lock, int(x))
+                        _held_lock(self, int(x))
                 self.assertEqual(out, open_to + f"minions: could not write the hold's file ({pidfile}); the hold was ended now so it "
                                  "is not left on, and this computer may fall asleep by itself during this job\n")
                 self.assertFalse(os.path.exists(pidfile))
                 held = [int(x) for x in _read(pids).split()]
-                self.assertTrue(held)
-                self.assertTrue(_gone_soon(held[0]), "a hold whose file could not be written stayed on")
+                self.assertEqual(len(held), 2)
                 for x in held:
-                    _end_lock(x)
+                    self.assertTrue(_gone_soon(x), "a hold whose file could not be written stayed on")
             # the end hook
             with self.subTest("end: nothing is mounted in the work folder (the runner's own table)"):
                 job("a", "b")
@@ -7719,7 +7835,7 @@ class G5(unittest.TestCase):
                     self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                     with open(os.path.join(folder, "_minions", "inhibit.pid"), encoding="utf-8") as f:
                         held = int(f.read())
-                    self.addCleanup(_end_lock, held)
+                    self.assertTrue(_held_lock(self, held))
                     os.kill(held, 0)  # the sleep lock's program runs
                     os.makedirs(os.path.join(ws, "left"))
                     put("completed", end[b])
@@ -7740,7 +7856,7 @@ class G5(unittest.TestCase):
             self.assertEqual(p.returncode, 0, out)
             self.assertIn("waiting up to", out)
             with open(os.path.join(folder, "_minions", "inhibit.pid"), encoding="utf-8") as f:
-                _end_lock(int(f.read()))
+                self.assertTrue(_held_lock(self, int(f.read())))
             with open(os.path.join(recs, "jobs.log"), encoding="utf-8") as f:
                 self.assertEqual([x.split()[0] for x in f.read().splitlines()], ["start", "end"] * 3 + ["start"])
 
@@ -8042,7 +8158,8 @@ class G5(unittest.TestCase):
         self.assertNotIn("setting_up", data)
         mine = data["runners"][REPO]
         self.assertEqual(mine.get("hook_sums"), {"job-started.sh": M.hook_shape(host.files[start], FOLDER),
-                                                 "job-completed.sh": M.hook_shape(host.files[done], FOLDER)})
+                                                 "job-completed.sh": M.hook_shape(host.files[done], FOLDER),
+                                                 DROPIN_NAME: M.hook_shape(M.dropin_text(FOLDER), FOLDER)})
         now = M.job_started_script
         with mock.patch.object(M, "RELEASED_HOOKS", set()), \
                 mock.patch.object(M, "job_started_script", lambda *a, **k: now(*a, **k) + "# a later version\n"):
@@ -13412,12 +13529,13 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                 as_a_terminal_starts_it()
                 os.execve(sys.executable, [sys.executable, "-I", drive, home, asks, os.path.join(home, "beside"), "2"],
                           {**env, "PYTHONDONTWRITEBYTECODE": "1"})
-            held = {}
+            held, step = {}, None
             try:
                 t, shown = time.monotonic(), b""
                 while b"code " not in shown and time.monotonic() - t < 20 and select.select([fd], [], [], 20)[0]:
                     shown += os.read(fd, 4096)
                 held = M.load_state(host)["begun"]["step"]
+                step = Held(held["pid"], asks)
                 shown = shown.decode("utf-8", "replace").replace("\r\n", "\n")
                 self.assertRegex(shown, r"stop the admin step sudo [^\n]* did not answer in time \(no answer within 2 seconds\)\. This tool did not end "
                                         r"it, and closing this terminal may not end it either: it may still be at work, so no "
@@ -13430,11 +13548,9 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                 self.assertFalse(os.path.exists(os.path.join(home, "beside")))
             finally:
                 os.close(fd)
-                for n in (held.get("pid"), pid):
-                    try:
-                        os.kill(n or pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                if step is not None:
+                    step.end()
+                os.kill(pid, signal.SIGKILL)  # this test's own child, not waited for yet
                 os.waitpid(pid, 0)
         for how in ("Ctrl-C", "the terminal closed"):
             with self.subTest("the person leaves while a step is at work", how=how):
@@ -24291,8 +24407,10 @@ class G6Lock(unittest.TestCase):
             except OSError:
                 running = b""
             time.sleep(0.02)
+        held = Held(child, "sleep\x0060\x00")
         try:
             self.assertEqual(running, b"sleep\x0060\x00", "the long child runs sleep 60")
+            self.assertTrue(held)
             p.kill()
             p.wait(10)
             close_pipes(p)
@@ -24306,7 +24424,7 @@ class G6Lock(unittest.TestCase):
             fds = [os.readlink(f"/proc/{child}/fd/{n}") for n in os.listdir(f"/proc/{child}/fd")]
             self.assertNotIn(os.path.realpath(lock), fds)
         finally:
-            os.kill(child, 9)
+            held.end()
         p.stdout.close()
 
     def test_G6_36_a_command_that_waited_while_uninstall_took_the_folder_makes_nothing(self):

@@ -5625,6 +5625,20 @@
    "issue": 654,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R405",
+   "seen": "2026-12-24, read in the code of 0.1.5 and of every version before it, after a stand-in of a sister skill ended programs by a number it had looked up again; not met by a person. On Linux the hold against sleep that a job takes is ended by the number in a file. After a power cut in the middle of a job that file is still there, and by then the number can belong to another program. Three places sent it a signal as they read it: the start of the next job, the end of a job, and the stop of the runner's service. All three run as the runner's own account, so a program of yours was never reached: only another one of that account, with the group it leads. Its kind: RUNS.",
+   "promise": "A number read from the hold's file is sent a signal only while it is, at that moment, the hold this tool took: the system's own program for it (systemd-inhibit) under this tool's name. An empty or half-written file, 0, 1, a number that is no longer running and a number that is another program now end nothing: the file goes, and one line in the log says it. The same holds at the start of a job, at its end and when the runner's service stops. Setup, run again, brings all three to a computer that an earlier version set up, and stops neither the service nor a job; a settings file you changed yourself stays as it is and is named.",
+   "codon": "G4.20",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G4_20_a_number_a_power_cut_left_ends_no_other_program",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 655,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

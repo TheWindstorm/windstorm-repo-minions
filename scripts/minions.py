@@ -2328,6 +2328,7 @@ PRINTED_COMMANDS = {
     "python3 -I {} uninstall --all":
         "2026-11-23, a stock Ubuntu 24.04.5 virtual machine: status, run from the tool's copy with the skill's folder "
         "deleted, printed it; run as printed, uninstall went to the end",
+    "python3 -I {} uninstall --all{}": "",  # R398, the same line with the home folder it names (--home FOLDER)
 }
 
 
@@ -2604,7 +2605,7 @@ def others_record(host: Host, record: str) -> str:
         return f"whose folder {record} is could not be read ({unread or 'its list is of a form this tool does not read'}), so it is not read as this tool's record"
     # a person's number, on a computer or in a domain (S-1-5-21-) or of a work account (S-1-12-1-); a group's looks the same
     allowed = {r[3] for r in got[2] if r[0] == "A"}
-    others = sorted(x for x in allowed | {got[0]} if (x == "LA" or x.startswith(("S-1-5-21-", "S-1-12-1-"))) and x not in mine
+    others = sorted(x for x in {*allowed, got[0]} if (x == "LA" or x.startswith(("S-1-5-21-", "S-1-12-1-"))) and x not in mine
                     and not host.is_group(x))
     if got[0] == SID_ADMINS and allowed & mine and not others:
         return ""
@@ -5407,6 +5408,18 @@ def parse_limits(raw: str) -> tuple[int, int]:
     return int(m.group(1)), int(m.group(2))
 
 
+HOLD_OVER = "names no hold of this tool that still runs, so nothing was ended"  # R405
+
+
+def hold_ours_sh(name: str) -> str:
+    """R405: a condition for sh: whether the number in the variable `name` is, now, the program of a hold this tool took
+    (systemd-inhibit under our name). The file that number comes from outlives a power cut, and after it the number can be
+    another program of the runner's account. 0 is the hook's own group and 1 every process of that account: never those."""
+    line = f'"/proc/${name}/cmdline" 2>/dev/null'
+    return (f'case "${name}" in ""|*[!0-9]*|0*|1) false ;; *) grep -qaF -e systemd-inhibit {line} && '
+            f'grep -qaF -e "--who=Windstorm Repo Minions" {line} ;; esac')
+
+
 def dropin_text(folder: str = "") -> str:
     """G2.9; R88: when the kernel kills a job's process at our memory max, systemd's default (OOMPolicy=stop) stops
     the whole runner service (seen: the runner offline 30 s, the job marked cancelled). The job's process is the one
@@ -5415,8 +5428,9 @@ def dropin_text(folder: str = "") -> str:
     stop_post = ""
     if folder:
         pidf = f"{folder}/_minions/inhibit.pid"
-        stop_post = ("ExecStopPost=-/bin/sh -c 'p=\"$(cat " + pidf + " 2>/dev/null)\"; case \"$p\" in \"\"|*[!0-9]*) ;; "
-                     "*) kill -TERM -- \"-$p\" 2>/dev/null || kill -TERM \"$p\" 2>/dev/null ;; esac; rm -f " + pidf + "'\n")
+        stop_post = (f"ExecStopPost=-/bin/sh -c 'if [ -f {pidf} ]; then p=\"$(cat {pidf} 2>/dev/null)\"; if {hold_ours_sh('p')}; "
+                     "then kill -TERM -- \"-$p\" 2>/dev/null || kill -TERM \"$p\" 2>/dev/null; "
+                     f"else echo \"minions: {pidf} {HOLD_OVER}\"; fi; rm -f {pidf}; fi'\n")
     return ("# Windstorm Repo Minions (G2.9): the runner's own unit has Restart=no and does not ask for the network.\n"
             "[Unit]\nWants=network-online.target\n\n"
             f"[Service]\nSlice={SLICE}\nNice=10\nCPUWeight=50\nRestart=on-failure\nRestartSec=30\nOOMPolicy=continue\n"
@@ -7237,7 +7251,7 @@ WINDOWS_PROGRAMS = {  # each started by its whole path from Windows' own folders
     "powercfg.exe": "when this computer goes to sleep by itself",
     "whoami.exe": "your account's number and whether this terminal has administrator rights"}
 HOOK_PROGRAMS = ("awk", "date", "cat", "dirname", "mkdir", "chmod", "env", "setsid", "systemd-inhibit", "sleep",
-                 "pgrep", "seq", "kill", "rm", "find", "df", "tail", "head", "wc", "tr", "python3")
+                 "pgrep", "grep", "seq", "kill", "rm", "find", "df", "tail", "head", "wc", "tr", "python3")
 MEMORY_EVENTS = f"/sys/fs/cgroup/{SLICE}/memory.events"  # its oom_kill count: a kill by OUR memory limit
 MEMORY_PRESSURE = f"/sys/fs/cgroup/{SLICE}/memory.pressure"  # R87: how much of the last minute jobs stalled on memory
 MEMORY_CURRENT = f"/sys/fs/cgroup/{SLICE}/memory.current"
@@ -7489,7 +7503,8 @@ fi
 # Three answers: no file (no hold), read (ended here), or there and unread (said, and left as it is).
 if [ -f "$STATE/inhibit.pid" ]; then
   if old="$(cat "$STATE/inhibit.pid" 2>/dev/null)"; then
-    case "$old" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$old" 2>/dev/null || kill -TERM "$old" 2>/dev/null || : ;; esac
+    if {hold_ours_sh("old")}; then kill -TERM -- "-$old" 2>/dev/null || kill -TERM "$old" 2>/dev/null || :
+    else echo "minions: $STATE/inhibit.pid {HOLD_OVER}"; fi
     rm -f -- "$STATE/inhibit.pid" 2>/dev/null || echo "minions: the file of the hold an earlier job left could not be deleted ($STATE/inhibit.pid). It stays"
   elif [ -e "$STATE/inhibit.pid" ]; then
     echo "minions: the hold left by an earlier job could not be read ($STATE/inhibit.pid); it was not ended"
@@ -9359,7 +9374,8 @@ own_folder() {{
 own_folder
 {record_line("end", records or records_dir_of(folder))}if [ -f "$STATE/inhibit.pid" ]; then
   if pid="$(cat "$STATE/inhibit.pid" 2>/dev/null)"; then
-    case "$pid" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || : ;; esac
+    if {hold_ours_sh("pid")}; then kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || :
+    else echo "minions: $STATE/inhibit.pid {HOLD_OVER}"; fi
     rm -f -- "$STATE/inhibit.pid" 2>/dev/null || echo "minions: the file of this job's hold could not be deleted ($STATE/inhibit.pid). It stays"
   elif [ -e "$STATE/inhibit.pid" ]; then
     echo "minions: the hold against sleep could not be read ($STATE/inhibit.pid); it was not ended; a hold ends by itself at the latest {JOB_HOURS_MOST} hours after the job that made it began"
@@ -9478,6 +9494,12 @@ HOOK_FILES = {x: "file" for n in ("job-started.sh", "job-completed.sh") for x in
 # version's in the place of one of these, or of one whose sum is in the record; never in the place of another text.
 # R359: each release's are added when it is tagged; a test reads the newest tag's own hooks and finds them here.
 RELEASED_HOOKS = {"565aa1b680f207a5", "8f7c75765e0256ff", "d5b47581124c0c9c", "272002adba5e8707", "a1c7fef8ee8aeecb"}
+RELEASED_DROPIN = "8fefbf35e89b65bb"  # R405: the service's settings file, one text in every version from 0.1.0 to 0.1.8
+DROPIN_FILES = {DROPIN: "file", DROPIN + ".new": "file"}  # and its name while a later setup writes it beside the old
+
+
+def dropin_path(unit: str) -> str:
+    return f"{unit_path(unit)}.d/{DROPIN}"
 
 
 def hook_shape(text: str, folder: str) -> str:
@@ -9503,21 +9525,25 @@ def hook_texts(host: Host, folder: str, rep: Report) -> dict[str, str] | None:
 
 
 def hooks_read(host: Host, repo: str, mine: dict) -> tuple[str, str]:
-    """R307: the two job hooks on this computer, against this version's. ("ours", ""), ("older", their names), or
-    ("other", what was read) where one is not there, could not be read, or is no text of this tool's."""
+    """R307: the two job hooks on this computer, against this version's, and with them what the runner's service does when
+    it stops (R405). ("ours", ""), ("older", their names), or ("other", what was read) where one is not there, could not be
+    read, or is no text of this tool's."""
     folder, d, older = mine.get("folder") or runner_folder(repo), hook_dir(repo), []
     every_s = int((load_state(host).get("watch") or {}).get("every_s") or WATCH_EVERY_S)
-    kept = set(RELEASED_HOOKS) | set((mine.get("hook_sums") or {}).values())
-    for name, text in (("job-started.sh", job_started_script(folder, path="x", every_s=every_s)),
-                       ("job-completed.sh", job_completed_script(folder, path="x"))):
-        was, why = host.read_checked(f"{d}/{name}")
+    kept = {*RELEASED_HOOKS, RELEASED_DROPIN, *(mine.get("hook_sums") or {}).values()}
+    wrote = [("job-started.sh", f"{d}/job-started.sh", job_started_script(folder, path="x", every_s=every_s)),
+             ("job-completed.sh", f"{d}/job-completed.sh", job_completed_script(folder, path="x"))]
+    if mine.get("unit"):
+        wrote.append((DROPIN, dropin_path(mine["unit"]), dropin_text(folder)))
+    for name, path, text in wrote:
+        was, why = host.read_checked(path)
         if was is None:
-            return "other", (f"{d}/{name} could not be read ({why})" if why else f"{d}/{name} is not there")
+            return "other", (f"{path} could not be read ({why})" if why else f"{path} is not there")
         if hook_shape(was, folder) == hook_shape(text, folder):
             continue
         if hook_shape(was, folder) not in kept:
-            return "other", f"{d}/{name} is not as this tool wrote it"
-        older.append(name)
+            return "other", f"{path} is not as this tool wrote it"
+        older.append(name if name != DROPIN else f"{name}, what the runner's service does when it stops")
     return ("older", " and ".join(older)) if older else ("ours", "")
 
 
@@ -9536,37 +9562,55 @@ def hooks_line(host: Host, repo: str, mine: dict) -> tuple[str, str]:
 def refresh_hooks(host: Host, repo: str, folder: str, rep: Report) -> bool:
     """R307: on a computer that is set up, the job hooks are files an earlier setup wrote: this version's are put in
     their place. Each is written beside the old one and moved over it in one step, so a job that runs meanwhile meets
-    the old one whole or the new one whole. A hook whose text is not one this tool wrote stays, and is said."""
+    the old one whole or the new one whole. A hook whose text is not one this tool wrote stays, and is said.
+    R405: the service's settings file goes the same road, for its last line runs when the service stops; systemd is told to
+    read it again, which stops nothing."""
     texts = hook_texts(host, folder, rep)
     if texts is None:
         return False
-    d, ours, new = hook_dir(repo), set(RELEASED_HOOKS), []
-    ours |= set((((load_state(host).get("runners") or {}).get(repo) or {}).get("hook_sums") or {}).values())
+    mine = (load_state(host).get("runners") or {}).get(repo) or {}
+    d, new, places = hook_dir(repo), [], {}
+    sums = mine.get("hook_sums") or {}
+    ours = {*RELEASED_HOOKS, RELEASED_DROPIN, *sums.values()}
+    if mine.get("unit"):
+        texts[DROPIN], places[DROPIN] = dropin_text(folder), dropin_path(mine["unit"])
     for name, text in texts.items():
-        path = f"{d}/{name}"
+        path = places.get(name) or f"{d}/{name}"
         was, why = host.read_checked(path)
         if why:
-            rep.stop(f"could not read {path} ({why}), so this version's job hook was not put in its place. Settle what it "
+            rep.stop(f"could not read {path} ({why}), so this version's was not put in its place. Settle what it "
                      "says, then run the same command again")
             return False
         if was == text:
             continue
         if was is not None and hook_shape(was, folder) not in ours:
             aside = f"{path}.kept-{host.now().strftime('%Y%m%dT%H%M%SZ')}"
-            rep.stop(f"{path} is not as this tool wrote it, so it was left as it is, and this version's job hook is not in "
+            rep.stop(f"{path} is not as this tool wrote it, so it was left as it is, and this version's is not in "
                      "its place. Your next step moves it aside under a dated name, yours to read; then run the same "
                      f"command again: {cmd(f'sudo mv -n -T -- {path} {aside}')}")
             return False
         journal(host, "write", path)
-        rc, out = root_file(host, path + ".new", text, "0755")
+        if was is None and name == DROPIN:
+            sudo(host, ["install", "-d", "-o", "root", "-g", "root", "-m", "0755", os.path.dirname(path)])
+        rc, out = root_file(host, path + ".new", text, "0644" if name == DROPIN else "0755")
         if rc == 0:
             rc, out = sudo(host, ["mv", "-f", "-T", "--", path + ".new", path])
         if rc != 0 or host.read(path) != text:
-            rep.stop(f"could not put this version's job hook in the place of {path}: {tail(out)}. Settle what it says, then "
+            rep.stop(f"could not put this version's file in the place of {path}: {tail(out)}. Settle what it says, then "
                      "run the same command again: what was done is read back, never done twice")
             return False
         new.append(name)
+    # written now, or by a run that did not come to this line: the record says it only after systemd has read it
+    if DROPIN in places and sums.get(DROPIN) != hook_shape(texts[DROPIN], folder):
+        rc, out = sudo(host, systemctl("daemon-reload"))
+        if rc != 0:
+            rep.stop(f"{places[DROPIN]} is this version's now, but systemd did not read it again: {tail(out)}. Settle what it "
+                     "says, then run the same command again: what was done is read back, never done twice")
+            return False
     note_setting(host, repo, "hook_sums", {n: hook_shape(t, folder) for n, t in texts.items()})
+    if DROPIN in new:
+        rep.ok(f"what the runner's service does when it stops is this version's now ({DROPIN}); the service was not stopped")
+        new.remove(DROPIN)
     if new:
         rep.ok(f"the job hooks are this version's now ({', '.join(new)}): the next job that starts or ends runs them")
     return True
@@ -9596,7 +9640,7 @@ def install_hooks(host: Host, repo: str, folder: str, rep: Report) -> bool:
         if rc != 0:
             rep.stop(f"could not write {d}/{name}: {tail(out)}. Settle what it says, then run the same command again: what was done is read back, never done twice")
             return False
-    note_setting(host, repo, "hook_sums", {n: hook_shape(t, folder) for n, t in texts.items()})
+    note_setting(host, repo, "hook_sums", {n: hook_shape(t, folder) for n, t in {**texts, DROPIN: dropin_text(folder)}.items()})
     env = runner_env_read(host, folder, rep, repo)  # R128: read as the runner user, never followed by root
     if env is False:
         return False
@@ -13753,7 +13797,7 @@ def leave_folders(host: Host, rep: Report | None = None) -> list[tuple[str, str,
     out += [(f"/home/{RUNNER_USER}", "runner", {})]
     out += [(HOOKS_ROOT, "tool", {"minions.py": "file", "hold.py": "file", **{b: "dir" for b in bases}})]
     units = {(r or {}).get("unit") for r in (load_state(host).get("runners") or {}).values()}
-    out += [(unit_path(u) + ".d", "tool", {DROPIN: "file"}) for u in sorted(x for x in units if x)]
+    out += [(unit_path(u) + ".d", "tool", DROPIN_FILES) for u in sorted(x for x in units if x)]
     return out
 
 
@@ -14115,7 +14159,7 @@ def remove_service(host: Host, mine: dict, rep: Report, again: str = "uninstall"
             sudo(host, ["rm", "-f", unit_path(unit)])
         if exists_as_root(host, unit_path(unit) + ".d"):
             journal(host, "remove drop-in", f"{unit_path(unit)}.d")
-            answer, what = clear_folder(host, unit_path(unit) + ".d", "tool", {DROPIN: "file"}, rep)  # R136: ours only
+            answer, what = clear_folder(host, unit_path(unit) + ".d", "tool", DROPIN_FILES, rep)  # R136: ours only
             if answer == "stays":
                 foreign_stayed(rep, unit_path(unit) + ".d", "tool", what)
             elif answer == "unread":
