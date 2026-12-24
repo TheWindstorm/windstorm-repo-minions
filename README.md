@@ -324,11 +324,11 @@ The one command that takes them off, on Linux, in your own terminal:
   leave it out of any output you share, too (row R369, issue #617).
 - If `look` or `setup` says that GitHub could not be asked, with "API rate limit exceeded" or "HTTP 429" in the line,
   wait up to an hour and run it again; nothing on your computer needs a change (row R374, issue #623). This is so in
-  every version since 0.1.0; due 0.1.8.
+  every version since 0.1.0; due 0.2.0.
 - Where a line of this tool says "HTTP 0", it read no answer from GitHub, which never gives that number. The cause can
   be GitHub's side, or your own network or proxy: check those and https://www.githubstatus.com, then run the same
   command again. The words around it, such as that GitHub refused a change or did not remove the runner, were not read
-  from GitHub then (row R377, issue #626). This is so in every version since 0.1.0; due 0.1.8.
+  from GitHub then (row R377, issue #626). This is so in every version since 0.1.0; due 0.2.0.
 - "Held" can be false, and jobs of yours then go on landing here. When this tool holds the runner (for `drain`, for
   low disk or on battery) and GitHub refuses that or does not answer, our record still says held. The watch then does
   not ask again, though its line says that it will, and `doctor` and the line at the start of a Claude Code session
@@ -348,13 +348,13 @@ The one command that takes them off, on Linux, in your own terminal:
   (row R380, issue #629). This is so in every version since 0.1.0.
 - If GitHub gives no answer at the one moment `setup` asks it for a registration token, `setup` stops half-way and says
   what it left on your computer. Run the same `setup` command again: it goes on from there (row R378, issue #627). This
-  is so in every version since 0.1.0; due 0.1.8.
+  is so in every version since 0.1.0; due 0.2.0.
 - What reaches you by itself: when you start Claude Code on the computer that runs your jobs, one line says what is
   stopped, held, not read or behind there, since when, and what to say next. It comes once in a session, and again only
   when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. One
-  thing it does not know until 0.1.8: that GitHub does not start your jobs, as with a billing lock. `status` says that
+  thing it does not know until 0.2.0: that GitHub does not start your jobs, as with a billing lock. `status` says that
   (row R361, issue #619). It remembers the newest 50 sessions; with more, or many that start together, a session can
-  get the same line again, until 0.1.8 (row R372, issue #621). It reads that computer only: it asks GitHub nothing and uses no login. The one thing it keeps is which line each session
+  get the same line again, until 0.2.0 (row R372, issue #621). It reads that computer only: it asks GitHub nothing and uses no login. The one thing it keeps is which line each session
   has had, in the folder Claude Code gives this plugin for its data. It needs the plugin: the skill taken from a clone
   has no such line. On Windows, where this version sets nothing up, it says so a single time and then nothing more; that it
   was said is kept in that same folder. It says nothing in a session with no person in it (Claude Code's print mode, its
@@ -372,7 +372,7 @@ The one command that takes them off, on Linux, in your own terminal:
 - On Windows, a line that the tool's parser refuses gets the usage text and exit code 64 before the stop that says
   this version does not run on Windows yet: no command, a command this version does not know, an option it does not
   have (`--version`, for one), or a command without the repository it needs (`look` alone) or with one it does not
-  take. Nothing is changed either way; `look OWNER/NAME` gives that stop. Due 0.1.8: the stop comes first for every
+  take. Nothing is changed either way; `look OWNER/NAME` gives that stop. Due 0.2.0: the stop comes first for every
   form of the line (row R358, issue #607).
 
 ## What GitHub charges

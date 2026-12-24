@@ -4620,12 +4620,12 @@
    "promise": "On Windows, the stop that says this version does not run there comes before the parser, for every form of the line: no command, an unknown command or option, a command without the repository it needs or with one it does not take. The help (-h) stays as it is. A test holds every form.",
    "codon": "G8.79",
    "first_ship_in": "0.1.8",
-   "ship_in": "0.1.8",
+   "ship_in": "0.2.0",
    "test": "",
    "owner": "maintainer",
    "proven": "",
    "issue": 607,
-   "moved_why": "",
+   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
    "moved_by_person": ""
   },
   {
