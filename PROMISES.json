@@ -5583,6 +5583,20 @@
    "issue": 649,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R401",
+   "seen": "2026-12-24, in a throwaway Windows 11 guest (build 26100.9457): a stand-in service made with the words setup uses, in an account of its own that is not an administrator, read, changed and deleted files, and put new ones, in a folder a standard account had made straight under C:\\, in one made there by a window with administrator rights and one made by the shell's own New folder, in a folder on a second NTFS drive, in one on an exFAT drive, and in Public Documents. A folder in a person's profile and one under C:\\ whose rights the person had closed refused all six acts. Windows hands the rights to change down to every folder made straight under a drive, for every account that signs in, and a service's account is one. Until 0.2.0 setup said there that the service can open \"nothing that is yours alone\". No version that sets up a runner on Windows is released. Its kind: RUNS.",
+   "promise": "On Windows, look and setup say, before anything is made and as a line of its own for the person, that a job can read, change and delete whatever this computer lets every account change; that Windows closes the profile folder to other accounts, which setup does not check; that a folder straight under C:\\ or on another drive, a USB stick too, and the Public folders are usually open to every account; and to keep such work in the profile folder or to run only repositories whose code they trust. The README says the same. setup also names the folders straight under this computer's disks and sticks that are open so now, read from each folder's own list of rights, with a drive that keeps no rights named whole. A folder whose list could not be read is named as that, a link is named and not followed, and where nothing could be read setup says so and goes on. It reads the list of the folder itself, not of what lies in it, and Windows' own hidden system folders are left out. setup changes no rights on a person's folders.",
+   "codon": "G2.40",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G2_40_setup_on_windows_names_the_folders_a_job_can_change_here",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 651,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

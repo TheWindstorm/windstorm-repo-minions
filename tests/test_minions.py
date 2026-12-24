@@ -2540,6 +2540,9 @@ class WinComputer(FakeHost):
     def git_off_path(self):
         return self.odd.get("git off the PATH", "")
 
+    def top_folders(self):
+        return self.odd.get("top folders", [("C:\\", "drive", ""), ("C:\\Windows", "list", "O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)")])
+
     def owner_of(self, path):
         return next((v for k, v in self.owners.items() if path == k or path.startswith(k + os.sep)), M.SID_ADMINS)
 
@@ -18305,6 +18308,76 @@ class P1a(unittest.TestCase):
             code, said = win_uninstall(w, win_github(w))
             self.assertEqual(code, M.EXIT_OK, said)
             self.assertFalse(os.path.lexists(places["root"]), said)
+
+    def test_G2_40_look_and_setup_on_windows_say_which_folders_a_job_can_change(self):
+        # Row R401: setup said that the service's account opens "nothing that is yours alone", and a folder a person makes straight
+        # under C:\\ or on another drive is changed by every account of the computer, that one too
+        w, out = WinComputer(), Out()
+        M.look(REPO, False, host=w, gh=StandIn(load("look-recent-runs.jsonl")), out=out)
+        w2 = WinComputer()
+        code, said = win_setup(w2, enter=False)
+        self.assertEqual(w2.steps, [], "said before anything is made")
+        for name, text in (("look", " ".join(tells_of(out.getvalue().splitlines()))), ("setup", " ".join(said.split()))):
+            with self.subTest(name):
+                self.assertIn(M.WIN_OPEN_FOLDERS, text)
+                self.assertNotIn("nothing that is yours alone", text)
+        for words in ("straight under C:\\ or on another drive", "so are the Public folders: a job can change and delete what is in them", "your profile folder", "whose code you trust",
+                      "setup does not check that"):
+            self.assertIn(words, M.WIN_OPEN_FOLDERS)
+        # the same in the README's Windows point, and on Linux not a word of it
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            page = " ".join(f.read().split())
+        for words in ("straight under `C:\\` or on another drive", "so are the Public folders: a job can change and delete what is in them", "whose code you trust"):
+            self.assertIn(words, page)
+        self.assertNotIn("C:\\", " ".join(look(StandIn(load("look-recent-runs.jsonl")), linux_host())[1]))
+
+    def test_G2_40_setup_on_windows_names_the_folders_a_job_can_change_here(self):
+        # Row R401: the lists as Windows gives them; the first is that of every folder made straight under C:\\
+        opened = ("O:S-1-5-21-1-2-3-1001G:S-1-5-21-1-2-3-513D:AI(A;ID;FA;;;BA)(A;OICIIOID;GA;;;BA)(A;ID;FA;;;SY)(A;OICIIOID;GA;;;SY)"
+                  "(A;ID;0x1301bf;;;AU)(A;OICIIOID;SDGXGWGR;;;AU)(A;ID;0x1200a9;;;BU)(A;OICIIOID;GXGR;;;BU)")
+        closed = "O:S-1-5-21-1-2-3-1001G:S-1-5-21-1-2-3-513D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;S-1-5-21-1-2-3-1001)"
+        for name, sddl, wanted in (
+                ("as made under the disk", opened, True), ("closed by the person", closed, False),
+                ("services, as in the Public folders", closed + "(A;OICIID;0x1301ff;;;SU)", True), ("everyone", closed + "(A;OICI;FA;;;WD)", True),
+                ("one more person", closed + "(A;OICI;FA;;;S-1-5-21-1-2-3-1002)", False), ("read alone", closed + "(A;OICI;0x1200a9;;;AU)", False),
+                ("new folders, no file changed", closed + "(A;CI;LCDCSWWP;;;BU)", False), ("the folder's own list alone", closed + "(A;;FA;;;AU)", False),
+                ("refused before it is allowed", closed.replace("PAI", "PAI(D;OICI;FA;;;WD)") + "(A;OICI;FA;;;AU)", False),
+                ("allowed before it is refused", closed.replace("PAI", "PAI(A;OICI;FA;;;AU)") + "(D;OICI;FA;;;WD)", True),
+                ("generic bits", closed + "(A;OICI;0x10000000;;;AU)", True), ("no list", "O:SYG:SYD:NO_ACCESS_CONTROL", None),
+                ("a condition", closed + "(XA;OICI;FA;;;WD;(@User.x==1))", None), ("nothing", "", None)):
+            with self.subTest(name):
+                self.assertIs(M.open_to_a_service(sddl), wanted)
+        rows = [("C:\\", "drive", ""), ("C:\\Projects", "list", opened), ("C:\\Mine", "list", closed), ("C:\\Odd", "list", ""),
+                ("C:\\Shut", "unread", "Access is denied."), ("C:\\Elsewhere", "link", ""), ("E:\\", "no rights", "")]
+        for name, given, lines in (
+                ("some", rows, ["Open to a job on this computer now: C:\\Projects, E:\\ (the whole drive: it keeps no rights).",
+                                "Not read, so it may be open too: C:\\Odd (its list is of a form this tool does not read), C:\\Shut (Access is denied.).",
+                                "Links to other places, not followed: C:\\Elsewhere."]),
+                ("none", [rows[0], rows[2], ("D:\\", "drive", "")],
+                 ["No folder straight under C:\\ or D:\\ is open to a job now; one you make there later usually is."]),
+                ("many", [rows[0], *((f"C:\\F{n}", "list", opened) for n in range(23))], ["C:\\F19 and 3 more."]),
+                ("nothing", [], ["is not known: Windows named no disk."])):
+            with self.subTest(name):
+                w = WinComputer()
+                w.odd["top folders"] = given
+                code, said = win_setup(w, enter=False)
+                self.assertEqual(w.steps, [])
+                for line in lines:
+                    self.assertIn(line, " ".join(said.split()))
+        w = WinComputer()
+        w.top_folders = mock.Mock(side_effect=OSError("no answer"))
+        code, said = win_setup(w)
+        self.assertEqual(code, M.EXIT_OK, said)  # a read that fails is said, and setup goes on
+        self.assertIn("Which folders of this computer are open to a job now could not be read (OSError: no answer).", " ".join(said.split()))
+        if os.name == "nt":  # the read itself, on the disk the tests run on
+            real = M.Host().top_folders()
+            kinds = {path: kind for path, kind, _ in real}
+            self.assertEqual(kinds.get("C:\\"), "drive", real)
+            mine = tempfile.mkdtemp(prefix="minions-test-", dir="C:\\") if M.admin_terminal(M.Host())[0] == "yes" else ""
+            if mine:
+                self.addCleanup(os.rmdir, mine)
+                self.assertIn((mine, "list"), {(p, k) for p, k, _ in M.Host().top_folders()})
+            self.assertTrue(any(k == "list" and M.open_to_a_service(x) is False for _, k, x in real), "Windows' own folder is closed")
 
     def test_G8_52_setup_on_windows_makes_everything_in_order_and_notes_each_thing_before_it_is_there(self):
         # Joined from its parts. Every folder has its list before anything is in it, the hooks stand before the runner is

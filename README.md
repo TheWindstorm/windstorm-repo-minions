@@ -297,7 +297,11 @@ The one command that takes them off, on Linux, in your own terminal:
 **Known limits.**
 - On Windows this version sets no processor or memory limit and does not hold off sleep while a job runs; `setup` says
   both before you agree. It serves one repository per computer there too, and setup was tried on Windows 11 alone:
-  Windows 10 was not tried yet. Its watch runs while you are signed in: a job that comes before that, after a restart
+  Windows 10 was not tried yet. Jobs run in an account of the runner's own, not an administrator's, and Windows closes your
+  profile folder to it (`setup` does not check that). A folder made straight under `C:\` or on another drive, a USB
+  stick too, is usually open to every account of the computer, and so are the Public folders: a job can change and delete what
+  is in them. `setup` names the ones it finds open before you agree, and changes no rights on them. Keep such work in your
+  profile folder, or run only repositories whose code you trust. Its watch runs while you are signed in: a job that comes before that, after a restart
   say, waits about 6 minutes and then fails on GitHub; it is never run unwatched. This tool never asks for your Windows
   password and keeps none: the service's account has no password, and the watch's task runs with your own sign-in. A Windows runner carries the label `minions-windows` where a Linux one
   carries `minions`, so neither takes a job meant for the other.

@@ -1413,6 +1413,58 @@ class Host:
             k.LocalFree(held)
             k.LocalFree(ctypes.cast(text, wintypes.LPVOID))
 
+    def top_folders(self) -> list[tuple[str, str, str]]:
+        """R401: on Windows, each folder straight under a disk or a stick of this computer, with who may do what in it, read
+        through Windows' own calls: (folder, "list", Windows' one-line form); (drive, "no rights", "") for one that keeps none, as
+        a stick with exFAT does; (folder or drive, "unread", why); (drive, "drive", "") for each that was gone through. Links are
+        never followed: (folder, "link", ""). Windows' own hidden system folders are left out."""
+        import ctypes
+        from ctypes import wintypes
+        k, a = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("advapi32")
+        k.GetDriveTypeW.argtypes, k.LocalFree.argtypes = [wintypes.LPCWSTR], [wintypes.LPVOID]
+        k.GetVolumeInformationW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID,
+                                            ctypes.POINTER(wintypes.DWORD), wintypes.LPWSTR, wintypes.DWORD]
+        many = [wintypes.LPVOID] * 4
+        a.GetNamedSecurityInfoW.argtypes = [wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, *many, ctypes.POINTER(wintypes.LPVOID)]
+        a.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
+                                                                           ctypes.POINTER(wintypes.LPWSTR), wintypes.LPVOID]
+        got = []
+        for n in range(26):
+            root = f"{chr(65 + n)}:\\"
+            if not k.GetLogicalDrives() >> n & 1 or k.GetDriveTypeW(root) not in (2, 3):  # a stick or a card, a disk
+                continue
+            flags = wintypes.DWORD()
+            if not k.GetVolumeInformationW(root, None, 0, None, None, ctypes.byref(flags), None, 0):
+                code = ctypes.get_last_error()
+                if code != 21:  # "not ready": a card reader with no card in it
+                    got.append((root, "unread", ctypes.FormatError(code).strip()))
+                continue
+            if not flags.value & 8:  # it keeps no rights
+                got.append((root, "no rights", ""))
+                continue
+            try:
+                with os.scandir(root) as it:
+                    inside = sorted((x.path, x.stat(follow_symlinks=False)) for x in it)
+            except OSError as e:
+                got.append((root, "unread", e.strerror or str(e)))
+                continue
+            got.append((root, "drive", ""))
+            for path, st in inside:
+                if not st.st_file_attributes & 16 or st.st_file_attributes & 6 == 6:  # no folder; hidden and the system's
+                    continue
+                if points_elsewhere(st):
+                    got.append((path, "link", ""))
+                    continue
+                held, text = wintypes.LPVOID(), wintypes.LPWSTR()
+                code = a.GetNamedSecurityInfoW(path, 1, 7, None, None, None, None, ctypes.byref(held))
+                if code == 0 and a.ConvertSecurityDescriptorToStringSecurityDescriptorW(held, 1, 7, ctypes.byref(text), None):
+                    got.append((path, "list", text.value or ""))
+                else:
+                    got.append((path, "unread", ctypes.FormatError(code).strip() if code else "Windows gave no text of it"))
+                k.LocalFree(ctypes.cast(text, wintypes.LPVOID))
+                k.LocalFree(held)
+        return got
+
     def run_env(self, argv: list[str], env: dict, cwd: str, timeout: int = 600) -> tuple[int, str]:
         """G8.52: a program with an environment built by name and a folder to start in (the runner's own configuration on
         Windows, where no shell stands between that could read a secret from standard input into it)."""
@@ -7662,6 +7714,72 @@ def read_access(text: str) -> tuple[str, bool, list[tuple[str, str, str, str]]] 
     return SDDL_NAMES.get(m[1], m[1]), "P" in m[3], [(x[0], x[1], x[2], SDDL_NAMES.get(x[5], x[5])) for x in parts]
 
 
+# R401: the groups Windows puts the account of a service in (seen 2026-12-24, Windows 11): everyone, everyone who signed in, users,
+# services, all services, and "local"; and the rights by which a file is changed or deleted, as letters and as bits
+SERVICE_GROUPS = ("WD", "S-1-1-0", "AU", "S-1-5-11", "BU", "S-1-5-32-545", "SU", "S-1-5-6", "S-1-5-80-0", "S-1-2-0")
+RIGHTS_BITS = {"GA": 0x1f01ff, "FA": 0x1f01ff, "GW": 0x120116, "FW": 0x120116, "SD": 0x10000, "DC": 0x2, "LC": 0x4, "DT": 0x40}
+CHANGES = 0x2 | 0x10000  # to write into a file, to delete it
+
+
+def open_to_a_service(sddl: str) -> bool | None:
+    """R401: whether a file made in the folder with this list may be changed or deleted by the account of a Windows service, by the
+    entries that files there take over, in their order: the first word on each right counts, as in Windows. None: not read."""
+    got = read_access(sddl)
+    if got is None:
+        return None
+    allowed = refused = 0
+    for kind, flags, rights, who in got[2]:
+        pairs = re.findall("..", flags)
+        if "OI" not in pairs or who not in SERVICE_GROUPS:
+            continue
+        if kind not in ("A", "D"):
+            return None  # an entry with a condition: not guessed
+        if re.fullmatch(r"0x[0-9a-fA-F]+", rights):
+            bits = int(rights, 16)
+            bits |= (0x1f01ff if bits & 0x10000000 else 0) | (0x120116 if bits & 0x40000000 else 0)
+        else:
+            bits = 0
+            for x in re.findall("..?", rights):
+                bits |= RIGHTS_BITS.get(x, 0)
+        if kind == "A":
+            allowed |= bits & ~refused
+        else:
+            refused |= bits & ~allowed
+    return bool(allowed & CHANGES)
+
+
+OPEN_ON_SCREEN = 20
+
+
+def open_folders_line(host: Host) -> str:
+    """R401: which folders straight under this computer's disks a job can change now, for the person to read before setup."""
+    try:
+        rows = host.top_folders()
+    except Exception as e:  # each of Windows' calls can fail in its own way, and setup never ends on this read
+        return f"Which folders of this computer are open to a job now could not be read ({type(e).__name__}: {plain(str(e))[0]})."
+    seen = [(path, kind, why, open_to_a_service(why) if kind == "list" else None) for path, kind, why in rows]
+    drives = [path for path, kind, *_ in seen if kind == "drive"]
+    named = [path + (" (the whole drive: it keeps no rights)" if kind == "no rights" else "") for path, kind, _, is_open in seen
+             if is_open or kind == "no rights"]
+    unread = [f"{path} ({why})" if kind == "unread" else f"{path} (its list is of a form this tool does not read)" for path, kind, why, is_open in seen
+              if kind == "unread" or (kind == "list" and is_open is None)]
+    links = [path for path, kind, *_ in seen if kind == "link"]
+
+    def some(names: list[str]) -> str:
+        more = f" and {len(names) - OPEN_ON_SCREEN} more" if len(names) > OPEN_ON_SCREEN else ""
+        return plain(", ".join(names[:OPEN_ON_SCREEN]))[0] + more
+    said = []
+    if named:
+        said.append(f"Open to a job on this computer now: {some(named)}.")
+    elif drives:
+        said.append(f"No folder straight under {' or '.join(drives)} is open to a job now; one you make there later usually is.")
+    if unread:
+        said.append(f"Not read, so it may be open too: {some(unread)}.")
+    if links:
+        said.append(f"Links to other places, not followed: {some(links)}.")
+    return " ".join(said) or "Which folders of this computer are open to a job now is not known: Windows named no disk."
+
+
 def there_or_why(path: str, follow: bool = False) -> tuple[bool | None, str]:
     """Row R325: whether a name is there, read by the name itself, a link not followed: (True, ""); (False, "") where it is
     not there; (None, what the system said) where it could not be read. Python's lexists answers False for both of the last
@@ -8103,12 +8221,13 @@ def put_file(path: str, data: bytes) -> str:
         return f"{path} could not be written ({e.strerror or e})"
 
 
-def windows_setup_lines(repo: str, places: dict, setting: str, system: str = "Windows 11") -> list[str]:
+def windows_setup_lines(repo: str, places: dict, setting: str, system: str = "Windows 11", folders: str = "") -> list[str]:
     """G8.52: what the person reads before anything is made on Windows, with what this version leaves out."""
     return [f"This makes one runner for {repo} here: a Windows service that starts with this computer and runs the repository's "
             f"jobs. Whoever can change a workflow in {repo} decides what runs.",
-            "The service has an account of its own, which Windows keeps for it alone: no password, not an administrator. It can open "
-            "what this computer lets every account open, and nothing that is yours alone.",
+            "The service has an account of its own, which Windows keeps for it alone: no password, not an administrator.",
+            WIN_OPEN_FOLDERS,
+            *([folders] if folders else []),
             *(["S" + not_walked_here(system)[1:] + "."] if not_walked_here(system) else [WIN_TEN_NOT_WALKED]),
             WIN_NO_LIMIT,
             WIN_NO_PASSWORD,
@@ -8121,6 +8240,12 @@ def windows_setup_lines(repo: str, places: dict, setting: str, system: str = "Wi
             f"{C0}uninstall {repo}{C1} takes it all off this computer and off GitHub, and keeps your record of what was done."]
 
 
+# R401: said by look and by setup, before anything is made
+WIN_OPEN_FOLDERS = ("A job can read, change and delete whatever this computer lets every account change. Windows closes your profile folder to "
+                    "other accounts, with your Desktop and your Documents unless you moved them; setup does not check that. A folder made "
+                    "straight under C:\\ or on another drive, a USB stick too, is usually open to every account, and so are the Public "
+                    "folders: a job can change and delete what is in them. "
+                    "Keep such work in your profile folder, or run only repositories whose code you trust.")
 WIN_NO_LIMIT = ("This version sets no limit on Windows: a job can use all of this computer's processors, memory and disk. It does not "
                 "hold off sleep either: a job is lost when this computer goes to sleep.")
 WIN_TEN_NOT_WALKED = "Setup was tried on Windows 11 alone; Windows 10 was not tried yet."  # G8.66 (R316): said on Windows 11 too
@@ -8427,7 +8552,7 @@ def setup_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interactive
     ready = windows_ready(host, repo, places, rep)
     if ready is None:
         return rep.code()
-    if not persons_own_eyes(host, rep, windows_setup_lines(repo, places, ready["setting"], survey_.get("os") or "Windows") + updates_ask(host, False), host.isatty() if interactive is None else interactive,
+    if not persons_own_eyes(host, rep, windows_setup_lines(repo, places, ready["setting"], survey_.get("os") or "Windows", open_folders_line(host)) + updates_ask(host, False), host.isatty() if interactive is None else interactive,
                             f"{C0}{tool_cmd()} setup {repo}{C1}"):
         return rep.code()
     labels = runner_labels(survey_)
@@ -15763,6 +15888,8 @@ def before_setup_words(repo: str, s: dict, lim: dict, floor: str | None, rep: Re
     rep.tell(f"Anyone who can push to {repo} can run code on this computer, " + (
         "in an account of the runner's own, which is not an administrator." if windows else
         f"as its own user {RUNNER_USER}, which has no admin rights."))
+    if windows:
+        rep.tell(WIN_OPEN_FOLDERS)
     rep.tell(f"This is for a private repository only: the tool refuses a public one, and if {repo} is made public "
              "later its runner stops taking jobs, because on a public one a stranger's pull request could run code on "
              "this computer.")
