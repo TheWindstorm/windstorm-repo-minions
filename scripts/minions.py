@@ -9601,8 +9601,9 @@ def refresh_hooks(host: Host, repo: str, folder: str, rep: Report) -> bool:
                      "run the same command again: what was done is read back, never done twice")
             return False
         new.append(name)
-    # written now, or by a run that did not come to this line: the record says it only after systemd has read it
-    if DROPIN in places and sums.get(DROPIN) != hook_shape(texts[DROPIN], folder):
+    # written now (over an older one, or where the person moved a changed one aside: the record holds this one's sum then),
+    # or by a run that did not come to this line: the record says it only after systemd has read it
+    if DROPIN in places and (DROPIN in new or sums.get(DROPIN) != hook_shape(texts[DROPIN], folder)):
         rc, out = sudo(host, systemctl("daemon-reload"))
         if rc != 0:
             rep.stop(f"{places[DROPIN]} is this version's now, but systemd did not read it again: {tail(out)}. Settle what it "

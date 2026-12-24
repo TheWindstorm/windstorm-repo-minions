@@ -5934,7 +5934,7 @@ class G4(unittest.TestCase):
                 self.assertEqual((code, ran.count(reload)), (M.EXIT_OK, always), lines[-1])
                 host.files[path] = old
                 code, lines, ran = again()
-                self.assertEqual((code, host.files[path]), (M.EXIT_OK, now), lines[-1])
+                self.assertEqual((code, host.files[path], ran.count(reload)), (M.EXIT_OK, now, always + 1), lines[-1])
                 self.assertIn("ok what the runner's service does when it stops is this version's now (50-minions.conf); the service "
                               "was not stopped", lines)
                 self.assertFalse([a for a in ran if "stop" in a or "restart" in a])
@@ -5942,7 +5942,10 @@ class G4(unittest.TestCase):
         code, lines, ran = again()
         self.assertEqual((code, host.files[path]), (M.EXIT_STOP, now + "# mine\n"))
         self.assertIn(f"{path} is not as this tool wrote it, so it was left as it is", lines[-1])
-        host.files[path] = now
+        del host.files[path]  # the person moved it aside as told, with the sum of this version's still in the record: the
+        code, lines, ran = again()  # file is written, and systemd, which read this folder without it, is told to read it
+        self.assertEqual((code, host.files[path], ran.count(reload)), (M.EXIT_OK, now, always + 1), lines[-1])
+        self.assertGreater(len(ran) - ran[::-1].index(reload), max(i for i, a in enumerate(ran) if path in " ".join(a)))
         host.unreadable = (path,)
         code, lines, ran = again()
         self.assertEqual(code, M.EXIT_STOP)
