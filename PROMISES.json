@@ -4497,6 +4497,20 @@
    "issue": 614,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R384",
+   "seen": "2026-12-22, read in the README of the released version: its first screen says nothing about Windows. A person on Windows reads the install steps, adds the plugin, and learns only from the tool's own stop that this version sets nothing up there. The page says so further down. Nothing it says is false. Its kind: WORDS.",
+   "promise": "Above its install part and within its first 25 lines the README says, in one line that begins with \"On Windows:\", what of the released version works there, what does not, and what it needs, and how it is on a Mac. A test holds that line to the tool's own stop, so both change in one commit.",
+   "codon": "G8.86",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G8_86_the_first_screen_says_what_works_on_windows_today",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 633,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

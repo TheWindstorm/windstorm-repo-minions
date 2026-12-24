@@ -532,6 +532,26 @@ class Skill(unittest.TestCase):
         self.assertIn(flat(family), flat(opening), "the family's sentence is not whole within the README's first 20 lines")
         self.assertLess(readme.index("**Built for a person's own Claude Code.**"), readme.index("## Install"))
 
+    def test_G8_86_the_first_screen_says_what_works_on_windows_today(self):
+        # Row R384 (the family's rule 86): a person on Windows who opens the README reads, above its install part and
+        # within its first 25 lines, one line that says what works there. It is held to the tool's own source: while the
+        # tool stops every command on Windows, the line says that nothing is set up there; in the commit in which that
+        # stop goes, these words must go too. The same for a Mac.
+        readme = fread(os.path.join(ROOT, "README.md"))
+        opening = "\n".join(readme.splitlines()[:25])
+        self.assertEqual(readme.count("\n**On Windows:**"), 1, "one such line, no more")
+        self.assertIn("\n**On Windows:**", opening, "not within the README's first 25 lines")
+        self.assertLess(readme.index("\n**On Windows:**"), readme.index("\n## Install"))
+        line = flat(readme[readme.index("**On Windows:**"):].split("\n\n")[0])
+        self.assertIn(line, flat(opening), "the line is not whole within the first 25 lines")
+        source = fread(os.path.join(ROOT, "scripts", "minions.py"))
+        stops = re.search(r"^WINDOWS_NOT_YET = ", source, re.M) is not None
+        self.assertEqual("this version sets nothing up" in line, stops, "the line and the tool differ about Windows")
+        self.assertEqual("on a Mac this version stops" in line, "def not_set_up_stop(" in source, "and about a Mac")
+        for need in ("Git for Windows", "Python"):
+            self.assertIn(need, line)
+        self.assertNotRegex(line, r"0\.\d+\.\d+|20\d\d|soon|planned|later", "it speaks of the released version, with no day")
+
     def test_G8_33_the_windows_command_is_python(self):
         # Row R245 (issue 454): on a Windows whose python3 was the Microsoft Store's stand-in, the skill's own command
         # printed "Python was not found" and never reached the tool; python -I did. Both places that say how to run
