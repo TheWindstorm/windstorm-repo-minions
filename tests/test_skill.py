@@ -429,8 +429,8 @@ class Skill(unittest.TestCase):
     def test_G8_32_the_readme_says_how_to_report_a_problem(self):
         # Row R244 (the family's rule 54): a person or an agent that meets a fault finds the road in the README it
         # already reads: the issues page, what to put in an issue, and that an issue is public. Row R280: the Windows
-        # lines for the Python's version and the tool's are py -3 with PYTHON_MANAGER_AUTOMATIC_INSTALL set to 0
-        # before them (see G8_39).
+        # lines for the Python's version and the tool's have PYTHON_MANAGER_AUTOMATIC_INSTALL set to 0 before them
+        # (see G8_39); since 0.1.8 they are python -I, with py -3 -I named beside them.
         readme = fread(os.path.join(ROOT, "README.md"))
         m = re.search(r"^## Report a problem\n(.*?)^## ", readme, re.S | re.M)
         self.assertIsNotNone(m, "no Report a problem section before another section")
@@ -439,8 +439,9 @@ class Skill(unittest.TestCase):
         self.assertIn("https://github.com/TheWindstorm/windstorm-repo-minions/issues", section)
         for words in ("what was run, as typed, and what it printed, whole, with its exit code",
                       "the system and its version",
-                      "(on Linux, `python3 --version`; on Windows, in PowerShell, `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 "
-                      "--version`, so that Python's install manager installs nothing just to answer)",
+                      "(on Linux, `python3 --version`; on Windows, in PowerShell, `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python "
+                      "-I -V`, or `py -3 -I` for the last words where that is your line, so that Python's install manager "
+                      "installs nothing just to answer)",
                       "`claude --version`",
                       "An issue is public: leave out keys, paths to keys, and private names"):
             self.assertIn(words, section)
@@ -449,8 +450,8 @@ class Skill(unittest.TestCase):
         h = next(s for s in spans if s.endswith(" -h"))
         self.assertEqual(h, "python3 -I windstorm-repo-minions/scripts/minions.py -h")
         self.assertIn("the line `Windstorm Repo Minions` that", section)
-        self.assertIn("prints (on Windows, in PowerShell, `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I "
-                      "windstorm-repo-minions\\scripts\\minions.py -h`)", section)
+        self.assertIn("prints (on Windows, in PowerShell, `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I "
+                      "windstorm-repo-minions\\scripts\\minions.py -h`, or the same with `py -3 -I`)", section)
         out = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "minions.py"), "-h"],
                              capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
@@ -539,47 +540,53 @@ class Skill(unittest.TestCase):
         # and says so, and the version Windows is planned for, read from the tool itself (R239's WINDOWS_PLANNED).
         planned = re.search(r'^WINDOWS_PLANNED = "([0-9.]+)"', fread(os.path.join(ROOT, "scripts", "minions.py")),
                             re.M).group(1)
-        # Row R280 (0.1.5): the Windows line itself is py -3 -I with the variable set before it (G8_39's words);
-        # python -I only for a Python on the path. What stays here: the stop comes first, then the stand-in.
+        # Row R280 (0.1.5): the Windows line itself is python -I, then py -3 -I, with the variable set before each
+        # (G8_39's words). What stays here: the stop comes first, then the stand-in; and the order of the two names.
         said = ("On Windows, this version stops and says so, before it does anything: Windows is planned for "
-                + planned + ". To see ")
+                + planned + ". To see that message or the version, run it there")
         store = "the Microsoft Store's stand-in, which prints \"Python was not found\" and runs nothing"
         skill, readme = flat(fread(SKILL)), flat(fread(os.path.join(ROOT, "README.md")))
         self.assertIn("On Linux, run it with `python3 -I`. " + said, skill)
         self.assertIn("as `SKILL.md` describes. " + said, readme)
         for text in (skill, readme):
             self.assertLess(text.index(said), text.index(store))
+        # On Windows 10 and 11 computers `python` was there and `py` was not, so the line the pages gave led nowhere: python is
+        # asked for its version, then py; the tool's line in a step is the name that step asked; the install comes after both, once.
+        ps, bash = "cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; ", "cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; "
+        readme, skill = flat(fread(os.path.join(ROOT, "README.md"))), flat(fread(SKILL))
+        tool = " windstorm-repo-minions\\scripts\\minions.py look OWNER/NAME"
+        orders = {"README.md": (readme, [ps + "python -I -V", ps + "python -I" + tool, ps + "py -3 -I -V", ps + "py -3 -I" + tool]),
+                  "SKILL.md": (skill, [ps + "python -I -V", bash + "python -I -V", ps + "python -I", bash + "python -I",
+                                       ps + "py -3 -I -V", bash + "py -3 -I -V", ps + "py -3 -I", bash + "py -3 -I"])}
+        install = "Only if neither of the two gives you such a Python, there is none here that this tool can use"
+        for name, (text, order) in orders.items():
+            self.assertEqual([], out_of_order(text, order, install), name)
+        # its control: the order 0.1.6 gave, an install named before py was asked, and a step that is missing are found
+        text, order = orders["README.md"]
+        steps = [f"`{line}`" for line in order]
+        self.assertEqual([], out_of_order(" ".join(steps) + install, order, install))
+        for bad in (" ".join(steps[2:] + steps[:2]) + install, " ".join(steps[:2]) + install + " ".join(steps[2:]),
+                    " ".join(steps[:2] + steps[3:]) + install, " ".join(steps) + install + install):
+            self.assertNotEqual([], out_of_order(bad, order, install), bad)
 
     def test_G8_39_the_windows_python_lines_say_what_was_seen_and_never_make_the_manager_install(self):
         # Row R280: python.org's download for Windows is now the Python install manager, after which the line stops
         # until "py install default"; python.org's installer with its defaults puts py on the path and leaves python
-        # off it, where python reaches the Store's stand-in. So the Windows line is py -3 -I, the variable set before
-        # it; each message a person may meet is quoted where it was seen, and the next step names py install default.
+        # off it, where python reaches the Store's stand-in. So py -3 -I is asked too (after python, which is there on
+        # more computers: G8_33 holds the order), the variable set before each; each message a person may meet is quoted where it was seen, and the next step names py install default.
         readme, skill = flat(fread(os.path.join(ROOT, "README.md"))), flat(fread(SKILL))
-        for must in ("To see the version, run it in PowerShell as `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; "
-                     "py -3 -I windstorm-repo-minions\\scripts\\minions.py -h`, and that message with `look OWNER/NAME` "
-                     "in place of `-h`. The `$env:` part keeps Python's install manager from installing a Python just to "
-                     "run the line.",
-                     "`py` comes first because python.org's installer, with its defaults (\"Install Now\"), puts `py` on "
-                     "the path and leaves `python` off it. There `python` and `python3` either reach the Microsoft Store's "
-                     "stand-in, which prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop), or "
-                     "are not recognized at all (seen at another Windows 11 desktop); either way the next step is the same: "
-                     "the `py -3 -I` line. Only "
-                     "for a Python that is on the path, use `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` "
-                     "instead.",
-                     "Where Python is not installed, the line never reaches the tool. With the Python install manager, "
-                     "python.org's download for Windows today, and no Python installed through it, it stops with \"No "
-                     "runtimes are installed. Try running \"py install default\" first.\" (seen on Windows 11 over ssh).",
+        for must in ("The `$env:` part keeps Python's install manager from installing a Python just to run the line.",
+                     "What you may see where a name has no Python behind it: `python` and `python3` either reach the Microsoft "
+                     "Store's stand-in, which prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop), "
+                     "or are not recognized at all (seen at another Windows 11 desktop). That is so after python.org's "
+                     "installer with its defaults (\"Install Now\") too: it puts `py` on the path and leaves `python` off it.",
+                     "With the Python install manager, python.org's download for Windows today, and no Python installed "
+                     "through it, the `py` line stops with \"No runtimes are installed. Try running \"py install default\" "
+                     "first.\" (seen on Windows 11 over ssh).",
                      "Where there is no `py` at all, PowerShell says \"The term 'py' is not recognized as the name of a "
                      "cmdlet, function, script file, or operable program.\" and the Command Prompt says \"'py' is not "
                      "recognized as an internal or external command, operable program or batch file.\" (seen on Windows "
-                     "11 over ssh).",
-                     # Row R366: with no py, a Python under the name python was there, and the page said "install one"
-                     "Where `py` is not recognized, a Python can still be there under the name `python` (seen on Windows "
-                     "11): type `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V`. If that prints Python 3.10 "
-                     "or newer, use the lines above with `python` in place of `py`, and without the `-3`. If neither `py` nor `python` "
-                     "gives you such a Python, there is none here that this tool can use: install the Python install "
-                     "manager from python.org, run `cd ~; py install default` in PowerShell, then run the line again.",
+                     "11 over ssh); a Python can still be there under the name `python` (seen on Windows 11).",
                      "On Windows, Git is needed for this clone and for Claude Code's own catalog add (`claude plugin "
                      "marketplace add`), which without it stops with \"Failed to clone marketplace repository: Command "
                      "'git' not found or is in an unsafe location\" (seen on Windows 11): installing Git for Windows "
@@ -592,29 +599,15 @@ class Skill(unittest.TestCase):
                      "To keep it, the person adds that folder to Path under \"Edit environment variables for your "
                      "account\", which the Start menu finds."):
             self.assertIn(must, readme, must)
-        for must in ("To see that message or the version, run it there, in PowerShell, with "
-                     "`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I` in place of `python3 -I`, and the "
-                     "script by its full path (in Git Bash, which Claude Code's Bash tool runs there, `cd ~; export "
-                     "PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I`), so that Python's install manager installs no "
-                     "Python just to run it.",
-                     "`py` leads because python.org's installer, with its defaults, puts `py` on the path and leaves "
-                     "`python` off it; there `python` and `python3` either reach the Microsoft Store's stand-in, which "
-                     "prints \"Python was not found\" and runs nothing (seen at a Windows 11 desktop), or are not "
-                     "recognized at all (seen at another Windows 11 desktop), and either way the next step is the same, "
-                     "the `py -3 -I` line; "
-                     "`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path.",
-                     "Where Python is not installed, the line never reaches the tool: with the Python install manager "
-                     "(python.org's download for Windows today) and no Python installed through it, it stops with \"No "
-                     "runtimes are installed\" (seen on Windows 11 over ssh), and where there is no `py` at all, "
-                     "PowerShell and the Command Prompt say \"'py' is not recognized\" (seen on Windows 11 over ssh).",
-                     # Row R366
-                     "Where `py` is not recognized, a Python can still be there under the name `python` (seen on Windows "
-                     "11): run `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V` (in Git Bash, `cd ~; export "
-                     "PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I -V`). If that prints Python 3.10 or newer, use the "
-                     "lines above with `python` in place of `py`, and without the `-3`. If neither `py` nor `python` gives you such a Python, "
-                     "there is none here that this tool can use, and installing one is the person's step: the install "
-                     "manager from python.org, then `cd ~; py install default` in their own PowerShell; then run the line "
-                     "again."):
+        for must in ("The variable is set so that Python's install manager installs no Python just to run the tool.",
+                     "What a person may see where a name has no Python behind it: `python` and `python3` either reach the "
+                     "Microsoft Store's stand-in, which prints \"Python was not found\" and runs nothing (seen at a Windows "
+                     "11 desktop), or are not recognized at all (seen at another Windows 11 desktop); python.org's "
+                     "installer, with its defaults, puts `py` on the path and leaves `python` off it.",
+                     "With the Python install manager (python.org's download for Windows today) and no Python installed "
+                     "through it, the `py` line stops with \"No runtimes are installed\" (seen on Windows 11 over ssh), and "
+                     "where there is no `py` at all, PowerShell and the Command Prompt say \"'py' is not recognized\" (seen "
+                     "on Windows 11 over ssh); a Python can still be there under the name `python` (seen on Windows 11)."):
             self.assertIn(must, skill, must)
         for gone in ("If `py -3 -I` prints any of these, install", "or the Microsoft Store, then run the line again", "run the tool with `python -I` in place of",
                      "run it with `python -I` in place of"):
@@ -658,7 +651,7 @@ class Skill(unittest.TestCase):
             self.assertEqual([], lines_with_neither_form(text), name)
             self.assertTrue(any(re.match(r"python3\s", c) for c in code_lines(text)), name)
         self.assertIn("in Git Bash, which Claude Code's Bash tool runs there, `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; "
-                      "py -3 -I`", flat(skill))
+                      "python -I -V`", flat(skill))
         # its control: no system named, a neighbour item's or the next sentence's Linux, and a python line with no
         # variable, and a fenced python3 line are found; a sentence that names Linux, the words "in place of", a bare
         # name and a guarded line are not
@@ -702,15 +695,13 @@ class Skill(unittest.TestCase):
     def test_G8_75_python_off_the_path_is_said_as_both_ways_it_was_seen(self):
         # Row R330: after python.org's installer with its defaults, python and python3 reached the Microsoft Store's
         # stand-in at one Windows 11 desktop and were not recognized at another (2026-12-16). Both pages say each, as
-        # seen and where, and that the next step is the same; neither says one of them as what always happens.
+        # seen and where; neither says one of them as what always happens. The next step after each is G8_33's.
         either = ("`python` and `python3` either reach the Microsoft Store's stand-in, which prints \"Python was not "
                   "found\" and runs nothing (seen at a Windows 11 desktop), or are not recognized at all (seen at another "
                   "Windows 11 desktop)")
-        same = {"README.md": "; either way the next step is the same: the `py -3 -I` line.",
-                "SKILL.md": ", and either way the next step is the same, the `py -3 -I` line;"}
         always = "and there `python` and `python3` reach the Microsoft Store's stand-in"
         for name, text in (("README.md", flat(fread(os.path.join(ROOT, "README.md")))), ("SKILL.md", flat(fread(SKILL)))):
-            self.assertIn(either + same[name], text, name)
+            self.assertIn(either, text, name)
             self.assertNotIn(always, text, name)
         # its control: the sentence as 0.1.5 gave it says one way only, and is found by the same reads
         old = ("puts `py` on the path and leaves `python` off it, " + always + ", which prints \"Python was not found\" "
@@ -853,6 +844,20 @@ def claude_lines_alone(t: str, said: str, there: str) -> list:
            for c in re.findall(r"`([^`]+)`", flat(b)) if c.startswith("claude ")]
     fenced = [line.strip() for m in re.findall(r"(?ms)^```[^\n]*\n(.*?)^```[ \t]*$", t) for line in m.splitlines()]
     return out + [line for line in fenced if line.startswith("claude ")]
+
+
+def out_of_order(text: str, order: list, last: str) -> list:
+    """G8_33: what keeps `text` from giving each code line of `order`, one after the other, and then `last`, once."""
+    at, found = 0, []
+    for line in order:
+        i = text.find(f"`{line}`")
+        if i < 0 or i < at:
+            found.append(line)
+        else:
+            at = i
+    if text.count(last) != 1 or text.index(last) < at:
+        found.append(last)
+    return found
 
 
 def lines_with_neither_form(t: str) -> list:
