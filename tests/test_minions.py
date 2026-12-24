@@ -15633,6 +15633,8 @@ class P1a(unittest.TestCase):
                         self.assertEqual(M.render(M._marks_moved(kept, M._STORED, (M.C0, M.C1))["why"])[1], typed)
                         with mock.patch.object(M, "own_program", lambda command: command):  # the check itself, red
                             self.assertFalse(typable(M.render(M.cmd(f"{verb} {REPO}"))[1]))
+        self.assertTrue(typable("Stop-Service x", "in PowerShell with administrator rights: the command below"))
+        self.assertFalse(typable("Stop-Service x", "the command below"))
         for other in ("gh auth status", "sudo kill 7", "systemctl status minions-watch.timer", "looks x", "remove x"):
             self.assertEqual(M.own_program(other), other)  # another program's command is not touched
         # The roads that do not go through render(): the text between the marks is taken by these functions alone. The
@@ -22636,14 +22638,19 @@ def journals():
                 yield os.path.join(d, "journal.log")
 
 
-# Row R396: the programs a printed line may begin with by name alone; any other begins with a whole path.
-BY_NAME = ("cd", "chmod", "getent", "gh", "journalctl", "loginctl", "ps", "python3", "schtasks", "sudo", "systemctl", "wsl")
+# Row R396: the programs a printed line may begin with by name alone; any other begins with a whole path. ren stands in
+# the Command Prompt and in PowerShell; the second list stands in PowerShell alone, so the sentence must say PowerShell.
+BY_NAME = ("cd", "chmod", "getent", "gh", "journalctl", "loginctl", "mv", "ps", "python3", "ren", "schtasks", "sudo", "systemctl",
+           "wsl")
+IN_POWERSHELL = ("Move-Item", "Rename-Item", "Restart-Service", "Stop-Service")
 
 
-def typable(command):
+def typable(command, sentence=""):
     """Row R396: whether a plain terminal finds what a printed line begins with: a whole path, quoted or
-    not, on Windows with PowerShell's & in front of a quoted one, or a program of the short list above."""
+    not, on Windows with PowerShell's & in front of a quoted one, or a program of the short lists above."""
     first = words_of(command.removeprefix("& "))[0]
+    if first in IN_POWERSHELL:
+        return "PowerShell" in sentence
     return first in BY_NAME or first.startswith("/") or re.match(r"[A-Za-z]:\\", first) is not None
 
 
@@ -22696,7 +22703,7 @@ class ZRule31(unittest.TestCase):
                     odd_starts.add(sentence.split(" ", 1)[0][:40])
                 for c in commands:
                     commands_seen += 1
-                    if not typable(c):  # row R396
+                    if not typable(c, sentence):  # row R396
                         bad.append((test, "a command whose first word no terminal is sure to find", c[:120]))
                     if c.startswith(self.STARTS) or not c.strip() or c != c.strip():
                         bad.append((test, "a command line that is not a command alone", c[:120]))
