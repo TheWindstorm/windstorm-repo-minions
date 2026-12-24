@@ -10904,6 +10904,23 @@ class G6(unittest.TestCase):
             self.assertIn("Type delete", host.asked)
             self.assertEqual(host.record_count() != (0, 0), kept, typed)
             self.assertIn("census:", o.getvalue().splitlines()[-1])
+        # Row R398: the record typed away and the tool's copy still there: "the same command" names the folder with --home, which
+        # takes a folder with a record alone, so one line is written there again. With no --home nothing is.
+        for named, unwritable, said in ((rec, False, f"ok {rec} holds one line again"), ("", False, ""), (rec, True, f"warn {rec} could not be written (")):
+            gh, world, host = world_with_jobs()
+            host.tty, host.answer, o = True, "delete", Out()
+
+            def stays(h, rep, src, bad=unwritable):
+                h.record_unwritable = bad
+                rep.stop("could not delete the copy")
+                return False
+            with mock.patch.object(M, "remove_copy", stays), mock.patch.object(M, "HOME_NAMED", [os.path.dirname(named)]):
+                M.uninstall(None, everything=True, host=host, gh=gh, out=o, interactive=True, delete_record=True)
+            lines = o.getvalue().splitlines()
+            again = [x for x in lines if "record holds one line again" in x or "record could not be written" in x]
+            self.assertEqual((len(again), "".join(again)[:len(said)]), (int(bool(said)), said), lines)
+            self.assertEqual(host.record_count() == (0, 0), said[:2] != "ok", lines)
+            self.assertIn("census:", lines[-1])
 
     def test_G6_11_the_tools_own_copy_alone_runs_uninstall_all_to_the_end(self):
         # Rule 8 (2026-11-23): a person may leave by Claude Code's own plugin uninstall, which leaves our runner

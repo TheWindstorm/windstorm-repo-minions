@@ -15891,7 +15891,7 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
             delete_record_if_typed(host, rep)
         if not remove_copy(host, rep, kept_skill_from(data)) and HOME_NAMED[0] and host.record_names() == []:
             try:  # R398: with both records gone, the line just printed would be refused: it names a folder that holds none
-                host.keep_in_record("journal.log", f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(host.now()))} uninstall --all is not finished yet\n")
+                host.keep_in_record("journal.log", f"{host.now().strftime('%Y-%m-%dT%H:%M:%SZ')} uninstall --all is not finished yet\n")
                 rep.ok(f"{host.record_dir()} holds one line again, so that the same command finds its way back here")
             except OSError as e:
                 rep.warn(f"{host.record_dir()} could not be written ({e.strerror or e}), so the same command will say that no record is there")
