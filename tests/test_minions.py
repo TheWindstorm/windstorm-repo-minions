@@ -16282,12 +16282,27 @@ class P1a(unittest.TestCase):
         private = ("GET", f"repos/{REPO}")
         w, gh = ready()
         gh.overrides[private] = (200, {"private": True, "visibility": "private"})
-        w.now = lambda t=w.now(): t  # held still: the pass and the check below read one moment
+        before = int(time.time())
         code, said, data = passed(w, gh)
+        after = int(time.time())
         self.assertEqual((code, said, w.steps), (M.EXIT_OK, "", []))
-        self.assertEqual(w.files[w.seen], f"{int(w.now().timestamp())}\n", "the hook's word is a time, in the folder setup made for it")
+        self.assertRegex(w.files[w.seen], r"\A[0-9]+\n\Z", "the hook's word is a time, in the folder setup made for it")
+        self.assertTrue(before <= int(w.files[w.seen]) <= after, f"{w.files[w.seen]!r} is not a second of this pass, {before} to {after}")
         self.assertEqual((data["watch"]["set_up"], data["watch"]["pass"], "blind" in data["watch"]), ({}, 1, False))
         self.assertEqual({a[0] for a in w.ran} - {"gh", "git"}, {"powershell.exe"}, "no limit is set there, so none is read, and nothing is changed")
+        with self.subTest("a clock that is one second on at every look"):
+            w, gh = ready()
+            gh.overrides[private] = (200, {"private": True, "visibility": "private"})
+            start, told = w.now().replace(microsecond=0) + M.dt.timedelta(hours=1), []  # an hour on: no other clock gives these seconds
+
+            def moving():
+                told.append(start + M.dt.timedelta(seconds=len(told)))
+                return told[-1]
+            w.now = moving
+            code, said, data = passed(w, gh)
+            self.assertEqual((code, said, w.steps, "blind" in data["watch"]), (M.EXIT_OK, "", [], False))
+            self.assertGreater(len(told), 1, "the clock did not move in this pass")
+            self.assertIn(int(w.files[w.seen]), [int(t.timestamp()) for t in told], "the time written is one this computer's clock gave in this pass")
         with self.subTest("not private any more"):
             w, gh = ready()
             gh.overrides[private] = (200, {"private": False, "visibility": "public"})
