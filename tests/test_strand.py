@@ -762,6 +762,7 @@ def filed_text_faults(rows) -> list:
 
 class Promises(unittest.TestCase):
     """A lesson is a gate, not a note."""
+    maxDiff = None  # a refusal names every row, not the first alone (seen 2026-12-24: 53 rows, one name in the log)
 
     def setUp(self):
         self.doc = jload(os.path.join(ROOT, "PROMISES.json"))
