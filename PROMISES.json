@@ -4471,7 +4471,7 @@
    "ship_in": "0.1.7",
    "test": "test_G5_44_on_windows_a_session_is_told_once_that_this_version_does_not_run_there",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a Windows 11 Home laptop of ours (build 26300), a standard account over ssh, the real Claude Code 2.1.356 with Git Bash there, at 620272b; steered: a stand-in for the model, a made-up key, an empty home for each case, the plugin given by --plugin-dir. 0.1.6's code at 59b5b16 said nothing. With this version the first session with a person showed the line, whole and once; the second showed nothing; a print-mode session showed nothing and kept no note, and the first session with a person after it still showed the line. No .minions folder was made and the plugin's own files stayed as they were. The same six sessions went the same way on a Windows 10 Pro laptop of ours (22H2) on 2026-12-23 at e556f63, whose hook and script are the same bytes. There three more were steered onto PowerShell's road by one key, shell, in a copy of the hook file: print mode showed nothing and kept no note, the first session with a person showed the line once, the second nothing. Not in this walk: an installed plugin from the catalog, and a computer without Git Bash. Log sums 6b49ebdb and e0723d0e.",
    "issue": 590
   },
   {
@@ -4581,7 +4581,7 @@
    "ship_in": "0.1.7",
    "test": "test_G7_30_no_admin_step_is_started_beside_one_still_at_work",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-23 (UTC), at e556f63, on an Ubuntu 24.04 computer of ours with Python 3.12.3, steered: the test of row R300 itself, not changed, was run three times. With the system's own cp it passed. With a cp that refuses, and with one that ends well and copies nothing, it failed before it read a copy, and its message gave the step's exit code (1, and 0), the time it took against its limit, what sudo and the step said, that neither copy was there, and what the tool had recorded of the step before and after. The red of 2026-12-20 was not seen again, so its cause stays unread. Log sum 44acddcf.",
    "issue": 604,
    "moved_why": "",
    "moved_by_person": ""
@@ -4609,7 +4609,7 @@
    "ship_in": "0.1.7",
    "test": "test_G5_48_the_windows_line_names_the_one_note_the_hook_writes",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a Windows 11 Home laptop of ours (build 26300), a standard account over ssh, the real Claude Code 2.1.356 with Git Bash there, at 620272b; steered: a stand-in for the model, a made-up key, an empty home, the plugin given by --plugin-dir. The line said that it writes nothing but one note in its own data folder; after the session the home held one new file of this plugin, the note windows-said in that folder, and nothing else of the tool's. The same on a Windows 10 Pro laptop of ours (22H2) on 2026-12-23 at e556f63, whose hook and script are the same bytes, by Git Bash and, steered by one key in a copy of the hook file, by PowerShell. Not in this walk: a data folder that cannot be written. Log sums 6b49ebdb and e0723d0e.",
    "issue": 606,
    "moved_why": "",
    "moved_by_person": ""
@@ -4637,7 +4637,7 @@
    "ship_in": "0.1.7",
    "test": "test_G4_18_the_last_released_versions_job_hooks_are_known_by_their_shape",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) with GitHub itself, a private test repository of ours and GitHub's own runner. 0.1.6's code at 059e0c6 was set up and a real job ran; setup of this version's candidate at 26653eb, run there again, did not stop on 0.1.6's start hook: it put its own in that place and said so (\"the job hooks are this version's now (job-started.sh)\"), and the next real job ended with success. The day before, the candidate without this cure had stopped at that place. Not in this walk: hooks that a person had changed. Log sums 6d677a1c (the walk) and bbe61601 (that step's own words).",
    "issue": 608,
    "moved_why": "",
    "moved_by_person": ""
@@ -4749,7 +4749,7 @@
    "ship_in": "0.1.7",
    "test": "test_G2_35_setup_switches_updates_on_only_by_the_persons_word_and_uninstall_puts_it_back",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-23, a throwaway Ubuntu 24.04 virtual machine of ours, the real Claude Code 2.1.356, at ae7e887f; steered: a stand-in for the model and a made-up key, a made-up catalog in a folder, setup's runner and its service planted, no login to GitHub, no line out of the machine. Setup without the word said that updates are off and how to say yes, and wrote nothing. With --updates-on it said before what it would write, wrote that one setting, and Claude Code's own menu then said that updates were on. With a session of Claude Code open, uninstall --all switched them off, left \"autoUpdate\": false and said why. That session answered one message after it, wrote the settings file itself, and the false stood. Updates stayed off through the next two sessions, by both files, and in the first by Claude Code's own menu. The person then removed the catalog, and it was not back after one new session. The code before the cure, walked the same way, left them on. Not in this walk: a session that has read the word as on and writes it only later, a company's settings, a settings file that did not name the catalog before. 205 checks, none other than wanted. Log sum b4f887df.",
    "issue": 616,
    "moved_why": "",
    "moved_by_person": "",
@@ -4834,7 +4834,7 @@
    "ship_in": "0.1.7",
    "test": "test_G2_35_setup_switches_updates_on_only_by_the_persons_word_and_uninstall_puts_it_back",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-23, a throwaway Ubuntu 24.04 virtual machine of ours, the real Claude Code 2.1.356, at ae7e887f; steered: a stand-in for the model and a made-up key, a made-up catalog in a folder, setup's runner and its service planted, no login to GitHub, no line out of the machine. A second plugin from the same catalog was installed. uninstall --all left updates on, wrote nothing into the settings file, and named the other plugin and the one step that switches them off; Claude Code's own menu said that they were on. Where this skill was the only plugin from its catalog, uninstall --all switched them off (row R368's line, same log). Not in this walk, held by the test: a list of plugins that could not be read, and a plugin of another catalog. Log sum b4f887df.",
    "issue": 620,
    "moved_why": "Moved into 0.1.7 by the maintainer's word, 2026-12-22: row R368's cure really switches the updates off, so without this rule taking only this skill away would switch them off for every other plugin of its catalog.",
    "moved_by_person": ""
