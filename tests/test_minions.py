@@ -26277,6 +26277,36 @@ class G5Voice(unittest.TestCase):
             self.assertFalse(M.session_said(folder, "waits", line))
             self.assertLess(time.monotonic() - begun, 2)
 
+    def test_G5_51_a_note_another_program_holds_is_not_waited_for_long_and_leaves_no_half_file(self):
+        # Windows refuses to replace a file that any program has open; this rename went past the tool's own wait, and each refusal
+        # left a half file with this run's number in Claude Code's folder for good. A file of another's at the old name stays.
+        folder, line = tempfile.mkdtemp(dir=TMP), "Repo Minions: the watch is stopped"
+        path = os.path.join(folder, "session-lines.json")
+        self.assertFalse(M.session_said(folder, "one", line))
+        with open(f"{path}.{os.getpid()}", "w", encoding="utf-8") as f:
+            f.write("not this tool's")
+        there = sorted(os.listdir(folder))
+        with mock.patch.object(M.os, "replace", side_effect=PermissionError(13, "Access is denied")):
+            self.assertFalse(M.session_said(folder, "two", line))
+        self.assertEqual(sorted(os.listdir(folder)), there)
+        self.assertEqual([M.session_said(folder, x, line) for x in ("two", "two", "one")], [False, True, True])
+        with open(f"{path}.{os.getpid()}", encoding="utf-8") as f:
+            self.assertEqual(f.read(), "not this tool's")
+        if os.name == "nt":  # none of it given: another reader has it open for a moment, then for longer than the wait
+            for hold_s, had in ((0.4, True), (3, False)):
+                with self.subTest(held_for=hold_s):
+                    with open(path, encoding="utf-8") as held:
+                        end = threading.Timer(hold_s, held.close)
+                        end.start()
+                        begun = time.monotonic()
+                        self.assertFalse(M.session_said(folder, f"held {hold_s}", line))
+                        self.assertLess(time.monotonic() - begun, 2.5)
+                        end.join()
+                    self.assertEqual(sorted(os.listdir(folder)), there)
+                    self.assertEqual(M.session_said(folder, f"held {hold_s}", line), had)
+        with open(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8") as f:
+            self.assertEqual(f.read().count("os.replace(tmp"), 1, "every rename over a file goes through put_in_place")
+
     def test_G5_31_it_reads_this_computer_only_and_changes_nothing(self):
         host, _ = self.computer()
         host.fetch_to = host.run_in = host.run_own = mock.Mock(side_effect=AssertionError("not a read of this computer"))

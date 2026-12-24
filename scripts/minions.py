@@ -422,12 +422,12 @@ def _marks_moved(x, src: tuple[str, str], dst: tuple[str, str]):
 REPLACE_WAIT_S = 5
 
 
-def put_in_place(tmp: str, target: str) -> None:
+def put_in_place(tmp: str, target: str, wait_s: float | None = None) -> None:
     """A file written whole takes its name. Windows refuses that ("Access is denied", seen 2026-12-13 on a Windows 11
     laptop) while any other program has the old file open, if only for a moment: a virus scan, or this tool's own
     status reading the record. So there it is tried again for up to REPLACE_WAIT_S, after Windows' errors 5 and 32
     alone; a file marked read-only, which no wait changes, and every other system get the one try."""
-    end = time.monotonic() + REPLACE_WAIT_S
+    end = time.monotonic() + (REPLACE_WAIT_S if wait_s is None else wait_s)
     while True:
         try:
             return os.replace(tmp, target)
@@ -1648,15 +1648,15 @@ class Host:
             mode = stat.S_IMODE(os.stat(real).st_mode)
         except FileNotFoundError:
             mode = 0o600
-        tmp = f"{real}.{os.getpid()}.tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        tmp = f"{real}.{os.getpid()}-{secrets.token_hex(4)}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
                 f.flush()
                 os.fsync(f.fileno())
             os.chmod(tmp, mode)
-            os.replace(tmp, real)
+            put_in_place(tmp, real)
         except BaseException:
             if os.path.lexists(tmp):
                 os.unlink(tmp)
@@ -16429,13 +16429,16 @@ def session_kept(path: str, session: str, line: str, day: str) -> bool:
     if not line and session not in [x[0] for x in kept]:
         return False  # nothing said and nothing to say: nothing is written
     kept = ([x for x in kept if x[0] != session] + [[session, mark]])[-SESSION_KEPT:]
-    tmp = f"{path}.{os.getpid()}"
+    tmp = f"{path}.{os.getpid()}-{secrets.token_hex(4)}"  # a name nobody else has: the folder is Claude Code's
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
+        with open(tmp, "x", encoding="utf-8") as f:
             json.dump(kept, f)
-        os.replace(tmp, path)
-    except OSError:
-        pass
+        put_in_place(tmp, path, SESSION_LOCK_S)
+    except OSError:  # the line comes again then; only this run's own half file goes
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
     return False
 
 
