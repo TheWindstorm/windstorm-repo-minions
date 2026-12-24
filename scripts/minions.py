@@ -4319,6 +4319,11 @@ def lock_open(host: Host, name: str = LOCK_NAME) -> tuple[int | None, str | None
     try:
         ensure_state_dir(host)
     except OSError as e:
+        try:  # asked of the name itself: os.path.exists would answer "not there" for a look the system refused
+            if not stat.S_ISDIR(os.lstat(_LOCK["dir"]).st_mode):
+                return None, f"{_LOCK['dir']} is not a folder"
+        except OSError:
+            pass
         return None, f"its folder cannot be made: {e.strerror or type(e).__name__}"
     flags = os.O_RDWR | getattr(os, "O_NONBLOCK", 0)
     try:
@@ -4772,6 +4777,8 @@ def lock_unasked(out, path: str, why: str) -> int:
         folder = os.path.dirname(path)
         rep.stop(head + f"Your next step: make {os.path.dirname(folder)} a folder you can write to (this tool makes "
                  f"{os.path.basename(folder)} in it, as you), then run the same command again")
+    elif why == f"{os.path.dirname(path)} is not a folder":
+        rep.stop(head + f"This tool did not make what stands there. Your next step {aside_step(os.path.dirname(path))}, then run the same command again")
     else:
         rep.stop(head + f"Your next step {aside_step(path)}, then run the same command again")
     return rep.code()

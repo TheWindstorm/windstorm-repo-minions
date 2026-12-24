@@ -24629,6 +24629,32 @@ class G6Lock(unittest.TestCase):
         src = inspect_source(M.lock_holder) + inspect_source(M.lock_take)
         self.assertNotIn("os.read(", src)
 
+    def test_G6_36_a_file_where_this_tools_folder_goes_is_named_and_kept_and_nothing_is_made(self):
+        # The step said "make your home folder one you can write to": it was one, and the same stop came again. Windows answers
+        # "not found" for a name beneath a file, so the folder's own name is what is asked.
+        for verb in ("look", "setup", "uninstall"):
+            with self.subTest(verb=verb):
+                home = os.path.realpath(tempfile.mkdtemp(dir=TMP))
+                at, ran, out = os.path.join(home, ".minions"), [], Out()
+                with open(at, "w", encoding="utf-8") as f:
+                    f.write("the person's own\n")
+
+                def command(host=None, out=None):
+                    ran.append(1)
+                    return M.EXIT_OK
+                command.__name__ = verb
+                command = M.record_guard(command)
+                self.assertEqual((command(host=home_host(home), out=out), ran), (M.EXIT_STOP, []))
+                self.assertEqual(os.listdir(home), [".minions"])
+                self.assertIn(f"({at} is not a folder)", out.getvalue())
+                self.assertNotIn("a folder you can write to", out.getvalue())
+                step = ASIDE.search(out.getvalue()).group(1)
+                self.assertEqual(typed(step), 0, step)  # the step, as printed
+                self.assertEqual((command(host=home_host(home), out=Out()), ran), (M.EXIT_OK, [1]))
+                kept = [n for n in os.listdir(home) if n.startswith(".minions.kept-")]
+                with open(os.path.join(home, *kept), encoding="utf-8") as f:
+                    self.assertEqual(f.read(), "the person's own\n")
+
     def test_G6_36_no_wait_for_a_person_is_inside_the_hold_and_after_the_answer_the_record_is_read_afresh(self):
         # A person who leaves a prompt open never holds the watch. At setup's Enter, at sudo's
         # password and at uninstall's typed word the lock is let go: a real watch pass run while the person waits is
@@ -25258,7 +25284,9 @@ class G6Lock(unittest.TestCase):
             called = {getattr(n.func, "attr", getattr(n.func, "id", "")) for n in ast.walk(ast.parse(inspect_source(f)))
                       if isinstance(n, ast.Call)}
             self.assertEqual(called & {"save_state", "lock_open", "lock_take", "record_look", "keep_in_record",
-                                       "lock_leftovers", "guarded", "unlink", "rmtree"}, set(), f.__name__)
+                                       "lock_leftovers", "guarded", "unlink", "rmtree"}, {"unlink"} if f is M.session_kept else set(), f.__name__)
+        # its one unlink is of the half file it wrote itself, in the folder Claude Code gives this plugin
+        self.assertEqual(re.findall(r"unlink\((.*?)\)", inspect_source(M.session_kept)), ["tmp"])
         home = made_home()
         with mock.patch.dict(M._GUARD, {"depth": 1}):
             with self.assertRaises(RuntimeError):
