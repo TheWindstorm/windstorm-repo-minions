@@ -369,13 +369,19 @@ def own_clock(text: str) -> str:
     return _UTC_TIME.sub(said, text)
 
 
+def own_program(command: str) -> str:
+    """Row R396: a printed command of this tool's own starts with the program that runs it, this very copy: a verb alone
+    is no command in a terminal, and on Windows "move" and "setup" may be another one. render() asks, so no line can forget it."""
+    return f"{tool_cmd()} {command}" if command.split(" ", 1)[0] in COMMANDS else command
+
+
 def render(text: str) -> list[str]:
     """Rule 31: one printed sentence, then each command it names on a line of its own, in the order named. The
     sentence names each where it stood: "the command below", or "the first command below", "the second ...". One that
     holds shell_word's single quotes, runs a quoted path with &, or sets $env: as the README's Windows line does, is
     right in PowerShell alone, so there the sentence says "(in PowerShell)"."""
     # rule 31 (vi): never one whose value is changed
-    commands = [python_here(c) for c in _COMMAND.findall(text) if not odd(c)]
+    commands = [python_here(own_program(c)) for c in _COMMAND.findall(text) if not odd(c)]
     n = len(commands)
     names = iter([("the command below" if n == 1 else
                    f"the {_ORDINAL[i] if i < len(_ORDINAL) else str(i + 1) + 'th'} command below")
@@ -12808,6 +12814,12 @@ def md_job(p: str, j: str, rest: str) -> str:
     return f"- {md_value(p)} job {md_value(j)}: {rest}" + (f" {SHOWN_CHANGED}" if plain(p)[1] or plain(j)[1] else "")
 
 
+# Row R396: the page stands on GitHub, so its steps name the script and never where it lies on this computer (a path can
+# hold a person's name); typed as they stand they reach no other program, on any system.
+PAGE_STEPS = ("Steps on this page that begin with `minions.py` are for your agent. In a terminal of your own, put python3 -I "
+              "(on Windows the Python you have) and the path of `minions.py` in front.")
+
+
 def pr_body(moved: list, left: list, publish: list, here: list, first: list[str] | None = None,
             repo: str | None = None, unread: dict[str, str] | None = None, label: str = "minions") -> str:
     # G7.17 (R116): the page the person reads when they decide carries move's lines, word for word, above all else.
@@ -12827,8 +12839,8 @@ def pr_body(moved: list, left: list, publish: list, here: list, first: list[str]
     if publish:
         out += ["", "## Left as they are (they publish or deploy)",
                 "Each needs your word for that one job before it moves: the step under it moves that one job."]
-        out += [md_job(p, j, f"{w}; " + (f"to move it: `{step}`" if step else
-                                         include_unnamable(p, j, f"`look {repo_word(repo)}`", md_value)))
+        out += [md_job(p, j, f"{w}; " + (f"to move it: `minions.py {step}`" if step else
+                                         include_unnamable(p, j, f"`minions.py look {repo_word(repo)}`", md_value)))
                 for p, j, w in publish for step in (include_step(repo, p, j),)]
     if here:
         out += ["", "## Already on your computer"]
@@ -12836,10 +12848,10 @@ def pr_body(moved: list, left: list, publish: list, here: list, first: list[str]
     if unread:  # R202: a file this run did not read is named on the page too, with why, never left out in silence
         out += ["", "## Not read (left as they are)"]
         out += [f"- {md_value(p)}: {why}, so this tool neither reads nor changes it; it stays as it is. "
-                f"{unread_step(why)}, then run `look {repo_word(repo)}` and `move {repo_word(repo)}` again to move its "
+                f"{unread_step(why)}, then run `minions.py look {repo_word(repo)}` and `minions.py move {repo_word(repo)}` again to move its "
                 "jobs" + (f" {SHOWN_CHANGED}" if plain(p)[1] else "") for p, why in sorted(unread.items())]
-    out += ["", "After you merge it, `move --verify` sees one real run of each moved workflow finish on your "
-            "computer. Until then nothing is called moved."]
+    out += ["", f"After you merge it, `minions.py move {repo_word(repo)} --verify` sees one real run of each moved workflow finish on your "
+            "computer. Until then nothing is called moved.", "", PAGE_STEPS]
     return "\n".join(md_line(x) for x in out) + "\n"
 
 

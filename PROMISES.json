@@ -5527,6 +5527,20 @@
    "issue": 645,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R396",
+   "seen": "2026-12-23, read in this tool's own output, then typed on Linux: most of the commands it prints for the person are one of its verbs alone, such as \"uninstall OWNER/REPO\" (108 places in v0.1.5, 116 before this cure). In bash, `uninstall`, `setup`, `status` and `move` answer \"command not found\", and `look` starts another program of that name where one is installed. In PowerShell 7.7.1 on Linux `move` is PowerShell's own Move-Item: `move OWNER/REPO`, typed where a folder of that name lies, moved that folder one level up, and with `--verify` it moved the folder's content into a folder named `--verify`, with no error. In the Command Prompt `setup` may start a setup program that lies in the folder it is typed in (read, not tried). Its kind: RUNS on Windows (`move`, `setup`), FALSE on Linux and Mac.",
+   "promise": "Every command of its own that this tool prints for the person begins with the program that runs it: python3 and this copy's whole path on Linux and Mac, on Windows the Python that runs it now, by its path. A path with a space is quoted; where only PowerShell takes the line as it stands, the sentence says so. A line that an older version kept in its record gets the program too when a later run prints it. On the pull request pages, which stand on GitHub, a step names `minions.py` and never where it lies on the person's computer, and the page says what to put in front. The tool's log keeps the verb alone, as a record of what was done. Some sentences still name a step by its word (\"then run look again\"), with no command line.",
+   "codon": "G8.91",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G8_91_every_printed_command_of_this_tool_begins_with_the_program_that_runs_it",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 646,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

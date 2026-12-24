@@ -449,11 +449,28 @@ def started(test, argv, **kw):
     return p
 
 
+def verb_alone(command):
+    """Row R396: this tool's own command without the program in front, for a check of the words around it. That the program
+    is there, in every line of every road, is ZRule31's to read, from the lines as printed."""
+    own = M.python_here(M.tool_cmd()) + " "
+    return command[len(own):] if command.startswith(own) and command[len(own):].split(" ", 1)[0] in M.COMMANDS else command
+
+
+def whole_commands(test):
+    """Row R396: for a test that reads a printed command of this tool's whole, its program in front, folded into its sentence."""
+    return mock.patch.object(sys.modules[__name__], "verb_alone", lambda command: command)(test)
+
+
+def own(step):
+    """Row R396: a command of this tool's own as it is printed in a terminal here: the program first, then the step."""
+    return f"{M.python_here(M.tool_cmd())} {step}"
+
+
 def folded(lines):
     out = []
     for sentence, commands in unfold(lines):
         it = iter(commands)
-        out.append(REF.sub(lambda m: "`" + next(it, "MISSING") + "`", sentence))
+        out.append(REF.sub(lambda m: "`" + verb_alone(next(it, "MISSING")) + "`", sentence))
     return out
 
 
@@ -1328,7 +1345,7 @@ class G1(unittest.TestCase):
         printed = out.printed()
         at = [i for i, x in enumerate(printed) if x.startswith("warn start test: GitHub may still make a run")]
         self.assertTrue(printed[at[0]].endswith("with your yes the command below deletes it"), printed[at[0]])
-        self.assertEqual(printed[at[0] + 1], f"look {REPO} --delete-start-test-runs")  # a line of its own
+        self.assertEqual(printed[at[0] + 1], own(f"look {REPO} --delete-start-test-runs"))  # a line of its own
         self.assertLess(said.index("ok start test: the branch is deleted, read back gone; no run was seen, so none "
                                    "was deleted"), said.index(late[0]))
         self.assertNotIn(("DELETE", f"repos/{REPO}/actions/runs/None"), gh.calls)
@@ -3289,6 +3306,7 @@ class G2(unittest.TestCase):
         self.assertEqual(code, M.EXIT_STOP)
         self.assertIn("ended with a stop", lines[-1])
 
+    @whole_commands  # row R396
     def test_G2_2_the_runner_user_has_no_admin_rights(self):
         host, sha = setup_host()
         fresh_look(host)
@@ -5113,7 +5131,7 @@ class G3(unittest.TestCase):
         moved_jobs = lambda body: set(re.findall(r"job `([^`]+)`", body.split("## Moved")[1].split("\n## ")[0]))
         base = moved_jobs(base_body)
         pub = base_body.split("## Left as they are (they publish or deploy)")[1].split("\n## ")[0]
-        steps = re.findall(r"to move it: `(move [^`]+)`", pub)
+        steps = re.findall(r"to move it: `minions\.py (move [^`]+)`", pub)
         self.assertEqual(len(steps), 4, pub)  # publish, site, npm, pypi: one step each
         for step in steps:
             argv = shlex.split(step)  # as a shell hands it over, then read by the tool's own parser (R200)
@@ -5128,7 +5146,7 @@ class G3(unittest.TestCase):
         (job,) = M.read_workflow(RELEASE_YML)
         lw = M.look_job_line(".github/workflows/release.yml", M.read_triggers(RELEASE_YML), job, s, REPO)[1]
         self.assertIn(f"{M.C0}move {REPO} --include-job=release.yml:publish{M.C1}", lw)
-        self.assertIn(f"`move {REPO} --include-job=release.yml:publish`", pub)
+        self.assertIn(f"`minions.py move {REPO} --include-job=release.yml:publish`", pub)
         # a file name no command can name (a character that cannot be seen): the page holds no command for it, and
         # says what look says: rename the file on GitHub, then look again
         files = dict(self.FILES)
@@ -5139,7 +5157,7 @@ class G3(unittest.TestCase):
         line = next(x for x in pub.splitlines() if "job `publish`" in x)
         self.assertNotIn("--include-job", line)
         self.assertIn("rename the file on GitHub to a name without it, then run", line)
-        self.assertIn(f"`look {REPO}`", line)
+        self.assertIn(f"`minions.py look {REPO}`", line)
 
     def test_G8_24_a_step_never_carries_a_name_no_command_may_and_every_step_runs_as_printed(self):
         # Row R200 (the maintainer's ruling (A), 2026-11-25): a name holding a backtick or a dollar sign before a
@@ -5162,7 +5180,7 @@ class G3(unittest.TestCase):
                         if " job `publish`" in x)
             self.assertEqual(line.split(": ", 1)[0].count("`"), 4, line)  # the file and the job: two spans, whole
             if not step_given:
-                self.assertEqual(printed[1:], [f"look {REPO}"], printed)  # the one step is look's, alone
+                self.assertEqual(printed[1:], [own(f"look {REPO}")], printed)  # the one step is look's, alone
                 self.assertNotIn("--include-job", printed[0])
                 self.assertIn("rename the file on GitHub to a name without it", printed[0])
                 self.assertTrue(printed[0].endswith(M.SHOWN_CHANGED), printed[0])
@@ -5175,9 +5193,9 @@ class G3(unittest.TestCase):
             # the step as printed by look, and as copied from the page's code span: a shell's words, read by the tool's
             # own parser, move that one job and no other
             (look_step,) = printed[1:]
-            (page_step,) = re.findall(r"to move it: `(move [^`]+)`", line)
-            self.assertEqual(look_step, page_step)
-            a = M.parser().parse_args(shlex.split(look_step))
+            (page_step,) = re.findall(r"to move it: `minions\.py (move [^`]+)`", line)
+            self.assertEqual(look_step, own(page_step))
+            a = M.parser().parse_args(shlex.split(page_step))
             self.assertEqual((a.cmd, a.repo, a.include_job),
                              ("move", REPO, [f"{name}:publish"]), look_step)
             gh2 = MoveGH(files)
@@ -5258,7 +5276,7 @@ class G3(unittest.TestCase):
                  for k in ("none", "battery", "lid")]
         open_home = world(home=0o755)
         steps += [("an open home folder", open_home, True, f"chmod 750 {open_home[0].home()}", True),
-                  ("something live", world(serves=True), True, f"setup {REPO} --beside-live-too", False),
+                  ("something live", world(serves=True), True, own(f"setup {REPO} --beside-live-too"), False),
                   ("no login", world(runs={("gh", "api", "-i", "user"): (4, NO_LOGIN)}), True, "gh auth login", False)]
         for road, (host, sha), interactive, step, after_limits in steps:
             code, said = printed(host, sha, interactive)
@@ -5285,8 +5303,8 @@ class G3(unittest.TestCase):
             self.assertEqual([TELL.sub("", x) for _, x in tells if "jobs here get at most" in x], [limits[len("ok "):]],
                              road)  # the same words as setup's own ok line
             named = {said[i + 1] for i, x in tells if REF.search(x)}
-            self.assertEqual(named, {"uninstall --all"} | ({f"resume {REPO} --on-battery-too"} if kind != "none" else
-                                                           set()), (road, said))
+            self.assertEqual(named, {own("uninstall --all")} | ({own(f"resume {REPO} --on-battery-too")} if kind != "none" else
+                                                                set()), (road, said))
             enter = said.index(needs[0])
             self.assertTrue(all(i < enter for i, x in tells if REF.search(x)), road)
         # (3) the places the limits line names show the way to change them: look's own line and the README
@@ -5318,7 +5336,7 @@ class G3(unittest.TestCase):
                           f"no job of {REPO} ({', '.join(bad)})", stop)
             self.assertIn("no pull request was opened", stop)
             self.assertNotIn("release.yml:publish,", stop.replace("relase.yml:publish", ""))  # the good word is not named
-            self.assertEqual(printed[-1], f"look {REPO}", printed)  # the one step, alone and last
+            self.assertEqual(printed[-1], own(f"look {REPO}"), printed)  # the one step, alone and last
             self.assertEqual("(shown changed" in stop, "`" in words[0], stop)
         # a word for a job in a workflow file this run could not read (not UTF-8) is not known to match no job, and
         # the stop says so for that word; a plain typo beside it still matches no job; one stop, look's step last
@@ -5344,7 +5362,7 @@ class G3(unittest.TestCase):
         self.assertNotIn("ff.yml:build)", stop.split("; and ")[0])  # never "matches no job" for the unread file
         warn = next(i for i, x in enumerate(printed) if x.startswith(f"warn .github/workflows/ff.yml: {M.NOT_TEXT_IS}"))
         self.assertLess(warn, printed.index(stop))
-        self.assertEqual(printed[-1], f"look {REPO}", printed)
+        self.assertEqual(printed[-1], own(f"look {REPO}"), printed)
         # a word that names a job that would move anyway is matched and says nothing; the pull request is opened
         gh = MoveGH(self.FILES)
         code, lines = run_move(gh, move_host(), include=["ci.yml:test"])
@@ -11038,6 +11056,7 @@ class G6(unittest.TestCase):
         self.assertIn(f"{M.SLICE} was told to stop and reads {M.SLICE}: running (active): its file was not deleted", lines[-1])
         self.assertIn(SLICE_FILE, world.paths)
 
+    @whole_commands  # row R396
     def test_G6_27_every_unit_is_read_stopped_before_anything_is_removed(self):
         # R167 (family rule 30, Linux, 2026-11-24): a skill's uninstall said "off" and ended 0 while systemd
         # still held its service; ours read a systemctl that answered nothing (no manager reached, a timeout) as
@@ -15287,6 +15306,7 @@ class P1a(unittest.TestCase):
             self.assertNotIn(never, said)
         self.assertEqual(len([x for x in lines if x.startswith("ok GitHub's billing page, read ")]), 1, lines)
 
+    @whole_commands  # row R396
     def test_G7_15_setup_and_uninstall_show_the_persons_lines_and_wait_for_a_key(self):
         # Rule 7 (2026-11-23, row R112): in run I the smallest model reworded a five-, a three- and a one-line block,
         # so the lines a person must hear before an act are shown by the command the person runs, in their own
@@ -15504,6 +15524,7 @@ class P1a(unittest.TestCase):
             with mock.patch.object(M.sys, "stdin", gone):
                 self.assertFalse(M.Host().read_enter())
 
+    @whole_commands  # row R396
     def test_G8_20_a_printed_command_line_quotes_every_path_a_folder_with_a_space(self):
         # R175 (2026-11-24): every path in a printed command line is quoted for the shell, so
         # a copy of the tool in a folder with a space in its name is one argument when the line is pasted as printed.
@@ -15587,6 +15608,58 @@ class P1a(unittest.TestCase):
                     self.assertEqual(first, "type the command below (in PowerShell) now")
                     self.assertFalse(typed.startswith("py "), typed)
 
+    def test_G8_91_every_printed_command_of_this_tool_begins_with_the_program_that_runs_it(self):
+        # Row R396: a verb alone is no command in a terminal, and on Windows "move" typed in
+        # PowerShell moves a folder of that name, and "setup" may start a setup.exe that lies there. Every line of every
+        # road the suite runs is read by typable() in ZRule31; here each verb, on each system, in a folder with a space
+        # in its name; the roads that do not go through render(); and the check itself, red with one verb left bare.
+        roads = (("posix", "/home/you/my plugins/minions.py", "/usr/bin/python3", ["python3", "-I"], ""),
+                 ("nt", r"C:\Users\Your Name\plugins\minions.py", r"C:\Py\python.exe", [r"C:\Py\python.exe", "-I"], ""),
+                 ("nt", r"C:\Users\Your Name\plugins\minions.py", r"C:\Users\Your Name\Python\python.exe",
+                  ["&", r"C:\Users\Your Name\Python\python.exe", "-I"], " (in PowerShell)"))
+        for system, tool, python, before, only in roads:
+            with mock.patch.object(os, "name", system), mock.patch.object(sys, "executable", python), \
+                    mock.patch.object(M, "tool_path", lambda tool=tool: tool):
+                for verb in M.COMMANDS:
+                    with self.subTest(system=system, python=python, verb=verb):
+                        sentence, typed = M.render(f"type {M.cmd(f'{verb} {REPO}')} now")
+                        self.assertEqual((sentence, words_of(typed)),
+                                         (f"type the command below{only} now", [*before, tool, verb, REPO]))
+                        self.assertTrue(typable(typed), typed)
+                        # a line that names the program already is left as it is
+                        self.assertEqual(M.render(M.cmd(f"{M.tool_cmd()} {verb} {REPO}"))[1], typed)
+                        # a line an older version kept in the record with the verb alone, printed by a later run
+                        kept = M._marks_moved({"why": M.cmd(f"{verb} {REPO}")}, (M.C0, M.C1), M._STORED)
+                        self.assertEqual(M.render(M._marks_moved(kept, M._STORED, (M.C0, M.C1))["why"])[1], typed)
+                        with mock.patch.object(M, "own_program", lambda command: command):  # the check itself, red
+                            self.assertFalse(typable(M.render(M.cmd(f"{verb} {REPO}"))[1]))
+        for other in ("gh auth status", "sudo kill 7", "systemctl status minions-watch.timer", "looks x", "remove x"):
+            self.assertEqual(M.own_program(other), other)  # another program's command is not touched
+        # The roads that do not go through render(): the text between the marks is taken by these functions alone. The
+        # journal is a record of what was done and hands nobody a step; every other printed text comes by render().
+        import ast
+        with open(M.__file__, encoding="utf-8") as f:
+            src = f.read()
+        def takers(tree):
+            return {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
+                    and any(isinstance(x, ast.Name) and x.id == "_COMMAND" for x in ast.walk(n))}
+        self.assertEqual(takers(ast.parse(src)), {"render", "journal", "_flush_tells"})
+        # and no text the tool can print holds one of its verbs in backticks as a command, the move page's included
+        verb = re.compile("`(" + "|".join(M.COMMANDS) + ")[ `]")
+        def bare(tree):
+            docs = {id(n.body[0].value) for n in ast.walk(tree)
+                    if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body
+                    and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+            return [(n.lineno, n.value) for n in ast.walk(tree) if isinstance(n, ast.Constant)
+                    and isinstance(n.value, str) and id(n) not in docs and verb.search(n.value)]
+        self.assertEqual(bare(ast.parse(src)), [])
+        self.assertEqual(len(bare(ast.parse("x = f'run `look {repo}` again'"))), 1)  # the check itself, red
+        page = M.pr_body([], [], [("w.yml", "deploy", "it deploys")], [], repo=REPO, unread={"x.yml": M.NOT_TEXT_IS})
+        self.assertEqual(verb.findall(page), [], page)
+        self.assertEqual(set(re.findall(r"`minions\.py (\w+) ", page)), {"look", "move"}, page)
+        self.assertTrue(page.endswith(M.PAGE_STEPS + "\n"), page)
+        self.assertNotIn(M.tool_path(), page)  # the page stands on GitHub: never where the tool lies on this computer
+
     def test_G8_23_a_printed_step_never_holds_a_name_in_angle_brackets(self):
         # R193 (family rule 7, the maintainer's ruling 2026-11-25): a printed step is taken as printed. Where the tool
         # knows the repository, the step carries it as one shell word; where it does not, the step holds the plain
@@ -15642,11 +15715,11 @@ class P1a(unittest.TestCase):
         for what, text in known.items():
             if text is None:
                 continue
-            got = steps(text) or [shlex.split(c) for c in re.findall(r"`(move [^`]+)`", text)]
+            got = steps(text) or [shlex.split(c) for c in re.findall(r"`minions\.py (move [^`]+)`", text)]
             self.assertTrue(got, (what, text))
             self.assertEqual(got[0][1], REPO, (what, text))
             self.assertNotIn("OWNER/REPO", text, what)
-        self.assertEqual(shlex.split(re.findall(r"`(move [^`]+)`", known["move --include-job"])[0])[2:],
+        self.assertEqual(shlex.split(re.findall(r"`minions\.py (move [^`]+)`", known["move --include-job"])[0])[2:],
                          ["--include-job=w.yml:deploy now"])  # R200: one word, joined by an equals sign
         # (4) not known: the plain word, the line's own words saying to put the name there, and the paste as printed
         # ends in this tool's own refusal
@@ -21856,7 +21929,7 @@ class Rule31(unittest.TestCase):
         printed = out.printed()
         i = next(k for k, x in enumerate(printed) if x.startswith("stop the watch could not read"))
         self.assertIn("in your own terminal, the first command below (run the second command below first", printed[i])
-        self.assertEqual(printed[i + 1:i + 3], ["gh auth login --insecure-storage", f"look {REPO}"])
+        self.assertEqual(printed[i + 1:i + 3], ["gh auth login --insecure-storage", own(f"look {REPO}")])
         # A mark character in a value this tool did not write is taken out when it is kept.
         data = M.load_state(host)
         data["odd"] = "a \ue001" + "0" * 12 + "\ue002x\ue003" + "0" * 12 + "\ue004 b"
@@ -21916,7 +21989,7 @@ class Rule31(unittest.TestCase):
     def test_rule_31_a_render_changes_every_character_of_the_class_and_never_prints_a_command_holding_one(self):
         # (d): every code point of the class, from the test's own reading of Unicode's categories, so a character
         # cannot slip between a list and the rule.
-        seen = 0
+        seen, status = 0, own("status x/y")
         for i in range(0x110000):
             ch = chr(i)
             if unicodedata.category(ch) not in ODD_CATEGORIES:
@@ -21929,7 +22002,7 @@ class Rule31(unittest.TestCase):
             lines = M.render("ok run " + M.cmd(f"look a{ch}b") + " again, then " + M.cmd("status x/y"))
             self.assertEqual([odd_in(x) for x in lines], [[]] * len(lines), hex(i))
             self.assertEqual(len(lines), 2, (hex(i), lines))  # only the command with nothing changed is printed
-            self.assertEqual(lines[1], "status x/y", hex(i))
+            self.assertEqual(lines[1], status, hex(i))
             self.assertIn("cannot be typed on one line", lines[0], hex(i))
             self.assertEqual(len(REF.findall(lines[0])), 1, (hex(i), lines[0]))
         self.assertGreater(seen, 2000)  # Cc 65, Cf 170 or so, Cs 2048, Zl 1, Zp 1
@@ -22372,8 +22445,8 @@ for name, make, run in runs:
         self.assertEqual(len(gh.blobs()), 1, "ci.yml still moves")
         # the page names it too, under its own heading, in the terminal's words (R202, accepted for every kind)
         unread = pr_body_of(gh).split("## Not read (left as they are)\n")[1].split("\n## ")[0]
-        self.assertIn(f"- `.github/workflows/ff.yml`: {said}; it stays as it is. {step}, then run `look {REPO}` and "
-                      f"`move {REPO}` again to move its jobs", unread.splitlines())
+        self.assertIn(f"- `.github/workflows/ff.yml`: {said}; it stays as it is. {step}, then run `minions.py look "
+                      f"{REPO}` and `minions.py move {REPO}` again to move its jobs", unread.splitlines())
         # move --verify: a moved file that is not text now is named, never called moved
         merged = gh.blobs()[0]
         h = move_host()
@@ -22451,8 +22524,8 @@ for name, make, run in runs:
                         self.assertIn(f"warn {path}: {why}, so this tool neither reads nor changes it. {step}, then run "
                                       f"look again to have it read", looked)
                         self.assertEqual(page, f"- `{path}`: {why}, so this tool neither reads nor changes it; it stays "
-                                               f"as it is. {step}, then run `look {REPO}` and `move {REPO}` again to move "
-                                               "its jobs")
+                                               f"as it is. {step}, then run `minions.py look {REPO}` and `minions.py move "
+                                               f"{REPO}` again to move its jobs")
         # every road: move --verify and uninstall's put-back name such a file too, as they name a file not read
         b64 = lambda t: {"content": M.base64.b64encode(t.encode()).decode()}
         text = "name: two\non: [push]\njobs:\n  first:\n    runs-on: ubuntu-latest\n  \"second\":\n    runs-on: x\n"
@@ -22563,6 +22636,17 @@ def journals():
                 yield os.path.join(d, "journal.log")
 
 
+# Row R396: the programs a printed line may begin with by name alone; any other begins with a whole path.
+BY_NAME = ("cd", "chmod", "getent", "gh", "journalctl", "loginctl", "ps", "python3", "schtasks", "sudo", "systemctl", "wsl")
+
+
+def typable(command):
+    """Row R396: whether a plain terminal finds what a printed line begins with: a whole path, quoted or
+    not, on Windows with PowerShell's & in front of a quoted one, or a program of the short list above."""
+    first = words_of(command.removeprefix("& "))[0]
+    return first in BY_NAME or first.startswith("/") or re.match(r"[A-Za-z]:\\", first) is not None
+
+
 class ZRule31(unittest.TestCase):
     """Rule 31 (B, iv, v), 2026-11-24. Its name sorts last, and it is the
     file's last class, so it runs after every road the suite runs (unittest sorts classes by name; pytest keeps the
@@ -22612,6 +22696,8 @@ class ZRule31(unittest.TestCase):
                     odd_starts.add(sentence.split(" ", 1)[0][:40])
                 for c in commands:
                     commands_seen += 1
+                    if not typable(c):  # row R396
+                        bad.append((test, "a command whose first word no terminal is sure to find", c[:120]))
                     if c.startswith(self.STARTS) or not c.strip() or c != c.strip():
                         bad.append((test, "a command line that is not a command alone", c[:120]))
                     if re.search("[-]", c) or odd_in(c):
@@ -22753,8 +22839,8 @@ class G6Record(unittest.TestCase):
                 self.assertIn(f"its second copy, {M.copy_path(host)}, reads whole; it was written at ", stop)
                 self.assertIn("anything this tool made here after that time is not in it", stop)
                 command = printed_command(lines, stop)
-                argv = shlex.split(command)
-                self.assertEqual(argv, ["restore"], command)  # the tool's own command, as its steps print them
+                self.assertEqual(command, own("restore"))  # the tool's own command, as its steps print them
+                argv = ["restore"]
                 out = Out()
                 self.assertEqual(M.main(argv, host=host, out=out), M.EXIT_OK, out.printed())
                 said = out.printed()
@@ -24496,10 +24582,10 @@ class G6Lock(unittest.TestCase):
         self.assertEqual(M.watch(host=host, gh=StatusGH(), out=out), M.EXIT_STOP)
         lines = out.printed()
         self.assertIn("reads whole", lines[0])
-        self.assertEqual(lines[-1], "restore", lines)
+        self.assertEqual(lines[-1], own("restore"), lines)
         self.assertFalse(os.path.lexists(os.path.join(host._state, "minions.json")))
         out = Out()
-        self.assertEqual(M.main([lines[-1]], host=host, out=out), M.EXIT_OK, out.getvalue())  # taken as printed
+        self.assertEqual(M.main(["restore"], host=host, out=out), M.EXIT_OK, out.getvalue())
         self.assertIn("is not there. Its second copy", out.getvalue())
         self.assertNotIn("kept as", out.getvalue())
         clock.sleep(300)
