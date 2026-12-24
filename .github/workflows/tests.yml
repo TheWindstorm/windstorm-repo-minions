@@ -247,8 +247,11 @@ jobs:
           # R332's test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell runs both hooks under bash, where a Mac's
           # chmod takes "--" as a file name and there is no /proc/self/mountinfo and no setsid. The reason, as ruled:
           # red on a Mac until macOS is set up there: R332
-          # R360's two test_G4_19 run the whole of setup, which stops on a Mac, as test_G4_15_setup_again... does.
-          known="99 5e17d74947c3711c0dcb9d94fc4d081e7c4dff4feaf0f770c2ffbb29d6f01062"
+          # Setup's stop on a Mac (SOCK_CLOEXEC) also ends R360's two test_G4_19, R367's test_G5_49 and R368's
+          # test_G2_35, which run the whole of setup, as test_G4_15_setup_again... does. main() stops at the Python
+          # floor (R95) for test_G1_16_names_are_printed_only... and R354's test_G1_40_a_whole_look..., which run the
+          # whole of a command.
+          known="102 58b0a2d86832cb108ef338c40d061fdd82cab386ba593cbc0998e7730465071f"
           red=$(grep 'did not pass' "$log" | grep -oE 'test_minions\.py: test_[A-Za-z0-9_]+' | sed 's/^test_minions\.py: //' | LC_ALL=C sort -u || true)
           now="$(grep -c . <<<"$red" || true) $(shasum -a 256 <<<"$red" | cut -d ' ' -f 1)"
           [ "$now" = "$known" ] || { printf 'red on this Mac now:\n%s\n' "$red"; echo "::error::the tests of test_minions.py red on a Mac are not the ones known: now $now, known $known"; exit 1; }

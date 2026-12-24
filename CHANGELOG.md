@@ -1,5 +1,113 @@
 # Changelog
 
+## 0.1.7 (2026-12-26)
+
+`status` ends with one line you can trust: GREEN, RED with why, or could not be read.
+
+If a runner is set up on your computer already, say `minions setup OWNER/REPO` to your agent once for each repository
+after this update (in a terminal of your own: `python3 -I`, the path of `minions.py`, then `setup OWNER/REPO`): the
+watch runs a copy of this tool that setup writes. It does not touch the runner, its service or a job that runs.
+
+- A runner's settings file (`.env`) that `uninstall` or `setup` keeps for you is named by its path and its number of
+  lines only. Every version before wrote what it took for the names of its variables, on the screen and in the
+  journal, and the last line of a key of several lines could be among them. `uninstall` names each such line an
+  earlier version left in the journal, by its file and its number, and leaves it to you to take out (row R369). If you
+  uninstalled an earlier version, or ran its setup again after one that was cut, look for the line with `kept-env-` in
+  `~/.minions/journal.log` and in `~/repo-minions-record/journal.log` before you share either.
+- The last line of `status` is the outcome. GREEN: each job that asks for this computer is taken within 30 minutes.
+  RED: each job that waits longer, and what it waits behind; each job GitHub cancelled in the last day after it waited
+  24 hours; or, where no job waits, what would keep the next one from landing here, such as a runner that GitHub shows
+  offline, a stopped service, a label that is gone or a watch that does not run. A part that was not read is never
+  GREEN. A script reads the same from the exit code: 5 for RED and 6 for not read, where no other line sets one
+  (row R340).
+- `status` sees it when GitHub stops starting your jobs. It names the last finished run that GitHub did not start, with
+  the next step, and reads whether GitHub Actions is turned on for each moved repository (row R333).
+- After the computer's clock is changed, `status` says that the clock changed and when the next pass comes. Before, it
+  could say that the watch ran "-N min ago", or that it was not running (row R334).
+- A failed job is no longer passed over when GitHub's notes on it could not be read. For some jobs only those notes say
+  that a restart, a sleep or a stopped service cut the job. `status` now names such a job, says that the notes could not
+  be read and why, and reads them again at the next passes; after 12 tries, about an hour, it says that the job may have
+  been cut here and that you can run it again. Before, it said nothing and never asked again. Seen with a stand-in for
+  GitHub, not from GitHub itself (row R345).
+- When GitHub refuses to start one workflow file of yours, `look` and `status` say so and name the file. Before, `look`
+  called it your account's setting or billing, and `setup` stopped. A run under an account's billing lock is still said
+  as the account's (row R346).
+- On a computer that 0.1.6 set up, `setup` of this version puts its job hooks in the place of 0.1.6's, as the step
+  above asks. A test build of this version, never released, called 0.1.6's start hook a stranger's and stopped there;
+  this version knows the last release's hooks, and a test reads them from that release's own code (row R359). A first
+  setup now also keeps the record of the hooks it wrote, so that the next version knows them as well (row R360).
+- `look` says that a job can read no Actions secrets only where GitHub gave each list it asks for. Before, a 404 for the
+  list of environments was taken for none; it is now said as could not be read. Seen with a stand-in for GitHub, not
+  from GitHub itself (row R350).
+- After a start test, a delete that GitHub refused is no longer said as done. Where GitHub also gave no clear answer
+  when asked whether the branch or the run is gone, the line says what GitHub answered to the delete, and where to
+  look. The same holds for `look OWNER/REPO --delete-start-test-runs`. Seen with a stand-in, not from GitHub itself
+  (row R351).
+- GitHub's answers are read as UTF-8 on every computer, whatever its character set. Before, with a GBK or Big5 language
+  setting, one run with Chinese characters and a quotation mark in its title made the whole list unreadable. A character
+  that your terminal cannot show is printed as a question mark, and no longer ends the command (row R354).
+- On Linux, the check that refuses a public repository's jobs reads GitHub's event file the same in every language
+  setting. Before, where the computer's system-wide `LC_CTYPE` or `LC_ALL` was not a UTF-8 one, an ordinary commit
+  message could make the file unreadable for it, and it could miss that the repository is public until the watch next
+  read the repository. Seen on files made for it, not in a whole job on a runner (row R352).
+- The recorded GitHub answers among this project's tests hold no token any more. Two of them held short-lived tokens
+  from a private test repository of ours, in every release up to 0.1.6; GitHub refused all 14 when they were tried on
+  20 December 2026. If you ever set `MINIONS_RECORD`, the file it wrote can hold such tokens for your own private
+  repository: do not share it. From this version on they are blanked before the file is written, and only you can read
+  the file (row R347).
+- On Windows, with the plugin installed, the first session with a person in it says once that this version does not
+  run on Windows yet, and where it does. Before, a session there said nothing (row R342). That line says what the
+  plugin keeps there: it sets nothing up and writes nothing but one note in its own data folder, so that the line is
+  said once (row R357).
+- Known: on Windows, a line the tool's parser refuses (no command, an unknown command or option, a command without the
+  repository it needs or with one it does not take) gets the usage text and exit code 64 before the Windows stop.
+  Nothing is changed either way. Due 0.2.0 (row R358).
+- Known: where Claude Code's updates are switched off by an environment variable or by a company's settings, setup
+  still names `--updates-on`. It cannot help there; setup then says why and changes nothing. Due 0.2.0.
+- This project's checks on GitHub are red for a fault only, and list on every run what is owed to a later version, by
+  its row. The job that runs the whole suite on Windows could fail without the run being red; it no longer can
+  (row R341).
+- One test of this project, of an admin step, once found a copy of the record missing and ended in an error that did not
+  say why (seen once, with Python 3.10; its cause is not read). It now says why before it reads the copy (row R355).
+- When GitHub's list of runners to download comes back empty, setup no longer says there is no runner of GitHub's for
+  this computer and no step to take. It says the list names no computer at all, so this is GitHub's answer for that
+  repository; nothing was downloaded; run setup again later, and if it stops the same way, open an issue
+  here. The same words had stood since 0.1.2; seen once on a test repository of ours (row R356).
+- `status` says whether Claude Code updates this skill by itself: on, off, or could not be read, with the file or the
+  variable that says so. Where updates are off it names the one step that switches them on; it changes nothing itself.
+  Before, nothing on your computer told you that you keep the version you installed (row R367).
+- `setup OWNER/REPO --updates-on` switches on Claude Code's own updates for the catalog this skill came from,
+  as the last step of a setup that ended well. Without that word setup leaves your updates as they are and says so. It
+  writes that one setting in your own Claude Code settings file, after a copy of it, never in a file your company
+  manages and never for another catalog. It counts for every plugin from that catalog (row R368). `uninstall --all`
+  switches updates off again, as they were before setup, and then says whether they are on, as read. Claude Code keeps
+  a copy of the word in a list of its own and goes on by it, so where no word stood in your settings before,
+  `uninstall --all` leaves `"autoUpdate": false` there and says why. Where another plugin from the same catalog is
+  installed, or Claude Code's list of plugins could not be read, it leaves updates on and names the one step that
+  switches them off (row R371).
+- When GitHub's limit on calls is spent, the line that says so no longer names a most for a job that a job can pass. It
+  said "at most 2 more for each job that ends here"; a job that failed can cost more. It now says "a few more" (row
+  R370).
+- The record says that a runner is held only once GitHub lists it as held. When GitHub refused a hold (for `drain`, for
+  low disk or on battery), every version before still said held, the watch did not ask again though its line said that
+  it would, and jobs went on landing. Now the watch asks again at its next pass. Where GitHub's answer could not be
+  read, the line says that the runner may be held, and the next pass that reads GitHub's list settles it. `doctor` says
+  held from GitHub's list only, and names a record that says otherwise (row R379).
+- A hold that `drain --restart` takes ends after the restart also when that command stopped part-way, at a refusal of
+  GitHub's or while a job still ran. Before, the runners it had held by then stayed held until you ran `resume`, and
+  their jobs waited. Where it stops, it now names the runners that are held already and the `resume` line for each (row
+  R380).
+- What `resume` says of a hold is now so. When GitHub answers an error, it reads GitHub's list again before it says that
+  the runner is still held; where the list cannot be read, it says that the runner may be held or free. On battery it
+  says that the hold lifts by itself only where the watch will lift it; everywhere else it says to plug the computer in
+  and run the same command again (row R381).
+
+Every row built for 0.1.7 in `PROMISES.json` has its test, and says whether, where and how it was seen on a real
+machine. Seen, as its row says: R333, R334, R340, R342, R345, R346, R347, R350, R351, R352, R354, R355, R356, R357,
+R359, R367, R368, R369, R370, R379, R380, R381, R371. Not seen yet on a real machine, held by their tests only: R341,
+R360, R384. Of the rows 0.1.6 listed as not seen yet, these were seen since, each as its row says: R291, R292, R293,
+R294, R298, R300, R301, R302, R306, R307, R309, R310, R313, R330, R332, R353, R362, R363, R364, R365.
+
 ## 0.1.6 (2026-12-24)
 
 If a runner is set up on your computer already, run `minions setup OWNER/REPO` once for each repository after this
