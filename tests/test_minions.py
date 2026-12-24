@@ -16282,6 +16282,7 @@ class P1a(unittest.TestCase):
         private = ("GET", f"repos/{REPO}")
         w, gh = ready()
         gh.overrides[private] = (200, {"private": True, "visibility": "private"})
+        w.now = lambda t=w.now(): t  # held still: the pass and the check below read one moment
         code, said, data = passed(w, gh)
         self.assertEqual((code, said, w.steps), (M.EXIT_OK, "", []))
         self.assertEqual(w.files[w.seen], f"{int(w.now().timestamp())}\n", "the hook's word is a time, in the folder setup made for it")
