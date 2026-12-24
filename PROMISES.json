@@ -4329,7 +4329,7 @@
    "ship_in": "0.1.6",
    "test": "test_G8_64_no_line_the_pages_give_joins_two_commands_with_and_and",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-24, seen on a Windows 11 Pro laptop of ours (build 26300), an ordinary account at a network (ssh) logon: the two lines as v0.1.6 gives them, \"cd ~\" and then the clone, each typed on the standard input of Windows PowerShell 5.1 after the README's own line that puts Git on the path. Both ran as written, and the clone ended 0 at the tagged commit, 31f212e.",
    "issue": 572,
    "moved_why": "Moved into 0.1.6 by the maintainer's word, 2026-12-14: the released words are false on Windows, so they are cured in the next version; the rest of Windows waits for 0.2.0.",
    "moved_by_person": "the maintainer"
@@ -4357,7 +4357,7 @@
    "ship_in": "0.1.6",
    "test": "test_G9_19_the_suite_runs_with_the_tag_at_its_head_before_the_push",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-24, seen on a computer of ours (Ubuntu 26.04.1, git 2.53.0), cloning from GitHub: git clone --branch v0.1.5 prints \"warning: refs/tags/v0.1.5 ... is not a commit!\", and git clone --branch v0.1.6 prints no warning, ends 0 and stands at the tagged commit, 31f212e; GitHub names v0.1.6's tag a commit, not a tag object.",
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
