@@ -590,7 +590,8 @@ def aside_lines(aside: dict, rows, system: str = "") -> list:
 
 
 NOT_COUNTED: list = []  # R249: files none of whose tests counted, each with why
-FILE_LIMIT = 1800  # R249: seconds one other test file may run in the gate before every process it started is stopped
+FILE_LIMIT = 4200 if os.name == "nt" else 1800  # R249: seconds one other test file may run in the gate before every process it
+#   started is stopped. Windows: test_minions.py ran 2051 and 2118 s on a Windows 11 laptop, 1591 and 1601 s on a Windows 10 one
 FAILED_THERE: dict = {}  # R226: test name -> what each other file's own run said of it when it failed or errored
 LEFT_OPEN: list = []  # R177: the ResourceWarnings each other test file's own run raised
 
