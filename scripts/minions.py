@@ -405,7 +405,7 @@ def render(text: str) -> list[str]:
                    f"the {_ORDINAL[i] if i < len(_ORDINAL) else str(i + 1) + 'th'} command below")
                   + (" (in PowerShell)" if os.name == "nt" and re.search(r"^& |^cd ~; \$env:|^\$was=|(^|\s)'", c) else "")
                   for i, c in enumerate(commands)])
-    sentence, changed = plain(_COMMAND.sub(lambda m: NOT_TYPABLE.format(m.group(1)) if odd(own_program(m.group(1)))
+    sentence, changed = plain(_COMMAND.sub(lambda m: NOT_TYPABLE.format(own_program(m.group(1))) if odd(own_program(m.group(1)))
                                            else next(names), text))
     if changed:
         sentence += " " + SHOWN_CHANGED
@@ -2571,13 +2571,13 @@ def other_record(host: Host) -> str:
 
 def home_named_stop(host: Host, folder: str, everything: bool = False) -> str:
     """Row R398: why --home FOLDER is not taken, "" where it is: a folder with a record of this tool that this account owns. With
-    `everything` (uninstall --all) a folder of this account's own without one is taken too: that step deletes the record before its last
-    ones, and the line they print names the folder again. What it finds that no record names, it stops at, as in any home folder."""
+    `everything` (uninstall --all) the person's own record of what this tool did, which stays, is enough: that step deletes this tool's
+    before its last ones, and the line they print names the folder again."""
     if folder == HOME_PLACEHOLDER:
         return f"{HOME_PLACEHOLDER} stands for the home folder that setup had: put that folder's path there"
     record = os.path.join(os.path.abspath(folder), ".minions")
-    if everything and there_or_why(record)[0] is False:
-        record = os.path.realpath(folder)
+    if everything and there_or_why(record)[0] is False and there_or_why(os.path.join(os.path.dirname(record), RECORD_NAME))[0] is not False:
+        record = os.path.join(os.path.dirname(record), RECORD_NAME)
     try:
         st = os.lstat(record)
     except (FileNotFoundError, NotADirectoryError):
@@ -2606,8 +2606,7 @@ def others_record(host: Host, record: str) -> str:
     allowed = {r[3] for r in got[2] if r[0] == "A"}
     others = sorted(x for x in allowed | {got[0]} if (x == "LA" or x.startswith(("S-1-5-21-", "S-1-12-1-"))) and x not in mine
                     and not host.is_group(x))
-    profile = os.path.basename(record) != ".minions"  # home_named_stop's folder itself: Windows makes a profile's as the system
-    if got[0] in ((SID_ADMINS, SID_SYSTEM) if profile else (SID_ADMINS,)) and allowed & mine and not others:
+    if got[0] == SID_ADMINS and allowed & mine and not others:
         return ""
     return (f"{record} is not known to be this account's own alone: " + (f"the account with the number {others[0]} has rights of its own there"
             if others else f"it belongs to {got[0]}" + ("" if allowed & mine else ", and this account has no rights of its own there"))
@@ -5201,7 +5200,7 @@ def restore(host: Host | None = None, out=None) -> int:
     if why is None and not (gone and data is not None):
         rep.ok((f"{path} reads whole" if not gone else f"{path} is not there, nor a copy of it, so this tool made "
                 "nothing here yet") + ": nothing to restore, and nothing was changed"
-               + ("." + other_record(host) if gone and moved_home(host)[0] == "another" else ""))
+               + ("." + other_record(host) if gone and (moved_home(host)[0] or parts_unnamed(host)) else ""))
         return rep.code()
     if data is None:
         rep.stop(no_road_stop(path, why, copy, cwhy))
@@ -6214,6 +6213,15 @@ def lost_all_stop(host: Host, rep: Report, found: dict) -> None:
              + ("it" if len(live) == 1 else "them") + f" off at a restart, as an administrator: {C0}{line}{C1}; then "
              f"run the same command again. If another account on this computer set this tool up, that service is "
              "theirs: the leave is run from that account, not from this one")
+
+
+def parts_unnamed(host: Host) -> bool:
+    """Row R398: whether something of a setup is here while no record is in this home folder, or that could not be read; the
+    runner user alone is none, as in lost_stop."""
+    if host.system() == "Windows":
+        return any(left_on_windows(host))
+    found = lost_setup(host, {})
+    return bool(found and (found["units"] or found["more"] or found["unread"]))
 
 
 def lost_stop(host: Host, rep: Report, data: dict | None = None, alone: bool = False) -> bool:
@@ -15881,7 +15889,12 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
                 rep.stayed["state"] = theirs  # R136 (rule 8): the person's, named in the census with why
         if delete_record:
             delete_record_if_typed(host, rep)
-        remove_copy(host, rep, kept_skill_from(data))  # R167 (answer 6): the copy the person runs uninstall from goes last
+        if not remove_copy(host, rep, kept_skill_from(data)) and HOME_NAMED[0] and host.record_names() == []:
+            try:  # R398: with both records gone, the line just printed would be refused: it names a folder that holds none
+                host.keep_in_record("journal.log", f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(host.now()))} uninstall --all is not finished yet\n")
+                rep.ok(f"{host.record_dir()} holds one line again, so that the same command finds its way back here")
+            except OSError as e:
+                rep.warn(f"{host.record_dir()} could not be written ({e.strerror or e}), so the same command will say that no record is there")
         # Rule 8: the census is the last thing printed; it names this tool's state folder and the person's record.
         there, unread = there_or_why(host.state_dir(), follow=True)
         census(gh, host, known, True, rep, state_left=unread if there is None else os.path.isdir(host.state_dir()),
@@ -16191,6 +16204,7 @@ def repo_arg(text: str) -> str:
 
 def parser() -> Parser:
     ap = Parser(prog="minions.py", description="Windstorm Repo Minions " + VERSION)
+    ap.add_argument("--version", action="version", version="Windstorm Repo Minions " + VERSION, help="print this version and end")
     sub = ap.add_subparsers(dest="cmd", required=True, parser_class=Parser)
     lk = sub.add_parser("look", help="read the repository and this computer; change nothing")
     lk.add_argument("repo", type=repo_arg, help="owner/name of a private GitHub repository")

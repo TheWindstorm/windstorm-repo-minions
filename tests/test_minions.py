@@ -15901,9 +15901,17 @@ class P1a(unittest.TestCase):
         # restore finds nothing where the record stands in the account's own home: it says so and prints the line that reaches it
         code, said = typed(["restore"], self.two_homes(here_too := tempfile.mkdtemp(dir=TMP), mine))
         self.assertIn(f"{program} restore --home {M.shell_word(mine)}", said.splitlines(), said)
+        # in an ordinary terminal over what a setup in another home folder left, it says so as the other steps do
+        for parts in (True, False):
+            code, said = typed(["restore"], self.two_homes(mine, mine, runs=unit if parts else {}))
+            self.assertEqual(f"{program} restore --home FOLDER" in said.splitlines(), parts, said)
         # uninstall --all deletes the record before its last steps, and each line these print is taken without it: from the clone too
         with mock.patch.object(M, "HOME_NAMED", [here_too]):
             self.assertIn(f" uninstall --all --home {M.shell_word(here_too)}", M.render(M.copy_gone_step({"clone": os.path.join(mine, "clone")}))[1])
+        # there the person's own record is what stays; a folder with neither record is none, however it was typed
+        code, said = typed(["uninstall", "--all", "--home", here_too], self.two_homes(mine, mine))
+        self.assertEqual((code, "there is no " in said), (M.EXIT_STOP, True), said)
+        os.mkdir(os.path.join(here_too, M.RECORD_NAME), 0o700)
         code, said = typed(["uninstall", "--all", "--home", here_too], self.two_homes(mine, mine))
         self.assertNotIn("there is no ", said)
         self.assertIn("This takes off this computer every runner of this tool", said)
@@ -15921,6 +15929,7 @@ class P1a(unittest.TestCase):
         with mock.patch.object(M, "HOME_NAMED", ["/home/you/a\u202eb"]):
             said = M.render(f"type {M.C0}status{M.C1}")
         self.assertEqual((len(said), "\u202e" in said[0]), (1, False), said)
+        self.assertIn("a?b", said[0])  # which value it is
         # in the account's own home folder the short form stays
         code, said = typed(["status"], there)
         self.assertIn(f"{M.python_here(M.tool_cmd())} uninstall {REPO}", said.splitlines(), said)
@@ -15974,16 +15983,10 @@ class P1a(unittest.TestCase):
             w.access_list = lambda path: (profile.format("LA") + "(A;OICIID;FA;;;LA)", "")
             with mock.patch.object(M, "person_sid", return_value=(sid, "")):
                 self.assertEqual(M.others_record(w, os.path.join(home, ".minions")) == "", taken)
-        # a profile's own folder, once uninstall --all has deleted the record: Windows makes that folder as the system
-        with mock.patch.object(M, "person_sid", return_value=(me, "")):
-            w.access_list = lambda path: (profile.format("SY") + own, "")
-            self.assertEqual(M.others_record(w, home), "")
-            w.access_list = lambda path: (profile.format("SY") + f"(A;OICIID;FA;;;{other})", "")
-            self.assertIn("is not known to be this account's own alone", M.others_record(w, home))
         if os.name == "nt":  # the reads themselves
             real = M.Host()
             text, sid = real.access_list(os.path.join(home, ".minions"))[0], M.person_sid(real)[0]
-            self.assertEqual(M.others_record(real, os.path.join(home, ".minions")) == "", sid in text, text)
+            self.assertEqual(M.others_record(real, os.path.join(home, ".minions")) == "", sid in text or sid.endswith("-500") and "LA" in text, text)
             self.assertEqual([real.is_group(x) for x in (sid, "S-1-5-32-545", "S-1-5-21-1-2-3-1001")], [False, True, False])
 
     def test_G2_38_a_home_folder_whose_mode_cannot_be_read_stops_setup_before_any_change(self):

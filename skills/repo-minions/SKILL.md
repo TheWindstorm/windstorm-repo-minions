@@ -19,7 +19,7 @@ in this order, and give the script by its full path:
 1. `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V` (in Git Bash, which Claude Code's Bash tool runs
    there, `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I -V`). If that prints Python 3.10 or newer, run every
    command with `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` in place of `python3 -I` (in Git Bash,
-   `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I`).
+   `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I`); `--version` after the script prints the version.
 2. If it prints anything else, the same with `py`:
    `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I -V` (in Git Bash,
    `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I -V`), and if that prints Python 3.10 or newer,

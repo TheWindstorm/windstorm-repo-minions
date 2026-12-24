@@ -119,7 +119,7 @@ answer to `python` or to `py`, and where one of the two is missing the other can
 
 1. Type `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V`. If that prints Python 3.10 or newer, run
    `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I windstorm-repo-minions\scripts\minions.py look OWNER/NAME`,
-   then the others in the same form; `-h` prints the version.
+   then the others in the same form; `--version` in place of `look OWNER/NAME` prints the version.
 2. If it prints anything else, type `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I -V`. If that prints
    Python 3.10 or newer, run
    `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-repo-minions\scripts\minions.py look OWNER/NAME`,

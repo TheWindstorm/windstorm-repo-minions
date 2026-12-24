@@ -726,6 +726,19 @@ class Skill(unittest.TestCase):
                              timeout=60, stdin=subprocess.DEVNULL, encoding="utf-8", env=dict(os.environ, PYTHONIOENCODING="utf-8")).stdout
         self.assertIn("install one runner for one private repository on this computer (Linux or Windows)", flat(out))
 
+    def test_G8_94_the_version_has_a_command_and_both_pages_name_it(self):
+        # Row R404: the skill promised "that message or the version" and no command; --version ended as typed wrong. It is
+        # typed here as a person does, on the system the tests run on, in an empty home folder that stays empty.
+        script = os.path.join(ROOT, "scripts", "minions.py")
+        version = re.search(r'^VERSION = "([0-9.]+)"', fread(script), re.M).group(1)
+        with tempfile.TemporaryDirectory() as home:
+            got = subprocess.run([sys.executable, "-I", script, "--version"], capture_output=True, stdin=subprocess.DEVNULL,
+                                 env=dict(os.environ, HOME=home, USERPROFILE=home), timeout=60)
+            self.assertEqual(os.listdir(home), [])
+        self.assertEqual((got.returncode, got.stdout.decode().splitlines(), got.stderr), (0, ["Windstorm Repo Minions " + version], b""))
+        self.assertIn("`--version` in place of `look OWNER/NAME` prints the version", flat(fread(os.path.join(ROOT, "README.md"))))
+        self.assertIn("`--version` after the script prints the version", flat(fread(SKILL)))
+
     def test_G8_69_the_pages_give_powershells_own_words_for_git_not_found(self):
         # Row R323: the pages quoted Claude Code's words for a Git it does not find. A person or an agent that types a
         # git line reads PowerShell's own, and SKILL.md gave the step for Debian alone.
