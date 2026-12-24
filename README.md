@@ -27,13 +27,17 @@ Not seen by us: any coding agent other than Claude Code following these steps.
 0. If your person reaches you through OpenClaw, Hermes or any other gateway or chat app, and not by typing into
    Claude Code itself, STOP: install nothing, change nothing, and tell your person one exact sentence:
    "Windstorm Repo Minions is built for Claude Code and has not been tried in an agent that its person reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed."
-1. Clone this repository into the person's home folder, in two lines: `cd ~`, then
+1. Clone this repository into the person's home folder, in the two lines below. On Windows, before the first of them,
+   the person installs Git for Windows from https://git-scm.com, where it is not there yet, and opens a new terminal.
+   The lines: `cd ~`, then
    `git clone --branch v0.1.6 https://github.com/TheWindstorm/windstorm-repo-minions`.
    If `git` is not installed (a stock Debian has none), installing it is the person's step: ask them to run
    `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. On Windows, Git is needed for
    this clone and for Claude Code's own catalog add (`claude plugin marketplace add`), which without it stops with
    "Failed to clone marketplace repository: Command 'git' not found or is in an unsafe location" (seen on Windows
-   11): installing Git for Windows from git-scm.com is the person's own step, and then a new terminal. Git can be
+   11): installing Git for Windows from git-scm.com is the person's own step, and then a new terminal. An
+   install line typed after a catalog add that failed says "No marketplace by that name has been added" and nothing of
+   Git (seen on Windows 10 and 11): the add had failed, so go back to it. Git can be
    installed and still not found by name: the same words came again in a new PowerShell (seen on Windows 11 over
    ssh, with Git in `C:\Program Files\Git` and its `cmd` folder not on the PATH). Then run, in PowerShell,
    `$env:Path += ';C:\Program Files\Git\cmd'`, and the line again in the same window (seen on Windows 11 over ssh:

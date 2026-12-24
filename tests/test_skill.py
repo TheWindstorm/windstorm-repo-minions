@@ -330,7 +330,7 @@ class Skill(unittest.TestCase):
                       "written here.", own)
         self.assertEqual(skill.count("OpenClaw"), step.count("OpenClaw"), "nowhere else in the skill")
         get = flat(skill[:skill.index("\n## ")])
-        self.assertIn("read step 0 under \"Before setup\", then get it with `cd ~` and then `git clone", get)
+        self.assertRegex(get, "read step 0 under \"Before setup\", then get it\\. .{0,220}`cd ~` and then `git clone")
         for part in (told, own):
             self.assertNotRegex(part, r"(does not|doesn.t|will not|won.t|cannot) work")
         self.assertIn("\nTell Claude Code:\n", steps)
@@ -581,7 +581,9 @@ class Skill(unittest.TestCase):
                      "On Windows, Git is needed for this clone and for Claude Code's own catalog add (`claude plugin "
                      "marketplace add`), which without it stops with \"Failed to clone marketplace repository: Command "
                      "'git' not found or is in an unsafe location\" (seen on Windows 11): installing Git for Windows "
-                     "from git-scm.com is the person's own step, and then a new terminal. Git can be installed and "
+                     "from git-scm.com is the person's own step, and then a new terminal. An install line typed after a "
+                     "catalog add that failed says \"No marketplace by that name has been added\" and nothing of Git (seen on "
+                     "Windows 10 and 11): the add had failed, so go back to it. Git can be installed and "
                      "still not found by name: the same words came again in a new PowerShell (seen on Windows 11 "
                      "over ssh, with Git in `C:\\Program Files\\Git` and its `cmd` folder not on the PATH). Then run, "
                      "in PowerShell, `$env:Path += ';C:\\Program Files\\Git\\cmd'`, and the line again in the same "
@@ -750,6 +752,11 @@ class Skill(unittest.TestCase):
             near = text[text.index(words) - 1300:text.index(words) + 700]  # beside them: both steps, the person's and the line
             for step in (path, "the line again in the same window", "installing Git for Windows from git-scm.com", "a new terminal"):
                 self.assertIn(step, near, name)
+            # Seen 2026-12-24 on Windows 10 and 11 without Git: the step has to stand before the line it is needed for,
+            # and no line for Windows joins two with &&, which Windows PowerShell 5.1 refuses.
+            line = text.index("`git clone --branch")
+            self.assertIn("Git for Windows from https://git-scm.com", text[max(0, line - 400):line], name)
+            self.assertNotIn("&& git clone", text, name)
 
     def test_G8_42_the_readme_says_what_to_do_where_claude_is_not_found_on_windows(self):
         # Row R290: on Windows 11 Claude Code's native installer (2.1.346, seen three times by others of this family)
