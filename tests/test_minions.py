@@ -25856,6 +25856,30 @@ class G5Holds(unittest.TestCase):
                 self.assertEqual(os.path.isdir(os.path.dirname(host.holds_dir())), other)
                 self.assertFalse([n for n in self.files(host) if n.startswith("repo-minions.")])
 
+    def test_G8_93_the_hold_files_the_watch_wrote_in_the_accounts_own_home_go_too(self):
+        # Row R398: the record lies in the home folder an agent's run had, the watch runs in the account's own, finds no record there
+        # and says so in a hold file; uninstall --all --home cleared the first folder alone, and that file stayed for good
+        for record in (False, True):
+            with self.subTest(a_record_of_its_own_there=record):
+                here, mine = tempfile.mkdtemp(dir=TMP), tempfile.mkdtemp(dir=TMP)
+                host = P1a.two_homes(here, mine)
+                host.home_at = here
+                host.holds_dir = lambda: os.path.join(host.home(), ".windstorm", "holds")
+                watch = P1a.two_homes(mine, mine)
+                watch.holds_dir = lambda: os.path.join(mine, ".windstorm", "holds")
+                for h in (host, watch):
+                    self.assertEqual(M.write_holds(h, None, "record", "it is not there."), "")
+                theirs = watch.holds_dir()
+                self.assertTrue(M.hold_files(watch))
+                if record:
+                    os.mkdir(os.path.join(mine, ".minions"))
+                    with open(os.path.join(mine, ".minions", "minions.json"), "w", encoding="utf-8"):
+                        pass
+                M.take_holds_away(host, M.Report(out := Out()))
+                self.assertFalse(os.path.lexists(os.path.join(here, ".windstorm")), out.getvalue())
+                self.assertEqual(os.path.lexists(os.path.dirname(theirs)), record, out.getvalue())
+                self.assertEqual(f"file(s) in {theirs} are taken away" in " ".join(out.getvalue().split()), not record, out.getvalue())
+
     def test_G5_59_uninstall_names_the_hold_folders_it_took_and_why_one_stays(self):
         # Row R383 (family rule 82, LEAVING): the two folders went in silence, and one that stayed was not named.
         def leave(plant=lambda holds, top: None):

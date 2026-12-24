@@ -11850,10 +11850,10 @@ def hold_tag(repo: str) -> str:
     return hashlib.sha256(repo.encode("utf-8", "surrogatepass")).hexdigest()[:8]
 
 
-def hold_files(host: Host) -> list[str]:
+def hold_files(host: Host, folder: str = "") -> list[str]:
     """The ids of the hold files that carry this skill's name; another skill's are never touched."""
     try:
-        names = os.listdir(host.holds_dir())
+        names = os.listdir(folder or host.holds_dir())
     except FileNotFoundError:
         return []
     return sorted(m.group(1) for m in (re.fullmatch(rf"{HOLDS_NAME}\.([a-z0-9-]+)\.json", n) for n in names) if m)
@@ -11896,10 +11896,23 @@ def write_holds(host: Host, data: dict | None, alone: str = "", words: str = "")
 
 
 def take_holds_away(host: Host, rep: Report) -> None:
-    """R295: uninstall takes this skill's own hold files, and then the two folders only where nothing else is in them."""
-    folder = host.holds_dir()
+    """R295: uninstall takes this skill's own hold files, and then the two folders only where nothing else is in them. Row R398:
+    where the record lies in another home folder than the account's own, the watch ran in the account's own and wrote its files
+    there; they go too, unless a record of this tool stands there: then they are that one's."""
+    folder_holds_away(host, rep, host.holds_dir())
+    if moved_home(host)[0] == "another":
+        own = host.own_home()[0]
+        there, why = there_or_why(os.path.join(own, ".minions", "minions.json"))
+        if there is False:
+            folder_holds_away(host, rep, os.path.join(own, ".windstorm", "holds"))
+        elif there is None:
+            rep.warn(f"whether a record of this tool is in {own} could not be read ({why}), so its files in "
+                     f"{os.path.join(own, '.windstorm', 'holds')} stay")
+
+
+def folder_holds_away(host: Host, rep: Report, folder: str) -> None:
     try:
-        names = [f"{HOLDS_NAME}.{ident}.json" for ident in hold_files(host)]
+        names = [f"{HOLDS_NAME}.{ident}.json" for ident in hold_files(host, folder)]
         parts = [n for n in (os.listdir(folder) if os.path.isdir(folder) else [])  # one a killed pass left half written
                  if re.fullmatch(rf"{HOLDS_NAME}\.[a-z0-9-]+\.json\.[0-9]+\.tmp", n)]
         for n in names + parts:
