@@ -15749,7 +15749,7 @@ class P1a(unittest.TestCase):
         self.assertFalse(typable(line, "type the command below now"))
         # an ask on the Pit Board takes no dollar sign: a line that needs one is not shown there without it
         words = M.board_words(f"type {M.cmd(line)} now")
-        self.assertEqual(words, "type the command below now (status prints this one)")
+        self.assertEqual(words, f"type the command below {'(in PowerShell) ' if os.name == 'nt' else ''}now (status prints this one)")
 
     @staticmethod
     def two_homes(here, own, system="Linux", why="", **kw):
@@ -15898,6 +15898,29 @@ class P1a(unittest.TestCase):
         code, said = typed(["restore", "--home", lost], self.two_homes(mine, mine))
         self.assertEqual(code, M.EXIT_OK, said)
         self.assertEqual(M.load_state(self.two_homes(lost, lost)), M.load_state(there))
+        # restore finds nothing where the record stands in the account's own home: it says so and prints the line that reaches it
+        code, said = typed(["restore"], self.two_homes(here_too := tempfile.mkdtemp(dir=TMP), mine))
+        self.assertIn(f"{program} restore --home {M.shell_word(mine)}", said.splitlines(), said)
+        # uninstall --all deletes the record before its last steps, and each line these print is taken without it: from the clone too
+        with mock.patch.object(M, "HOME_NAMED", [here_too]):
+            self.assertIn(f" uninstall --all --home {M.shell_word(here_too)}", M.render(M.copy_gone_step({"clone": os.path.join(mine, "clone")}))[1])
+        code, said = typed(["uninstall", "--all", "--home", here_too], self.two_homes(mine, mine))
+        self.assertNotIn("there is no ", said)
+        self.assertIn("This takes off this computer every runner of this tool", said)
+        self.assertIn("ok you read the lines and pressed Enter", said)
+        # what is there and in no record stops it, as in any home folder; one repository needs the record; a folder that is not there is none
+        host = self.two_homes(mine, mine, runs=unit)
+        code, said = typed(["uninstall", "--all", "--home", here_too], host)
+        self.assertEqual(code, M.EXIT_STOP, said)
+        self.assertIn(UNIT, said)
+        self.assertEqual(admin_steps(host), [])
+        for argv in (["uninstall", REPO, "--home", tempfile.mkdtemp(dir=TMP)], ["uninstall", "--all", "--home", os.path.join(here_too, "gone")]):
+            code, said = typed(argv, self.two_homes(mine, mine))
+            self.assertEqual((code, "there is no " in said), (M.EXIT_STOP, True), said)
+        # a folder whose name holds a character no line may carry: no command is printed with it
+        with mock.patch.object(M, "HOME_NAMED", ["/home/you/a\u202eb"]):
+            said = M.render(f"type {M.C0}status{M.C1}")
+        self.assertEqual((len(said), "\u202e" in said[0]), (1, False), said)
         # in the account's own home folder the short form stays
         code, said = typed(["status"], there)
         self.assertIn(f"{M.python_here(M.tool_cmd())} uninstall {REPO}", said.splitlines(), said)
@@ -15922,22 +15945,46 @@ class P1a(unittest.TestCase):
         home = tempfile.mkdtemp(dir=TMP)
         os.mkdir(os.path.join(home, ".minions"))
         profile = "O:{}G:SYD:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)"
+        group, work = "S-1-5-21-1-2-3-1100", "S-1-12-1-1-2-3-4"
+        own, admins = f"(A;OICIID;FA;;;{me})", profile.format("BA")
         for name, text, taken in (
-                ("mine", profile.format(me) + f"(A;OICIID;FA;;;{me})", True), ("mine, made with administrator rights", profile.format("BA") + f"(A;OICIID;FA;;;{me})", True),
-                ("an agent's own folder", profile.format("BA") + "(A;OICIID;0x1200a9;;;BU)(A;ID;0x1301bf;;;AU)", True),
-                ("theirs", profile.format(other) + f"(A;OICIID;FA;;;{other})", False), ("theirs, made with administrator rights", profile.format("BA") + f"(A;OICIID;FA;;;{other})", False),
-                ("the system's", profile.format("SY"), False), ("not read", "", False)):
+                ("mine", profile.format(me) + own, True), ("mine, made with administrator rights", admins + own, True),
+                ("mine, an old number on it", profile.format(me) + own + f"(A;OICIID;FA;;;{other})", True),
+                ("mine, an entry with a condition", profile.format(me) + "(XA;OICI;FA;;;WD;(@User.x==1))", True),
+                ("made with administrator rights, a group of the domain may read", admins + own + f"(A;OICIID;0x1200a9;;;{group})", True),
+                ("made with administrator rights, nobody named", admins + "(A;OICIID;0x1200a9;;;BU)(A;ID;0x1301bf;;;AU)", False),
+                ("theirs", profile.format(other) + f"(A;OICIID;FA;;;{other})", False), ("theirs, made with administrator rights", admins + f"(A;OICIID;FA;;;{other})", False),
+                ("theirs, opened by me", admins + own + f"(A;OICIID;FA;;;{other})", False), ("a work account's, opened by me", admins + own + f"(A;OICIID;FA;;;{work})", False),
+                ("the built-in Administrator's, opened by me", admins + own + "(A;OICIID;FA;;;LA)", False),
+                ("the system's", profile.format("SY") + own, False), ("not read", "", False)):
             with self.subTest(name):
                 w = WinComputer()
                 if os.name != "nt":
                     w.uid = os.getuid  # the folder is this test's own
                 w.access_list = lambda path, text=text: (text, "" if text else "Access is denied.")
+                w.is_group = lambda sid: sid == group
                 why = M.home_named_stop(w, home)
                 self.assertEqual(why == "", taken, why)
                 if not taken:
                     self.assertIn("so it is not read as this tool's record", why)
-        if os.name == "nt":  # the read itself
-            self.assertEqual(M.others_record(M.Host(), os.path.join(home, ".minions")), "")
+        # the built-in Administrator, which Windows names LA there: its own record
+        for sid, taken in (("S-1-5-21-1-2-3-500", True), (me, False)):
+            w = WinComputer()
+            w.is_group = lambda sid: False
+            w.access_list = lambda path: (profile.format("LA") + "(A;OICIID;FA;;;LA)", "")
+            with mock.patch.object(M, "person_sid", return_value=(sid, "")):
+                self.assertEqual(M.others_record(w, os.path.join(home, ".minions")) == "", taken)
+        # a profile's own folder, once uninstall --all has deleted the record: Windows makes that folder as the system
+        with mock.patch.object(M, "person_sid", return_value=(me, "")):
+            w.access_list = lambda path: (profile.format("SY") + own, "")
+            self.assertEqual(M.others_record(w, home), "")
+            w.access_list = lambda path: (profile.format("SY") + f"(A;OICIID;FA;;;{other})", "")
+            self.assertIn("is not known to be this account's own alone", M.others_record(w, home))
+        if os.name == "nt":  # the reads themselves
+            real = M.Host()
+            text, sid = real.access_list(os.path.join(home, ".minions"))[0], M.person_sid(real)[0]
+            self.assertEqual(M.others_record(real, os.path.join(home, ".minions")) == "", sid in text, text)
+            self.assertEqual([real.is_group(x) for x in (sid, "S-1-5-32-545", "S-1-5-21-1-2-3-1001")], [False, True, False])
 
     def test_G2_38_a_home_folder_whose_mode_cannot_be_read_stops_setup_before_any_change(self):
         # Row R399: until 0.2.0 this was one warning, and setup went on to a runner whose jobs might read the person's files
@@ -18388,6 +18435,7 @@ class P1a(unittest.TestCase):
                 ("one more person", closed + "(A;OICI;FA;;;S-1-5-21-1-2-3-1002)", False), ("read alone", closed + "(A;OICI;0x1200a9;;;AU)", False),
                 ("new folders, no file changed", closed + "(A;CI;LCDCSWWP;;;BU)", False), ("the folder's own list alone: it empties the folder", closed + "(A;;FA;;;AU)", True),
                 ("the folders in it alone", closed + "(A;CI;FA;;;BU)", True), ("in it, by files' own lists alone", closed + "(A;OICIIO;0x1200a9;;;BU)", False),
+                ("to empty a folder, said for what is in it alone", closed + "(A;OICIIO;DT;;;BU)", False),
                 ("may change the list", closed + "(A;OICI;WD;;;BU)", True), ("refused on the folder, not on files", closed.replace("PAI", "PAI(D;;FA;;;WD)") + "(A;OICI;FA;;;AU)", True),
                 ("refused before it is allowed", closed.replace("PAI", "PAI(D;OICI;FA;;;WD)") + "(A;OICI;FA;;;AU)", False),
                 ("allowed before it is refused", closed.replace("PAI", "PAI(A;OICI;FA;;;AU)") + "(D;OICI;FA;;;WD)", True),

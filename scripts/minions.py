@@ -397,15 +397,15 @@ def render(text: str) -> list[str]:
     sentence names each where it stood: "the command below", or "the first command below", "the second ...". One that
     holds shell_word's single quotes, runs a quoted path with &, or sets $env: as the README's Windows line and
     login_command's do, is right in PowerShell alone, so there the sentence says "(in PowerShell)"."""
-    # rule 31 (vi): never one whose value is changed
-    named = [c for c in _COMMAND.findall(text) if not odd(c)]
+    # rule 31 (vi): never one whose value is changed, the home folder that own_program adds with it
+    named = [c for c in _COMMAND.findall(text) if not odd(own_program(c))]
     commands = [python_here(own_program(c)) for c in named]
     n = len(commands)
     names = iter([("the command below" if n == 1 else
                    f"the {_ORDINAL[i] if i < len(_ORDINAL) else str(i + 1) + 'th'} command below")
                   + (" (in PowerShell)" if os.name == "nt" and re.search(r"^& |^cd ~; \$env:|^\$was=|(^|\s)'", c) else "")
                   for i, c in enumerate(commands)])
-    sentence, changed = plain(_COMMAND.sub(lambda m: NOT_TYPABLE.format(m.group(1)) if odd(m.group(1))
+    sentence, changed = plain(_COMMAND.sub(lambda m: NOT_TYPABLE.format(m.group(1)) if odd(own_program(m.group(1)))
                                            else next(names), text))
     if changed:
         sentence += " " + SHOWN_CHANGED
@@ -1516,6 +1516,23 @@ class Host:
         k.LocalFree(held)
         return got
 
+    def is_group(self, sid: str) -> bool:
+        """Whether Windows knows this number as a group's (of a domain, of this computer), and not a person's; one it does not know is none."""
+        import ctypes
+        from ctypes import wintypes
+        k, a = ctypes.WinDLL("kernel32"), ctypes.WinDLL("advapi32")
+        k.LocalFree.argtypes = [wintypes.LPVOID]
+        a.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.LPVOID)]
+        a.LookupAccountSidW.argtypes = [wintypes.LPCWSTR, wintypes.LPVOID, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD), wintypes.LPWSTR,
+                                        ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(ctypes.c_int)]
+        held, kind = wintypes.LPVOID(), ctypes.c_int()
+        if not a.ConvertStringSidToSidW(sid, ctypes.byref(held)):
+            return False
+        name, domain = ctypes.create_unicode_buffer(1024), ctypes.create_unicode_buffer(1024)
+        known = a.LookupAccountSidW(None, held, name, ctypes.byref(wintypes.DWORD(1024)), domain, ctypes.byref(wintypes.DWORD(1024)), ctypes.byref(kind))
+        k.LocalFree(held)
+        return bool(known) and kind.value in (2, 4, 5)  # SID_NAME_USE: a group, an alias (a group of one computer), a well-known group
+
     def run_env(self, argv: list[str], env: dict, cwd: str, timeout: int = 600) -> tuple[int, str]:
         """G8.52: a program with an environment built by name and a folder to start in (the runner's own configuration on
         Windows, where no shell stands between that could read a secret from standard input into it)."""
@@ -2552,11 +2569,15 @@ def other_record(host: Host) -> str:
             f"of {HOME_PLACEHOLDER}, reads it.")
 
 
-def home_named_stop(host: Host, folder: str) -> str:
-    """Row R398: why --home FOLDER is not taken, "" where it is: a folder with a record of this tool that this account owns."""
+def home_named_stop(host: Host, folder: str, everything: bool = False) -> str:
+    """Row R398: why --home FOLDER is not taken, "" where it is: a folder with a record of this tool that this account owns. With
+    `everything` (uninstall --all) a folder of this account's own without one is taken too: that step deletes the record before its last
+    ones, and the line they print names the folder again. What it finds that no record names, it stops at, as in any home folder."""
     if folder == HOME_PLACEHOLDER:
         return f"{HOME_PLACEHOLDER} stands for the home folder that setup had: put that folder's path there"
     record = os.path.join(os.path.abspath(folder), ".minions")
+    if everything and there_or_why(record)[0] is False:
+        record = os.path.realpath(folder)
     try:
         st = os.lstat(record)
     except (FileNotFoundError, NotADirectoryError):
@@ -2570,18 +2591,27 @@ def home_named_stop(host: Host, folder: str) -> str:
 
 def others_record(host: Host, record: str) -> str:
     """Row R398, Windows alone: why a record is not taken for this account's own, "" where it is. A window with administrator rights
-    opens every person's folder, and what it makes belongs to the Administrators; so the folder's list is read too, and one that
-    gives another person's account a right of its own, as every folder in that person's profile does, is that person's."""
+    opens every person's folder, and what it makes belongs to the Administrators; so there the folder's list is read too: it must give
+    this account a right of its own, as every folder in its profile does, and no other person's account one."""
     me, why = person_sid(host)
     text, unread = host.access_list(record) if me else ("", why)
+    mine = {me, "LA"} if me.endswith("-500") else {me}  # LA: Windows' short name for its built-in Administrator
+    owner = re.match(r"O:(LA|S-[0-9-]+)G:", text)
+    if me and owner and owner[1] in mine:
+        return ""
     got = read_access(text)
     if not me or got is None:
         return f"whose folder {record} is could not be read ({unread or 'its list is of a form this tool does not read'}), so it is not read as this tool's record"
-    others = sorted({x for x in [got[0]] + [r[3] for r in got[2] if r[0] == "A"] if x.startswith("S-1-5-21-") and x != me})
-    if got[0] in (me, SID_ADMINS) and not others:
+    # a person's number, on a computer or in a domain (S-1-5-21-) or of a work account (S-1-12-1-); a group's looks the same
+    allowed = {r[3] for r in got[2] if r[0] == "A"}
+    others = sorted(x for x in allowed | {got[0]} if (x == "LA" or x.startswith(("S-1-5-21-", "S-1-12-1-"))) and x not in mine
+                    and not host.is_group(x))
+    profile = os.path.basename(record) != ".minions"  # home_named_stop's folder itself: Windows makes a profile's as the system
+    if got[0] in ((SID_ADMINS, SID_SYSTEM) if profile else (SID_ADMINS,)) and allowed & mine and not others:
         return ""
-    return (f"{record} is not this account's own alone: " + (f"the account with the number {others[0]} has rights of its own there" if others else
-            f"it belongs to {got[0]}") + ", so it is not read as this tool's record")
+    return (f"{record} is not known to be this account's own alone: " + (f"the account with the number {others[0]} has rights of its own there"
+            if others else f"it belongs to {got[0]}" + ("" if allowed & mine else ", and this account has no rights of its own there"))
+            + ", so it is not read as this tool's record")
 
 
 def login_command(host: Host, command: str) -> str:
@@ -5170,7 +5200,8 @@ def restore(host: Host | None = None, out=None) -> int:
         return rep.code()
     if why is None and not (gone and data is not None):
         rep.ok((f"{path} reads whole" if not gone else f"{path} is not there, nor a copy of it, so this tool made "
-                "nothing here yet") + ": nothing to restore, and nothing was changed")
+                "nothing here yet") + ": nothing to restore, and nothing was changed"
+               + ("." + other_record(host) if gone and moved_home(host)[0] == "another" else ""))
         return rep.code()
     if data is None:
         rep.stop(no_road_stop(path, why, copy, cwhy))
@@ -14858,17 +14889,18 @@ def copy_gone_step(src: dict) -> str:
     the clone setup was run from (kept by setup, R161), or this running copy when it is not the installed one. A
     plugin's version folder is never named (rule 29): Claude Code's own skill is the step. With neither known, the
     installed copy's own line, said as what to try if that copy is still there."""
+    home = f" --home {shell_word(HOME_NAMED[0])}" if HOME_NAMED[0] else ""  # R398: the clone's line is no line of tool_cmd()'s
     if src.get("clone"):
-        return f"{C0}python3 -I {shell_word(os.path.join(src['clone'], 'scripts', 'minions.py'))} uninstall --all{C1}"
+        return f"{C0}python3 -I {shell_word(os.path.join(src['clone'], 'scripts', 'minions.py'))} uninstall --all{home}{C1}"
     try:  # which copy runs now is a decision: read on the disk, and never guessed where it could not be (row R324)
         here, unread = os.path.realpath(__file__), ""
     except OSError as e:
         here, unread = "", f"which copy of this tool runs now could not be read ({e.strerror or e}), so it is not named; "
     if here and not here.startswith(HOOKS_ROOT + "/") and plugin_cache_at(here) < 0:
-        return f"{C0}python3 -I {shell_word(tool_path())} uninstall --all{C1}"
+        return f"{C0}python3 -I {shell_word(tool_path())} uninstall --all{home}{C1}"
     if src.get("plugin"):
-        return unread + f"in Claude Code, ask the skill {src['plugin']} to run its uninstall --all (from the plugin's own folder)"
-    return unread + f"{C0}python3 -I {shell_word(TOOL_COPY)} uninstall --all{C1}, if that copy is still there"
+        return unread + f"in Claude Code, ask the skill {src['plugin']} to run its uninstall --all{home} (from the plugin's own folder)"
+    return unread + f"{C0}python3 -I {shell_word(TOOL_COPY)} uninstall --all{home}{C1}, if that copy is still there"
 
 
 PUBLIC_TMP = ("/tmp", "/var/tmp", "/dev/shm")  # the places any user can write outside its home
@@ -16644,7 +16676,7 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
         return EXIT_STOP
     if a.cmd in HOME_VERBS:  # R398
         if a.home is not None:
-            why = home_named_stop(host, a.home)
+            why = home_named_stop(host, a.home, a.cmd == "uninstall" and a.everything)
             if why:
                 say_lines(f"stop {why}. Nothing was changed, on this computer or on GitHub", out)
                 return EXIT_STOP
