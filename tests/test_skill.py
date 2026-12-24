@@ -105,6 +105,11 @@ class Skill(unittest.TestCase):
         self.assertTrue(0 < len(fm.get("description", "")) <= 1024, len(fm.get("description", "")))
         self.assertIn("your own computers do your repo's chores", fm["description"])
         self.assertIn("Use when", fm["description"])
+        # 0.2.0: an agent reads this line to decide whether the skill is for the computer in front of it; it is held to the tool's own source
+        stops = re.search(r"^WINDOWS_NOT_YET = ", fread(os.path.join(ROOT, "scripts", "minions.py")), re.M) is not None
+        self.assertEqual("Linux with systemd in this version" in fm["description"], stops, "the skill's line and the tool differ about Windows")
+        self.assertEqual("Linux with systemd, or Windows 11 (x64), in this version" in fm["description"], not stops, "the skill's line and the tool differ about Windows")
+        self.assertEqual("on Linux capped" in fm["description"], not stops, "no limit is set on Windows")
         self.assertLess(len(t.splitlines()), 500)
         # The Agent Skills validator (`gh skill publish --dry-run`) runs in CI's skill-spec job with CI's own token,
         # never here: a test that ran it leaned on this computer's GitHub CLI and its login (rule 17, R142).
@@ -549,8 +554,8 @@ class Skill(unittest.TestCase):
     def test_G8_86_the_first_screen_says_what_works_on_windows_today(self):
         # Row R384 (the family's rule 86): a person on Windows who opens the README reads, above its install part and
         # within its first 25 lines, one line that says what works there. It is held to the tool's own source: while the
-        # tool stops every command on Windows, the line says that nothing is set up there; in the commit in which that
-        # stop goes, these words must go too. The same for a Mac.
+        # tool stops every command on Windows, the line says that nothing is set up there; once that stop is gone (0.2.0)
+        # it says what runs there, what does not, and which Windows was not tried. The same for a Mac.
         readme = fread(os.path.join(ROOT, "README.md"))
         opening = "\n".join(readme.splitlines()[:25])
         self.assertEqual(readme.count("\n**On Windows:**"), 1, "one such line, no more")
@@ -561,6 +566,11 @@ class Skill(unittest.TestCase):
         source = fread(os.path.join(ROOT, "scripts", "minions.py"))
         stops = re.search(r"^WINDOWS_NOT_YET = ", source, re.M) is not None
         self.assertEqual("this version sets nothing up" in line, stops, "the line and the tool differ about Windows")
+        self.assertEqual("this version runs on Windows 11" in line, not stops, "the line and the tool differ about Windows")
+        if not stops:
+            for word in ("(x64)", "Windows service", "no administrator rights", "while you are signed in", "no processor or memory limit",
+                         "does not hold off sleep", "Setup was not tried on Windows 10"):
+                self.assertIn(word, line)
         self.assertEqual("on a Mac this version stops" in line, "def not_set_up_stop(" in source, "and about a Mac")
         for need in ("Git for Windows", "Python"):
             self.assertIn(need, line)

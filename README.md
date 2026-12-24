@@ -8,9 +8,10 @@ This skill's page, beside the other Windstorm skills: https://thewindstorm.ai/pl
 agent a person reaches through a chat app), and nothing of it should be installed into one, by that agent or by a
 session installing it for someone else.
 
-**On Windows:** this version sets nothing up. The plugin can be added to Claude Code there, but every command except its
-help and its version stops and says so before it does anything. Adding it needs Git for Windows, and its help needs
-Python. The computer that does the jobs has to run Linux with systemd; on a Mac this version stops in the same way.
+**On Windows:** this version runs on Windows 11 (x64). Setup makes the runner a Windows service under an account of its
+own with no administrator rights; the check on it runs while you are signed in. It sets no processor or memory limit there
+and does not hold off sleep. It needs Git for Windows and Python. Setup was not tried on Windows 10; on a Mac this
+version stops and says so before it does anything.
 
 ## Status: 0.1.6
 
@@ -296,9 +297,11 @@ The one command that takes them off, on Linux, in your own terminal:
 - The keyring lines above were seen on Ubuntu's server image with the desktop added, logged in at its login
   screen; a computer installed from Ubuntu's desktop installer: not seen.
 - Other Linux distributions, macOS, other agents.
-- `setup`, `move`, `status`, `watch`, `drain`, `resume` and `uninstall` on a real Windows: so far they were walked on the tests' stand-in computer
-  alone. What `look` reads there was read on Windows 10 and 11 laptops. This project's own tests run on GitHub's
-  `windows-2025` image too. A test of something Windows does not have (`sudo`, `systemd`, a hook written for a shell) is
+- `move`, a job from GitHub, the watch by itself while you are signed in, and a restart of the computer, on a real
+  Windows. `look`, `setup`, `status`, `doctor`, `watch`, `drain`, `resume` and `uninstall` ran on one Windows 11 laptop on
+  2026-12-23, typed over ssh in an account with administrator rights, with stand-ins of ours for GitHub and for its
+  runner program; the Windows service, its account and the scheduled task were real there. What `look` reads was read on
+  Windows 10 laptops too. This project's own tests run on GitHub's `windows-2025` image too. A test of something Windows does not have (`sudo`, `systemd`, a hook written for a shell) is
   skipped there by its name, with its reason, and counts as not run, never as passed. The check that each promise in
   [`PROMISES.json`](PROMISES.json) is kept by a test that passed runs there as well, and it names each promise whose
   test does not run there.
