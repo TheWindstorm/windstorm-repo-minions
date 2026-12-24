@@ -2001,6 +2001,42 @@ def load_tests(loader, tests, pattern):
             self.assertNotIn("for t in tests/test_*.py", jobs[job_name], job_name)
         self.assertEqual(re.findall(r"(?m)^ *continue-on-error:.*$", text), [])
 
+    def test_G9_42_a_test_file_that_leaves_something_in_the_temporary_folder_makes_its_job_red(self):
+        # Row R393: this suite left six folders in the temporary folder on every run, and no run was red. The jobs' runner
+        # (tests/ci_job.py) is run whole on planted projects, from a folder for temporary files that holds nothing else.
+        head = "import os, tempfile, unittest\n\n\nclass T(unittest.TestCase):\n    def test_one(self):\n        {}\n"
+        end = "\n\nif __name__ == '__main__':\n    r = unittest.main(exit=False).result\n    print({!r}, flush=True)\n"
+        gate, still = "gate: passed: 1 test(s) of the gate", "pass"
+        beside = "os.mkdir(os.path.join(os.path.dirname(tempfile.gettempdir()), {!r}))"
+        for name, one, strand, want, stay in (
+                ("nothing left", "os.rmdir(tempfile.mkdtemp(prefix='minions-test-'))", still, "faults (0)", []),
+                ("its three names for that folder are one", "self.assertEqual({os.environ[x] for x in ('TMPDIR', 'TEMP', 'TMP')}, "
+                 "{tempfile.gettempdir()})", still, "faults (0)", []),
+                ("a folder left", "os.mkdir(os.path.join(tempfile.gettempdir(), 'any-name'))", still,
+                 "::error::test_one.py: left 1 behind in its temporary folder: any-name\n", []),
+                ("two things left by the gate's file", still, "[open(os.path.join(tempfile.gettempdir(), x), 'w').close() for x in 'ab']",
+                 "::error::test_strand.py: left 2 behind in its temporary folder: a, b\n", []),
+                ("one of ours beside its folder", beside.format("minions-test-x"), still, " behind in {start}: minions-test-x\n",
+                 ["minions-test-x"]),
+                ("another program's beside its folder", beside.format("other-x"), still, "faults (0)", ["other-x"])):
+            with self.subTest(world=name), tempfile.TemporaryDirectory() as d:
+                start = os.path.join(d, "start")
+                for sub in ("tests", "scripts", "logs", "start"):
+                    os.mkdir(os.path.join(d, sub))
+                for rel, text in (("scripts/minions.py", 'VERSION = "0.1.5"\n'), ("PROMISES.json", '{"rows": []}'),
+                                  ("tests/test_one.py", head.format(one) + end.format("ended")),
+                                  ("tests/test_strand.py", head.format(strand) + end.format(gate))):
+                    with open(os.path.join(d, rel), "w", encoding="utf-8") as f:
+                        f.write(text)
+                out = io.StringIO()
+                with mock.patch.object(tempfile, "tempdir", start), contextlib.redirect_stdout(out):
+                    code = ci_job.main([d, os.path.join(d, "logs")], system="Linux")
+                said = out.getvalue()
+                self.assertIn(want.replace("{start}", start), said)
+                self.assertEqual(code, 0 if want == "faults (0)" else 1, said)  # nothing else is wrong in these projects
+                self.assertEqual(os.listdir(start), stay)  # the runner's own folder is gone, and it takes nothing else away
+        self.assertRaises(FileNotFoundError, ci_job.names_in, os.path.join(TESTS, "not-there"))  # not read is not empty
+
     def test_G9_37_the_gates_own_line_is_last_and_names_before_it_the_tests_only_for_windows(self):
         # Row R339: on the 0.2.0 tree the tests only for Windows were named after the gate's own line, at exit, where every
         # Linux job of that day read the last line: red on a passing tree. The gate's real end is run here in a child, with
