@@ -2102,6 +2102,14 @@ jobs:
             self.assertTrue(any(x.startswith("warn I could not read GitHub's rule today") for x in lines), lines)
             self.assertIn("I could not read GitHub's page about charges today.", tells_of(lines))
             self.assertFalse(any("lists \"Self-hosted runners\"" in x for x in lines))
+        # R410: the list is there and does not name them: that is what is said, not that nothing was read.
+        host = linux_host()
+        host.page = host.page.replace("Self-hosted runners", "Something else")
+        _, lines = look(StandIn(self.recent), host)
+        self.assertTrue(any("does not name \"Self-hosted runners\" in its list" in x for x in lines), lines)
+        self.assertFalse(any("could not read GitHub's" in x or "was not found in it" in x for x in lines), lines)
+        self.assertIn("GitHub's page about charges does not name runners on your own computer as free now: read it before you go on.",
+                      tells_of(lines))
 
     def test_G1_10_no_github_cli_or_login_is_the_first_need_you(self):
         gh = StandIn(self.recent)
@@ -16623,6 +16631,39 @@ class P1a(unittest.TestCase):
             self.assertEqual(leave([CI_YML], pr=(502, None))[4], 1)
         with self.subTest("the moved line is there at once: no wait"):
             self.assertEqual(leave([MOVED_CI])[4], 0)
+        ci, other = ".github/workflows/ci.yml", ".github/workflows/other.yml"
+
+        def two(first, then):
+            """Two files of one move, each reading giving each file new (True) or as an old copy (False)."""
+            gh, world, host = remove_setup()
+            d = M.load_state(host)
+            d["moves"][REPO]["files"][other] = [dict(d["moves"][REPO]["files"][ci][0])]
+            M.save_state(host, d)
+
+            def show(new):
+                gh.files.update({p: MOVED_CI if n else CI_YML for p, n in zip((ci, other), new)})
+            show(first)
+            waits, real, api = [], host.sleep, gh.api
+
+            def sleep(s):
+                waits.append(s)
+                if s == M.PUT_BACK_AGAIN_S:
+                    show(then)
+                return real(s)
+            host.sleep = sleep
+            gh.api = lambda m, p, b=None: ((200, {"number": 12, "state": "closed", "merged_at": "2026-12-25T14:23:37Z"})
+                                           if (m, p) == ("GET", f"repos/{REPO}/pulls/12") else api(m, p, b))
+            code, lines = run_uninstall(gh, host, repo=None, everything=True)
+            body = [b["body"] for m, p, b in gh.writes if p.endswith("/pulls")]
+            return waits.count(M.PUT_BACK_AGAIN_S), [f"`{p}`" in "".join(body) for p in (ci, other)], len(body), " ".join(lines)
+        for first, then, put_back in (((True, False), (True, True), [True, True]), ((True, False), (False, True), [True, True]),
+                                      ((True, False), (True, False), [True, False]), ((False, True), (False, False), [False, True])):
+            with self.subTest("one file new and one old: every line that either reading shows is put back", first=first, then=then):
+                waited, got, n, said = two(first, then)
+                self.assertEqual((waited, got, n), (1, put_back, 1), said)
+                self.assertEqual("so it is left as it is" in said, not all(put_back), said)
+        with self.subTest("both new at once"):
+            self.assertEqual(two((True, True), (False, False))[:3], (0, [True, True], 1))
 
     def test_G6_7_uninstall_says_the_put_back_checks_before_its_pull_request(self):
         gh, world, host = remove_setup()
@@ -25890,7 +25931,7 @@ class G6Lock(unittest.TestCase):
             e.verify_code, e.verify_message = code, why
             return urllib.error.URLError(e)
 
-        def read(answers, system="Windows", curl=True, times=1):
+        def read(answers, system="Windows", curl=True, times=1, ends=(0,)):
             """What each read gave, what curl.exe was asked, and the certificates each try was made with."""
             left, ran, used = list(answers), [], []
 
@@ -25905,9 +25946,9 @@ class G6Lock(unittest.TestCase):
                 return io.BytesIO(a)
             host = M.Host()
             host.system = lambda: system
-            host.run = lambda argv, timeout=20: (ran.append((argv, timeout)), (0, ""))[1]
+            host.run = lambda argv, timeout=20: (ran.append((argv, timeout)), (ends[min(len(ran), len(ends)) - 1], ""))[1]
             got = []
-            with mock.patch.object(M.urllib.request.OpenerDirector, "open", opens), mock.patch.dict(M.WEB, {"context": None}), \
+            with mock.patch.object(M.urllib.request.OpenerDirector, "open", opens), mock.patch.dict(M.WEB, {"context": None, "brought": []}), \
                     mock.patch.object(M, "windows_folders", lambda: ["C:\\Windows\\System32"]), \
                     mock.patch.object(M.os.path, "isfile", lambda p: curl):
                 for _ in range(times):
@@ -25915,11 +25956,17 @@ class G6Lock(unittest.TestCase):
                         got.append(host.fetch(url))
                     except Exception as e:  # noqa: BLE001
                         got.append(e)
+                out = Out()
+                M.say_brought(M.Report(out))
+                M.say_brought(M.Report(out))  # said once
+                told.append(" ".join(out.getvalue().split()))
             return got, ran, used
+        told = []
         with self.subTest("Windows brings it: read anew, checked as before, and kept for the reads after it"):
             got, ran, used = read([(second, fault()), (second, b"one"), (second, b"two")], times=2)
             self.assertEqual((got, len(ran)), (["one", "two"], 1))
             self.assertIs(used[1], used[2])
+            self.assertEqual(told[-1].count(f"did not have the certificate for {second} yet: Windows fetched it itself"), 1, told)
             self.assertEqual((used[1].verify_mode, used[1].check_hostname), (ssl.CERT_REQUIRED, True), "the check was weakened")
             (argv, limit), = ran
             self.assertEqual((argv[0], argv[1], argv[-1]), ("C:\\Windows\\System32\\curl.exe", "-q", url))
@@ -25929,6 +25976,9 @@ class G6Lock(unittest.TestCase):
         with self.subTest("each host that failed is asked for once"):
             got, ran, used = read([(first, fault()), (second, fault()), (second, b"one")])
             self.assertEqual((got, len(ran)), (["one"], 2))
+            self.assertIn(f"for {first} and {second} yet", told[-1])
+        with self.subTest("curl.exe did not end well: asked a second time, and no third"):
+            self.assertEqual([len(read([(second, fault()), (second, b"one")], ends=e)[1]) for e in ((28, 0), (28, 28), (0,))], [2, 2, 1])
         for curl, words in ((True, "asking Windows for it did not bring it"), (False, "there is no curl.exe here to make Windows ask for it")):
             with self.subTest("it does not help: the host that failed, and one step", curl=curl):
                 (got,), ran, used = read([(second, fault())] * (1 + curl), curl=curl)
@@ -25936,6 +25986,7 @@ class G6Lock(unittest.TestCase):
                 self.assertTrue(str(got).startswith(f"Windows did not have the certificate for {second} yet, and {words} (unable to get"), got)
                 self.assertEqual((str(got).count("Your next step: "), len(ran)), (1, int(curl)))
                 self.assertIn("try once from another network, such as a phone's", str(got))
+                self.assertEqual(told[-1], "")
         for how, answer, system in (("a date", fault(10, "certificate has expired"), "Windows"), ("another's name", fault(62, "Hostname mismatch"), "Windows"),
                                     ("another system", fault(), "Linux"), ("no road", urllib.error.URLError(OSError(101, "Network is unreachable")), "Windows")):
             with self.subTest("what this does not cure stays as it was", how=how):
