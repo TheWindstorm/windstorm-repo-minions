@@ -2106,9 +2106,9 @@ jobs:
         host = linux_host()
         host.page = host.page.replace("Self-hosted runners", "Something else")
         _, lines = look(StandIn(self.recent), host)
-        self.assertTrue(any("does not name \"Self-hosted runners\" in its list" in x for x in lines), lines)
+        self.assertTrue(any("I did not find \"Self-hosted runners\" in it" in x for x in lines), lines)
         self.assertFalse(any("could not read GitHub's" in x or "was not found in it" in x for x in lines), lines)
-        self.assertIn("GitHub's page about charges does not name runners on your own computer as free now: read it before you go on.",
+        self.assertIn("I did not find runners on your own computer in GitHub's list of uses that do not reduce the included usage: read its page before you go on.",
                       tells_of(lines))
 
     def test_G1_10_no_github_cli_or_login_is_the_first_need_you(self):
@@ -16634,14 +16634,17 @@ class P1a(unittest.TestCase):
         ci, other = ".github/workflows/ci.yml", ".github/workflows/other.yml"
 
         def two(first, then):
-            """Two files of one move, each reading giving each file new (True) or as an old copy (False)."""
+            """Two files of one move, each reading giving each file new (True), as an old copy (False) or not at all (None)."""
             gh, world, host = remove_setup()
             d = M.load_state(host)
             d["moves"][REPO]["files"][other] = [dict(d["moves"][REPO]["files"][ci][0])]
             M.save_state(host, d)
 
             def show(new):
-                gh.files.update({p: MOVED_CI if n else CI_YML for p, n in zip((ci, other), new)})
+                for p, n in zip((ci, other), new):
+                    gh.files.pop(p, None)
+                    if n is not None:
+                        gh.files[p] = MOVED_CI if n else CI_YML
             show(first)
             waits, real, api = [], host.sleep, gh.api
 
@@ -16656,12 +16659,20 @@ class P1a(unittest.TestCase):
             code, lines = run_uninstall(gh, host, repo=None, everything=True)
             body = [b["body"] for m, p, b in gh.writes if p.endswith("/pulls")]
             return waits.count(M.PUT_BACK_AGAIN_S), [f"`{p}`" in "".join(body) for p in (ci, other)], len(body), " ".join(lines)
-        for first, then, put_back in (((True, False), (True, True), [True, True]), ((True, False), (False, True), [True, True]),
-                                      ((True, False), (True, False), [True, False]), ((False, True), (False, False), [False, True])):
-            with self.subTest("one file new and one old: every line that either reading shows is put back", first=first, then=then):
+        for first, then, put_back in (((True, False), (True, True), [True, True]), ((True, False), (True, False), [True, False])):
+            with self.subTest("one file new and one old: asked again, and the second reading counts", first=first, then=then):
                 waited, got, n, said = two(first, then)
                 self.assertEqual((waited, got, n), (1, put_back, 1), said)
                 self.assertEqual("so it is left as it is" in said, not all(put_back), said)
+        for then in ((False, True), (None, True), (False, False)):
+            with self.subTest("a line the first reading showed is not in the second: nothing is written from either, the record stays", then=then):
+                waited, got, n, said = two((True, False), then)
+                self.assertEqual((waited, n), (1, 0), said)
+                self.assertIn(f"{ci} job test: GitHub showed our runner there, and a minute later it did not", said)
+                self.assertIn("The lines: ", said)
+                self.assertIn("runs-on: ubuntu-latest", said.split("The lines: ")[1])
+        with self.subTest("a file that is not in the first reading: asked again"):
+            self.assertEqual(two((None, True), (True, True))[:3], (1, [True, True], 1))
         with self.subTest("both new at once"):
             self.assertEqual(two((True, True), (False, False))[:3], (0, [True, True], 1))
 
@@ -25966,7 +25977,7 @@ class G6Lock(unittest.TestCase):
             got, ran, used = read([(second, fault()), (second, b"one"), (second, b"two")], times=2)
             self.assertEqual((got, len(ran)), (["one", "two"], 1))
             self.assertIs(used[1], used[2])
-            self.assertEqual(told[-1].count(f"did not have the certificate for {second} yet: Windows fetched it itself"), 1, told)
+            self.assertEqual(told[-1].count(f"did not have the certificate for {second} yet. Windows has it now, after"), 1, told)
             self.assertEqual((used[1].verify_mode, used[1].check_hostname), (ssl.CERT_REQUIRED, True), "the check was weakened")
             (argv, limit), = ran
             self.assertEqual((argv[0], argv[1], argv[-1]), ("C:\\Windows\\System32\\curl.exe", "-q", url))
@@ -25978,7 +25989,8 @@ class G6Lock(unittest.TestCase):
             self.assertEqual((got, len(ran)), (["one"], 2))
             self.assertIn(f"for {first} and {second} yet", told[-1])
         with self.subTest("curl.exe did not end well: asked a second time, and no third"):
-            self.assertEqual([len(read([(second, fault()), (second, b"one")], ends=e)[1]) for e in ((28, 0), (28, 28), (0,))], [2, 2, 1])
+            self.assertEqual([(len(read([(second, fault()), (second, b"one")], ends=e)[1]), bool(told[-1])) for e in ((28, 0), (28, 28), (0,))],
+                             [(2, True), (2, False), (1, True)], "said only where curl.exe ended well")
         for curl, words in ((True, "asking Windows for it did not bring it"), (False, "there is no curl.exe here to make Windows ask for it")):
             with self.subTest("it does not help: the host that failed, and one step", curl=curl):
                 (got,), ran, used = read([(second, fault())] * (1 + curl), curl=curl)

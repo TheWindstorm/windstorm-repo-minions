@@ -1115,47 +1115,48 @@ def open_web(host: Host, url: str, timeout: float):
     So where the one failure is that the issuer's certificate is not on this Windows, Windows' own curl.exe asks the same address,
     once for each host that failed, its certificates are read anew, and the read is made again. Nothing is taken without the
     check, and this tool brings no certificate."""
-    asked = set()
+    asked: dict[str, bool] = {}
     while True:
         seen = HostsSeen(urllib.parse.urlsplit(url).netloc)
         with_ = [urllib.request.HTTPSHandler(context=WEB["context"])] if WEB["context"] else []
         try:
             page = urllib.request.build_opener(seen, *with_).open(
                 urllib.request.Request(url, headers={"User-Agent": "windstorm-repo-minions/" + VERSION}), timeout=timeout)
-            WEB["brought"] += sorted(asked)
+            WEB["brought"] += [h for h in asked if asked[h]]
             return page
         except urllib.error.URLError as e:
             why, at = getattr(e, "reason", None), seen.hosts[-1]
             if getattr(why, "verify_code", None) not in NO_ISSUER or host.system() != "Windows":
                 raise
-            if at in asked or not windows_asks(host, url):
+            well = None if at in asked else windows_asks(host, url)
+            if well is None:
                 raise NoCertificate(
                     f"Windows did not have the certificate for {at} yet, and "
                     + ("asking Windows for it did not bring it" if at in asked else "there is no curl.exe here to make Windows ask for it")
                     + f" ({why.verify_message}). A network that keeps Windows from Microsoft's list of certificates, or a program that "
                     "reads web traffic, can cause this. Your next step: try once from another network, such as a phone's") from None
-            asked.add(at)
+            asked[at] = well
             import ssl
             WEB["context"] = ssl.create_default_context()
 
 
-def windows_asks(host: Host, url: str) -> bool:
+def windows_asks(host: Host, url: str) -> bool | None:
     """R410: Windows' own curl.exe, by its whole path in Windows' folder, asks for the head of the address and of where that
-    sends it on to: no login, no settings file, nothing kept. False where Windows has no curl.exe."""
+    sends it on to: no login, no settings file, nothing kept. Whether curl.exe ended well; None where Windows has none."""
     curl = ntpath.join((windows_folders() or [""])[0], "curl.exe")
     if not os.path.isfile(curl):
-        return False
+        return None
     for _ in range(2):  # the first time Windows fetches its whole list, and a slow line can take longer than one try
         if host.run([curl, "-q", "-s", "-I", "-L", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "5", "--max-time", "20",
                      "-o", "NUL", url], timeout=30)[0] == 0:
-            break
-    return True
+            return True
+    return False
 
 
 def say_brought(rep: Report) -> None:
     """R410: what Windows fetched because this tool asked is said, once."""
     if WEB["brought"]:
-        rep.ok(f"this Windows did not have the certificate for {' and '.join(WEB['brought'])} yet: Windows fetched it itself when its own "
+        rep.ok(f"this Windows did not have the certificate for {' and '.join(WEB['brought'])} yet. Windows has it now, after its own "
                "curl.exe asked there, and it was checked as always")
         WEB["brought"] = []
 
@@ -4170,9 +4171,9 @@ def check_cost_rule(host: Host, rep: Report) -> str:
         named = True
         keep_cost_read(host, items)  # G5.10: the watch compares against it once a week
     if items and not named:
-        rep.warn(f"GitHub's page about charges, read {when}, does not name \"Self-hosted runners\" in its list of uses that do not "
-                 f"reduce the included usage: read {COST_URL} before you go on")
-        return "GitHub's page about charges does not name runners on your own computer as free now: read it before you go on."
+        rep.warn(f"GitHub's page about charges, read {when}, has its list of uses that do not reduce the included usage, and I did "
+                 f"not find \"Self-hosted runners\" in it: read {COST_URL} before you go on")
+        return "I did not find runners on your own computer in GitHub's list of uses that do not reduce the included usage: read its page before you go on."
     if not items:
         rep.warn(f"I could not read GitHub's rule today ({when}): see {COST_URL}. The cause: {why}")
         return "I could not read GitHub's page about charges today."
@@ -14910,37 +14911,34 @@ def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> bool
                  f"puts its moved jobs back. If it is still there, put these lines back by hand: {lines_before_move(mv)}")
         return True
     base = (d or {}).get("default_branch") if s == 200 else mv.get("base")
-    found: dict[str, tuple[str, list[str], list[str]]] = {}  # each file: its text with the lines put back, those lines, the jobs not found moved
+    ours: set[str] = set()  # the jobs an earlier reading showed on our runner
     for again in (False, True):
         not_text: dict[str, str] = {}
         read = read_workflow_files(gh, repo, None, rep, not_text)
         if read is None:
             return False
-        files, unknown = dict(read), []
+        files = dict(read)
+        changed, back, unknown, gone = {}, [], [], []
         for path, jobs in sorted((mv.get("files") or {}).items()):
             text = files.get(path)
-            if path in not_text or text is None:
-                found.pop(path, None)
+            if path in not_text:
                 continue
-            back, gone = [], []
             for j in jobs:
+                job = f"{path} job {j['id']}"
                 if not j.get("runs_on"):
-                    unknown.append(f"{path} job {j['id']}")
+                    if text is not None:
+                        unknown.append(job)
                     continue
-                new = restore_runs_on(text, j["id"], j["runs_on"])
+                new = restore_runs_on(text, j["id"], j["runs_on"]) if text is not None else None
                 if new is None:
-                    gone.append(f"{path} job {j['id']}")
+                    gone.append(job)
                     continue
-                text = new
+                ours.add(job)
+                text = changed[path] = new
                 back.append(f"- `{path}` job `{j['id']}`: `{j['runs_on'].strip(BLANKS)}`")
-            if path not in found or len(gone) <= len(found[path][2]):  # the second reading can be the older one
-                found[path] = (text, back, gone)
-        changed = {path: text for path, (text, back, _) in found.items() if back}
-        back = [x for _, (_, lines, _) in sorted(found.items()) for x in lines]
-        gone = [x for _, (_, _, jobs) in sorted(found.items()) for x in jobs]
         # R411 (G6.62): right after a merge GitHub can give a file's old copy, and with it a moved line reads as not moved: one such
         # reading, of one line too, never lets go of the record, which alone names each line. Only a pull request closed without
-        # a merge moved nothing.
+        # a merge moved nothing. Two readings that differ the other way are a doubt: nothing is written from either.
         if again or not gone:
             break
         s, pr = gh.api("GET", f"repos/{repo}/pulls/{mv.get('pr')}")
@@ -14949,6 +14947,11 @@ def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> bool
         rep.ok(f"GitHub does not show our runner on every line of {repo} that `move` changed ({', '.join(gone)}). Right after a merge it "
                "can still give the old copy of a file, so it is asked again in a minute")
         host.sleep(PUT_BACK_AGAIN_S)
+    doubt = [job for job in gone if job in ours]
+    if doubt:
+        rep.stop(f"{', '.join(doubt)}: GitHub showed our runner there, and a minute later it did not. One of the two answers is an old copy, "
+                 "or somebody changed the file just now, so no pull request is opened from either. Run the same command again in a few minutes")
+        return False
     if changed and gone:
         rep.ok(f"{', '.join(gone)}: no longer asks for our runner{' (read twice, a minute apart)' if again else ''}, so it is left as it is")
     for path in sorted(p for p in (mv.get("files") or {}) if p in not_text):
