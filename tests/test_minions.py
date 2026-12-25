@@ -2572,6 +2572,7 @@ def win_github(w, **more):
     name = "actions-runner-win-x64-2.338.2.zip"
     rows[0]["data"].append({"os": "win", "architecture": "x64", "filename": name, "sha256_checksum": sha,
                             "download_url": f"https://github.com/actions/runner/releases/download/v2.338.2/{name}"})
+    rows[1]["data"]["assets"] = [{"name": name, "size": 104_000_000}]  # R410: as GitHub's answer has it
     w.labels = ["minions-windows", "minions-medium"]
 
     def listed(body):
@@ -16577,6 +16578,52 @@ class P1a(unittest.TestCase):
         self.assertIn("run the same command again", stop)
         self.assertTrue(world.user)
 
+    def test_G6_62_one_reading_that_no_moved_job_is_left_never_lets_go_of_the_record(self):
+        # Row R411, read in the code 2026-12-25 after GitHub was seen to give a file's old copy a second after a write: with it,
+        # uninstall --all right after the merge said that no job asks for our runner, and deleted the only record of each line.
+        listing = f"repos/{REPO}/contents/.github/workflows/ci.yml"
+
+        def leave(answers, pr=None, moves=True):
+            """`answers`: the file's texts in the order GitHub gives them (the last one stays), or a status for a refusal."""
+            gh, world, host = remove_setup()
+            waits, left, real = [], list(answers), gh.api
+            host.sleep = lambda s, real=host.sleep: (waits.append(s), real(s))[1]
+
+            def api(m, p, b=None):
+                if m == "GET" and p.split("?")[0] == listing:
+                    a = left.pop(0) if len(left) > 1 else left[0]
+                    if isinstance(a, int):
+                        return a, None
+                    gh.files[".github/workflows/ci.yml"] = a
+                if (m, p) == ("GET", f"repos/{REPO}/pulls/12"):
+                    return pr or (200, {"number": 12, "state": "closed", "merged_at": "2026-12-25T14:23:37Z"})
+                return real(m, p, b)
+            gh.api = api
+            code, lines = run_uninstall(gh, host, repo=None, everything=True)
+            return code, lines, gh, host, waits.count(M.PUT_BACK_AGAIN_S)
+        with self.subTest("the old copy first: asked again a minute later, and put back"):
+            code, lines, gh, host, waited = leave([CI_YML, MOVED_CI])
+            self.assertEqual((code, waited), (M.EXIT_NEED, 1), lines)
+            self.assertEqual([b["title"] for m, p, b in gh.writes if p.endswith("/pulls")], ["Run these jobs where they ran before"])
+            self.assertFalse([x for x in lines if "no pull request is needed" in x], lines)
+        with self.subTest("none is left, read twice"):
+            code, lines, gh, host, waited = leave([CI_YML])
+            self.assertEqual((waited, [p for m, p, b in gh.writes if p.endswith("/pulls")]), (1, []), lines)
+            self.assertTrue([x for x in lines if "still asks for our runner (read twice, a minute apart): no pull request is needed" in x], lines)
+            self.assertFalse(os.path.exists(host.state_dir()))
+        with self.subTest("the second reading does not come: the record stays, and where it lies is said"):
+            code, lines, gh, host, waited = leave([CI_YML, 502])
+            self.assertEqual((code, waited), (M.EXIT_STOP, 1), lines)
+            self.assertIn(REPO, M.load_state(host)["moves"])
+            self.assertIn(f"record (in {host.state_dir()})", lines[-1])
+        with self.subTest("closed without a merge: nothing moved, no wait"):
+            code, lines, gh, host, waited = leave([CI_YML], pr=(200, {"number": 12, "state": "closed", "merged_at": None}))
+            self.assertEqual(waited, 0, lines)
+        with self.subTest("the pull request could not be read: asked again"):
+            self.assertEqual(leave([CI_YML], pr=(502, None))[4], 1)
+        with self.subTest("the moved line is there at once: no wait"):
+            self.assertEqual(leave([MOVED_CI])[4], 0)
+
     def test_G6_7_uninstall_says_the_put_back_checks_before_its_pull_request(self):
         gh, world, host = remove_setup()
         code, lines = run_uninstall(gh, host, repo=None, everything=True)
@@ -25828,6 +25875,84 @@ class G6Lock(unittest.TestCase):
         self.assertFalse(th.is_alive(), "the download was still running after 8 s on a 2 s bound")
         self.assertLess(got["s"], 4.5, got)
         self.assertIn("TimeoutError: the download took longer than 1 minute, so it was stopped (a slow line)", got["end"])
+
+    def test_G2_42_a_certificate_windows_does_not_have_yet_is_asked_for_and_never_waved_through(self):
+        # Row R410, seen 2026-12-25 on a fresh Windows 11: setup made its folders and stopped at "could not download the runner:
+        # CERTIFICATE_VERIFY_FAILED, unable to get local issuer certificate", with no step a person could take. STEERED: the
+        # network's answers (Python's own error, in the words seen), and Windows' curl.exe.
+        import ssl
+        import urllib.error
+        first, second = "github.com", "release-assets.githubusercontent.com"
+        url = f"https://{first}/runner.zip"
+
+        def fault(code=20, why="unable to get local issuer certificate"):
+            e = ssl.SSLCertVerificationError(1, f"[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: {why} (_ssl.c:1032)")
+            e.verify_code, e.verify_message = code, why
+            return urllib.error.URLError(e)
+
+        def read(answers, system="Windows", curl=True, times=1):
+            """What each read gave, what curl.exe was asked, and the certificates each try was made with."""
+            left, ran, used = list(answers), [], []
+
+            def opens(opener, req, data=None, timeout=None):
+                seen, = [h for h in opener.handlers if isinstance(h, M.HostsSeen)]
+                used.append(next((h._context for h in opener.handlers if isinstance(h, M.urllib.request.HTTPSHandler)), None))
+                at, a = left.pop(0)
+                if at != first:  # as urllib does it: the handler is told of each address it is sent on to
+                    self.assertEqual(seen.redirect_request(req, None, 302, "Found", {}, f"https://{at}/x?a=b").full_url, f"https://{at}/x?a=b")
+                if isinstance(a, Exception):
+                    raise a
+                return io.BytesIO(a)
+            host = M.Host()
+            host.system = lambda: system
+            host.run = lambda argv, timeout=20: (ran.append((argv, timeout)), (0, ""))[1]
+            got = []
+            with mock.patch.object(M.urllib.request.OpenerDirector, "open", opens), mock.patch.dict(M.WEB, {"context": None}), \
+                    mock.patch.object(M, "windows_folders", lambda: ["C:\\Windows\\System32"]), \
+                    mock.patch.object(M.os.path, "isfile", lambda p: curl):
+                for _ in range(times):
+                    try:
+                        got.append(host.fetch(url))
+                    except Exception as e:  # noqa: BLE001
+                        got.append(e)
+            return got, ran, used
+        with self.subTest("Windows brings it: read anew, checked as before, and kept for the reads after it"):
+            got, ran, used = read([(second, fault()), (second, b"one"), (second, b"two")], times=2)
+            self.assertEqual((got, len(ran)), (["one", "two"], 1))
+            self.assertIs(used[1], used[2])
+            self.assertEqual((used[1].verify_mode, used[1].check_hostname), (ssl.CERT_REQUIRED, True), "the check was weakened")
+            (argv, limit), = ran
+            self.assertEqual((argv[0], argv[1], argv[-1]), ("C:\\Windows\\System32\\curl.exe", "-q", url))
+            self.assertFalse([a for a in argv if a in ("-k", "--insecure", "-H", "--header", "-u")], argv)
+            self.assertEqual((argv[argv.index("--proto") + 1], argv[argv.index("--proto-redir") + 1]), ("=https", "=https"))
+            self.assertGreater(limit, int(argv[argv.index("--max-time") + 1]))
+        with self.subTest("each host that failed is asked for once"):
+            got, ran, used = read([(first, fault()), (second, fault()), (second, b"one")])
+            self.assertEqual((got, len(ran)), (["one"], 2))
+        for curl, words in ((True, "asking Windows for it did not bring it"), (False, "there is no curl.exe here to make Windows ask for it")):
+            with self.subTest("it does not help: the host that failed, and one step", curl=curl):
+                (got,), ran, used = read([(second, fault())] * (1 + curl), curl=curl)
+                self.assertIsInstance(got, M.NoCertificate)
+                self.assertTrue(str(got).startswith(f"Windows did not have the certificate for {second} yet, and {words} (unable to get"), got)
+                self.assertEqual((str(got).count("Your next step: "), len(ran)), (1, int(curl)))
+                self.assertIn("try once from another network, such as a phone's", str(got))
+        for how, answer, system in (("a date", fault(10, "certificate has expired"), "Windows"), ("another's name", fault(62, "Hostname mismatch"), "Windows"),
+                                    ("another system", fault(), "Linux"), ("no road", urllib.error.URLError(OSError(101, "Network is unreachable")), "Windows")):
+            with self.subTest("what this does not cure stays as it was", how=how):
+                (got,), ran, used = read([(first, answer)], system=system)
+                self.assertEqual((got, ran), (answer, []))
+        with self.subTest("look names the cause"):
+            host, out = linux_host(), Out()
+            host.page = M.NoCertificate("Windows did not have the certificate for docs.github.com yet")
+            M.check_cost_rule(host, M.Report(out))
+            self.assertIn("The cause: Windows did not have the certificate for docs.github.com yet", " ".join(out.getvalue().split()))
+        with self.subTest("setup says it, with the size for a network that costs by the byte"):
+            w = WinComputer()
+            w.fetch_to = mock.Mock(side_effect=M.NoCertificate("Your next step: try once from another network, such as a phone's"))
+            code, said = win_setup(w, win_github(w))
+            self.assertEqual(code, M.EXIT_STOP, said)
+            self.assertIn("could not download the runner: Your next step: try once from another network, such as a phone's (this download is about 104 MB)",
+                          " ".join(said.split()))
 
     def test_G6_36_a_download_that_ends_is_kept_whole_with_its_length_and_without_it(self):
         # A real server on this computer's loopback answers twice: once with a Content-Length (http.client

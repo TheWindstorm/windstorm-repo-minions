@@ -44,6 +44,7 @@ import textwrap
 import threading
 import time
 import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -1089,6 +1090,64 @@ def no_window() -> dict:
     return {"creationflags": 0x08000000} if os.name == "nt" else {}  # CREATE_NO_WINDOW
 
 
+class NoCertificate(OSError):
+    """R410 (G2.42): a site answered and its certificate could not be checked on this Windows; its words are the person's."""
+
+
+class HostsSeen(urllib.request.HTTPRedirectHandler):
+    """R410: the hosts one https read went to, the last one last: a refusal names none, and a download is sent on to another."""
+
+    def __init__(self, first: str):
+        self.hosts = [first]
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self.hosts.append(urllib.parse.urlsplit(newurl).netloc)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+NO_ISSUER = (2, 20, 21)  # R410: OpenSSL's numbers for "the certificate that signed this one is not here"
+WEB = {"context": None}  # R410: Windows' certificates, read anew after Windows was made to ask
+
+
+def open_web(host: Host, url: str, timeout: float):
+    """R410 (G2.42), as Windstorm Mirror for GitHub does it: one read of the web, its certificate always checked by Python.
+    Windows fetches some root certificates only when a program of its own needs them, and Python reads only those already there.
+    So where the one failure is that the issuer's certificate is not on this Windows, Windows' own curl.exe asks the same address,
+    once for each host that failed, its certificates are read anew, and the read is made again. Nothing is taken without the
+    check, and this tool brings no certificate."""
+    asked = set()
+    while True:
+        seen = HostsSeen(urllib.parse.urlsplit(url).netloc)
+        with_ = [urllib.request.HTTPSHandler(context=WEB["context"])] if WEB["context"] else []
+        try:
+            return urllib.request.build_opener(seen, *with_).open(
+                urllib.request.Request(url, headers={"User-Agent": "windstorm-repo-minions/" + VERSION}), timeout=timeout)
+        except urllib.error.URLError as e:
+            why, at = getattr(e, "reason", None), seen.hosts[-1]
+            if getattr(why, "verify_code", None) not in NO_ISSUER or host.system() != "Windows":
+                raise
+            if at in asked or not windows_asks(host, url):
+                raise NoCertificate(
+                    f"Windows did not have the certificate for {at} yet, and "
+                    + ("asking Windows for it did not bring it" if at in asked else "there is no curl.exe here to make Windows ask for it")
+                    + f" ({why.verify_message}). A network that keeps Windows from Microsoft's list of certificates, or a program that "
+                    "reads web traffic, can cause this. Your next step: try once from another network, such as a phone's") from None
+            asked.add(at)
+            import ssl
+            WEB["context"] = ssl.create_default_context()
+
+
+def windows_asks(host: Host, url: str) -> bool:
+    """R410: Windows' own curl.exe, by its whole path in Windows' folder, asks for the head of the address and of where that
+    sends it on to: no login, no settings file, nothing kept. False where Windows has no curl.exe."""
+    curl = ntpath.join((windows_folders() or [""])[0], "curl.exe")
+    if not os.path.isfile(curl):
+        return False
+    host.run([curl, "-q", "-s", "-I", "-L", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "5", "--max-time", "20",
+              "-o", "NUL", url], timeout=30)
+    return True
+
+
 def windows_folders() -> list[str]:
     """Windows' own program folders, from its own answer and no setting of the person's; [] on every other system."""
     if os.name != "nt":
@@ -1776,8 +1835,7 @@ class Host:
         end = time.monotonic() + limit
         late = TimeoutError(f"the download took longer than {max(1, limit // 60)} minute{'s' if limit >= 120 else ''}, "
                             "so it was stopped (a slow line); nothing of it is used")
-        req = urllib.request.Request(url, headers={"User-Agent": "windstorm-repo-minions/" + VERSION})
-        with urllib.request.urlopen(req, timeout=timeout) as r, open(path, "wb") as f:
+        with open_web(self, url, timeout) as r, open(path, "wb") as f:
             sock = getattr(getattr(getattr(r, "fp", None), "raw", None), "_sock", None)
             while True:
                 # R208: once an answer with a Content-Length is read whole, http.client closes it and its socket; a
@@ -1951,8 +2009,7 @@ class Host:
         return os.path.realpath(path)
 
     def fetch(self, url: str, timeout: int = 30) -> str:
-        req = urllib.request.Request(url, headers={"User-Agent": "windstorm-repo-minions/" + VERSION})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with open_web(self, url, timeout) as r:
             return r.read().decode("utf-8", errors="replace")
 
     def now(self) -> dt.datetime:
@@ -4091,14 +4148,15 @@ def check_cost_rule(host: Host, rep: Report) -> str:
     """G1.9: GitHub's own sentence, with the date read, as look's own line; never a guess. Returns the block's line
     (G7.13: a pointer only), said by the caller as the block's last line."""
     when = host.now().strftime("%Y-%m-%d %H:%M UTC")
+    why = "the page came, and its list was not found in it"
     try:
         items = read_cost_rule(host.fetch(COST_URL))
-    except Exception:  # noqa: BLE001 - any failure to read is said as such
-        items = None
+    except Exception as e:  # noqa: BLE001 - any failure to read is said as such
+        items, why = None, str(e) or type(e).__name__  # R410: with its cause
     if items and any(x.startswith("Self-hosted runners") for x in items):
         keep_cost_read(host, items)  # G5.10: the watch compares against it once a week
     if not items or not any(x.startswith("Self-hosted runners") for x in items):
-        rep.warn(f"I could not read GitHub's rule today ({when}): see {COST_URL}")
+        rep.warn(f"I could not read GitHub's rule today ({when}): see {COST_URL}. The cause: {why}")
         return "I could not read GitHub's page about charges today."
     rep.ok(f"GitHub's billing page, read {when}, lists \"Self-hosted runners\" among the uses that do not reduce "
            "the included usage (its words: \"" + COST_LIST_HEAD + " " + " ".join(items) + "\"). In December 2025 "
@@ -6488,7 +6546,8 @@ def runner_release(gh: GitHub, repo: str, host: Host, rep: Report) -> dict | Non
         rep.stop(f"the two checksums GitHub publishes for runner {version} ({key}) disagree: nothing was downloaded. Run the same command again later; if it stops here again, do not go on: open an issue on this tool's repository with this line")
         return None
     rep.ok(f"runner {version} for {key}; its checksum is the same in GitHub's download list and its release notes")
-    return {"version": version, "filename": rel["filename"], "url": rel["download_url"], "sha256": mm.group(1)}
+    size = next((a.get("size") for a in notes.get("assets") or [] if a.get("name") == rel["filename"]), None)
+    return {"version": version, "filename": rel["filename"], "url": rel["download_url"], "sha256": mm.group(1), "size": size}
 
 
 def sha256_file(path: str) -> str:
@@ -8575,7 +8634,8 @@ def windows_writes(gh: GitHub, host: Host, repo: str, places: dict, ready: dict,
         host.fetch_to(rel["url"], archive)
         got = sha256_file(archive)
     except Exception as e:  # noqa: BLE001
-        return no(f"could not download the runner: {e}")
+        big = rel.get("size") if isinstance(e, NoCertificate) else None  # R410: a phone's network can cost by the byte
+        return no(f"could not download the runner: {e}" + (f" (this download is about {round(big / 1e6)} MB)" if big else ""))
     if got != rel["sha256"]:
         return no("the downloaded runner's checksum is not the one GitHub publishes: nothing of it was unpacked")
     why = put_file(os.path.join(places["tool"], RUNNER_LIST), "\n".join(zip_names(archive)).encode("utf-8"))  # G8.53: read at uninstall
@@ -9396,7 +9456,7 @@ def uninstall_all_on_windows(host: Host, gh: GitHub, rep: Report, interactive: b
     for rp in sorted(data.get("moves") or {}):  # G8.62: before the record goes, which alone names each line as it was
         put_back(gh, host, rp, load_state(host), rep)
         if rep.stopped:
-            rep.stop(f"the jobs of {rp} that move brought here are not put back yet, so this tool's own files stay: its record alone "
+            rep.stop(f"the jobs of {rp} that move brought here are not put back yet, so this tool's own files stay in {host.state_dir()}: its record alone "
                      "names each line as it was. Settle what the line above says, then run the same command again")
             return rep.code()
     journal(host, "delete", f"{host.state_dir()} (the last step)")
@@ -14805,6 +14865,9 @@ def lines_before_move(mv: dict) -> str:
                      for path, jobs in sorted((mv.get("files") or {}).items()) for j in jobs)
 
 
+PUT_BACK_AGAIN_S = 60  # R411
+
+
 def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> bool:
     """G6.2: one pull request that puts each moved runs-on back as it was before `move`. The tool never merges it.
     False: GitHub did not give or take what it needs, so the record, which alone names each line, must stay (R313)."""
@@ -14828,35 +14891,45 @@ def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> bool
                  f"puts its moved jobs back. If it is still there, put these lines back by hand: {lines_before_move(mv)}")
         return True
     base = (d or {}).get("default_branch") if s == 200 else mv.get("base")
-    not_text: dict[str, str] = {}
-    read = read_workflow_files(gh, repo, None, rep, not_text)
-    if read is None:
-        return False
-    files = dict(read)
-    changed, back, unknown = {}, [], []
-    for path, jobs in sorted((mv.get("files") or {}).items()):
-        if path in not_text:
-            before = "; ".join(f"job {j['id']}: {j['runs_on'].strip(BLANKS)}" for j in jobs if j.get("runs_on")) or "not recorded"
-            rep.warn(f"{path}: now {not_text[path]}, so this tool does not put its moved runs-on line back: put its "
-                     f"runs-on line back by hand (before move it was, {before})")
-            continue
-        text = changed.get(path, files.get(path))
-        if text is None:
-            continue
-        for j in jobs:
-            if not j.get("runs_on"):
-                unknown.append(f"{path} job {j['id']}")
+    for again in (False, True):
+        not_text: dict[str, str] = {}
+        read = read_workflow_files(gh, repo, None, rep, not_text)
+        if read is None:
+            return False
+        files = dict(read)
+        changed, back, unknown = {}, [], []
+        for path, jobs in sorted((mv.get("files") or {}).items()):
+            text = files.get(path)
+            if path in not_text or text is None:
                 continue
-            new = restore_runs_on(text, j["id"], j["runs_on"])
-            if new is not None:
-                text = new
-                changed[path] = new
-                back.append(f"- `{path}` job `{j['id']}`: `{j['runs_on'].strip(BLANKS)}`")
+            for j in jobs:
+                if not j.get("runs_on"):
+                    unknown.append(f"{path} job {j['id']}")
+                    continue
+                new = restore_runs_on(text, j["id"], j["runs_on"])
+                if new is not None:
+                    text = new
+                    changed[path] = new
+                    back.append(f"- `{path}` job `{j['id']}`: `{j['runs_on'].strip(BLANKS)}`")
+        # R411 (G6.62): right after a merge GitHub can give a file's old copy, and with it "none is left": one reading of that never
+        # lets go of the record, which alone names each line. Only a pull request closed without a merge moved nothing.
+        if again or changed or not any(j.get("runs_on") for p, jobs in (mv.get("files") or {}).items() if p in files for j in jobs):
+            break
+        s, pr = gh.api("GET", f"repos/{repo}/pulls/{mv.get('pr')}")
+        if s == 200 and (pr or {}).get("state") == "closed" and not pr.get("merged_at"):
+            break
+        rep.ok(f"GitHub shows no job of {repo} that asks for our runner. Right after a merge it can still give the old copy of a "
+               "file, so it is asked again in a minute")
+        host.sleep(PUT_BACK_AGAIN_S)
+    for path in sorted(p for p in (mv.get("files") or {}) if p in not_text):
+        before = "; ".join(f"job {j['id']}: {j['runs_on'].strip(BLANKS)}" for j in mv["files"][path] if j.get("runs_on")) or "not recorded"
+        rep.warn(f"{path}: now {not_text[path]}, so this tool does not put its moved runs-on line back: put its "
+                 f"runs-on line back by hand (before move it was, {before})")
     if unknown:
         rep.warn(f"the line before move was not recorded for {', '.join(unknown)}: put it back by hand")
     if not changed:
         if not any(path in not_text for path in (mv.get("files") or {})):
-            rep.ok(f"no workflow of {repo} still asks for our runner: no pull request is needed")
+            rep.ok(f"no workflow of {repo} still asks for our runner{' (read twice, a minute apart)' if again else ''}: no pull request is needed")
         return True
     body = ("This pull request puts each `runs-on` line back as it was before Windstorm Repo Minions moved it, "
             "because its runner on your computer was removed. Nothing else changes. The tool that opened it never "
@@ -16003,7 +16076,7 @@ def uninstall(repo: str | None, everything: bool = False, wait_s: int = DRAIN_WA
         owed = [rp for rp in sorted(data.get("moves") or {}) if not put_back(gh, host, rp, data, rep)]
         if owed:
             rep.stop(f"the jobs of {', '.join(owed)} that move brought to this computer are not put back, and they wait for a runner that is "
-                     "gone. So this tool's record and its own copy stay: its record alone names each line as it was before move. Your next "
+                     f"gone. So this tool's record (in {host.state_dir()}) and its own copy stay: its record alone names each line as it was before move. Your next "
                      "step: settle what the line above says, or put those lines back by hand on GitHub; then run the same command again. "
                      "The lines: " + "; ".join(lines_before_move(data["moves"][rp]) for rp in owed))
             return rep.code()
