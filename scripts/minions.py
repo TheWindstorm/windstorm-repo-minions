@@ -14954,7 +14954,7 @@ def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> bool
         s, pr = gh.api("GET", f"repos/{repo}/pulls/{mv.get('pr')}")
         if s == 200 and (pr or {}).get("state") == "closed" and not pr.get("merged_at"):
             break
-        rep.ok(f"GitHub does not show our runner on every line of {repo} that `move` changed ({', '.join(gone)}). Right after a merge it "
+        rep.ok(f"GitHub does not show our runner on every line of {repo} that the move changed ({', '.join(gone)}). Right after a merge it "
                "can still give the old copy of a file, so it is asked again in a minute")
         first = gone
         host.sleep(PUT_BACK_AGAIN_S)
