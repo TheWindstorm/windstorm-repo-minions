@@ -7096,10 +7096,6 @@ class G5(unittest.TestCase):
         # RED behind our hold names the hold; behind an offline runner, the runner.
         self.assertIn("behind our hold (drain)", status(StatusGH(queued=[job]), held=True)[1])
         self.assertIn("behind our runner being offline or asleep", status(StatusGH(queued=[job], status="offline"))[1])
-        # A hold with no job waiting is the person's own: GREEN, and what it means for the next job is said.
-        code, last = status(StatusGH(), held=True)
-        self.assertTrue(last.startswith("ok outcome: GREEN"), last)
-        self.assertIn(f"{REPO} is held (drain), so a new job of it waits", last)
         # The window is the one the person asks for.
         self.assertTrue(status(StatusGH(queued=[job]), wait_warn_s=3600)[1].startswith("ok outcome: GREEN"))
         # Any stop above is RED here, never GREEN under a stop, and the stop's exit code stays.
@@ -7184,6 +7180,50 @@ class G5(unittest.TestCase):
         code, last = status(StatusGH(repos=two), repos=two)
         self.assertTrue(last.startswith("ok outcome: GREEN"), last)
         self.assertIn("2 repositories", last)
+
+    def test_G5_65_a_hold_is_never_green_in_the_last_line_of_status(self):
+        # Row R409 (FALSE), seen 2026-12-24 on a release walk: drained, with a real job waiting behind the hold, the last
+        # line said GREEN, each job is taken within 30 min.
+        def status(gh, why="drain", at="2026-11-22T22:10:00Z", held=True):
+            host, clock = g5_host()
+            data = M.load_state(host)
+            if held:
+                data["runners"][REPO].update(held_for=why, held_at=at)
+                gh.r[REPO]["labels"] = ["minions-held"]
+            M.save_state(host, data)
+            code, lines = run_cmd(M.status, REPO, host=host, gh=gh)
+            return code, lines[-1]
+
+        def job(n, made):
+            return {"id": n, "name": f"check{n}", "status": "queued", "labels": ["minions"], "created_at": made}
+
+        young, younger, old = job(1, "2026-11-22T22:50:00Z"), job(2, "2026-11-22T22:55:00Z"), job(3, "2026-11-22T22:13:00Z")
+        code, last = status(StatusGH(queued=[young]))
+        self.assertTrue(last.startswith("warn outcome: HELD, read "), last)
+        self.assertNotIn("GREEN", last)
+        self.assertIn(f"{REPO} is held for drain since 2026-11-22T22:10:00Z: 1 job waits behind it, for 10 min. ", last)
+        self.assertTrue(last.endswith(f'say "minions resume {REPO}" here'), last)
+        self.assertEqual(code, M.EXIT_OK)  # a hold is asked for: nothing is broken
+        self.assertIn("2 jobs wait behind it, the longest for 10 min. ", status(StatusGH(queued=[younger, young]))[1])
+        code, last = status(StatusGH())  # nothing waits: still no GREEN
+        self.assertTrue(last.startswith("warn outcome: HELD"), last)
+        self.assertIn("no job waits behind it now, and a new one will", last)
+        code, last = status(StatusGH(queued=[old]))  # past the window: RED as before, and it names the hold
+        self.assertTrue(last.startswith("warn outcome: RED"), last)
+        self.assertIn("behind our hold (drain)", last)
+        self.assertIn("held for drain since", last)
+        self.assertEqual(code, M.EXIT_RED)
+        gh = StatusGH()
+        gh.actions = (503, {"message": "x"})
+        code, last = status(gh)  # a part not read is still never called well, nor is the hold called a part not read
+        self.assertTrue(last.startswith("warn outcome: could not be read"), last)
+        self.assertRegex(last, r"Not read: [^.]*\. " + re.escape(REPO) + " is held for drain since")
+        for why, ends in ((M.BATTERY_HOLD, "the watch lifts it on mains power"), (M.DISK_HOLD, "the watch lifts it with enough free disk"),
+                          ("uninstall", f'say "minions uninstall {REPO}" here'), ("a restart", f'say "minions resume {REPO}" here')):
+            last = status(StatusGH(), why=why)[1]
+            self.assertTrue(last.startswith("warn outcome: HELD") and last.endswith(ends), (why, last))
+        self.assertIn("since a time not written: ", status(StatusGH(), at=None)[1])
+        self.assertTrue(status(StatusGH(), held=False)[1].startswith("ok outcome: GREEN"))
 
     def test_G5_40_status_says_the_clock_changed_not_that_the_watch_stopped(self):
         # Row R334 (FALSE), read in the code 2026-12-18: after this computer's clock was set forward a day, status and
@@ -8965,6 +9005,16 @@ class G5(unittest.TestCase):
                 passes(host, clock, gh, 2)
                 ended = "withdrawn" if closed == "answered" else closed  # GREEN takes an answered one back too
                 self.assertEqual([a["status"] for a in board.asks], [ended, "open"], "another RED is another ask")
+        with self.subTest("a hold is not GREEN: it closes no ask"):  # R409
+            host, clock, gh, board = world()
+            passes(host, clock, gh, 2)
+            data = M.load_state(host)
+            data["runners"][REPO].update(held_for="drain", held_at="2026-11-22T22:10:00Z")
+            M.save_state(host, data)
+            gh.r[REPO]["labels"], gh.queued = ["minions-held"], []
+            passes(host, clock, gh, 2)
+            self.assertTrue(run_cmd(M.status, REPO, host=host, gh=gh)[1][-1].startswith("warn outcome: HELD"))
+            self.assertEqual([a["status"] for a in board.asks], ["open"])
         with self.subTest("a pass cut after the ask was made, before it was written down"):
             host, clock, gh, board = world()
             passes(host, clock, gh, 2)

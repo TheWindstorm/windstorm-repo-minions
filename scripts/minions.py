@@ -542,6 +542,7 @@ class Report:
         self.blocked = False
         self.waiting = False
         self.outcome = EXIT_OK  # R340: status sets it from its last line
+        self.held = False  # R409: status's last line says HELD
         self.red: list[str] | None = None  # R348: the outcome's reasons, [] when GREEN or not read; None: no outcome was read
         self.asked = False
         self.out_closed = False
@@ -10760,23 +10761,38 @@ def next_job_lands(repo: str, mine: dict, r: dict | None, held: bool, active: st
     return red, unread
 
 
+def held_outcome(repo: str, mine: dict, waiting: list[dict], now: dt.datetime) -> str:
+    """R409 (G5.65): a hold as the last line of status says it: why, since when, what waits behind it, what ends it."""
+    why = mine.get("held_for") or "a hold"
+    ages = [(now - j["created"]).total_seconds() for j in waiting if j["created"]]
+    n = len(waiting)
+    behind = (f"{n} job{'s wait' if n > 1 else ' waits'} behind it" + (f", {'the longest ' if n > 1 else ''}for {minutes(max(0.0, *ages))}" if ages else "")
+              if n else "no job waits behind it now, and a new one will")
+    ends = ({BATTERY_HOLD: "the watch lifts it on mains power", DISK_HOLD: "the watch lifts it with enough free disk",
+             PUBLIC_HOLD: "its line above says what to do"}.get(why)
+            or SAY.format(f"minions {'uninstall' if why == 'uninstall' else 'resume'} {repo}"))
+    return f"{repo} is held for {why} since {mine.get('held_at') or 'a time not written'}: {behind}. {ends}"
+
+
 def outcome_line(now: dt.datetime, repos: list[str], red: list[str], unread: list[str], waits: list[float],
                  held: list[str], window_s: int) -> tuple[int, str, str]:
-    """R340 (G5.43): the one thing this tool is for, in one line, in three answers: RED with each reason, not read
-    (never GREEN over a part not read), or GREEN. (exit code, kind, text)"""
+    """R340 (G5.43): the one thing this tool is for, in one line: RED with each reason, not read (never GREEN over a
+    part not read), HELD (R409, G5.65: never GREEN over a hold), or GREEN. (exit code, kind, text)"""
     read = f"read {hms(now)}"
     where = repos[0] if len(repos) == 1 else f"{len(repos)} repositories"
     if red:
-        return EXIT_RED, "warn", (f"outcome: RED, {read}, for {where}: " + "; ".join(red)
+        return EXIT_RED, "warn", (f"outcome: RED, {read}, for {where}: " + "; ".join(red + held)
                                   + (". Also not read: " + "; ".join(unread) if unread else ""))
     if unread:
         return EXIT_UNREAD, "warn", (f"outcome: could not be read ({read}) for {where}, so whether each job that asks for this "
-                                     "computer is taken is not known. Not read: " + "; ".join(unread))
+                                     "computer is taken is not known. Not read: " + "; ".join(unread)
+                                     + "".join(f". {h}" for h in held))
+    if held:
+        return EXIT_OK, "warn", f"outcome: HELD, {read}, for {where}: " + "; ".join(held)
     return EXIT_OK, "ok", (f"outcome: GREEN, {read}, for {where}: each job that asks for this computer is taken within "
                            f"{minutes(window_s)}, by what GitHub and this computer say now"
                            + (f"; {len(waits)} wait{'s' if len(waits) == 1 else ''} now, "
-                              + ("the longest " if len(waits) > 1 else "") + f"for {minutes(max(waits))}" if waits else "")
-                           + "".join(f"; {h}" for h in held))
+                              + ("the longest " if len(waits) > 1 else "") + f"for {minutes(max(waits))}" if waits else ""))
 
 
 def copy_version_line(host: Host, repo: str | None = None, copy: str | None = None) -> tuple[str, str]:
@@ -11474,7 +11490,6 @@ def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn
         if held:
             why = mine.get("held_for") or "a hold"
             hold_words = f"; held for {why} since {mine.get('held_at', 'a time not written')}"
-            holds.append(f"{rp} is held ({why}), so a new job of it waits until the hold ends")
         # The first word is the worst true thing (P2, 2026-11-23: `ok ...: not ready` while a job waited).
         rest.append(("ok" if word in ("idle", "busy") and not held else "warn",
                      f"{mine['name']} for {rp}: {word}. {sides}; {survey_words(data, rp)}{hold_words}"))
@@ -11540,6 +11555,8 @@ def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn
                               + (" and at work on another job" if r.get("busy") else "")))
             else:
                 waits.append(max(0.0, age))
+        if held:
+            holds.append(held_outcome(rp, mine, q, now))
         if q_unread:  # R235: what was not read is never "no job waiting"
             unread.append(f"the whole queue of {rp}")
             rest.append(("warn", f"queue for {rp}: not read whole, so whether {'more jobs wait' if q else 'a job waits'} "
@@ -11645,6 +11662,7 @@ def status_read(host: Host, gh: GitHub, rep: Report, repo: str | None, wait_warn
         red.append(f"{stops} stop line{'s' if stops > 1 else ''} above")
     rep.red = red
     rep.outcome, kind, text = outcome_line(now, repos, red, unread, waits, holds, wait_warn_s)  # R340: the last line
+    rep.held = bool(holds)
     {"ok": rep.ok, "warn": rep.warn}[kind](text)
     return rep.code()
 
@@ -12077,7 +12095,7 @@ def ask_on_the_board(host: Host, gh: GitHub) -> None:
     ask["read"] = stamp(now)
     if rep.outcome == EXIT_RED:
         ask = red_on_the_board(host, board, ask, rep.red, now)
-    elif rep.outcome == EXIT_OK:
+    elif rep.outcome == EXIT_OK and not rep.held:  # R409: a hold is not GREEN, so it closes no ask
         ask = {"read": ask["read"], **ask_off(host, board, ask, f"the outcome is GREEN again, read {hms(now)}")}
     data = load_state(host)  # status_read saves too
     data["ask"] = ask

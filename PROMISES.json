@@ -5681,6 +5681,20 @@
    "issue": 633,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R409",
+   "seen": "2026-12-24, on the release walk of 0.1.7 on a stock Ubuntu 24.04.5 virtual machine with GitHub itself (log sum e1dd7e24): the repository was held by drain, a real job had waited 1 minute behind the hold, and the last line of status began with \"outcome: GREEN\" and said that each job is taken within 30 minutes. The hold and the waiting job were named later in the same line, and a line above gave the resume command. After 30 minutes the same line is RED and names the hold (held by a test, not seen on a machine); with no job waiting it stays GREEN for as long as the hold is on. Its kind: FALSE.",
+   "promise": "While a hold is on, the last line of status never says GREEN. It begins with HELD and says why the hold is on, since when, how many jobs wait behind it and the longest wait, and what ends it: the one command, or, for a hold on battery or for a full disk, that the watch lifts it. A job that has waited past the window behind the hold is RED as before, and names the hold; a part that was not read is still never called well.",
+   "codon": "G5.65",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G5_65_a_hold_is_never_green_in_the_last_line_of_status",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 659,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

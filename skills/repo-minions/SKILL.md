@@ -73,7 +73,8 @@ there, as one word. The tool refuses OWNER/REPO itself, so a step run as written
 4. **move**: `minions.py move OWNER/REPO`.
 5. **verify**: after the person merged, `minions.py move OWNER/REPO --verify`.
 6. **status**: `minions.py status OWNER/REPO`, whenever the person asks how it is doing. Its last line is the outcome:
-   GREEN, RED with why, or could not be read. Begin with that line when you tell the person, and never call "could not be read" well.
+   GREEN, HELD, RED with why, or could not be read. Begin with that line when you tell the person. HELD: say what ends the hold.
+   Never call HELD or "could not be read" well.
 
 To pause it: `minions.py drain OWNER/REPO` holds the runner and waits until no job runs (nothing is cut);
 `minions.py resume OWNER/REPO` lets jobs land again. Before a restart or an update of the computer, drain before anything else.
