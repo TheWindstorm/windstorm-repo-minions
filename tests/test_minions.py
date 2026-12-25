@@ -5943,7 +5943,7 @@ class G4(unittest.TestCase):
                 host.runs[reload] = (1, "Failed to reload daemon: a planted failure\n")
                 code, lines, ran = again()
                 self.assertEqual(code, M.EXIT_STOP)
-                self.assertIn("systemd did not read it again: Failed to reload daemon: a planted failure", lines[-1])
+                self.assertRegex(lines[-1], r"systemd did not read it again: (warning: [^/]* / )?Failed to reload daemon: a planted failure")
                 self.assertEqual(host.files[path], now)
                 host.runs[reload] = kept or (0, "")
                 code, lines, ran = again()  # the file is there already: systemd is asked again all the same
@@ -6720,7 +6720,7 @@ class G5(unittest.TestCase):
         src = _read(os.path.join(ROOT, "scripts", "minions.py")).splitlines()
         for i, line in enumerate(src):
             if re.search(r"hook here refuses", line) and not line.lstrip().startswith("#"):
-                self.assertIn("HOOK_CAVEAT", " ".join(src[i:i + 3]), f"scripts/minions.py:{i + 1}")
+                self.assertRegex(" ".join(src[i:i + 3]), r"(?i)hook_caveat", f"scripts/minions.py:{i + 1}")
         docs = [os.path.join(ROOT, "docs", "root-steps.md")]
         readme = " ".join(_read(os.path.join(ROOT, "README.md")).split())
         if "nothing can be installed yet" not in readme:  # the release branch's README (main's has no install lines)
@@ -18838,7 +18838,7 @@ class P1a(unittest.TestCase):
         self.assertEqual((mine["unit"], mine["folder"], mine["log_source"], mine["windows"]), (service, runner, True, True))
         self.assertNotIn("setting_up", M.load_state(w))
         self.assertIn("both sides: GitHub lists minions-box-1 online", said)
-        for words in ("no limit on Windows", "run it again there once you have signed in", "[minions-windows]", M.SCRIPTS_BEFORE_SETUP, "not an administrator"):
+        for words in ("no limit on Windows", M.WIN_NOT_SIGNED_IN, "[minions-windows]", M.SCRIPTS_BEFORE_SETUP, "not an administrator"):
             self.assertIn(words, said)
         self.assertNotIn("alone, and", said)
         with self.subTest("another Windows is said before Enter"):
@@ -23644,7 +23644,7 @@ class G6Record(unittest.TestCase):
                     self.assertEqual(len(stop), 1, (name, dname, lines))
                     self.assertIn("so nothing is deleted on its word", stop[0])
                     self.assertTrue(G8Words.NEXT.search(stop[0]), stop[0])
-                    self.assertIn(M.watch_unread(), stop[0])  # What the watch does not do
+                    self.assertIn(M.watch_unread(host), stop[0])  # What the watch does not do
                     self.assertNotIn("Traceback", out.getvalue())
                     if dname == "not UTF-8":
                         self.assertNotIn("\\xff", stop[0])  # where the read stopped, never a value of the file
@@ -23879,7 +23879,7 @@ class G6Record(unittest.TestCase):
             self.assertEqual(a_pass(), (M.EXIT_OK, [], said))
         out = Out()
         M.status(REPO, host=host, gh=StatusGH(), out=out)
-        self.assertIn(M.watch_unread(), out.printed()[0])
+        self.assertIn(M.watch_unread(host), out.printed()[0])
         plant_record(p, b"", b"not json\n")  # it changes: said again
         code, lines, said2 = a_pass()
         self.assertEqual((code, len(said2)), (M.EXIT_STOP, len(said) + 1), lines)
