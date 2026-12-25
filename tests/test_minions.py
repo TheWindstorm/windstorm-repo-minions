@@ -16632,6 +16632,7 @@ class P1a(unittest.TestCase):
         with self.subTest("the moved line is there at once: no wait"):
             self.assertEqual(leave([MOVED_CI])[4], 0)
         ci, other = ".github/workflows/ci.yml", ".github/workflows/other.yml"
+        NO_TEXT = "jobs: {test: {runs-on: [minions]}}\n"  # NOT_JOBS_READ_IS: not one reading, line by line
 
         def two(first, then):
             """Two files of one move, each reading giving each file new (True), as an old copy (False) or not at all (None)."""
@@ -16644,7 +16645,7 @@ class P1a(unittest.TestCase):
                 for p, n in zip((ci, other), new):
                     gh.files.pop(p, None)
                     if n is not None:
-                        gh.files[p] = MOVED_CI if n else CI_YML
+                        gh.files[p] = n if n is NO_TEXT else MOVED_CI if n else CI_YML
             show(first)
             waits, real, api = [], host.sleep, gh.api
 
@@ -16664,15 +16665,40 @@ class P1a(unittest.TestCase):
                 waited, got, n, said = two(first, then)
                 self.assertEqual((waited, got, n), (1, put_back, 1), said)
                 self.assertEqual("so it is left as it is" in said, not all(put_back), said)
-        for then in ((False, True), (None, True), (False, False)):
-            with self.subTest("a line the first reading showed is not in the second: nothing is written from either, the record stays", then=then):
-                waited, got, n, said = two((True, False), then)
+        for at, then in ((True, (False, True)), (True, (None, True)), (True, (False, False)), (NO_TEXT, (False, True))):
+            with self.subTest("a line is gone in the second reading alone: nothing is written from either, the record stays", at=at, then=then):
+                waited, got, n, said = two((at, False), then)
                 self.assertEqual((waited, n), (1, 0), said)
-                self.assertIn(f"{ci} job test: GitHub showed our runner there, and a minute later it did not", said)
+                self.assertIn(f"{ci} job test: GitHub gave two answers a minute apart, and only the second says that our runner is not there", said)
                 self.assertIn("The lines: ", said)
                 self.assertIn("runs-on: ubuntu-latest", said.split("The lines: ")[1])
         with self.subTest("a file that is not in the first reading: asked again"):
             self.assertEqual(two((None, True), (True, True))[:3], (1, [True, True], 1))
+        theirs = MOVED_CI.replace("runs-on: [minions]", "runs-on: macos-15")
+        self.assertNotEqual(theirs, MOVED_CI)
+
+        def changed_since(readings, tip):
+            """The person writes a line of their own: each reading of the file by the branch's name, then the file at the tip commit."""
+            gh, world, host = remove_setup()
+            left, api = list(readings), gh.api
+
+            def answer(m, p, b=None):
+                if (m, p) == ("GET", f"repos/{REPO}/pulls/12"):
+                    return 200, {"number": 12, "state": "closed", "merged_at": "2026-12-25T14:23:37Z"}
+                if m == "GET" and p.split("?")[0] == listing:
+                    gh.files[ci] = tip if "?ref=" in p else left.pop(0) if len(left) > 1 else left[0]
+                return api(m, p, b)
+            gh.api = answer
+            code, lines = run_uninstall(gh, host, repo=None, everything=True)
+            blobs = [b["content"] for m, p, b in gh.writes if p.endswith("/git/blobs")]
+            return code, blobs, " ".join(lines), REPO in ((M.load_state(host) or {}).get("moves") or {})
+        with self.subTest("the person's own line, in both readings: left as it is"):
+            code, blobs, said, kept = changed_since([theirs], theirs)
+            self.assertEqual((blobs, kept), ([], False), said)
+        with self.subTest("a reading by name is an old copy with our line, and the tip has the person's: nothing is written"):
+            code, blobs, said, kept = changed_since([MOVED_CI], theirs)
+            self.assertEqual((code, blobs, kept), (M.EXIT_STOP, [], True), said)
+            self.assertIn("So that no line of yours is overwritten, no pull request was opened", said)
         with self.subTest("both new at once"):
             self.assertEqual(two((True, True), (False, False))[:3], (0, [True, True], 1))
 

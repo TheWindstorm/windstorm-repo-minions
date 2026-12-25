@@ -13375,9 +13375,10 @@ def pushed_words(gh: GitHub, host: Host, repo: str, s: int, d) -> str:
 
 
 def open_move_pr(gh: GitHub, host: Host, repo: str, base: str, changed: dict[str, str], body: str,
-                 rep: Report, kind: dict | None = None) -> dict | None:
+                 rep: Report, kind: dict | None = None, was: dict[str, str] | None = None) -> dict | None:
     """G3.1 (and G6.2's put-back): one branch made through the API, one commit, one pull request. Nothing of the
-    person's is checked out."""
+    person's is checked out. `was`: each file's text as `changed` was made from it. R411: it must be the text of the very commit
+    this one stands on; otherwise the pull request would carry an older copy over a change the person made since."""
     kind = kind or MOVE_PR
     s, ref = gh.api("GET", f"repos/{repo}/git/ref/heads/{base}")
     head_sha = ((ref or {}).get("object") or {}).get("sha") if s == 200 else None
@@ -13387,6 +13388,16 @@ def open_move_pr(gh: GitHub, host: Host, repo: str, base: str, changed: dict[str
         bad = s if s != 200 else (s2 if head_sha else 200)  # R231: the answer that stopped it, named
         rep.stop(f"could not read the tip of {base} ({code_said(bad, gh)}). " + github_next(bad, repo, gh=gh))
         return None
+    for path in sorted(changed) if was else ():
+        fs, fd = gh.api("GET", f"repos/{repo}/contents/{path}?ref={head_sha}")
+        if fs not in (200, 404):
+            rep.stop(f"{path}: could not read it at the tip of {base} ({code_said(fs, gh)}), so no pull request was opened. "
+                     + github_next(fs, repo, gh=gh))
+            return None
+        if fs == 404 or workflow_text(fd)[0] != was[path]:
+            rep.stop(f"{path} is not on GitHub's {base} as it was read a moment ago: somebody changed it just now, or GitHub gave an old copy. "
+                     "So that no line of yours is overwritten, no pull request was opened. Run the same command again in a few minutes")
+            return None
     entries = []
     for path, text in sorted(changed.items()):
         bs, blob = gh.api("POST", f"repos/{repo}/git/blobs", {"content": text, "encoding": "utf-8"})
@@ -13596,7 +13607,7 @@ def move(repo: str, verify: bool = False, include: list[str] | None = None, host
         rep.ok("no job can move to this computer now; nothing was changed")
         return rep.code()
     pr = open_move_pr(gh, host, repo, base, changed, pr_body(moved, left, publish, here, move_lines(survey_), repo, not_text,
-                                                              our_label(system)), rep)
+                                                              our_label(system)), rep, was=dict(files))
     if pr is None:
         return rep.code()
     data = load_state(host)
@@ -14911,7 +14922,7 @@ def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> bool
                  f"puts its moved jobs back. If it is still there, put these lines back by hand: {lines_before_move(mv)}")
         return True
     base = (d or {}).get("default_branch") if s == 200 else mv.get("base")
-    ours: set[str] = set()  # the jobs an earlier reading showed on our runner
+    first: list[str] = []  # the jobs that were not on our runner in the first reading
     for again in (False, True):
         not_text: dict[str, str] = {}
         read = read_workflow_files(gh, repo, None, rep, not_text)
@@ -14933,12 +14944,11 @@ def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> bool
                 if new is None:
                     gone.append(job)
                     continue
-                ours.add(job)
                 text = changed[path] = new
                 back.append(f"- `{path}` job `{j['id']}`: `{j['runs_on'].strip(BLANKS)}`")
         # R411 (G6.62): right after a merge GitHub can give a file's old copy, and with it a moved line reads as not moved: one such
         # reading, of one line too, never lets go of the record, which alone names each line. Only a pull request closed without
-        # a merge moved nothing. Two readings that differ the other way are a doubt: nothing is written from either.
+        # a merge moved nothing. A line that is gone in the second reading alone is a doubt: nothing is written from either.
         if again or not gone:
             break
         s, pr = gh.api("GET", f"repos/{repo}/pulls/{mv.get('pr')}")
@@ -14946,11 +14956,12 @@ def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> bool
             break
         rep.ok(f"GitHub does not show our runner on every line of {repo} that `move` changed ({', '.join(gone)}). Right after a merge it "
                "can still give the old copy of a file, so it is asked again in a minute")
+        first = gone
         host.sleep(PUT_BACK_AGAIN_S)
-    doubt = [job for job in gone if job in ours]
+    doubt = [job for job in gone if again and job not in first]
     if doubt:
-        rep.stop(f"{', '.join(doubt)}: GitHub showed our runner there, and a minute later it did not. One of the two answers is an old copy, "
-                 "or somebody changed the file just now, so no pull request is opened from either. Run the same command again in a few minutes")
+        rep.stop(f"{', '.join(doubt)}: GitHub gave two answers a minute apart, and only the second says that our runner is not there. One of them is an "
+                 "old copy, or somebody changed the file just now, so no pull request is opened from either. Run the same command again in a few minutes")
         return False
     if changed and gone:
         rep.ok(f"{', '.join(gone)}: no longer asks for our runner{' (read twice, a minute apart)' if again else ''}, so it is left as it is")
@@ -14973,7 +14984,7 @@ def put_back(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> bool
              "any pull request does: a job put back on GitHub's machines whose workflow starts on pull requests runs "
              "there once for it, before you merge.")
     journal(host, "put-back pull request", repo)
-    pr = open_move_pr(gh, host, repo, base, changed, body, rep, PUT_BACK_PR)
+    pr = open_move_pr(gh, host, repo, base, changed, body, rep, PUT_BACK_PR, was=files)
     if pr is None:
         return False
     mv["put_back_pr"] = pr["number"]
