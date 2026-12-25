@@ -2244,7 +2244,11 @@ PRINTED_COMMANDS = {
         "2026-11-24, a stock Ubuntu 24.04.5 virtual machine (gh 2.45.0, whose own help names the flag): run as "
         "printed up to GitHub's one-time code, gh's own questions answered with their first choice; the login itself "
         "is the person's own act and was not done",
-    "GH_CONFIG_DIR={} {}": "",  # R397, the login line of a folder that a terminal of the person's own does not read
+    "GH_CONFIG_DIR={} {}":  # R397, the login line of a folder that a terminal of the person's own does not read
+        "2026-12-25 (UTC), a stock Ubuntu 24.04.5 virtual machine (gh 2.45.0 from Ubuntu's own packages), an ordinary terminal "
+        "with neither GH_CONFIG_DIR nor XDG_CONFIG_HOME set: typed as printed by a helper program up to GitHub's one-time "
+        "code, gh's own questions answered with their first choice; nobody typed the code, so no login was made. "
+        "A setting of gh's, written with the same word in front, went into the named folder and not into the everyday one",
     "$was=$env:GH_CONFIG_DIR; $env:GH_CONFIG_DIR={}; {}; $env:GH_CONFIG_DIR=$was":  # the same in PowerShell
         "2026-12-23, a Windows 11 laptop, a standard account, over ssh, a stand-in for gh that says which folder it was given: "
         "typed as printed in PowerShell 5.1, the folder's name with a blank and an apostrophe: gh got that folder, and after "
@@ -2329,7 +2333,12 @@ PRINTED_COMMANDS = {
     "python3 -I {} uninstall --all":
         "2026-11-23, a stock Ubuntu 24.04.5 virtual machine: status, run from the tool's copy with the skill's folder "
         "deleted, printed it; run as printed, uninstall went to the end",
-    "python3 -I {} uninstall --all{}": "",  # R398, the same line with the home folder it names (--home FOLDER)
+    "python3 -I {} uninstall --all{}":  # R398, the same line with the home folder it names (--home FOLDER)
+        "2026-12-25 (UTC), a stock Ubuntu 24.04.5 virtual machine, steered (two runners planted by the tool's own writers, the record "
+        "moved by hand into another home folder, stand-ins for gh and for GitHub's runner program): the line that taking off "
+        "one repository had printed, with --home and that folder, typed as printed by a helper program, the password at sudo's "
+        "prompt: exit 0, and the services, the watch, the runner's user and its home were gone. The jobs' records folder "
+        "stayed, named with its reason: the planted journal did not show that this tool had made what lay in it",
 }
 
 
