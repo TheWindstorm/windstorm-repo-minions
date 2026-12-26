@@ -1,5 +1,180 @@
 # Changelog
 
+## 0.2.0 (2027-01-05)
+
+This version runs on Windows 11 too: a computer of yours with Windows 11 can now run your repository's jobs. It was
+set up, looked at and uninstalled on one Windows 11 laptop, with stand-ins for GitHub and for its runner program; a real
+job from GitHub was not run there yet.
+
+If a runner is set up on your computer already, say `minions setup OWNER/REPO` to your agent once for each repository
+after this update (in a terminal of your own: `python3 -I`, on Windows `python -I`, the path of `minions.py`, then
+`setup OWNER/REPO`): the watch runs a copy of this tool that setup writes. It stops neither the runner, its service nor
+a job that runs.
+
+On Windows
+- `look`, `setup`, `move`, `status`, `doctor`, `watch`, `drain`, `resume` and `uninstall` are there for Windows 11.
+  All but `move` ran on that laptop, typed over ssh in an account with administrator rights. GitHub's runner
+  runs as a Windows service under an account of its own with no administrator rights. `setup` and `uninstall` need a
+  terminal with administrator rights, and stop at once in one that only looks like it. `doctor` runs without them too,
+  and then names what it did not read (rows R327, R329, R331).
+- What this version leaves out there, said by setup before you press Enter: no processor or memory limit and no hold on
+  sleep. Setup was tried on Windows 11 alone: on Windows 10 it says that it was not tried there, and leaves the choice
+  to you. As on Linux, it serves one repository per computer. The watch runs while you are signed in. A job that
+  comes while you are not, after a restart say, still runs: the job hook asks GitHub itself, without a login, whether a
+  stranger can see the repository, and lets the job run only when GitHub shows a stranger no such repository. With no
+  clear answer the job waits about 6 minutes and then fails on GitHub. This tool never asks for your Windows password
+  (rows R316, R407; not yet seen with a real job).
+- Before you agree, `look` and `setup` say what a job can change on this computer: your profile folder is closed to it, as
+  Windows makes it, but a folder straight under C:\ or on another drive, and the Public folders, are usually open to every
+  account. `setup` names the open ones it finds and changes no rights on them (row R401).
+- The check before a job lets it run only after it read that the watch found the repository private in the last 15
+  minutes, or, where that read is older or not there, after GitHub itself showed a stranger no such repository. A check
+  that fails, is cut short or cannot be read refuses the job (rows R305, R321, R407).
+- The step after a job says that the job's folder was emptied only after it read it empty twice. A folder that is a
+  link, or lies outside this runner's own work folder, is not touched; whatever stays is named in the job's log (row
+  R308). Where a disk is mounted inside that folder, no file in it is touched, and the log says how to take the mount
+  away; `uninstall` names each disk it took off its place in the runner's folder, and the disk's files stay (row R392).
+- `setup`, run again, puts this version's hooks and the watch's copy in place in one step each, so a job that runs
+  meanwhile meets the old one whole or the new one whole (row R319).
+- What could not be read is said as that, with Windows' own words, never as "not there", "none" or "gone": the tool's
+  folder, its scheduled task, the runner's service, the access of its files (rows R324, R325, R331, R335, R344).
+- A file or folder that a cloud service such as OneDrive keeps online is not taken for a link any more. Real links are
+  still refused and never followed (row R336).
+- The tool's folders on Windows can be read by you from an ordinary window too, also where a window with administrator
+  rights made them (row R343).
+- A file that Windows refuses to replace, rename or delete for a moment, as when a virus scan has it open, is tried again
+  for up to 5 seconds, and for no more than 10 in one command (row R403). A save of the tool's record that is still
+  refused then stops the command, which says what it had done and the next step (row R303). A file that `uninstall` could
+  not delete is named. A command that waits for another one names it (row R304).
+- The job's log says that this version does not hold off sleep, and that a job is lost when the computer goes to sleep
+  (row R394). In the first minutes after setup, `status` says that the watch's first pass is still to come, and by when,
+  while you are signed in (row R395).
+- No line you are asked to type on Windows joins two commands with `&&` or `||`, which Windows PowerShell 5.1 refuses.
+  Where Python gives no path for itself, the line takes the README's own form and says "(in PowerShell)" (rows R320,
+  R326).
+- `status` says whether Claude Code updates this skill there, a company's settings in the registry included, and setup
+  names the step in Claude Code that switches updates on; it does not switch them there itself (row R375).
+- "Held" is said on Windows only where GitHub's list shows it (row R382). The journal goes into your record once, also
+  after a cut (row R328).
+- `look` says whether your jobs will find git and bash on this computer, and what a job meets where they are not found:
+  a job runs in an account of the runner's own, which has none of what you added for yourself alone. Where Git is
+  installed and only its folder is off the PATH, it names the folder to add. A runner that is here already keeps the PATH of the
+  moment it started, and `look` says that too (row R388; not yet seen with a real job).
+- The README and the skill ask for `python` first and for `py` second, and name the install only where neither gives a
+  Python 3.10 or newer. Before this version they led with `py`, which was missing on Windows computers that had a Python (row
+  R391).
+- Where git is not found, the README and the skill show Windows' own words for it beside the step that mends it (row
+  R323). A link planted where the tool keeps its files is refused there too, never opened (row R284).
+- The one line that said, at the start of a session, that this version does not run on Windows is gone (row R342), and a
+  command typed wrong gets the same usage text there as on Linux (row R358).
+
+On Linux
+- After a power cut in the middle of a job, the next job, or the stop of the runner's service, could end one other program
+  of the runner's own account, never one of yours. Now only the hold against sleep that this tool took is ended there
+  (row R405). `setup`, run once more, brings that to a computer that is set up: it also puts this version's settings file of
+  the runner's service in place, `50-minions.conf`, and has systemd read it again. Nothing is stopped. A file you changed
+  yourself stays, and `setup` names it.
+
+On every system
+- A call that GitHub never answered is said as that. Every version before wrote "HTTP 0", a number GitHub never gives,
+  blamed GitHub's side alone, and sometimes said that GitHub had refused. Now the line says "GitHub did not answer (no
+  HTTP reply)", then the GitHub CLI's own words with tokens and a proxy's password hidden, and both causes: GitHub's
+  side, or your road to it. Right after the update `status` can still show the older words ("HTTP 0") until the watch's
+  next pass (row R377).
+- One silent moment of GitHub's no longer stops `setup` half-way. When nothing answers the call for the registration
+  token, setup asks twice more, after 5 and after 15 seconds, and only then stops and says that it asked three times
+  (row R378).
+- Setup knows what to do where a repository has never had a run. GitHub was seen to give its list of runners to download
+  only after a repository's first run, so setup stopped there with an empty list and no step that helped. Now it names
+  the step: `look OWNER/NAME --start-test`, which makes one small run that runs on no machine; then setup again (row
+  R386).
+- When GitHub's limit for your login is spent, `look` and `setup` say so, until when, and to run the same command again
+  then. Before, they named a proxy and no time (row R374).
+- The watch asks every half hour whether GitHub starts the jobs of each moved repository. When it does not, the line at
+  the start of a Claude Code session says it, since when, and the one next step (row R361).
+- While a repository is on hold, after `drain` say, the last line of `status` begins with HELD: why, since when, how many
+  jobs wait and for how long, and what ends the hold. Before, it said GREEN there for as long as no job had waited 30
+  minutes. A job that has waited longer behind a hold is RED, as before (row R409).
+- What waits for you can reach you where nobody opens Claude Code. For each thing that is held, stopped, gone or not
+  read for long, the watch keeps one small file in `~/.windstorm/holds/`, for a program that tells you
+  (docs/HOLD-FILE.md). This tool sends no notice itself. The lines that can show on a locked screen name no repository,
+  person or computer (row R295). `uninstall --all` takes this tool's files there, and each of the two folders where
+  nothing else is in it; it names what it took, and why a folder stays (row R383).
+- Setup names `--updates-on` only where it can work. Where an environment variable or a company's settings switch
+  Claude Code's updates off, it says which one, and that the word does not change it. Where it finds `false` written for
+  this catalog, it says that this can be your own choice or left so by an earlier uninstall: the two look the same.
+- `status` no longer says on or off about this skill's updates where a company's settings can decide it. It says that
+  this could not be read, with the file and the place in Claude Code that shows it (row R373).
+- The line at the start of a session comes once for each session, also where hundreds of sessions run on one computer
+  or many start at the same moment (row R372).
+- The process behind that line ends by itself: it gives up after 6 seconds. Before, where a read of a file hung and the
+  session that had started it was gone by then, it stayed on your computer instead, one for each such session, until it
+  was stopped by hand or the computer restarted. Every version before can leave one behind (row R387; not looked at on Windows).
+- Where a read hangs, that line now also comes on a slow or busy computer: the tool gives up after 6 seconds and not after
+  8, because Claude Code throws the line away 10 seconds after the start. A start that takes more than 4 seconds by
+  itself still ends without a line (row R389).
+- This project's checks now stop a next version in which a row, a test or a proof of the newest release has gone missing
+  (row R385).
+- The changelog of 0.1.7 said that this project's checks on GitHub are red for a fault only. That was too wide: one job,
+  release-place, is red from the commit that names a new version until that version's tag is made and the main branch holds it,
+  and row R341 now names it as the one exception. Where a green job's log holds the gate's line FAILED, on Windows and on a
+  Mac, the job now says that the tests behind it are the known ones.
+- Every command of its own that the tool prints for you now begins with the program that runs it, so you can paste it into
+  a terminal as it stands. Before, most were a word alone, such as `uninstall OWNER/REPO`: a terminal does not know that
+  word, and in PowerShell on Windows `move` is another command, which moves a folder of that name. On the pull request
+  pages the steps name `minions.py`, and the page says what to put in front (row R396).
+- The login step names the folder this tool reads gh's login from, where GH_CONFIG_DIR or XDG_CONFIG_HOME moved it in
+  the shell your agent runs in. Before, the line stood alone: typed in your own terminal it logged in to your everyday
+  gh, where another account then becomes the active one; `gh auth switch` puts that back (row R397).
+- Where the shell your agent runs in sets `HOME` (on Windows `USERPROFILE`) to another folder than your account's own
+  home folder, setup and move stop before any change and name both. Before, setup read the other folder, called that one
+  closed to other users, and the watch did not find what setup had written down. A runner that was set up in such a run
+  can be reached: status, resume, drain, doctor, restore and uninstall take `--home FOLDER`, and where they find no record
+  they print that line. On Windows a record made with administrator rights is taken only where the folder's own list gives
+  your account rights and no other person's account any. Where your account's home folder is not there, setup says to make
+  it (row R398).
+- `--version` prints this tool's name and version. Before, the pages spoke of the version and named no command for it, and
+  that word ended as "typed wrong" (row R404).
+- On Linux and Mac setup stops where it cannot read who may enter your home folder. Before, that was one warning and
+  setup went on (row R399).
+- Where a file stands at the place of this tool's own folder, the step says so and prints the line that sets the file
+  aside. Before, it told you to make your home folder one you can write to, which did not help.
+- `uninstall --all` names a file of its own that this computer refused to delete as its own. Before, it stood under "not
+  written by this tool" (row R403).
+- Times are shown as your computer's own clock shows them, with the zone: "12:30 PM EST". Before, every time was in
+  UTC, as "17:30Z". Commands, file names, the record and the journal keep UTC (row R376).
+- Setup hands over to the watch's first pass by two lock files in the tool's own folder. No other command of this
+  version runs in between, and a command that was killed lets the next one in with no step of yours (row R297).
+- Where the tool's record, or its second copy, cannot be read, the tool says so with the system's words. It never
+  calls it gone, and it changes nothing then (row R338).
+- Where the plugin is installed, nothing is set up and no Python 3 is found that it can run, the start of a Claude
+  Code session says in one line what is missing and what to say next. Before, it said nothing (rows R311, R337).
+- Where Windstorm Pit Board is installed for you, a repository whose jobs this computer does not take becomes one ask
+  there, with the reasons and the next step, once the watch has read it so twice, at least 30 minutes apart. The ask is
+  withdrawn by itself once the watch reads that the jobs are taken again. A watch that does not run cannot ask (row
+  R348).
+- A new Windows can now download the runner. Windows fetches some certificates only when a program of its own needs them, and
+  Python reads only those already there, so setup stopped with "certificate verify failed". Where that is the one fault, Windows'
+  own `curl.exe` is made to ask the same address, the read is made again, checked as before, and where that helped, it is said.
+  Where it does not help, setup names the host, the next step and the download's size. `look` now says why it could not read
+  GitHub's page about charges, and says so where it does not find self-hosted runners in that page's list (row R410).
+- `uninstall --all` right after a merge no longer trusts one reading that a moved line is gone. Right after a merge GitHub can
+  still give a file's old copy: it asks again after a minute. Where the two answers contradict each other it opens no pull request
+  and keeps its record, which alone names each line as it was. `move` and `uninstall` also read each file again at the commit
+  their pull request starts from: if it is not the text they read first, no pull request is opened, so that no line of yours is
+  overwritten (row R411).
+- A job on a Windows without git now gets its repository. `actions/checkout` unpacks it there with Windows' own PowerShell, which
+  makes no path longer than Windows' old limits, and this tool's folder was so long that a repository of two files failed. The folder
+  is now as short as the one GitHub's own page suggests, and `look` names a file whose path would still be too long (row R412).
+
+Every row built for 0.2.0 in `PROMISES.json` has its test, and says whether, where and how it was seen on a real
+machine. Seen, as its row says: R295, R361, R374, R373, R372, R377. Not seen yet on a real machine, held by their
+tests only: R284, R285, R286, R287, R288, R297, R303, R304, R305, R308, R316, R318, R319, R320, R321, R322, R323,
+R324, R325, R326, R327, R328, R329, R331, R311, R335, R336, R337, R338, R339, R343, R344, R348, R349, R358, R376,
+R375, R378, R382, R383, R385, R386, R387, R388, R389, R390, R391, R393, R394, R395, R396, R397, R398, R399, R401,
+R403, R404, R405, R392, R407, R409, R410, R411, R412. Of the rows 0.1.7 listed as not seen yet, these were seen since,
+each as its row says: R341, R360, R384.
+
 ## 0.1.7 (2026-12-26)
 
 `status` ends with one line you can trust: GREEN, RED with why, or could not be read.

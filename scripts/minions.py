@@ -59,7 +59,7 @@ try:
 except ImportError:
     msvcrt = None
 
-VERSION = "0.1.7"
+VERSION = "0.2.0"
 
 # Family rule 31 (B), (iv), (v), 2026-11-24: no line this tool prints or logs carries
 # a backtick or a dollar-parenthesis; a command the person is to type stands alone on a line of its own, its last
@@ -9698,7 +9698,7 @@ HOOK_FILES = {x: "file" for n in ("job-started.sh", "job-completed.sh") for x in
 # version's in the place of one of these, or of one whose sum is in the record; never in the place of another text.
 # R359: each release's are added when it is tagged; a test reads the newest tag's own hooks and finds them here.
 RELEASED_HOOKS = {"565aa1b680f207a5", "8f7c75765e0256ff", "d5b47581124c0c9c", "272002adba5e8707", "a1c7fef8ee8aeecb", "6217181d842a14bb"}
-RELEASED_DROPIN = "8fefbf35e89b65bb"  # R405: the service's settings file, one text in every version from 0.1.0 to 0.1.8
+RELEASED_DROPIN = "8fefbf35e89b65bb"  # R405: the service's settings file, one text in every version from 0.1.0 to 0.1.7
 DROPIN_FILES = {DROPIN: "file", DROPIN + ".new": "file"}  # and its name while a later setup writes it beside the old
 
 

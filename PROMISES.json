@@ -4157,12 +4157,12 @@
    "promise": "On a computer where nobody opens Claude Code, what waits for the person can still reach them. For each thing that is held, stopped, gone, not read for long, not started by GitHub or not as setup wrote it, the watch keeps one small file in ~/.windstorm/holds/, in the one form every Windstorm skill uses (docs/HOLD-FILE.md), for a program that tells the person; and one that says the watch ran. No name of a repository, a person or a computer stands in the lines that can show on a locked screen. A file goes in the pass that sees the thing is over, and stays as it is when that was not read. Uninstall takes this tool's own files and no other skill's. This tool sends no notice itself.",
    "codon": "G5.33",
    "first_ship_in": "0.1.6",
-   "ship_in": "0.1.8",
+   "ship_in": "0.2.0",
    "test": "test_G5_33_what_waits_for_the_person_is_in_a_hold_file_until_it_is_over",
    "owner": "maintainer",
    "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 177431d, steered (gh was a stand-in). A hold file came, in the family's form, for a drain, a stopped runner, a changed limit, a repository not read for three passes, a runner GitHub no longer lists, and jobs GitHub does not start; each was gone in the pass that saw it over. Another skill's file in that folder stayed through all of it, also through uninstall --all, which took this tool's own files and, where no other was left, the folder. Not in this walk: the kinds public, offline, memory, record and lock, and setup putting the writer in its place. Log sum eb3c7dad.",
    "issue": 548,
-   "moved_why": "It was filed on 2026-12-12 to wait for a real report, as a message at login needed a step as root. On 2026-12-22 the Windstorm skills agreed on one form of file that needs none, so it is built in the version made next.",
+   "moved_why": "It was filed on 2026-12-12 to wait for a real report, as a message at login needed a step as root. On 2026-12-22 the Windstorm skills agreed on one form of file that needs none, so it is built in the version made next. 0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
    "moved_by_person": ""
   },
   {
@@ -5034,7 +5034,7 @@
    "owner": "maintainer",
    "proven": "",
    "issue": 607,
-   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
+   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first. 0.2.0 runs on Windows, so the stop this row is about is not there any more: a command typed wrong gets the usage text there, as on Linux.",
    "moved_by_person": ""
   },
   {
@@ -5184,12 +5184,12 @@
    "promise": "The watch asks each half hour whether GitHub starts the jobs of each repository, and the line at the start of a session and the files of row R295 say when it does not, since when, and the one next step. Three answers: it does, it does not, and could not be read, which is said after three such reads and never taken for well. A read that fails does not take back what was read before.",
    "codon": "G5.50",
    "first_ship_in": "0.1.8",
-   "ship_in": "0.1.8",
+   "ship_in": "0.2.0",
    "test": "test_G5_50_the_watch_says_when_github_does_not_start_the_jobs",
    "owner": "maintainer",
    "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 177431d, steered: a computer planted by the tool's own writers, two repositories, the watch's own service started by hand for each pass. With Actions turned off in one and a run that GitHub did not start in the other, the session's line of 0.1.7's code at 4a67b75 said nothing; this version's said it and that there is one more, and each had a hold file. The watch asked at every sixth pass, two calls for each repository. A read that failed took nothing back; three in a row were said as could not be read; when GitHub started them again, line and files were gone. Not in this walk: the real interval, and GitHub itself. Log sum eb3c7dad.",
    "issue": 619,
-   "moved_why": "",
+   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
    "moved_by_person": ""
   },
   {
@@ -5240,12 +5240,12 @@
    "promise": "Where GitHub refuses the login question for a spent limit (403 or 429), look and setup say that the limit is spent, until when, and to run the same command again then. They name no proxy and no login step. A refusal with no limit in it is still said in GitHub's own words.",
    "codon": "G8.84",
    "first_ship_in": "0.1.8",
-   "ship_in": "0.1.8",
+   "ship_in": "0.2.0",
    "test": "test_G8_84_a_spent_limit_is_named_with_its_time_at_the_first_question_too",
    "owner": "maintainer",
    "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 177431d, steered (gh was a stand-in): GitHub refused the first question of look and setup for a spent limit (HTTP 403). 0.1.7's code at 4a67b75 named a proxy and GitHub's side, and no time; this version said that the limit is spent, until when, and to run the same command again then, with no proxy and no login step. Exit 2 each time. Not in this walk: HTTP 429. Log sum eb3c7dad.",
    "issue": 623,
-   "moved_why": "",
+   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
    "moved_by_person": ""
   },
   {
@@ -5254,12 +5254,12 @@
    "promise": "Where the copy of a company's settings names updates or the catalog, or stands beside a company's settings files, status answers that it could not be read, with the file and the place in Claude Code that shows it: never on or off, and never a value from the file. Of two company files that name the catalog, the later one's entry counts alone.",
    "codon": "G5.52",
    "first_ship_in": "0.1.8",
-   "ship_in": "0.1.8",
+   "ship_in": "0.2.0",
    "test": "test_G5_52_what_a_company_sends_claude_code_is_never_said_as_nobody_switched_it",
    "owner": "maintainer",
    "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 177431d, steered (gh was a stand-in). With settings that a company sends Claude Code, 0.1.7's code at 4a67b75, in status, said that nobody switched the updates on; this version said that it could not be read, named the file and the place that shows it, and did not print a sent variable's value. Of two company files it took the later one's entry alone. Not in this walk: both kinds at once, a sent file that cannot be read, and Claude Code itself. Log sum eb3c7dad.",
    "issue": 622,
-   "moved_why": "",
+   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
    "moved_by_person": ""
   },
   {
@@ -5268,12 +5268,12 @@
    "promise": "The newest 500 sessions are kept, in one file under 100 kB, and one session writes it at a time. A session waits at most one second for another one and then goes on; the line is never kept back for it. A test holds 200 sessions in turn, 24 that start at the same moment, a full file, and a file that another one holds.",
    "codon": "G5.51",
    "first_ship_in": "0.1.8",
-   "ship_in": "0.1.8",
+   "ship_in": "0.2.0",
    "test": "test_G5_51_each_of_many_sessions_has_the_line_once_also_when_they_start_together",
    "owner": "maintainer",
    "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 177431d, steered: the hook was started as 200 sessions in turn and as 24 at one moment, each twice. With 0.1.7's code at 4a67b75 all 200 had the same line a second time, and 6 of the 24; with this version each had it once, and no hook failed. Not in this walk: more than 500 sessions, and a real compaction. Log sum eb3c7dad.",
    "issue": 621,
-   "moved_why": "",
+   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
    "moved_by_person": ""
   },
   {
@@ -5296,12 +5296,12 @@
    "promise": "Where no answer came, a line says \"GitHub did not answer (no HTTP reply)\", then gh's own words with any token and any proxy password hidden, then both causes, GitHub's side and the road to it, in the same words at the first question and at every later call. No line says \"HTTP 0\", and nothing is said to be refused or not done that was not read. Where gh was not started or has no login, the line says that GitHub was not asked, and why.",
    "codon": "G8.85",
    "first_ship_in": "0.1.8",
-   "ship_in": "0.1.8",
+   "ship_in": "0.2.0",
    "test": "test_G8_85_b_each_call_that_loses_its_answer_is_said_in_the_same_words",
    "owner": "maintainer",
    "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 177431d, with no GitHub login; steered: gh was a stand-in that ends with no HTTP answer and writes a made-up token and a proxy's password. 0.1.7's code at 4a67b75 said \"HTTP 0\" in look, status, drain, resume and uninstall. This version said at the login's question, in look, status, drain, resume, uninstall and in the watch's own journal that GitHub did not answer, with gh's own words, no token and no password, and nothing said to be refused. An earlier run the same day, before the cure of the login's question and the watch, was red at those two. Not in this walk: move, doctor, a job's rerun, the registration token, setup's release notes, and gh not started; the tests hold those. Log sum eb3c7dad.",
    "issue": 626,
-   "moved_why": "",
+   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
    "moved_by_person": ""
   },
   {
@@ -5310,12 +5310,12 @@
    "promise": "Where nothing at all answered the call for the registration token, setup asks again after 5 seconds and after 15 more, and only then stops, and says that it asked three times. Any answer of GitHub's, a refusal too, decides at once, and so does a call that ran out of time, an answer that could not be read, or a call never sent.",
    "codon": "G2.36",
    "first_ship_in": "0.1.8",
-   "ship_in": "0.1.8",
+   "ship_in": "0.2.0",
    "test": "test_G2_36_the_registration_token_is_asked_for_again_when_nothing_answered",
    "owner": "maintainer",
    "proven": "",
    "issue": 627,
-   "moved_why": "",
+   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
    "moved_by_person": ""
   },
   {
@@ -5380,12 +5380,12 @@
    "promise": "`uninstall --all` takes `~/.windstorm/holds`, then `~/.windstorm`, away only where each is empty and no link, and names what it took. One that stays is named with why: whose files are in it, by the first word of their names; that it is a link; or that it could not be read or taken away. Another skill's files are never touched.",
    "codon": "G5.59",
    "first_ship_in": "0.1.8",
-   "ship_in": "0.1.8",
+   "ship_in": "0.2.0",
    "test": "test_G5_59_uninstall_names_the_hold_folders_it_took_and_why_one_stays",
    "owner": "maintainer",
    "proven": "",
    "issue": 632,
-   "moved_why": "",
+   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
    "moved_by_person": ""
   },
   {
@@ -5394,12 +5394,12 @@
    "promise": "The newest release's rows, the test each names and whether it was proven are kept in a small file, made anew from each tag. A test compares this tree with it, names each row, test or proven line that is gone, and refuses a list that is empty or an older release's. The release steps say to merge the tag into every line the same day.",
    "codon": "G9.41",
    "first_ship_in": "0.1.8",
-   "ship_in": "0.1.8",
+   "ship_in": "0.2.0",
    "test": "test_G9_41_a_version_holds_every_row_test_and_proof_of_the_newest_release",
    "owner": "maintainer",
    "proven": "",
    "issue": 634,
-   "moved_why": "",
+   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
    "moved_by_person": ""
   },
   {
@@ -5408,12 +5408,12 @@
    "promise": "Where GitHub's list of runners to download comes back empty and GitHub lists no run of the repository, setup's stop says that, says that GitHub was seen to give the list only after a repository's first run, with the day it was seen, that nothing was downloaded, and the one step: look with --start-test, which makes one small run that runs on no machine; then setup again; and that the cause is not known to this tool if the list is still empty after that test, with the way to report it. Where the repository has runs, the words of row R356 stand. Where the runs could not be read, the same words stand, and the line says that they were not read. README and SKILL.md say it beside the start test's yes.",
    "codon": "G2.37",
    "first_ship_in": "0.1.8",
-   "ship_in": "0.1.8",
+   "ship_in": "0.2.0",
    "test": "test_G2_37_an_empty_runner_list_before_the_first_run_names_the_start_test",
    "owner": "maintainer",
    "proven": "",
    "issue": 636,
-   "moved_why": "",
+   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
    "moved_by_person": ""
   },
   {
@@ -5422,12 +5422,12 @@
    "promise": "The session line's process ends at its own limit whether or not its line can still be written, so none stays behind when Claude Code is closed while a read hangs. A test lets the record's read hang, once with a reader and once with the reader gone, and reads that the process ended by itself both times, and that the line came where there was a reader.",
    "codon": "G5.60",
    "first_ship_in": "0.1.8",
-   "ship_in": "0.1.8",
+   "ship_in": "0.2.0",
    "test": "test_G5_60_a_session_line_whose_reader_is_gone_ends_by_itself",
    "owner": "maintainer",
    "proven": "",
    "issue": 637,
-   "moved_why": "",
+   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
    "moved_by_person": ""
   },
   {
@@ -5451,12 +5451,12 @@
    "promise": "Where a read hangs, the line at the start of a session still comes on a slow or busy computer: the tool ends by itself after 6 seconds, which leaves 4 of Claude Code's 10 seconds for the start before it. Its limit: where that start alone takes more than 4 seconds, no line comes.",
    "codon": "G5.61",
    "first_ship_in": "0.1.8",
-   "ship_in": "0.1.8",
+   "ship_in": "0.2.0",
    "test": "test_G5_61_the_session_line_leaves_a_slow_computer_time_to_start",
    "owner": "maintainer",
    "proven": "",
    "issue": 639,
-   "moved_why": "",
+   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
    "moved_by_person": ""
   },
   {

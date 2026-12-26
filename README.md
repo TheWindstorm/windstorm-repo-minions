@@ -13,9 +13,9 @@ own with no administrator rights; the check on it runs while you are signed in. 
 and does not hold off sleep. It needs Git for Windows and Python. Setup was not tried on Windows 10; on a Mac this
 version stops and says so before it does anything.
 
-## Status: 0.1.7
+## Status: 0.2.0
 
-This is release 0.1.7, tag `v0.1.7`. It is built in the open, in the order its plan,
+This is release 0.2.0, tag `v0.2.0`. It is built in the open, in the order its plan,
 [`DNA-STRAND-MASTER-PLAN.md`](DNA-STRAND-MASTER-PLAN.md), sets: every claim the skill makes has a test, and each
 part is seen on a fresh machine before a release. What a release has and has not been seen to do is written in
 [`CHANGELOG.md`](CHANGELOG.md).
@@ -35,7 +35,7 @@ Not seen by us: any coding agent other than Claude Code following these steps.
 1. Clone this repository into the person's home folder, in the two lines below. On Windows, before the first of them,
    the person installs Git for Windows from https://git-scm.com, where it is not there yet, and opens a new terminal.
    The lines: `cd ~`, then
-   `git clone --branch v0.1.7 https://github.com/TheWindstorm/windstorm-repo-minions`.
+   `git clone --branch v0.2.0 https://github.com/TheWindstorm/windstorm-repo-minions`.
    If `git` is not installed (a stock Debian has none), installing it is the person's step: ask them to run
    `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. On Windows, Git is needed for
    this clone and for Claude Code's own catalog add (`claude plugin marketplace add`), which without it stops with
@@ -337,19 +337,6 @@ The one command that takes them off, on Linux, in your own terminal:
   point), and so does a job refused on GitHub. 'The hold lifts by itself once this computer has restarted', said by
   `drain --restart` and by status, is said only where that timer is read as starting with the computer; where it is not,
   the line says what lifts the hold instead.
-- If `look` or `setup` says that GitHub could not be asked, with "API rate limit exceeded" or "HTTP 429" in the line,
-  wait up to an hour and run it again; nothing on your computer needs a change (row R374, issue #623). This is so in
-  every version since 0.1.0; due 0.2.0.
-- What `status` says on updates of this skill does not read what a company sends Claude Code over the network. Where
-  yours does that, the line can say on or off while the company's setting says otherwise. In Claude Code, type
-  `/plugin` and open the Marketplaces tab: it shows which one holds. Due 0.2.0 (row R373, issue #622).
-- Where a line of this tool says "HTTP 0", it read no answer from GitHub, which never gives that number. The cause can
-  be GitHub's side, or your own network or proxy: check those and https://www.githubstatus.com, then run the same
-  command again. The words around it, such as that GitHub refused a change or did not remove the runner, were not read
-  from GitHub then (row R377, issue #626). This is so in every version since 0.1.0; due 0.2.0.
-- If GitHub gives no answer at the one moment `setup` asks it for a registration token, `setup` stops half-way and says
-  what it left on your computer. Run the same `setup` command again: it goes on from there (row R378, issue #627). This
-  is so in every version since 0.1.0; due 0.2.0.
 - What reaches you by itself: when you start Claude Code on the computer that runs your jobs, one line says what is
   stopped, held, not read or behind there, since when, and what to say next. It comes once in a session, and again only
   when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. It

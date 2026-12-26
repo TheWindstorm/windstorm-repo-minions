@@ -5917,7 +5917,7 @@ class G4(unittest.TestCase):
 
     def test_G4_20_setup_again_brings_what_the_service_does_when_it_stops(self):
         # R405: the cure at the service's stop stands in a file an earlier version's setup wrote; one text in every version
-        # from 0.1.0 to 0.1.8, and no setup wrote it again. Three answers, as for the job hooks.
+        # from 0.1.0 to 0.1.7, and no setup wrote it again. Three answers, as for the job hooks.
         host, sha = setup_host()
         fresh_look(host)
         self.assertEqual(run_setup(setup_gh(sha), host)[0], M.EXIT_OK)
