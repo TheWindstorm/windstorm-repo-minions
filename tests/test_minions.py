@@ -8174,9 +8174,10 @@ class G5(unittest.TestCase):
         self.assertNotIn("the job hooks are this version's now", "\n".join(lines))
         # Each released version's two hooks, as a computer set up by it holds them: known by their shape, without a record.
         # Their texts are the versions' own (tests/fixtures), and no version between had another: 0.1.0 and 0.1.1 wrote the
-        # first start hook, 0.1.2 to 0.1.5 the second, 0.1.6 the third; 0.1.0 to 0.1.5 one completed hook, 0.1.6 the next.
+        # first start hook, 0.1.2 to 0.1.5 the second, 0.1.6 the third, 0.1.7 the
+        # fourth; 0.1.0 to 0.1.5 one completed hook, 0.1.6 and 0.1.7 the next.
         shapes = set()
-        for first, last in (("0.1.1", "0.1.5"), ("0.1.5", "0.1.5"), ("0.1.6", "0.1.6")):
+        for first, last in (("0.1.1", "0.1.5"), ("0.1.5", "0.1.5"), ("0.1.6", "0.1.6"), ("0.1.7", "0.1.7")):
             for path, name in ((start, f"job-started-{first}.sh"), (done, f"job-completed-{last}.sh")):
                 with open(os.path.join(FIX, name), encoding="utf-8") as f:
                     host.files[path] = f.read().replace("/home/minions-runner/runners/example-org-example-repo", FOLDER)

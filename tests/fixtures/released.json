@@ -1,7 +1,10 @@
 {
- "version": "0.1.5",
+ "version": "0.1.7",
  "renamed": {
-  "test_G8_29_on_windows_every_command_says_what_is_not_there_yet": "test_G8_29_on_windows_every_command_starts_and_stops_in_the_tools_own_words"
+  "test_G8_29_on_windows_every_command_says_what_is_not_there_yet": "test_G8_29_on_windows_every_command_starts_and_stops_in_the_tools_own_words",
+  "test_G8_29_on_windows_no_command_starts_a_program": "test_G8_51_no_platform_read_starts_a_program",
+  "test_G5_44_on_windows_a_session_is_told_once_that_this_version_does_not_run_there": "test_G5_44_on_windows_no_session_is_told_that_this_version_does_not_run_there",
+  "test_G5_48_the_windows_line_names_the_one_note_the_hook_writes": "test_G5_44_on_windows_no_session_is_told_that_this_version_does_not_run_there"
  },
  "rows": {
   "R1": {
@@ -1106,7 +1109,7 @@
   },
   "R280": {
    "test": "test_G8_39_the_windows_python_lines_say_what_was_seen_and_never_make_the_manager_install",
-   "proven": false
+   "proven": true
   },
   "R281": {
    "test": "test_G8_40_a_python3_line_says_it_is_for_linux_and_a_missing_file_can_install_a_python",
@@ -1114,11 +1117,11 @@
   },
   "R282": {
    "test": "test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_never_counts",
-   "proven": false
+   "proven": true
   },
   "R283": {
    "test": "test_G9_32_a_gate_stopped_by_hand_or_by_its_own_error_leaves_nothing_of_its_test_file",
-   "proven": false
+   "proven": true
   },
   "R284": {
    "test": "",
@@ -1146,23 +1149,23 @@
   },
   "R290": {
    "test": "test_G8_42_the_readme_says_what_to_do_where_claude_is_not_found_on_windows",
-   "proven": false
+   "proven": true
   },
   "R291": {
-   "test": "",
-   "proven": false
+   "test": "test_G5_31_a_held_or_stopped_part_is_said_at_the_start_of_a_session",
+   "proven": true
   },
   "R292": {
-   "test": "",
-   "proven": false
+   "test": "test_G4_13_a_copy_behind_the_plugin_is_said_at_the_start_of_a_session",
+   "proven": true
   },
   "R293": {
-   "test": "",
-   "proven": false
+   "test": "test_G10_3_a_newer_release_is_said_from_the_catalog_s_own_pin",
+   "proven": true
   },
   "R294": {
-   "test": "",
-   "proven": false
+   "test": "test_G5_32_the_watch_reads_the_units_and_limits_and_status_names_what_it_leaves",
+   "proven": true
   },
   "R295": {
    "test": "",
@@ -1172,9 +1175,201 @@
    "test": "test_G8_43_the_readme_says_that_status_reads_the_watch_s_timer",
    "proven": true
   },
+  "R298": {
+   "test": "test_G5_34_just_started_is_not_called_stopped",
+   "proven": true
+  },
   "R299": {
    "test": "test_G8_44_where_nothing_can_be_set_up_every_command_stops_first",
    "proven": true
+  },
+  "R300": {
+   "test": "test_G7_30_no_admin_step_is_started_beside_one_still_at_work",
+   "proven": true
+  },
+  "R301": {
+   "test": "test_G2_33_what_setup_is_about_to_make_is_in_the_record_first",
+   "proven": true
+  },
+  "R302": {
+   "test": "test_G7_31_no_admin_step_waits_on_a_question_nobody_sees",
+   "proven": true
+  },
+  "R306": {
+   "test": "test_G4_14_what_stays_after_a_job_is_said",
+   "proven": true
+  },
+  "R307": {
+   "test": "test_G4_15_setup_again_puts_this_versions_hooks_in_place",
+   "proven": true
+  },
+  "R309": {
+   "test": "test_G6_53_what_is_mounted_in_the_runners_home_stops_uninstall_before_it_deletes",
+   "proven": true
+  },
+  "R310": {
+   "test": "test_G6_54_a_typed_delete_never_calls_the_tools_own_list_not_its_own",
+   "proven": true
+  },
+  "R313": {
+   "test": "test_G6_55_a_put_back_github_did_not_take_keeps_the_record_that_names_the_lines",
+   "proven": true
+  },
+  "R314": {
+   "test": "test_G8_64_no_line_the_pages_give_joins_two_commands_with_and_and",
+   "proven": true
+  },
+  "R312": {
+   "test": "test_G8_29_on_windows_no_command_starts_a_program",
+   "proven": true
+  },
+  "R317": {
+   "test": "test_G9_19_the_suite_runs_with_the_tag_at_its_head_before_the_push",
+   "proven": true
+  },
+  "R315": {
+   "test": "test_G8_65_on_windows_every_py_line_the_pages_give_follows_cd_home",
+   "proven": true
+  },
+  "R330": {
+   "test": "test_G8_75_python_off_the_path_is_said_as_both_ways_it_was_seen",
+   "proven": true
+  },
+  "R332": {
+   "test": "test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell",
+   "proven": true
+  },
+  "R333": {
+   "test": "test_G5_39_status_says_when_github_starts_no_job",
+   "proven": true
+  },
+  "R353": {
+   "test": "test_G1_39_an_answer_that_cannot_be_read_is_never_an_empty_one",
+   "proven": true
+  },
+  "R334": {
+   "test": "test_G5_40_status_says_the_clock_changed_not_that_the_watch_stopped",
+   "proven": true
+  },
+  "R340": {
+   "test": "test_G5_43_the_last_line_of_status_is_the_outcome_in_three_answers",
+   "proven": true
+  },
+  "R341": {
+   "test": "test_G9_38_a_job_is_red_for_a_fault_only_and_prints_what_is_owed",
+   "proven": false
+  },
+  "R342": {
+   "test": "test_G5_44_on_windows_a_session_is_told_once_that_this_version_does_not_run_there",
+   "proven": true
+  },
+  "R345": {
+   "test": "test_G5_45_a_failed_job_whose_notes_could_not_be_read_is_said_and_read_again",
+   "proven": true
+  },
+  "R346": {
+   "test": "test_G1_36_a_file_github_will_not_start_is_not_told_as_the_accounts_matter",
+   "proven": true
+  },
+  "R347": {
+   "test": "test_G9_39_no_recorded_answer_holds_a_token_github_put_in_it",
+   "proven": true
+  },
+  "R350": {
+   "test": "test_G1_37_environments_answered_404_are_not_told_as_no_secrets",
+   "proven": true
+  },
+  "R351": {
+   "test": "test_G1_38_a_delete_github_refused_is_not_told_as_done",
+   "proven": true
+  },
+  "R352": {
+   "test": "test_G5_47_the_job_hook_reads_the_event_file_the_same_in_every_character_set",
+   "proven": true
+  },
+  "R354": {
+   "test": "test_G1_40_githubs_answer_is_read_the_same_in_every_character_set",
+   "proven": true
+  },
+  "R355": {
+   "test": "test_G7_30_no_admin_step_is_started_beside_one_still_at_work",
+   "proven": true
+  },
+  "R356": {
+   "test": "test_G2_34_an_empty_runner_list_is_said_as_githubs_answer",
+   "proven": true
+  },
+  "R357": {
+   "test": "test_G5_48_the_windows_line_names_the_one_note_the_hook_writes",
+   "proven": true
+  },
+  "R358": {
+   "test": "",
+   "proven": false
+  },
+  "R359": {
+   "test": "test_G4_18_the_last_released_versions_job_hooks_are_known_by_their_shape",
+   "proven": true
+  },
+  "R360": {
+   "test": "test_G4_19_a_fresh_setup_keeps_the_shapes_of_the_hooks_it_wrote",
+   "proven": false
+  },
+  "R362": {
+   "test": "test_G6_59_the_record_says_that_a_kept_settings_file_can_hold_a_key",
+   "proven": true
+  },
+  "R363": {
+   "test": "test_G8_80_the_readme_counts_the_calls_an_ended_job_costs",
+   "proven": true
+  },
+  "R364": {
+   "test": "test_G8_81_the_pages_name_every_place_in_the_home_that_the_tool_keeps_something",
+   "proven": true
+  },
+  "R365": {
+   "test": "test_G8_82_the_install_steps_say_that_updates_are_off_until_the_person_switches_them_on",
+   "proven": true
+  },
+  "R366": {
+   "test": "test_G8_39_the_windows_python_lines_say_what_was_seen_and_never_make_the_manager_install",
+   "proven": true
+  },
+  "R367": {
+   "test": "test_G5_49_status_says_whether_claude_code_updates_this_skill",
+   "proven": true
+  },
+  "R368": {
+   "test": "test_G2_35_setup_switches_updates_on_only_by_the_persons_word_and_uninstall_puts_it_back",
+   "proven": true
+  },
+  "R369": {
+   "test": "test_G6_60_a_kept_settings_file_is_named_by_its_path_and_line_count_never_by_a_word_of_its_lines",
+   "proven": true
+  },
+  "R370": {
+   "test": "test_G8_83_the_words_of_a_spent_limit_name_no_most_that_a_job_can_pass",
+   "proven": true
+  },
+  "R379": {
+   "test": "test_G5_55_a_hold_github_did_not_take_is_never_kept_as_held",
+   "proven": true
+  },
+  "R380": {
+   "test": "test_G5_56_a_hold_for_a_restart_is_ended_by_the_restart_also_when_the_command_stopped_part_way",
+   "proven": true
+  },
+  "R381": {
+   "test": "test_G5_57_what_resume_says_of_a_hold_is_so",
+   "proven": true
+  },
+  "R371": {
+   "test": "test_G2_35_setup_switches_updates_on_only_by_the_persons_word_and_uninstall_puts_it_back",
+   "proven": true
+  },
+  "R384": {
+   "test": "test_G8_86_the_first_screen_says_what_works_on_windows_today",
+   "proven": false
   }
  }
 }
