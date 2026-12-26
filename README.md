@@ -311,6 +311,9 @@ The one command that takes them off, on Linux, in your own terminal:
 - A new Windows may not have the certificate behind a site this tool reads yet. Then Windows' own `curl.exe` asks that
   same address once, with no login; Windows itself may then fetch the certificate from Microsoft, as it does for its
   own programs. The certificate is always checked.
+- On Windows without git, GitHub's `actions/checkout` cannot unpack a repository whose folder and file names, one inside
+  the other, are very long. `look` measures them and names the longest that does not fit (row R412); installing Git for
+  Windows for every account of the computer is what helps.
 - On Windows this version sets no processor or memory limit and does not hold off sleep while a job runs; `setup` says
   both before you agree. It serves one repository per computer there too, and setup was tried on Windows 11 alone:
   Windows 10 was not tried yet. Jobs run in an account of the runner's own, not an administrator's, and Windows closes your

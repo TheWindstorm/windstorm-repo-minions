@@ -8436,7 +8436,9 @@ def task_away(host: Host, tool: str, shell: str = "powershell.exe") -> str:
 
 # ---------------------------------------------------------------------------------------------------- setup on Windows
 
-WINDOWS_ROOT = "windstorm-repo-minions"  # straight under the drive Windows is on: a job's own paths there are long
+WINDOWS_ROOT = "repo-minions"  # straight under the drive Windows is on: a job's own paths there are long
+WINDOWS_RUNNER = "r"  # R412: with this and the root, a job's files lie exactly as deep as in GitHub's own C:\actions-runner
+WINDOWS_FOLDER_MAX, WINDOWS_FILE_MAX = 247, 259  # R412: the longest a folder's and a file's whole path may be, tried on a real Windows 11
 WINDOWS_FILES = (".runner", ".credentials", ".credentials_rsaparams")  # what the runner's registration leaves, the login among it
 # What the runner's own configuration gets of this run's environment, by name (R143): Windows' own places, nothing else of the
 # person's. The registration token goes beside them, never in the words of a command.
@@ -8449,7 +8451,45 @@ def windows_places(host: Host, repo: str) -> dict[str, str]:
     """G8.52: every folder setup makes on Windows, each with an access list of its own (windows_may)."""
     root = os.path.join((host.environ().get("SystemDrive") or "C:") + os.sep, WINDOWS_ROOT)
     return {"root": root, "tool": os.path.join(root, "tool"), "records": os.path.join(root, "records"), "seen": os.path.join(root, "seen"),
-            "download": os.path.join(root, "download"), "runner": os.path.join(root, repo.replace("/", "-"))}
+            "download": os.path.join(root, "download"), "runner": os.path.join(root, WINDOWS_RUNNER)}
+
+
+def windows_too_long(paths: list[tuple[str, bool]], before: int) -> list[str]:
+    """R412: the paths of a repository, each with whether it is a folder, that do not fit on Windows behind `before` letters."""
+    letters = lambda p: len(p.encode("utf-16-le", "surrogatepass")) // 2  # as Windows counts them
+    return [p for p, folder in paths if before + letters(p) > (WINDOWS_FOLDER_MAX if folder else WINDOWS_FILE_MAX)]
+
+
+def windows_long_paths(gh: GitHub, host: Host, repo: str, rep: Report) -> None:
+    """R412 (G8.96): without git, actions/checkout unpacks GitHub's archive with Windows' own PowerShell, which makes no path longer
+    than Windows' old limits, and the job then fails with a line that names another cause. So look measures the repository's
+    paths where they would lie. With git, or with PowerShell 7 for jobs, checkout goes another way, and nothing is measured."""
+    for name in ("git", "pwsh"):
+        found, why = host.for_jobs(name)
+        if found or why:  # one that was not read is said already, with git and bash
+            return
+    status, data = gh.api("GET", f"repos/{repo}/git/trees/HEAD?recursive=1")
+    rows = data.get("tree") if status == 200 and isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        rep.warn("whether this repository's paths are short enough for a job without git here: not read ("
+                 + (getattr(gh, "why", "") or f"GitHub answered HTTP {status} to the list of its files") + ")")
+        return
+    paths = [(str(r.get("path")), r.get("type") != "blob") for r in rows if isinstance(r, dict) and r.get("path")]
+    owner, name = repo.split("/", 1)
+    work = len(windows_places(host, repo)["runner"]) + len(f"\\_work\\{name}\\{name}\\")
+    archive = work + 37 + len(f"{owner}-{name}-") + 41  # the folder checkout unpacks into (a random name of 36), then GitHub's own in the archive
+    long_ = windows_too_long(paths, archive)
+    if long_:
+        worst = max(long_, key=len)
+        rep.warn(f"{len(long_)} path(s) of this repository are too long for a job without git here, the longest: {worst}. actions/checkout then "
+                 "fails, and its error names a path that does not exist and not the length. "
+                 + ("Git would not be enough for that one either: make its folders' names or its own shorter" if windows_too_long([(worst, False)], work)
+                    else "What helps is git: installing Git for Windows for every account of this computer is your own step"))
+    elif data.get("truncated"):
+        rep.warn("this repository has more files than GitHub lists in one answer: those it listed are short enough for a job without git here, "
+                 "the others were not read")
+    else:
+        rep.ok("this repository's paths are short enough for a job without git here")
 
 
 def windows_hooks(places: dict) -> dict[str, str]:
@@ -8585,7 +8625,7 @@ def windows_ready(host: Host, repo: str, places: dict, rep: Report) -> dict | No
         return None
     if there:
         rep.stop(f"{' and '.join(there)} is here already, and this tool's record names no setup on this computer, so it was not touched. "
-                 f"{nothing_changed()}. Your next step: look at what it is; if you do not need it, remove it; then run the same command again."
+                 f"{nothing_changed()}. Your next step: look at what it is; if you do not need it, remove it, and if you do, give it another name; then run the same command again."
                  + other_record(host))
         return None
     return {"setting": setting, "person": person, "source": source}
@@ -9423,7 +9463,7 @@ def uninstall_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interac
             return no(f"the list of the runner's files, {list_}, could not be read ({getattr(e, 'strerror', None) or e}), so none of them was deleted")
         runner = (lambda rel: rel in archive or any(x.startswith(rel + "/") for x in archive) or rel in RUNNER_OWN or rel.startswith("_diag/"))
         rules = (("download", lambda rel: "/" not in rel and bool(re.fullmatch(RUNNER_ARCHIVE, rel))), ("runner", runner),
-                 ("records", lambda rel: rel == "jobs.log"), ("seen", lambda rel: rel.startswith(os.path.basename(folder))),
+                 ("records", lambda rel: rel == "jobs.log"), ("seen", lambda rel: rel == os.path.basename(folder)),
                  ("tool", lambda rel: rel.removesuffix(".new") in (*TOOL_FILES, "job-started.ps1", "job-completed.ps1") or rel == RUNNER_LIST))
         for what, known in rules:
             if mine.get(what):
@@ -16256,6 +16296,8 @@ def _look(repo: str, start: bool, host: Host, gh: GitHub, rep: Report, found: di
     lives = what_lives_here(host, rep, show_names, repo)
     s["serves"], s["serves_what"] = lives["serves"], lives["serves_what"]  # R72: setup reads it
     check_workflows(gh, repo, s, rep)
+    if windows:
+        windows_long_paths(gh, host, repo, rep)
     cost = check_cost_rule(host, rep)  # its own line first: a line of another kind would end the block
     say_brought(rep)
     before_setup_words(repo, s, lim, floor, rep)

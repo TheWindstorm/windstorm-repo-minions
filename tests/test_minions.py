@@ -17357,7 +17357,7 @@ class P1a(unittest.TestCase):
                 self.assertEqual((got, words in said), (M.EXIT_STOP, True), said)
         with self.subTest("a folder of this tool's name that the record does not know"):
             w = WinComputer()
-            os.mkdir(os.path.join(w.drive, "windstorm-repo-minions"))
+            os.mkdir(os.path.join(w.drive, M.WINDOWS_ROOT))
             got, said = status(w, win_github(w))
             self.assertEqual((got, "names no setup on this computer" in said), (M.EXIT_STOP, True), said)
 
@@ -18547,9 +18547,9 @@ class P1a(unittest.TestCase):
             self.assertIn("not written by this tool or not to be deleted now: letter.txt", said)
         with self.subTest("what the record does not name"):
             w = WinComputer()
-            os.mkdir(os.path.join(w.drive, "windstorm-repo-minions"))
+            os.mkdir(os.path.join(w.drive, M.WINDOWS_ROOT))
             code, said = run(w, win_github(w))
-            self.assertEqual((code, os.listdir(w.drive)), (M.EXIT_STOP, ["windstorm-repo-minions"]), said)
+            self.assertEqual((code, os.listdir(w.drive)), (M.EXIT_STOP, [M.WINDOWS_ROOT]), said)  # row R412: the name of a person's own folder, maybe
             self.assertIn("names no setup on this computer", said)
         with self.subTest("the record deleted on the person's word"):
             w, gh = ready()
@@ -18569,7 +18569,7 @@ class P1a(unittest.TestCase):
             gh = win_github(w)
             self.assertEqual(win_setup(w, gh)[0], M.EXIT_OK)
             w.steps.clear()
-            w.root = os.path.join(w.drive, "windstorm-repo-minions")
+            w.root = os.path.join(w.drive, M.WINDOWS_ROOT)
             w.mine = M.load_state(w)["runners"][REPO]
             return w, gh
         w, gh = ready()
@@ -18645,7 +18645,7 @@ class P1a(unittest.TestCase):
         code, said = win_uninstall(w, gh)
         self.assertEqual((code, "deleted on GitHub" in w.steps), (M.EXIT_STOP, False))
         self.assertIn("9 job stays.exe. Restart this computer first", said)
-        for step in ("list of windstorm-repo-minions", "list of seen", "registration", "log source", "service create", "service start", "task"):
+        for step in ("list of " + M.WINDOWS_ROOT, "list of seen", "registration", "log source", "service create", "service start", "task"):
             with self.subTest(setup_cut_at=step):  # whatever a cut setup made goes too
                 w = WinComputer(**{step: "refused"})
                 gh = win_github(w)
@@ -18687,20 +18687,20 @@ class P1a(unittest.TestCase):
         # R327: the lists of records, seen and the runner's own folder name the service's own account, and setup makes them
         # before the service. Windows looks a number up only where it is told the account by icacls; the stand-in answers so.
         w = WinComputer()
-        root = os.path.join(w.drive, "windstorm-repo-minions")
+        root = os.path.join(w.drive, M.WINDOWS_ROOT)
         service = M.service_name(REPO, "minions-box-1")
         code, said = win_setup(w)
         self.assertEqual(code, M.EXIT_OK, said)
         self.assertNotIn("No mapping", said)
         self.assertEqual([s for s in w.steps if s.startswith("unmapped ")], [])
         made = w.steps.index("service create")
-        self.assertTrue(all(w.steps.index("list of " + x) < made for x in ("records", "seen", REPO.replace("/", "-"))), w.steps)
+        self.assertTrue(all(w.steps.index("list of " + x) < made for x in ("records", "seen", M.WINDOWS_RUNNER)), w.steps)
         sid = M.service_sid(service)
         self.assertEqual({k: v.get(sid) for k, v in w.lists.items() if sid in v},
-                         {os.path.join(root, "records"): "M", os.path.join(root, "seen"): "RX", os.path.join(root, REPO.replace("/", "-")): "M"})
+                         {os.path.join(root, "records"): "M", os.path.join(root, "seen"): "RX", os.path.join(root, M.WINDOWS_RUNNER): "M"})
         # A setup cut between the lists and the service: uninstall takes away lists that name a service never made
         w = WinComputer(**{"service create": "refused"})
-        root = os.path.join(w.drive, "windstorm-repo-minions")  # this computer's own
+        root = os.path.join(w.drive, M.WINDOWS_ROOT)  # this computer's own
         code, said = win_setup(w)
         self.assertEqual(code, M.EXIT_STOP, said)
         self.assertNotIn("No mapping", said)
@@ -18940,11 +18940,11 @@ class P1a(unittest.TestCase):
         # registered, the service starts after that, and a cut at any step leaves nothing that the record does not name.
         walk = win_setup
         w = WinComputer()
-        root = os.path.join(w.drive, "windstorm-repo-minions")
-        runner, service = os.path.join(root, REPO.replace("/", "-")), M.service_name(REPO, "minions-box-1")
+        root = os.path.join(w.drive, M.WINDOWS_ROOT)
+        runner, service = os.path.join(root, M.WINDOWS_RUNNER), M.service_name(REPO, "minions-box-1")
         code, said = walk(w)
         self.assertEqual(code, M.EXIT_OK, said)
-        self.assertEqual(w.steps, ["list of windstorm-repo-minions", "list of tool", "list of records", "list of seen", "list of download",
+        self.assertEqual(w.steps, ["list of " + M.WINDOWS_ROOT, "list of tool", "list of records", "list of seen", "list of download",
                                    "list of " + os.path.basename(runner), "registration", "log source", "service create", "service start", "task"])
         self.assertEqual(sorted(os.listdir(root)), sorted([os.path.basename(runner), "records", "seen", "tool"]))  # the download is gone
         sid, both = M.service_sid(service), {M.SID_SYSTEM: "F", M.SID_ADMINS: "F"}
@@ -18982,11 +18982,11 @@ class P1a(unittest.TestCase):
                 self.assertEqual((code, w.steps, os.listdir(w.drive)), (M.EXIT_STOP, [], []), said)
                 self.assertIn(words, said)
         w = WinComputer()
-        os.mkdir(os.path.join(w.drive, "windstorm-repo-minions"))
+        os.mkdir(os.path.join(w.drive, M.WINDOWS_ROOT))
         code, said = walk(w)
         self.assertEqual((code, w.steps), (M.EXIT_STOP, []))
         self.assertIn("is here already, and this tool's record names no setup", said)
-        steps = ["list of windstorm-repo-minions", "list of records", "list of " + os.path.basename(runner), "registration", "log source",
+        steps = ["list of " + M.WINDOWS_ROOT, "list of records", "list of " + os.path.basename(runner), "registration", "log source",
                  "service create", "service start", "task"]
         for step, odd in [(x, {x: "refused"}) for x in steps] + [("the runner's login file reads open", {"list": ".credentials"}),
                                                                 ("the hook reads open", {"list": "job-started.ps1"}),
@@ -18999,7 +18999,7 @@ class P1a(unittest.TestCase):
                 self.assertNotIn(TOKEN, said)
                 noted = M.load_state(w)["setting_up"][REPO]
                 self.assertNotIn(REPO, M.load_state(w).get("runners") or {})
-                there = [os.path.join(w.drive, "windstorm-repo-minions", x) for x in os.listdir(os.path.join(w.drive, "windstorm-repo-minions"))]
+                there = [os.path.join(w.drive, M.WINDOWS_ROOT, x) for x in os.listdir(os.path.join(w.drive, M.WINDOWS_ROOT))]
                 self.assertLessEqual(set(there), {v for v in noted.values() if isinstance(v, str)})
                 self.assertEqual((bool(w.svc) <= ("unit" in noted), bool(w.task) <= ("task" in noted), w.source <= ("log_source" in noted)),
                                  (True, True, True))
@@ -19373,6 +19373,84 @@ class P1a(unittest.TestCase):
             code, said = status(w, gh)
             self.assertTrue([x for x in said.splitlines() if x.startswith("warn ") and "could not be read" in x and folder in x], said)
 
+    def test_G8_96_on_windows_a_jobs_files_lie_no_deeper_than_where_github_puts_a_runner(self):
+        # Row R412, seen 2026-12-26 on a fresh Windows 11 with GitHub itself: the first real job failed in actions/checkout, which without git
+        # unpacks an archive with PowerShell 5.1. It makes no folder of 248 letters and no file of 260 (each tried on a real Windows 11 laptop:
+        # 247 and 259 worked, 248 and 260 did not). Our folder put .github\workflows of a repository of two files at 249, GitHub's at 204.
+        w = WinComputer()
+        w.environ = lambda: {"SystemDrive": "C:"}
+        ours = M.windows_places(w, "TheWindstorm/zz-proof-repo-minions-3")["runner"].replace("/", "\\")
+        with self.subTest("the runner's own folder"):
+            self.assertLessEqual(len(ours), len("C:\\actions-runner"))
+            self.assertEqual(len(M.windows_places(w, "o" * 39 + "/" + "r" * 100)["runner"]), len(ours), "a repository's name makes it no deeper")
+        with self.subTest("the old folder's name is in nothing that is shipped"):
+            for folder in ("scripts", "skills", "docs", "hooks", ".claude-plugin"):
+                for at, _, files in os.walk(os.path.join(ROOT, folder)):
+                    for f in files:
+                        if f.endswith((".py", ".md", ".txt", ".json")):
+                            with open(os.path.join(at, f), encoding="utf-8") as g:
+                                self.assertIsNone(re.search(r"(?i)[a-z]:[\\/]+windstorm-repo-minions", g.read()), f)
+            with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as g:
+                self.assertIsNone(re.search(r"(?i)[a-z]:[\\/]+windstorm-repo-minions", g.read()))
+
+        def said(paths, repo="TheWindstorm/zz-proof-repo-minions-3", answer=None, **odd):
+            w, out = WinComputer(**{"for jobs": {}, **odd}), Out()
+            w.environ = lambda: {"SystemDrive": "C:"}
+            gh = StandIn([], {("GET", f"repos/{repo}/git/trees/HEAD?recursive=1"): answer or (200, {"truncated": False, "tree": [
+                {"path": p, "type": t} for p, t in paths]})})
+            M.windows_long_paths(gh, w, repo, M.Report(out))
+            return out.getvalue()
+        fits = "ok this repository's paths are short enough for a job without git here\n"
+        with self.subTest("the repository of the failed job fits now"):
+            self.assertEqual(said([(".github", "tree"), (".github/workflows", "tree"), (".github/workflows/win.yml", "blob"), ("README.md", "blob")]), fits)
+        # 187 letters lie before a path of that repository: C:\repo-minions\r\_work, its name twice, a random name of 36, the archive's own folder
+        for kind, most in (("tree", 247 - 187), ("blob", 259 - 187)):
+            with self.subTest("the last letter that fits, and the first that does not", kind=kind):
+                self.assertEqual(said([("d" * most, kind)]), fits)
+                got = said([("d" * (most + 1), kind), ("README.md", "blob")])
+                self.assertTrue(got.startswith("warn 1 path(s) of this repository are too long for a job without git here, the longest: " + "d" * (most + 1) + "."), got)
+                self.assertIn("What helps is git: installing Git for Windows for every account of this computer is your own step", got)
+        with self.subTest("a long repository name counts three times, its owner's once"):
+            for owner, name, more in (("o", "r", 0), ("oo", "r", 1), ("o", "rr", 3)):
+                room = 259 - (24 + 82 + 4) - more
+                self.assertEqual(said([("f" * room, "blob")], repo=f"{owner}/{name}"), fits)
+                self.assertIn("too long", said([("f" * (room + 1), "blob")], repo=f"{owner}/{name}"))
+        with self.subTest("too long for git as well"):
+            self.assertIn("Git would not be enough for that one either", said([("f" * 230, "blob")]))
+        with self.subTest("not every file was listed"):
+            self.assertIn("the others were not read", said([], answer=(200, {"truncated": True, "tree": [{"path": "a", "type": "blob"}]})))
+        with self.subTest("the list was not read"):
+            for answer in ((404, {"message": "Not Found"}), (200, {}), (0, {})):
+                self.assertIn("warn whether this repository's paths are short enough for a job without git here: not read", said([], answer=answer))
+        with self.subTest("jobs find git, or PowerShell 7, or neither was read: nothing is measured"):
+            for odd in ({"for jobs": {"git": WIN_GIT}}, {"for jobs": {"pwsh": "C:\\Program Files\\PowerShell\\7\\pwsh.exe"}}, {"for jobs unread": "x"}):
+                self.assertEqual(said([("d" * 300, "blob")], **odd), "")
+        with self.subTest("look says it"):
+            out, w = Out(), WinComputer(**{"for jobs": {}})
+            w.cpu_count = lambda: 8
+            M.look(REPO, False, host=w, out=out, gh=StandIn(load("look-recent-runs.jsonl"), {("GET", f"repos/{REPO}/git/trees/HEAD?recursive=1"): (
+                200, {"truncated": False, "tree": [{"path": "f" * 200, "type": "blob"}]})}))
+            self.assertIn("too long for a job without git here", out.getvalue())
+        with self.subTest("a second repository gets no place in the first one's folder"):
+            w, out = WinComputer(), Out()
+            self.assertEqual(win_setup(w)[0], M.EXIT_OK)
+            data = M.load_state(w)
+            data["looks"]["example-org/second"] = data["looks"][REPO]
+            M.save_state(w, data)
+            before = sorted(os.listdir(os.path.join(w.drive, M.WINDOWS_ROOT)))
+            self.assertEqual(M.setup_on_windows("example-org/second", w, win_github(w), M.Report(out), True), M.EXIT_STOP, out.getvalue())
+            self.assertIn("serves one repository per computer", out.getvalue())
+            self.assertEqual((sorted(os.listdir(os.path.join(w.drive, M.WINDOWS_ROOT))), list(M.load_state(w)["runners"])), (before, [REPO]))
+        with self.subTest("a folder of that name that is somebody's own stays as it is"):
+            w = WinComputer()
+            theirs = os.path.join(w.drive, M.WINDOWS_ROOT, "letter.txt")
+            os.mkdir(os.path.dirname(theirs))
+            with open(theirs, "w", encoding="utf-8") as f:
+                f.write("mine")
+            code, words = win_setup(w)
+            self.assertEqual((code, w.steps, os.listdir(os.path.dirname(theirs))), (M.EXIT_STOP, [], ["letter.txt"]), words)
+            self.assertIn("give it another name", words)
+
     def test_G8_87_look_on_windows_says_whether_jobs_will_find_git_and_bash(self):
         # Row R388, 2026-12-23: a lab laptop's account had no git, and nothing in look or setup said what a job meets there.
         def look_at(mine=False, **odd):
@@ -19381,8 +19459,9 @@ class P1a(unittest.TestCase):
             if mine:
                 w._which = {*w._which, "git"}
             out = Out()
-            M.look(REPO, False, host=w, gh=StandIn(load("look-recent-runs.jsonl")), out=out)
-            return [x for x in out.getvalue().splitlines() if re.match(r"(ok|warn) .*\b(git|bash)\b", x)]
+            files = {} if w.for_jobs("git")[0] else {("GET", f"repos/{REPO}/git/trees/HEAD?recursive=1"): (200, {"truncated": False, "tree": []})}
+            M.look(REPO, False, host=w, gh=StandIn(load("look-recent-runs.jsonl"), files), out=out)
+            return [x for x in out.getvalue().splitlines() if re.match(r"(ok|warn) (?!this repository's paths).*\b(git|bash)\b", x)]
         git_bash = "C:\\Program Files\\Git\\bin\\bash.exe"
         with self.subTest("no git at all"):
             got = look_at(**{"for jobs": {}})

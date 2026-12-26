@@ -5723,6 +5723,20 @@
    "issue": 661,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R412",
+   "seen": "2026-12-26, on a fresh Windows 11 (a stock virtual machine, 24H2, no git) with GitHub itself (run 51958357695, log sum fe84c34e): setup ended well, GitHub gave the runner its first real job, and actions/checkout failed in it. Without git it unpacks an archive with Windows PowerShell 5.1, whose error named a path that does not exist. The cause is the length: the runner's folder carried the repository's name under a long root, so the folder .github\\workflows of a repository of two files came to 249 letters, 204 in the folder GitHub's own page suggests. The same day, on a real Windows 11 laptop (build 26300) with the same unpack command: folders of 204 and 247 letters and a file of 259 worked, folders of 248 and 249 and a file of 260 failed with that same error. uninstall after the failed job ended well. No released version sets up a runner on Windows. Its kind: MISS.",
+   "promise": "On Windows a job's files lie no deeper than under C:\\actions-runner, where GitHub's own page puts a runner: the tool's folder is C:\\repo-minions, the runner's folder in it has one letter, and a repository's name makes neither longer. A second repository on the same computer is refused, as before, and a folder of that name that this tool's record does not name is left as it is by setup and by uninstall, and named. Where jobs find neither git nor PowerShell 7, look measures the repository's paths with all that actions/checkout puts before them, says whether they fit, and names the longest that does not with the one step that helps. A list that GitHub did not give, or gave in part, is said as that. With git nothing is measured. This tool never changes Windows' own setting for long paths.",
+   "codon": "G8.96",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G8_96_on_windows_a_jobs_files_lie_no_deeper_than_where_github_puts_a_runner",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 662,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
