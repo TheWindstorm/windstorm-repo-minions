@@ -35,8 +35,9 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
+import ci_job  # noqa: E402  R341: what is a fault and what is owed, for the suite run again inside one test
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
-from windows_waits import waits_for_windows  # noqa: E402  R289: the one mark of a test that waits for Windows support
+from windows_waits import not_for, system_here, waits_for_windows  # noqa: E402  R289, R341: the two marks of a test not run here
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -52,7 +53,7 @@ REPO = "example-org/example-repo"
 def reads_linux(what: str):
     """R271: the mark of a test that reads what Linux alone gives: on any other system it is skipped by its name, with
     this reason, never a traceback. On Windows waits_for_windows, which stands above it, says the row it waits for."""
-    return unittest.skipIf(sys.platform not in ("linux", "win32"), f"only on Linux: it reads {what}")
+    return unittest.skipIf(sys.platform not in ("linux", "win32"), f"not for {system_here()}: it reads {what}")
 
 
 def _read(*args, **kw):
@@ -119,6 +120,18 @@ def nested_red_message(stderr: str) -> str:
     close = ("the nested run's tests that did not pass: " + ("; ".join(heads[:NESTED_HEADS]) or "none named")
              + (f"; and {more} more" if more > 0 else ""))
     return "\n".join(stderr.splitlines()[-40:] + [close])
+
+
+def nested_fault(stderr: str, code: int, rows: dict, now: tuple, system: str) -> str:
+    """R341: what is wrong with a nested run of this file, read as the jobs read one ("" when nothing is): a test of it
+    that failed and is owed to a later version is not a fault of the run around it. Its skips are judged where the file
+    itself is run. Each line of it is marked, so no reader of the outer log takes an inner failure for one of its own."""
+    got = ci_job.read_log(stderr, code)
+    wrong = got["problems"] + [what for kind, what in (ci_job.sort(t, None, rows, now, system) for t in got["failed"] if t)
+                               if kind == "fault"]
+    if code != 0 and not got["failed"] and not wrong:
+        wrong = [f"exit {code}, though its summary names no failure"]
+    return "\n".join("| " + x for x in wrong + nested_red_message(stderr).splitlines()) if wrong else ""
 
 
 def unfold(lines):
@@ -203,7 +216,7 @@ class StandIn(M.GitHub):
         self.calls, self.misses = [], []
 
     def api(self, method, path, body=None):
-        key = (method, BRANCH.sub("BRANCH", path))
+        key = (method, re.sub(r"&created=[^&]+", "&created=SPAN", BRANCH.sub("BRANCH", path)))  # R340: a span of time read from the clock
         self.calls.append(key)
         if key in self.overrides:
             o = self.overrides[key]
@@ -436,6 +449,21 @@ class FakeHost(M.Host):
         if path == M.MOUNTS:  # R309: every Linux has the table; nothing is mounted under a runner's home here
             return self.files.get(path, "30 1 0:5 / / rw - ext4 /dev/vda1 rw\n"), None
         return self.files.get(path), None
+
+    # R368: the person's own settings file, as bytes, in the stand-in's files
+    def read_whole(self, path):
+        if path in getattr(self, "unreadable", ()):
+            raise PermissionError(13, "Permission denied", path)
+        text = self.files.get(path)
+        return None if text is None else text.encode("utf-8", "surrogateescape")
+
+    def write_persons(self, path, data):
+        if path in getattr(self, "unwritable", ()):
+            raise PermissionError(13, "Permission denied", path)
+        self.files[path] = data.decode("utf-8", "surrogateescape")
+
+    def delete_persons(self, path):
+        del self.files[path]
 
     def write_text(self, path, text):
         if os.path.dirname(path) == M.SEEN_ROOT and getattr(self, "seen_unwritable", False):
@@ -840,7 +868,7 @@ class G1(unittest.TestCase):
         # 3c. R82: GitHub gives no clear answer on the read-back (a 504, seen on a stock machine): asked again, and a
         # run GitHub never says is there is not called left.
         for answers, want in (([504, 504, 404], "ok start test: the run and the branch are deleted, read back gone"),
-                              ([504, 504, 504], "warn start test: deleted run 555, but GitHub gave no clear answer"),
+                              ([504, 504, 504], "warn start test: run 555: GitHub took the delete, but gave no clear answer"),
                               ([200, 404, 404], "ok start test: the run and the branch are deleted, read back gone"),
                               ([200, 200, 200], "warn start test: could not remove run 555")):
             later = list(answers)
@@ -996,8 +1024,8 @@ class G1(unittest.TestCase):
         for answer, want in (((404, {}), f"ok start test: deleted, read back gone: {named}"),
                              ((200, run), f"warn start test: still there after its delete: {named}; remove it by "
                                           f"hand on https://github.com/{REPO}/actions"),
-                             ((502, None), "warn start test: deleted, but GitHub gave no clear answer when asked "
-                                           f"whether it is gone (three tries), so it could not be read: {named}")):
+                             ((502, None), f"warn start test: {named}: GitHub took the delete, but gave no clear answer "
+                                           "when asked whether it is gone (three tries); look for it on ")):
             gh = StandIn(rec, overrides={("DELETE", run_path): (204, None), ("GET", run_path): answer})
             said = lines(gh, delete=True)
             self.assertTrue(any(x.startswith(want) for x in said), (want, said))
@@ -1031,6 +1059,114 @@ class G1(unittest.TestCase):
         gh = StandIn(self.start)
         look(gh, linux_host(), start=True)
         self.assertLess(gh.calls.index(("GET", listing)), gh.calls.index(("POST", f"repos/{REPO}/git/blobs")))
+
+    @waits_for_windows("R284")
+    def test_G1_37_environments_answered_404_are_not_told_as_no_secrets(self):
+        # R350: GitHub answers a repository with no environment 200 and an empty list (seen on three, 2026-12-20), so a 404
+        # is not known to mean none: it is said as every other refusal is, beside secrets that were read or not.
+        secrets_ = ("GET", f"repos/{REPO}/actions/secrets?per_page=100")
+        envs = ("GET", f"repos/{REPO}/environments?per_page=100")
+        none = (200, {"total_count": 0, "secrets": []})
+        ends = "; this tool does not know whether a job of this repository can read a secret"
+        for given, want in ((none, "warn could not read: environments" + ends),
+                            ((404, {"message": "Not Found"}), "warn could not read: repository secrets, environments" + ends)):
+            with self.subTest(secrets=given[0]):
+                _, lines = look(StandIn(self.recent, overrides={envs: (404, {"message": "Not Found"}), secrets_: given}), linux_host())
+                self.assertFalse([x for x in lines if x.startswith("ok no Actions secrets")], lines)
+                self.assertIn(want, lines)
+        with self.subTest("a secret that was read is named, and the environments are said as not read beside it"):
+            one = (200, {"total_count": 1, "secrets": [{"name": "DEPLOY_KEY"}]})
+            _, lines = look(StandIn(self.recent, overrides={envs: (404, {}), secrets_: one}), linux_host())
+            self.assertTrue([x for x in lines if x.startswith("warn 1 secret(s) a job") and "DEPLOY_KEY" in x], lines)
+            self.assertIn("warn could not read: environments", lines)
+
+    def test_G1_38_a_delete_github_refused_is_not_told_as_done(self):
+        # R351: GitHub's answer to a delete was not kept, so a refused one was said as "deleted ..., but GitHub gave no
+        # clear answer when asked whether it is gone". Four deletes: the start test's branch, its run, a run GitHub made
+        # late, and look --delete-start-test-runs. Each with every kind of answer to the delete and to the read back.
+        base, branch = f"repos/{REPO}", M.START_BRANCH_PREFIX + "0a1b2c3d"
+        rec = load("look-late-start-run.jsonl")
+        late = rec[0]["data"]["workflow_runs"][0]
+        runs = ("GET", f"{base}/actions/runs?branch=BRANCH&per_page=5")
+
+        def said(place, delete, back):
+            gone = {"n": 0}  # the read back's answers begin once the delete was asked
+
+            def read(body):
+                return back if gone["n"] else (200, {"status": "completed"})
+
+            def deleted(body):
+                gone["n"] += 1
+                gh.why = "the delete's own reason" if delete[0] == 0 else ""
+                return delete
+            over = {("GET", f"{base}/git/ref/heads/BRANCH"): (404, {}), ("DELETE", f"{base}/git/refs/heads/BRANCH"): (204, None),
+                    runs: (200, {"workflow_runs": []})}
+            rid = late["id"] if place == "yes" else 777
+            path = f"{base}/actions/runs/{rid}"
+            if place == "branch":
+                over[("GET", f"{base}/git/ref/heads/BRANCH")], over[("DELETE", f"{base}/git/refs/heads/BRANCH")] = read, deleted
+            else:
+                over[("GET", path)], over[("DELETE", path)], over[("POST", path + "/cancel")] = read, deleted, (202, {})
+            if place == "late run":
+                over[runs] = (200, {"workflow_runs": [{"id": 777}]})
+            gh, out = StandIn(rec if place == "yes" else [], overrides=over), Out()
+            gh.why, real = "", gh.api
+
+            def api(method, p, body=None):
+                if method == "GET" and gone["n"]:
+                    gh.why = "the read back's reason"
+                return real(method, p, body)
+            gh.api = api
+            if place == "yes":
+                M.late_start_runs(gh, linux_host(), REPO, M.Report(out), True)
+            else:
+                M.cleanup_start_test(gh, linux_host(), REPO, None if place == "run" else branch, 777 if place == "run" else None,
+                                     M.Report(out))
+            self.assertEqual((gone["n"], gh.misses), (1, []), place)
+            return [x for x in out.getvalue().splitlines() if "GitHub may still make a run of it later" not in x]
+
+        unknown = "it is not known whether it was deleted: GitHub gave no clear answer to the delete"
+        kinds = [((204, None), "GitHub took the delete")]
+        kinds += [((s, {"message": "x"}), f"it is not deleted as far as this tool knows: GitHub refused the delete (HTTP {s}: ")
+                  for s in (401, 403, 409, 422, 429)]
+        kinds += [((s, {"message": "x"}), f"{unknown} (HTTP {s}: ") for s in (404, 500, 502, 504)] + [((0, None), f"{unknown} (HTTP 0: ")]
+        where = {"branch": f"https://github.com/{REPO}/branches"}
+        for place in ("branch", "run", "late run", "yes"):
+            what = f"branch {branch}" if place == "branch" else f"run {late['id'] if place == 'yes' else 777}"
+            for delete, want in kinds:
+                for back in ((502, {}), (403, {}), (0, None)):
+                    with self.subTest(place=place, delete=delete[0], read_back=back[0]):
+                        lines = said(place, delete, back)
+                        warned = [x for x in lines if x.startswith("warn start test: ") and what in x]
+                        self.assertEqual(len(warned), 1, lines)
+                        self.assertIn(want, warned[0])
+                        self.assertIn("gave no clear answer when asked whether it is gone (three tries)", warned[0])
+                        self.assertTrue(warned[0].endswith(
+                            f"look for it on {where.get(place, f'https://github.com/{REPO}/actions')}, and delete it there if it is "
+                            "still there"), warned[0])
+                        self.assertNotIn("start test: deleted", warned[0])
+                        self.assertNotIn("the read back's reason", warned[0])  # each answer is named by its own reason
+                        self.assertEqual("the delete's own reason" in warned[0], delete[0] == 0, warned[0])
+                        self.assertFalse([x for x in lines if x.startswith("ok ") and "run" in x and place != "branch"], lines)
+                # A clear read back decides by itself, whatever GitHub answered to the delete.
+                with self.subTest(place=place, delete=delete[0], read_back="gone"):
+                    lines = said(place, delete, (404, {}))
+                    self.assertTrue(any(x.startswith("ok start test: ") and "read back gone" in x for x in lines), lines)
+                    self.assertFalse([x for x in lines if x.startswith("warn")], lines)
+                with self.subTest(place=place, delete=delete[0], read_back="still there"):
+                    lines = said(place, delete, (200, {"status": "completed"}))
+                    self.assertTrue(any(x.startswith(("warn start test: could not remove ", "warn start test: still there after its "
+                                                      "delete: ")) and what in x and "by hand" in x for x in lines), lines)
+                    self.assertFalse([x for x in lines if "read back gone" in x and place != "late run"], lines)
+
+    @waits_for_windows("R284")
+    def test_G1_4_a_repository_with_no_runs_yet_is_said_as_not_tested(self):
+        # Read and none, without the start test's yes: nothing shows whether GitHub starts jobs here, and look says so.
+        gh = StandIn(self.recent, overrides={("GET", f"repos/{REPO}/actions/runs?per_page=10"):
+                                             (200, {"total_count": 0, "workflow_runs": []})})
+        _, lines = look(gh, linux_host())
+        self.assertIn("warn no runs to read: could not test whether GitHub starts jobs here", lines)
+        self.assertFalse([x for x in lines if "jobs start here" in x or "could not read the repository's runs" in x], lines)
 
     def test_G1_32_the_start_workflow_names_no_time_for_the_delete(self):
         """Row R259. The workflow file the start test commits is shown by GitHub in that commit: its comment names no
@@ -1760,7 +1896,12 @@ def setup_gh(sha, overrides=None):
          ("GET", f"repos/{REPO}/actions/runners?per_page=100"): runners_answer(),
          ("GET", f"repos/{REPO}/actions/runs?status=queued&per_page=50"): (200, {"total_count": 0, "workflow_runs": []}),
          # R237: status reads the runs under way too
-         ("GET", f"repos/{REPO}/actions/runs?status=in_progress&per_page=50"): (200, {"total_count": 0, "workflow_runs": []})}
+         ("GET", f"repos/{REPO}/actions/runs?status=in_progress&per_page=50"): (200, {"total_count": 0, "workflow_runs": []}),
+         # R333: status reads whether GitHub Actions is on and the last finished run (none yet)
+         ("GET", f"repos/{REPO}/actions/permissions"): (200, {"enabled": True, "allowed_actions": "all"}),
+         ("GET", f"repos/{REPO}/actions/runs?status=completed&per_page=10"): (200, {"total_count": 0, "workflow_runs": []}),
+         # R340: the outcome reads the runs GitHub ended in the last days (the span of time is read from the clock)
+         ("GET", f"repos/{REPO}/actions/runs?status=completed&created=SPAN&per_page=100"): (200, {"total_count": 0, "workflow_runs": []})}
     o.update(overrides or {})
     return StandIn(setup_rows(sha), o)
 
@@ -2065,6 +2206,138 @@ class G2(unittest.TestCase):
         self.assertIn("go on taking your repository's jobs", line)
         self.assertIn(way_off, line)
         self.assertNotIn("/plugins/cache/", line)
+
+    @waits_for_windows("R284")
+    def test_G5_49_status_says_whether_claude_code_updates_this_skill(self):
+        # Row R367 (family rule 83 (c)): three answers, on, off and could not be read, in the order Claude Code's own page
+        # gives (read 2026-12-22): a variable that switches all off, unless the forcing one is set; the settings' entry,
+        # the company's before the person's; the list of catalogs; the default, off.
+        host, sha = doctor_world()
+        base = "/home/you/.claude"
+        plugins, managed = f"{base}/plugins", "/etc/claude-code/managed-settings"
+        settings, known = f"{base}/settings.json", f"{plugins}/known_marketplaces.json"
+        name = "windstorm-repo-minions@the-catalog"
+        env = {"PATH": "/usr/bin", "HOME": "/home/you"}
+        host.environ = lambda: env
+        entry = lambda **kw: {"the-catalog": {"source": {"source": "github", "repo": "x/y"}, **kw}}
+
+        def line():
+            got = [x for x in run_cmd(M.status, REPO, host=host, gh=setup_gh(sha))[1] if "updates of this skill" in x]
+            self.assertLessEqual(len(got), 1, got)
+            return got[0] if got else ""
+
+        def world(user=None, listed=None, company=None, **variables):
+            for p in [p for p in host.files if p.startswith((settings, known, managed))]:
+                del host.files[p]
+            host.dirs.pop(f"{managed}.d", None)
+            host.unreadable = ()
+            for k in [k for k in env if k not in ("PATH", "HOME")]:
+                del env[k]
+            env.update(variables)
+            host.files[f"{plugins}/installed_plugins.json"] = json.dumps({"version": 2, "plugins": {name: [
+                {"scope": "user", "installPath": f"{plugins}/cache/x", "version": M.VERSION}]}})
+            host.files[known] = json.dumps(entry(**(listed or {})))
+            for path, d in ((settings, user), (f"{managed}.json", company)):
+                if d is not None:
+                    host.files[path] = json.dumps(d)
+
+        on, off, unread = "ok updates of this skill: on, ", "updates of this skill: off, ", \
+            "warn updates of this skill: whether they are on could not be read: "
+        given = lambda v: {"extraKnownMarketplaces": entry(autoUpdate=v)}
+        data = M.load_state(host)
+        data["skill_from"] = {"plugin": name, "list": f"{plugins}/installed_plugins.json"}
+        M.save_state(host, data)
+        world()  # as Claude Code leaves a catalog that a person adds: off, said with the one step
+        said = line()
+        self.assertTrue(said.startswith("warn " + off), said)
+        self.assertIn('type /plugin, open the Marketplaces tab, choose the-catalog, choose "Turn on auto-update"', said)
+        for what, kw, start, where in (
+                ("the menu, in the list", {"listed": {"autoUpdate": True}}, on, known),
+                ("the settings", {"user": given(True)}, on, settings),
+                ("an entry with no word is no answer", {"user": {"extraKnownMarketplaces": entry()},
+                                                        "listed": {"autoUpdate": True}}, on, known),
+                ("the settings before the list", {"user": given(False), "listed": {"autoUpdate": True}}, off, settings),
+                ("and the other way", {"user": given(True), "listed": {"autoUpdate": False}}, on, settings),
+                ("the company before the person", {"user": given(True), "company": given(False)}, off, managed),
+                ("another catalog's switch", {"user": {"extraKnownMarketplaces": {"other": {"autoUpdate": True}}}}, off,
+                 "nobody switched them on"),
+                ("a variable", {"listed": {"autoUpdate": True}, "DISABLE_AUTOUPDATER": "1"}, off, "DISABLE_AUTOUPDATER"),
+                ("the second", {"listed": {"autoUpdate": True}, "DISABLE_UPDATES": "true"}, off, "DISABLE_UPDATES"),
+                ("the third, on at 0 too", {"listed": {"autoUpdate": True}, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "0"},
+                 off, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"),
+                ("a variable in the settings", {"listed": {"autoUpdate": True}, "user": {"env": {"DISABLE_AUTOUPDATER": 1}}},
+                 off, f"DISABLE_AUTOUPDATER ({settings})"),
+                ("a variable set to off", {"listed": {"autoUpdate": True}, "DISABLE_AUTOUPDATER": "0"}, on, known),
+                ("forced", {"listed": {"autoUpdate": True}, "DISABLE_AUTOUPDATER": "1", "FORCE_AUTOUPDATE_PLUGINS": "1"},
+                 on, known),
+                *((f"forced beside {n}", {"listed": {"autoUpdate": True}, n: "1", "FORCE_AUTOUPDATE_PLUGINS": "1"}, on, known)
+                  for n in ("DISABLE_UPDATES", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")),
+                ("forced, and never switched on", {"DISABLE_AUTOUPDATER": "1", "FORCE_AUTOUPDATE_PLUGINS": "1"}, off,
+                 "nobody switched them on")):
+            with self.subTest(what=what):
+                world(**kw)
+                said = line()
+                self.assertIn(start, said)
+                self.assertIn(where, said)
+                self.assertNotIn("at once", said)
+        # the company's folder of settings, its last file first
+        world(user=given(True))
+        host.dirs[f"{managed}.d"] = ["10-a.json", "20-b.json", "notes.txt"]
+        host.files[f"{managed}.d/10-a.json"] = json.dumps(given(True))
+        host.files[f"{managed}.d/20-b.json"] = json.dumps(given(False))
+        self.assertIn(off + f"for the catalog the-catalog, as {managed}.d/20-b.json says", line())
+        # Claude Code's folder moved: its settings are read there
+        world(CLAUDE_CONFIG_DIR="/srv/cc")
+        host.files["/srv/cc/settings.json"] = json.dumps(given(True))
+        self.assertIn("as /srv/cc/settings.json says", line())
+        # the third answer: never taken for on or off, and never a value from the file
+        for what, spoil in (("refused", lambda: setattr(host, "unreadable", (settings,))),
+                            ("the list refused", lambda: setattr(host, "unreadable", (known,))),
+                            ("cut", lambda: host.files.update({settings: '{"env": {"A": "a-secret"'})),
+                            ("another kind", lambda: host.files.update({settings: "[]"})),
+                            ("another kind inside", lambda: host.files.update({settings: '{"extraKnownMarketplaces": []}'})),
+                            ("a word for a switch", lambda: host.files.update({settings: json.dumps(given("a-secret"))})),
+                            ("a value not named", lambda: env.update(DISABLE_UPDATES="a-secret")),
+                            ("another kind of source", lambda: host.files.update({known: json.dumps(
+                                {"the-catalog": {"source": {"source": "a-secret"}}})})),
+                            ("no source", lambda: host.files.update({known: '{"the-catalog": {"lastUpdated": "x"}}'})),
+                            ("no list", lambda: host.files.pop(known)),
+                            ("a list without it", lambda: host.files.update({known: "{}"}))):
+            with self.subTest(what=what):
+                world(listed={"autoUpdate": True})
+                spoil()
+                said = line()
+                self.assertTrue(said.startswith(unread), said)
+                self.assertNotIn("a-secret", said)
+        # a catalog of claude.ai: a name and a list of its own, and on where nobody said otherwise
+        world()
+        ours = "windstorm-repo-minions@claudeai-library"
+        theirs = f"{plugins}/known_marketplaces_claudeai.json"
+        data = M.load_state(host)
+        data["skill_from"] = {"plugin": ours, "list": f"{plugins}/installed_plugins.json"}
+        M.save_state(host, data)
+        host.files[f"{plugins}/installed_plugins.json"] = json.dumps({"version": 2, "plugins": {ours: [
+            {"scope": "user", "installPath": "/x", "version": M.VERSION}]}})
+        self.assertTrue(line().startswith(unread + theirs), line())  # not in that list: not known, never "on"
+        host.files[theirs] = json.dumps({"claudeai-library": {"lastUpdated": "x"}})
+        self.assertIn(on + "for the catalog claudeai-library: on is where Claude Code starts for one of claude.ai", line())
+        host.files[theirs] = json.dumps({"claudeai-library": {"autoUpdate": False}})
+        self.assertIn(off + f"for the catalog claudeai-library, as {theirs} says", line())
+        env["DISABLE_UPDATES"] = "1"
+        self.assertIn(off + "for every catalog, by DISABLE_UPDATES", line())
+        self.assertNotIn("type /plugin", line())  # the menu has no such line then
+        env["FORCE_AUTOUPDATE_PLUGINS"] = "1"
+        self.assertIn(off + "for the catalog claudeai-library", line())
+        # a plugin that Claude Code no longer lists has its own line, and none on updates; a clone is never updated
+        world()
+        host.files[f"{plugins}/installed_plugins.json"] = json.dumps({"version": 2, "plugins": {}})
+        self.assertEqual(line(), "")
+        for kept, start in (({"clone": "/home/you/a clone"}, "ok " + off + "as for every clone (/home/you/a clone)"),
+                            ({}, unread)):
+            data = M.load_state(host)
+            data["skill_from"] = kept
+            M.save_state(host, data)
+            self.assertTrue(line().startswith(start), line())
 
     @waits_for_windows("R284")
     def test_G4_10_doctor_and_status_name_an_older_copy_running_the_watch(self):
@@ -2377,6 +2650,42 @@ class G2(unittest.TestCase):
         self.assertIn("chmod 750 /home/person", lines[-1])
 
     @waits_for_windows("R284")
+    def test_G2_34_an_empty_runner_list_is_said_as_githubs_answer(self):
+        # R356 (seen 2026-12-21 with 0.1.5 on a fresh virtual machine): GitHub answered the list of runners to download with
+        # an empty list, and setup said there is no runner of GitHub's for this computer and no step to take. A list that
+        # names no computer says nothing about this one. Two cases, held apart: an empty list, and a list without this one.
+        rows = load("setup-release.jsonl")
+        rows[0]["data"] = []
+        rep = M.Report(Out())
+        self.assertIsNone(M.runner_release(StandIn(rows), REPO, linux_host(), rep))
+        said = folded(rep.lines)[-1]
+        for want in ("came back empty", "names no computer at all", "GitHub's answer for", REPO,
+                     "not a fact about this computer", "Nothing was downloaded", "Run setup again later; if it stops the same way",
+                     "the cause lies with GitHub for that repository", "open an issue on this project",
+                     "no keys or tokens"):
+            self.assertIn(want, said)
+        # waiting is not seen to help (12-21: 15 reads over 2 h 20 min stayed empty), so no step promises it does
+        for never in ("no runner of GitHub's for this computer", "no step to take", "Actions is on", "few minutes", "Wait"):
+            self.assertNotIn(never, said)
+        # a list with entries and none for this computer keeps its own words
+        rows = load("setup-release.jsonl")
+        rows[0]["data"] = [x for x in rows[0]["data"] if x.get("os") != "linux"]
+        self.assertTrue(rows[0]["data"])
+        rep = M.Report(Out())
+        self.assertIsNone(M.runner_release(StandIn(rows), REPO, linux_host(), rep))
+        said = folded(rep.lines)[-1]
+        self.assertIn("offers none for linux x64", said)
+        self.assertIn("no runner of GitHub's for this computer", said)
+        self.assertNotIn("came back empty", said)
+        # through a whole setup: it stops, and nothing is downloaded
+        host, sha = setup_host()
+        fresh_look(host)
+        code, lines = run_setup(setup_gh(sha, {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, [])}), host)
+        self.assertEqual(code, M.EXIT_STOP)
+        self.assertTrue([x for x in lines if "came back empty" in x], lines)
+        self.assertFalse([x for x in lines if "no step to take" in x], lines)
+
+    @waits_for_windows("R284")
     def test_G2_3_the_runner_release_is_checked_before_use(self):
         rep = M.Report(Out())
         rel = M.runner_release(StandIn(load("setup-release.jsonl")), REPO, linux_host(), rep)
@@ -2561,6 +2870,283 @@ class G2(unittest.TestCase):
         self.assertTrue(world.user, lines)
         self.assertNotIn("userdel", world.order)
         self.assertFalse([a for a in host.ran if a[-1:] == ("minions-runner",) and a[2:3] in (("crontab",), ("loginctl",))])
+
+    @waits_for_windows("R284")
+    def test_G2_35_setup_switches_updates_on_only_by_the_persons_word_and_uninstall_puts_it_back(self):
+        # Row R368 (family rule 83 (b)): the switch is the person's. Setup says in a line of its own that updates are off,
+        # writes one word in their settings only on --updates-on and Enter, and uninstall --all puts back each of the three
+        # states: no word, false, true.
+        claude = os.path.join(tempfile.mkdtemp(dir=TMP), ".claude")  # the tool's own file is real there, the rest stand-ins
+        plugins = f"{claude}/plugins"
+        settings, known, managed = f"{claude}/settings.json", f"{plugins}/known_marketplaces.json", \
+            "/etc/claude-code/managed-settings.json"
+        tool = f"{plugins}/cache/the-catalog/windstorm-repo-minions/{M.VERSION}/scripts/minions.py"
+        source = {"source": "github", "repo": "x/y"}
+        kept_list = json.dumps({"the-catalog": {"source": source, "installLocation": "/x", "lastUpdated": "x"}})
+        os.makedirs(os.path.dirname(tool))
+        shutil.copy(os.path.join(ROOT, "scripts", "minions.py"), tool)
+
+        def as_plugin():
+            """The tool runs from Claude Code's cache."""
+            return mock.patch.object(M, "__file__", tool)
+
+        set_up_once, sha = doctor_world()
+        set_up_once.environ = lambda: {"PATH": "/usr/bin", "HOME": "/home/you"}
+        record, there = M.load_state(set_up_once), dict(set_up_once.files)
+        fresh_look(set_up_once)
+        record = {**record, "looks": M.load_state(set_up_once)["looks"]}
+
+        def computer(**files):
+            """That one computer as its first setup left it, with these files of Claude Code."""
+            host = set_up_once
+            host.enter, host.unwritable, host.files = True, (), dict(there)
+            for n in os.listdir(host.state_dir()):
+                if n.startswith("claude-settings-"):
+                    os.unlink(os.path.join(host.state_dir(), n))
+            M.save_state(host, copy.deepcopy(record))
+            host.files[known] = kept_list
+            host.files[f"{plugins}/installed_plugins.json"] = json.dumps({"version": 2, "plugins": {
+                "windstorm-repo-minions@the-catalog": [{"scope": "user", "installPath": "/x", "version": M.VERSION}]}})
+            host.files.update({{"settings": settings, "managed": managed}[k]: v for k, v in files.items()})
+            return setup_gh(sha), host
+
+        def set_up(gh, host, updates, whole=False):
+            """setup's own line and its last step; `whole`: the command itself, on a computer that is set up already."""
+            if not whole:
+                out = Out()
+                with as_plugin():
+                    lines = M.updates_ask(host, updates)
+                    M.updates_on(host, M.Report(out), updates)
+                return "\n".join([*lines, out.getvalue()])
+            out = Out()
+            with as_plugin():
+                code = M.setup(REPO, host=host, gh=gh, out=out, interactive=True, updates=updates)
+            self.assertEqual(code, M.EXIT_OK, out.getvalue())
+            return out.getvalue()
+
+        def leave(before, whole=False):
+            """uninstall --all's own step; `whole`: the command itself, on a computer with what that setup left."""
+            if not whole:
+                out = Out()
+                with as_plugin():
+                    M.updates_back(before, M.load_state(before), M.Report(out))
+                return out.getvalue(), before
+            gh, _, host = remove_setup()
+            host.environ = before.environ
+            state = M.load_state(before)
+            M.save_state(host, {**M.load_state(host), **{k: state[k] for k in ("updates_on", "skill_from") if k in state}})
+            for n in os.listdir(before.state_dir()):
+                if n.startswith("claude-settings-"):
+                    shutil.copy(os.path.join(before.state_dir(), n), host.state_dir())
+            host.files.update({k: v for k, v in before.files.items() if k.startswith((claude, managed))})
+            with as_plugin():
+                code, lines = run_uninstall(gh, host, repo=None, everything=True)
+            self.assertEqual(code, M.EXIT_NEED, lines)  # the pull request for the moved job is the person's to merge
+            self.assertFalse(os.path.exists(host.state_dir()))  # the copy goes with this tool's folder
+            return "\n".join(lines), host
+
+        entry = lambda **kw: {"extraKnownMarketplaces": {"the-catalog": {"source": source, **kw}}}
+        write = lambda d: json.dumps(d, indent=2, ensure_ascii=False) + "\n"
+        other = {"model": "x", "env": {"A": "a-secret-é"}}
+        # without the word: said, and nothing written
+        gh, host = computer(settings=write(other))
+        before = dict(host.files)
+        said = set_up(gh, host, False, whole=True)
+        self.assertIn("Claude Code does not update this skill by itself here", said)
+        self.assertIn("--updates-on at its end", said)
+        self.assertEqual((host.files[settings], host.files[known]), (before[settings], kept_list))
+        self.assertNotIn("updates_on", M.load_state(host))
+        # no Enter: nothing written either
+        gh, host = computer(settings=write(other))
+        host.enter = False
+        with as_plugin():
+            self.assertEqual(M.setup(REPO, host=host, gh=gh, out=Out(), interactive=True, updates=True), M.EXIT_STOP)
+        self.assertEqual(host.files[settings], write(other))
+        # with the word: each state before, on after, and the same bytes back
+        for what, was in (("no file", None), ("no list", write(other)), ("an empty file's object", "{}\n"),
+                          ("a list without ours", write({"extraKnownMarketplaces": {"b": {"source": source}}, **other})),
+                          ("an entry with no word", write({**other, **entry()})), ("false", write({**entry(autoUpdate=False), **other})),
+                          ("Windows line ends", write(other).replace("\n", "\r\n"))):
+            with self.subTest(what=what):
+                gh, host = computer(**({} if was is None else {"settings": was}))
+                said = set_up(gh, host, True, whole=what == "an entry with no word")
+                self.assertIn('it writes "autoUpdate": true on that catalog\'s entry in ' + settings, said)
+                self.assertIn("ok updates of this skill: on, ", said)
+                self.assertIn("every plugin from the-catalog", said)
+                now = json.loads(host.files[settings])
+                self.assertIs(now["extraKnownMarketplaces"]["the-catalog"]["autoUpdate"], True)
+                self.assertEqual(now["extraKnownMarketplaces"]["the-catalog"]["source"], source)
+                rest = {k: v for k, v in now.items() if k != "extraKnownMarketplaces"}
+                self.assertEqual(rest, {k: v for k, v in json.loads(was or "{}").items() if k != "extraKnownMarketplaces"})
+                self.assertEqual(host.files[known], kept_list)  # Claude Code's own record is never written
+                copies = [n for n in os.listdir(host.state_dir()) if n.startswith("claude-settings-")]
+                self.assertEqual(len(copies), 0 if was is None else 1)
+                for n in copies:
+                    p = os.path.join(host.state_dir(), n)
+                    self.assertEqual((_read(p, newline="", encoding="utf-8"), stat.S_IMODE(os.stat(p).st_mode)), (was, 0o600))
+                self.assertNotIn("a-secret", said + _read(os.path.join(host.state_dir(), "journal.log"), encoding="utf-8"))
+                self.assertIn("nothing was written", set_up(gh, host, True))  # again: on already, the first record stands
+                said, host = leave(host, whole=what == "an entry with no word")
+                self.assertIn("are put back as they were before setup", said)
+                self.assertEqual(host.files.get(settings), was)
+        # true before: nothing written, nothing to put back
+        gh, host = computer(settings=write(entry(autoUpdate=True)))
+        set_up(gh, host, True)
+        _, host = leave(host)
+        self.assertEqual(host.files[settings], write(entry(autoUpdate=True)))
+        # what the person set since is theirs; Claude Code's own list may go on saying on, and that is said
+        gh, host = computer(settings=write(other))
+        set_up(gh, host, True)
+        host.files[settings] = write({**other, **entry(autoUpdate=False)})
+        said, host = leave(host)
+        self.assertIn("setup's word is no longer there", said)
+        self.assertEqual(host.files[settings], write({**other, **entry(autoUpdate=False)}))
+        # Claude Code's next session copies the word in the settings into its own list of catalogs, and goes on by that copy
+        # when the word is gone (seen in 2.1.356, 2026-12-23). `session` does that here.
+        def session(host):
+            word = json.loads(host.files.get(settings, "{}")).get("extraKnownMarketplaces", {}).get("the-catalog", {}).get("autoUpdate")
+            if word is not None:
+                d = json.loads(host.files[known])
+                d["the-catalog"]["autoUpdate"] = word
+                host.files[known] = json.dumps(d)
+
+        def reads(host):
+            return M.updates_switch(host, {"plugin": "windstorm-repo-minions@the-catalog", "list": f"{plugins}/installed_plugins.json"})[0]
+
+        for what, was, copied, after in (
+                ("no word, the copy says on", write(other), True, write({**other, **entry(autoUpdate=False)})),
+                ("no file, the copy says on", None, True, write(entry(autoUpdate=False))),
+                ("no word, the copy has none", write(other), None, write(other)),
+                ("no word, the copy says off", write(other), False, write(other)),
+                ("off before, the copy says on", write(entry(autoUpdate=False)), True, write(entry(autoUpdate=False)))):
+            for whole in ((False, True) if what == "no word, the copy says on" else (False,)):
+                with self.subTest(what=what, whole=whole):
+                    gh, host = computer(**({} if was is None else {"settings": was}))
+                    set_up(gh, host, True)
+                    if copied:
+                        session(host)
+                    elif copied is False:
+                        host.files[known] = json.dumps({"the-catalog": {"source": source, "autoUpdate": False}})
+                    listed_before = host.files[known]
+                    said, host = leave(host, whole=whole)
+                    self.assertIn("ok Claude Code's updates for the catalog the-catalog are ", said)
+                    left = "This left \"autoUpdate\": false on that catalog's entry in " + settings
+                    (self.assertIn if after != was else self.assertNotIn)(left, said)
+                    self.assertEqual(host.files.get(settings), after)
+                    self.assertEqual(host.files[known], listed_before)  # the copy is Claude Code's own
+                    self.assertEqual(reads(host), "off")
+                    session(host)
+                    self.assertEqual(reads(host), "off")
+                    if after == was and copied is None:
+                        continue
+                    self.assertIs(json.loads(host.files[known])["the-catalog"]["autoUpdate"], False)
+        # setup's word is gone from the settings before uninstall: nothing is written, and the switch is still read. The copy
+        # may go on saying on, and then the person is told with the one step
+        copy_says = lambda **kw: json.dumps({"the-catalog": {"source": source, **kw}})
+        for what, now, text, level, words in (
+                ("the word taken out, the copy says on", write(other), copy_says(autoUpdate=True), "warn", "They still read on, "),
+                ("the file gone, the copy says on", None, copy_says(autoUpdate=True), "warn", "They still read on, "),
+                ("the word taken out, the copy has none", write(other), copy_says(), "ok", "no longer there"),
+                ("switched off by the person", write({**other, **entry(autoUpdate=False)}), copy_says(autoUpdate=True), "ok", "no longer there"),
+                ("the copy could not be read", write(other), "{", "warn", "Whether they are on could not be read: "),
+                ("the catalog taken out of Claude Code", write(other), "{}", "ok", "Claude Code no longer lists the catalog")):
+            with self.subTest(gone=what):
+                gh, host = computer(settings=write(other))
+                set_up(gh, host, True)
+                host.files.pop(settings) if now is None else host.files.update({settings: now})
+                host.files[known] = text
+                said, host = leave(host)
+                self.assertIn(f"{level} Claude Code's updates for the catalog the-catalog: left as {settings} has them now; "
+                              "setup's word is no longer there", said)
+                self.assertIn(words, said)
+                (self.assertIn if level == "warn" else self.assertNotIn)("type /plugin, open the Marketplaces tab, choose the-catalog", said)
+                self.assertEqual((host.files.get(settings), host.files[known]), (now, text))
+        # the copy could not be read: no word is written, and that is said with the one step
+        for text in ("{", json.dumps({"the-catalog": {"source": source, "autoUpdate": "yes"}})):
+            with self.subTest(copy=text):
+                gh, host = computer(settings=write(other))
+                set_up(gh, host, True)
+                host.files[known] = text
+                said, host = leave(host)
+                self.assertIn("is put back as it was before setup, and Claude Code's updates for the catalog the-catalog could not be read", said)
+                self.assertIn("type /plugin, open the Marketplaces tab, choose the-catalog", said)
+                self.assertEqual(host.files[settings], write(other))
+        # Row R371 (family rule 83 (b)): the switch is the catalog's. Where another plugin from it is installed, or Claude
+        # Code's list of plugins was not read, the switch stays on, and the person is told with the one step.
+        listed = f"{plugins}/installed_plugins.json"
+        ours_row = {"windstorm-repo-minions@the-catalog": [{"scope": "user", "installPath": "/x", "version": M.VERSION}]}
+        for what, text, words in (
+                ("a neighbour", json.dumps({"version": 2, "plugins": {**ours_row, "another@the-catalog": [{"installPath": "/y"}]}}),
+                 "another, from the same catalog, is installed here"),
+                ("ours gone, a neighbour there", json.dumps({"version": 2, "plugins": {"another@the-catalog": [{"installPath": "/y"}]}}),
+                 "another, from the same catalog, is installed here"),
+                ("no such list", None, "could not be read from " + listed), ("half a list", "{", "could not be read from " + listed),
+                ("a list of another form", json.dumps({"plugins": []}), "could not be read from " + listed)):
+            for whole in ((False, True) if what == "a neighbour" else (False,)):
+                with self.subTest(what=what, whole=whole):
+                    gh, host = computer(settings=write(other))
+                    set_up(gh, host, True)
+                    on = host.files[settings]
+                    host.files.pop(listed) if text is None else host.files.update({listed: text})
+                    said, host = leave(host, whole=whole)
+                    self.assertIn("warn Claude Code's updates for the catalog the-catalog, which setup switched on, stay on: ", said)
+                    self.assertIn(words, said)
+                    self.assertIn("type /plugin, open the Marketplaces tab, choose the-catalog", said)
+                    self.assertEqual(host.files[settings], on)
+        gh, host = computer(settings=write(other))  # a plugin of another catalog is no neighbour
+        set_up(gh, host, True)
+        host.files[listed] = json.dumps({"version": 2, "plugins": {**ours_row, "one@not-the-catalog": [{"installPath": "/y"}]}})
+        said, host = leave(host)
+        self.assertIn("are put back as they were before setup", said)
+        self.assertEqual(host.files[settings], write(other))
+        gh, host = computer(settings=write(other))  # a record that does not name the plugin is read too
+        set_up(gh, host, True)
+        data = M.load_state(host)
+        del data["updates_on"]["plugin"], data["updates_on"]["list"]
+        M.save_state(host, data)
+        said, host = leave(host)
+        self.assertIn("are put back as they were before setup", said)
+        self.assertEqual(host.files[settings], write(other))
+        # where it is not ours to write, or not read, or refused: said, and the file is as it was
+        for what, files, spoil, words in (
+                ("the company says no", {"managed": write(entry(autoUpdate=False))}, None, managed),
+                ("a variable", {"settings": write({"env": {"DISABLE_AUTOUPDATER": "1"}})}, None, "DISABLE_AUTOUPDATER"),
+                ("not read", {"settings": "{"}, None, "could not be read"),
+                ("a key twice", {"settings": '{"model": "a", "model": "b"}'}, None, "not in the form"),
+                ("not UTF-8", {"settings": '{"model": "\udcff"}'}, None, "not in the form"),
+                ("refused", {"settings": write(other)}, lambda h: setattr(h, "unwritable", (settings,)), "Permission denied")):
+            with self.subTest(what=what):
+                gh, host = computer(**files)
+                if spoil:
+                    spoil(host)
+                was = host.files.get(settings)
+                said = set_up(gh, host, True)
+                self.assertIn("warn updates of this skill: setup did not switch them on: ", said)
+                self.assertIn(words, said)
+                self.assertEqual(host.files.get(settings), was)
+        # a clone came from no catalog
+        gh, host = computer(settings=write(other))
+        out = Out()
+        M.setup(REPO, host=host, gh=gh, out=out, interactive=True, updates=True)
+        self.assertIn("this copy came from no catalog", out.getvalue())
+        self.assertEqual(host.files[settings], write(other))
+
+    @waits_for_windows("R284")
+    def test_G2_35_a_persons_file_is_written_whole_with_its_mode_and_through_its_link(self):
+        d = tempfile.mkdtemp(dir=TMP)
+        host, real, link = M.Host(), os.path.join(d, "real.json"), os.path.join(d, "settings.json")
+        self.assertIsNone(host.read_whole(link))
+        host.write_persons(real, b"{}")
+        self.assertEqual(stat.S_IMODE(os.stat(real).st_mode), 0o600)
+        os.chmod(real, 0o640)
+        os.symlink("real.json", link)
+        host.write_persons(link, b'{"a": 1}')
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual((host.read_whole(real), stat.S_IMODE(os.stat(real).st_mode)), (b'{"a": 1}', 0o640))
+        self.assertEqual(sorted(os.listdir(d)), ["real.json", "settings.json"])  # no part file left
+        os.unlink(real)
+        with self.assertRaises(OSError):  # a link to nothing is not "not there": it is not written over
+            host.read_whole(link)
 
     @waits_for_windows("R284")
     def test_G2_33_what_setup_is_about_to_make_is_in_the_record_first(self):
@@ -4229,7 +4815,7 @@ class G4(unittest.TestCase):
                 f.write(text)
         return env
 
-    @unittest.skipIf(os.name == "nt", "not on Windows: os.kill(pid, 0) there is CTRL_C_EVENT to the whole console; row R239")
+    @not_for("Windows", "os.kill(pid, 0) there is CTRL_C_EVENT to the whole console; row R239")
     def test_G4_4_no_sleep_during_a_job(self):
         with tempfile.TemporaryDirectory(dir=TMP) as d:
             folder = os.path.realpath(d)
@@ -4614,10 +5200,17 @@ class Clock:
 
     def __init__(self, host, at="2026-11-22T23:00:00Z"):
         self.t = M.parse_stamp(at)
+        self.awake = 5000.0  # R334: this computer's waking time since its start (CLOCK_MONOTONIC), moved by a sleep only
         host.now = lambda: self.t
         host.sleep = self.sleep
+        host.awake_s = lambda: self.awake
 
     def sleep(self, s):
+        self.t += M.dt.timedelta(seconds=s)
+        self.awake += s
+
+    def set_clock(self, s):
+        """R334: the computer's clock set forward (or back, s < 0) by hand or by the network: no time passes."""
         self.t += M.dt.timedelta(seconds=s)
 
 
@@ -4636,6 +5229,22 @@ class StatusGH(StandIn):
         for rp, r in self.r.items():
             if method == "GET" and path == f"repos/{rp}":
                 return 200, {"full_name": rp, "private": self.private, "visibility": "private" if self.private else "public"}
+            if method == "GET" and path == f"repos/{rp}/actions/permissions":  # R333: Actions on, unless a test says
+                return getattr(self, "actions", (200, {"enabled": True, "allowed_actions": "all"}))
+            if method == "GET" and path == f"repos/{rp}/actions/runs?status=completed&per_page=10":  # R333, R346
+                return getattr(self, "finished", (200, {"total_count": 1, "workflow_runs": [
+                    {"id": 950, "name": "CI", "path": ".github/workflows/ci.yml", "status": "completed",
+                     "conclusion": "success", "created_at": "2026-11-22T22:40:00Z"}]}))
+            m = re.fullmatch(rf"repos/{re.escape(rp)}/actions/runs\?status=completed&created=([^.&]+)\.\.([^.&]+)&per_page=100(?:&page=(\d+))?", path)
+            if method == "GET" and m:  # R340: the finished runs made in a span of time, newest first, a page at a time
+                runs = [x for x in getattr(self, "ended", []) if m[1] <= x["created_at"] <= m[2]]
+                n = 100 * (int(m[3] or 1) - 1)
+                return 200, {"total_count": len(runs), "workflow_runs": runs[n:n + 100]}
+            if method == "GET" and path in getattr(self, "jobs_by_path", {}):  # R346: the jobs of more than one finished run
+                return self.jobs_by_path[path]
+            if method == "GET" and path == f"repos/{rp}/actions/runs/950/jobs":  # R333: that run's one job
+                return getattr(self, "finished_jobs", (200, {"total_count": 1, "jobs": [
+                    {"id": 9501, "name": "test", "status": "completed", "conclusion": "success"}]}))
             if method == "GET" and path == f"repos/{rp}/actions/runners?per_page=100":
                 b = r["busy"].pop(0) if isinstance(r["busy"], list) and len(r["busy"]) > 1 else (
                     r["busy"][0] if isinstance(r["busy"], list) else r["busy"])
@@ -4822,6 +5431,7 @@ class G9Version(unittest.TestCase):
             self.assertTrue(version_places.heading_names(status.group(1), M.VERSION),
                             "README: the status heading names the version its install lines install")
 
+    @not_for("Windows", "it reads the branch with git, which is not on this computer", when=shutil.which("git") is None)
     def test_G9_24_the_plugin_list_shows_the_version(self):
         # R247 (seen 2026-12-03 on a fresh Ubuntu 26.04 desktop: with no manifest, Claude Code's plugin list named the
         # version as a commit's first 12 characters). A release line (its README carries install lines) carries
@@ -5194,6 +5804,295 @@ class G5(unittest.TestCase):
         host.slept = 30
         lines = run_cmd(M.status, REPO, host=host, gh=StatusGH())[1]
         self.assertTrue(lines[0].startswith("stop the watch is not running"), lines)
+
+    @waits_for_windows("R284")
+    def test_G5_39_status_says_when_github_starts_no_job(self):
+        # Row R333 (FALSE), read in the code 2026-12-18: when GitHub stopped starting the person's jobs after setup (a
+        # billing lock: each run ends startup_failure with no job; or GitHub Actions turned off for the repository),
+        # status said no job waits and the runner is idle, both ok, and ended 0. Now it reads both, each in three
+        # answers, and what was not read is never ok.
+        def status(**kw):
+            gh = StatusGH()
+            for k, v in kw.items():
+                setattr(gh, k, v)
+            host, _ = g5_host()
+            code, lines = run_cmd(M.status, REPO, host=host, gh=gh)
+            return code, lines
+
+        code, lines = status()  # GitHub starts the jobs and Actions is on: one ok line, nothing stopped
+        self.assertIn(f"ok GitHub Actions is turned on for {REPO}", lines)
+        self.assertFalse([x for x in lines if x.startswith("stop ")], lines)
+        # The last finished run ended startup_failure with no job: a stop, first, with look's next step.
+        failed = (200, {"total_count": 1, "workflow_runs": [
+            {"id": 950, "name": "", "path": M.LOCKED_PATH, "status": "completed",
+             "conclusion": "startup_failure", "created_at": "2026-11-22T22:40:00Z"}]})
+        code, lines = status(finished=failed, finished_jobs=(200, {"total_count": 0, "jobs": []}))
+        self.assertEqual(code, M.EXIT_STOP, lines)
+        self.assertTrue(lines[0].startswith(f"stop the last finished run of {REPO} (2026-11-22T22:40:00Z): GitHub did not "
+                                            "start the run"), lines)
+        self.assertIn(f"look {REPO} --start-test", folded(lines)[0])
+        # Its jobs not read: a warn, never "GitHub starts the jobs".
+        code, lines = status(finished=failed, finished_jobs=(502, {"message": "Bad Gateway"}))
+        self.assertTrue([x for x in lines if x.startswith("warn ") and "last finished run" in x], lines)
+        # The runs not read: a warn that says so.
+        code, lines = status(finished=(500, {"message": "x"}))
+        self.assertTrue([x for x in lines if x.startswith("warn ") and f"the last finished run of {REPO} could not be "
+                         "read (HTTP 500" in x], lines)
+        # Actions turned off: a stop naming the Settings step; no workflow runs at all.
+        code, lines = status(actions=(200, {"enabled": False}))
+        self.assertEqual(code, M.EXIT_STOP, lines)
+        off = [x for x in lines if x.startswith(f"stop GitHub Actions is turned off for {REPO}")]
+        self.assertTrue(off, lines)
+        self.assertIn("Settings", off[0])
+        self.assertNotIn(f"ok GitHub Actions is turned on for {REPO}", lines)
+        # Not read (this login may not read the setting, or GitHub did not answer): said so, never ok, never a stop.
+        for answer in ((403, {"message": "Resource not accessible by integration"}), (0, {"message": ""})):
+            code, lines = status(actions=answer)
+            self.assertTrue([x for x in lines if x.startswith(f"warn whether GitHub Actions is turned on for {REPO} "
+                                                              "could not be read")], (answer, lines))
+            self.assertFalse([x for x in lines if "GitHub Actions is turned on for" in x and x.startswith("ok ")], lines)
+
+    @waits_for_windows("R284")
+    def test_G1_36_a_file_github_will_not_start_is_not_told_as_the_accounts_matter(self):
+        # Row R346 (FALSE), seen on GitHub 2026-12-20: a workflow file whose called workflow asks for more than the file
+        # allows it ends startup_failure with no job, as a run under a billing lock does, and look told that person that
+        # it was their account's setting or billing. The two carry different paths: the file's own, and BuildFailed.
+        def run(i, path, conclusion="startup_failure", name=""):
+            return {"id": i, "name": name, "path": path, "status": "completed", "conclusion": conclusion,
+                    "created_at": f"2026-11-22T22:{59 - i}:00Z"}  # the list comes newest first
+        F, LOCK = ".github/workflows/release.yml", "BuildFailed"
+        none, one = (200, {"total_count": 0, "jobs": []}), (200, {"total_count": 1, "jobs": [{"id": 5, "name": "t", "status": "completed"}]})
+        good = run(3, ".github/workflows/ci.yml", "success", "CI")
+        bad = run(1, F, name="release")
+        syntax = run(1, F, "failure", F)
+        account = M.zero_job_words(REPO)
+        worlds = (  # the runs; whether the account is named; the file's warning; what could not be read; whether jobs start
+            ("the file alone", [bad], False, True, False, False),
+            ("the file, then a run with jobs", [bad, good], False, True, False, True),
+            ("the file twice, told once", [bad, run(2, F, name="release"), good], False, True, False, True),
+            ("the lock alone", [run(1, LOCK)], True, False, False, False),
+            ("the file, and behind it the lock", [bad, run(2, LOCK), good], True, True, False, False),
+            ("a file with a fault in its text, and behind it the lock", [syntax, run(2, LOCK), good], True, False, False, False),
+            ("a path that is neither", [run(1, "dynamic/x/y"), good], False, False, True, False),
+            ("no path at all", [run(1, None), good], False, False, True, False),
+        )
+        for what, runs, locked, filed, unsaid, starts in worlds:
+            for place in ("look", "status"):
+                with self.subTest(what, place=place):
+                    jobs = {f"repos/{REPO}/actions/runs/{r['id']}/jobs": one if r is good else none for r in runs}
+                    if place == "look":
+                        rep = M.Report(Out())
+                        gh = StandIn([], overrides={("GET", f"repos/{REPO}/actions/runs?per_page=10"): (200, {"workflow_runs": runs}),
+                                                    **{("GET", k): v for k, v in jobs.items()}})
+                        self.assertEqual(M.recent_runs(gh, REPO, rep), not locked)
+                        lines = folded(rep.lines)
+                    else:
+                        gh = StatusGH()
+                        gh.finished, gh.jobs_by_path = (200, {"total_count": len(runs), "workflow_runs": runs}), jobs
+                        host, _ = g5_host()
+                        code, lines = run_cmd(M.status, REPO, host=host, gh=gh)
+                        lines = folded(lines)
+                        last = lines[-1]
+                        if locked:
+                            self.assertEqual(code, M.EXIT_STOP, lines)
+                            self.assertIn("outcome: RED", last)
+                        elif unsaid or not starts:
+                            self.assertEqual(code, M.EXIT_UNREAD, lines)
+                            self.assertIn(f"Not read: whether GitHub starts the jobs of {REPO}", last)
+                        else:
+                            self.assertEqual(code, M.EXIT_OK, lines)
+                            self.assertIn("outcome: GREEN", last)
+                    self.assertEqual([x[:5] for x in lines if as_said(account) in x], ["stop "] if locked else [], lines)
+                    said = [x for x in lines if f"GitHub did not start your workflow file {F}" in x]
+                    self.assertEqual(len(said), int(filed), lines)
+                    if filed:
+                        self.assertTrue(said[0].startswith("warn "), said)
+                        self.assertIn("run 1", said[0])
+                        self.assertIn(f"https://github.com/{REPO}/actions/runs/1", said[0])
+                    odd = [x for x in lines if "why GitHub did not start run 1 could not be read from it" in x]
+                    self.assertEqual([x[:5] for x in odd], ["warn "] if unsaid else [], lines)
+                    if place == "look":
+                        self.assertEqual(any(x.startswith("ok jobs start here") for x in lines), starts, lines)
+
+    @waits_for_windows("R284")
+    def test_G5_43_the_last_line_of_status_is_the_outcome_in_three_answers(self):
+        # Row R340: no line of status said whether the one thing this tool is for happens: the person's jobs are taken
+        # by their own computer. A script that read the exit code took "GitHub could not be read" (0) for well.
+        job = {"id": 1, "name": "check", "status": "queued", "labels": ["minions"], "created_at": "2026-11-22T22:13:00Z"}
+
+        def status(gh, held=False, repos=(REPO,), edit=None, **kw):
+            host, clock = g5_host(repos=repos)
+            data = M.load_state(host)
+            if held:
+                data["runners"][REPO].update(held_for="drain", held_at="2026-11-22T22:10:00Z")
+                gh.r[REPO]["labels"] = ["minions-held"]
+            if edit:
+                edit(data)
+            M.save_state(host, data)
+            code, lines = run_cmd(M.status, None if len(repos) > 1 else REPO, host=host, gh=gh, **kw)
+            self.assertEqual([x for x in lines if "outcome: " in x], lines[-1:], lines)  # once, and last
+            return code, lines[-1]
+
+        # GREEN: nothing waits. It names the window, and the exit code is 0.
+        code, last = status(StatusGH())
+        self.assertTrue(last.startswith("ok outcome: GREEN, read "), last)
+        self.assertIn("each job that asks for this computer is taken within 30 min", last)
+        self.assertEqual(code, M.EXIT_OK)
+        # GREEN still: a job waits, for less than the window, and it is counted.
+        young = dict(job, created_at="2026-11-22T22:50:00Z")
+        code, last = status(StatusGH(queued=[young]))
+        self.assertTrue(last.startswith("ok outcome: GREEN"), last)
+        self.assertIn("1 waits now, for 10 min", last)
+        # RED: the job waits past the window, though the runner is online and not held: before, no line warned of it.
+        code, last = status(StatusGH(queued=[job], busy=True))
+        self.assertTrue(last.startswith("warn outcome: RED, read "), last)
+        self.assertIn(f"job 'check' (CI) of {REPO} has waited 47 min", last)
+        self.assertEqual(code, M.EXIT_RED, "RED is never exit 0")
+        # RED behind our hold names the hold; behind an offline runner, the runner.
+        self.assertIn("behind our hold (drain)", status(StatusGH(queued=[job]), held=True)[1])
+        self.assertIn("behind our runner being offline or asleep", status(StatusGH(queued=[job], status="offline"))[1])
+        # A hold with no job waiting is the person's own: GREEN, and what it means for the next job is said.
+        code, last = status(StatusGH(), held=True)
+        self.assertTrue(last.startswith("ok outcome: GREEN"), last)
+        self.assertIn(f"{REPO} is held (drain), so a new job of it waits", last)
+        # The window is the one the person asks for.
+        self.assertTrue(status(StatusGH(queued=[job]), wait_warn_s=3600)[1].startswith("ok outcome: GREEN"))
+        # Any stop above is RED here, never GREEN under a stop, and the stop's exit code stays.
+        code, last = status(StatusGH(private=False), edit=lambda d: d["runners"][REPO].update(
+            public_stop={"time": "2026-11-22T22:50:00Z", "labels_off": True, "removed": True}))
+        self.assertTrue(last.startswith("warn outcome: RED"), last)
+        self.assertEqual(code, M.EXIT_STOP)
+        # GitHub lists no runner of ours any more while its service runs here: no job can land.
+        self.assertTrue(status(StatusGH(listed=False))[1].startswith("warn outcome: RED"))
+        # No job waits, and the next one could not land here: RED, or not read, never GREEN.
+        unit = ("systemctl", "is-active", "actions.runner.example-org-example-repo.minions-box-1.service")
+        timer = ("systemctl", "is-active", f"{M.WATCH_UNIT}.timer")
+        for what, kw, runs, labels, want in (
+                ("GitHub shows it offline", {"status": "offline"}, {}, None, ("RED", "GitHub shows our runner for")),
+                ("its service stopped", {}, {unit: (3, "inactive\n")}, None, ("RED", "is inactive here")),
+                ("its service not read", {}, {unit: (1, "Failed to connect to bus\n")}, None, ("could not be read", "Failed to connect to bus")),
+                ("its job processes not read", {}, {("pgrep", "-u", "minions-runner", "-f"): (2, "pgrep: refused")}, None,
+                 ("could not be read", "the runner's processes")),
+                ("our label taken off it", {}, {}, ["minions-medium"], ("RED", "lacks the label minions")),
+                ("the watch's timer stopped", {}, {timer: (3, "inactive\n")}, None, ("RED", "the watch is not running now")),
+                ("the watch's timer not read", {}, {timer: (1, "Failed to connect to bus\n")}, None, ("could not be read", "the watch's timer"))):
+            with self.subTest(what):
+                host, _ = g5_host(runs=runs)
+                gh = StatusGH(**kw)
+                gh.r[REPO]["labels"] = labels or gh.r[REPO]["labels"]
+                code, lines = run_cmd(M.status, REPO, host=host, gh=gh)
+                self.assertTrue(lines[-1].startswith("warn outcome: " + want[0]), lines[-1])
+                self.assertIn(want[1], lines[-1])
+                self.assertEqual(code, M.EXIT_RED if want[0] == "RED" else M.EXIT_UNREAD, lines)
+        # GitHub gave up on a job that waited for this computer for 24 hours: it is in no queue any more.
+        run = {"id": 960, "name": "CI", "status": "completed", "conclusion": "cancelled",
+               "created_at": "2026-11-21T20:00:00Z", "updated_at": "2026-11-22T20:00:30Z"}
+        lost = {"id": 9601, "name": "check", "status": "completed", "conclusion": "cancelled", "labels": ["minions"],
+                "runner_name": "", "created_at": "2026-11-21T20:00:00Z", "completed_at": "2026-11-22T20:00:20Z"}
+
+        def gave_up(run=run, jobs=(lost,), newer=()):
+            gh = StatusGH()
+            gh.ended = [*newer, run]
+            gh.jobs[960] = list(jobs)
+            return status(gh)
+        code, last = gave_up()
+        self.assertTrue(last.startswith("warn outcome: RED"), last)
+        self.assertIn(f"GitHub cancelled job 'check' (CI) of {REPO} at 20:00:20Z after it waited 24 hours", last)
+        # However many runs ended since: a repository that cancels its older runs at each push has many, and the one GitHub
+        # gave up on is then far down the list. And the run is not always marked cancelled: another job of it failed.
+        newer = [{"id": 2000 + i, "name": "CI", "status": "completed", "conclusion": "cancelled",
+                  "created_at": "2026-11-21T21:00:00Z", "updated_at": "2026-11-21T21:01:00Z"} for i in range(150)]
+        for what, said in (("150 newer runs", gave_up(newer=newer)), ("another job failed", gave_up(run=dict(run, conclusion="failure")))):
+            self.assertTrue(said[1].startswith("warn outcome: RED"), (what, said[1]))
+        # Not ours, or taken by a runner, or cancelled by a person after a short wait, or more than a day ago: not RED.
+        for other in (dict(lost, labels=["ubuntu-latest"]), dict(lost, runner_name="minions-box-1")):
+            self.assertTrue(gave_up(jobs=[other])[1].startswith("ok outcome: GREEN"), other)
+        self.assertTrue(gave_up(run=dict(run, created_at="2026-11-22T19:00:00Z"))[1].startswith("ok outcome: GREEN"))
+        self.assertTrue(gave_up(run=dict(run, created_at="2026-11-19T20:00:00Z", updated_at="2026-11-20T20:00:30Z"))[1]
+                        .startswith("ok outcome: GREEN"))
+
+        # COULD NOT READ: GitHub's runner list, the queue, or the runs that ended not read. Never GREEN, never exit 0.
+        class Unread(StatusGH):
+            part = ""
+
+            def api(self, method, path, body=None):
+                return (503, {"message": "x"}) if self.part in path else super().api(method, path, body)
+        for part in ("/actions/runners", "status=queued", "&created=", "/actions/permissions", "status=completed&per_page=10"):
+            gh = Unread()
+            gh.part = part
+            code, last = status(gh)
+            self.assertTrue(last.startswith("warn outcome: could not be read"), (part, last))
+            self.assertNotIn("GREEN", last)
+            self.assertEqual(code, M.EXIT_UNREAD, (part, last))
+        # What was read red stays RED beside a part not read, and the part not read is said too.
+        gh = Unread(queued=[job])
+        gh.part = "&created="
+        code, last = status(gh)
+        self.assertTrue(last.startswith("warn outcome: RED"), last)
+        self.assertIn("not read", last)
+        # Two repositories: one line for both, and the one that is RED decides.
+        two = ("example-org/example-repo", "example-org/second-repo")
+        code, last = status(StatusGH(repos=two), repos=two)
+        self.assertTrue(last.startswith("ok outcome: GREEN"), last)
+        self.assertIn("2 repositories", last)
+
+    @waits_for_windows("R284")
+    def test_G5_40_status_says_the_clock_changed_not_that_the_watch_stopped(self):
+        # Row R334 (FALSE), read in the code 2026-12-18: after this computer's clock was set forward a day, status and
+        # the session line said "the watch is not running" while its timer ran; set back, status said ok "the watch
+        # ran -1 min ago" (a few seconds) or "-1440 min ago" (a day). The heartbeat's age was read by the wall clock
+        # alone. Now a pass also keeps this computer's waking time and its start's id, and the age is read by those.
+        CHANGED = "the clock changed since the last pass; the next pass is within 5 min"
+        T = "the watch's timer, read at {}: systemd reads it active and enabled; heartbeat: "
+
+        def passed(boot="4f1c-boot-1"):
+            host, clock = g5_host()
+            host.files["/proc/sys/kernel/random/boot_id"] = boot + "\n"
+            self.assertEqual(run_cmd(M.watch, host=host, gh=StatusGH())[0], M.EXIT_OK)  # one pass at 23:00:00Z
+            return host, clock
+
+        def beat(host):
+            lines = run_cmd(M.status, REPO, host=host, gh=StatusGH())[1]
+            line = next((x for x in lines if "the watch's timer, read at" in x), None)
+            self.assertIsNotNone(line, lines)
+            return lines, line
+
+        for label, jump, awake, words in (
+                ("back a few seconds", -10, 5, CHANGED), ("back a day", -86400, 60, CHANGED),
+                ("forward a day", 86400, 120, CHANGED)):
+            host, clock = passed()
+            clock.sleep(awake)
+            clock.set_clock(jump)
+            lines, line = beat(host)
+            self.assertTrue(line.startswith("ok " + T.format(M.hms(clock.t)) + words), (label, line))
+            self.assertFalse([x for x in lines if "not running" in x or re.search(r"-\d+ min", x)], (label, lines))
+            self.assertEqual(M.session_watch(host, M.load_state(host), clock.t), [], label)
+        # The watch truly silent 16 minutes of waking time, across a clock set forward a day: still said, by its
+        # waking time, never by the day the clock moved.
+        host, clock = passed()
+        clock.sleep(16 * 60)
+        clock.set_clock(86400)
+        lines, line = beat(host)
+        self.assertIn("the watch is not running: its last pass was 16 min of waking time ago", line)
+        self.assertNotIn("24 h", line)
+        self.assertTrue(M.session_watch(host, M.load_state(host), clock.t), lines)
+        # A heartbeat of another start of this computer: its waking time says nothing of now, so the wall clock is
+        # read, as before (R298's first pass after a start).
+        host, clock = passed(boot="4f1c-boot-1")
+        host.files["/proc/sys/kernel/random/boot_id"] = "9a2e-boot-2\n"
+        clock.sleep(16 * 60)
+        self.assertIn("the watch is not running: its last heartbeat was 16 min ago", beat(host)[1])
+        # A heartbeat written by an earlier version (no waking time kept) and a clock set back: never a time to come.
+        host, clock = passed()
+        data = M.load_state(host)
+        for k in ("awake_s", "boot"):
+            self.assertIn(k, data["watch"])
+            data["watch"].pop(k)
+        M.save_state(host, data)
+        clock.set_clock(-86400)
+        lines, line = beat(host)
+        self.assertTrue(line.startswith("ok " + T.format(M.hms(clock.t)) + CHANGED), line)
+        self.assertFalse([x for x in lines if re.search(r"-\d+ min", x)], lines)
 
     @waits_for_windows("R284")
     def test_G5_22_status_reads_the_watch_timer_not_only_its_heartbeat(self):
@@ -6073,9 +6972,9 @@ class G5(unittest.TestCase):
         self.assertNotIn("the job hooks are this version's now", "\n".join(lines))
         # Each released version's two hooks, as a computer set up by it holds them: known by their shape, without a record.
         # Their texts are the versions' own (tests/fixtures), and no version between had another: 0.1.0 and 0.1.1 wrote the
-        # first start hook, 0.1.2 to 0.1.5 the second; all of them one completed hook.
-        shapes, start_is = set(), M.hook_shape(now[start], FOLDER)
-        for first, last in (("0.1.1", "0.1.5"), ("0.1.5", "0.1.5")):
+        # first start hook, 0.1.2 to 0.1.5 the second, 0.1.6 the third; 0.1.0 to 0.1.5 one completed hook, 0.1.6 the next.
+        shapes = set()
+        for first, last in (("0.1.1", "0.1.5"), ("0.1.5", "0.1.5"), ("0.1.6", "0.1.6")):
             for path, name in ((start, f"job-started-{first}.sh"), (done, f"job-completed-{last}.sh")):
                 with open(os.path.join(FIX, name), encoding="utf-8") as f:
                     host.files[path] = f.read().replace("/home/minions-runner/runners/example-org-example-repo", FOLDER)
@@ -6084,14 +6983,16 @@ class G5(unittest.TestCase):
             data["runners"][REPO].pop("hook_sums", None)  # as those versions left the record
             M.save_state(host, data)
             with self.subTest(hooks_of=first):
-                # the start hook's words have not changed since 0.1.2
-                older = ["job-completed.sh"] if M.hook_shape(host.files[start], FOLDER) == start_is else \
-                    ["job-started.sh", "job-completed.sh"]
+                older = [n for n, x in (("job-started.sh", start), ("job-completed.sh", done))
+                         if M.hook_shape(host.files[x], FOLDER) != M.hook_shape(now[x], FOLDER)]
+                self.assertTrue(older)
                 self.assertEqual(M.hooks_read(host, REPO, data["runners"][REPO]), ("older", " and ".join(older)))
+                # written: each whose text is not this one's, its PATH line too
+                written = [n for n, x in (("job-started.sh", start), ("job-completed.sh", done)) if host.files[x] != now[x]]
                 code, lines, _, _ = again()
                 self.assertEqual(code, M.EXIT_OK, lines[-1])
                 self.assertEqual({x: host.files[x] for x in (done, start)}, now)
-                self.assertIn("ok the job hooks are this version's now (job-started.sh, job-completed.sh): the next job that "
+                self.assertIn(f"ok the job hooks are this version's now ({', '.join(written)}): the next job that "
                               "starts or ends runs them", lines)
         self.assertEqual(shapes, M.RELEASED_HOOKS)
         with open(os.path.join(FIX, "job-completed-0.1.5.sh"), encoding="utf-8") as f:
@@ -6127,6 +7028,99 @@ class G5(unittest.TestCase):
         self.assertEqual((code, ran), (M.EXIT_STOP, []))
         self.assertIn(f"could not read {done} ", lines[-1])
 
+    def test_G4_18_the_last_released_versions_job_hooks_are_known_by_their_shape(self):
+        # R359: a version whose job hooks differ from the last release's knows that release's by their shape, or a computer
+        # set up by it stops at the next setup with words that call its own hook a stranger's (seen 2026-12-21: 0.1.6, then
+        # the 0.1.7 candidate). The last release is the newest heading of CHANGELOG.md below this VERSION; its two hooks
+        # are fixtures made by that release's own code, and where git holds the release's tag (always in CI) they are
+        # compared with what the tag's own code writes, so no text or sum of it is typed in here.
+        with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
+            heads = re.findall(r"(?m)^## (\d+)\.(\d+)\.(\d+) ", f.read())
+        here = tuple(int(x) for x in M.VERSION.split("."))
+        last = ".".join(map(str, max(v for v in (tuple(map(int, h)) for h in heads) if v < here)))
+        texts = {}
+        for name in ("job-started.sh", "job-completed.sh"):
+            fix = os.path.join(FIX, name.replace(".sh", f"-{last}.sh"))
+            self.assertTrue(os.path.isfile(fix), f"no fixture of {last}'s {name}: make it from that release's own code")
+            with open(fix, encoding="utf-8", newline="") as f:
+                texts[name] = f.read()
+            with self.subTest(release=last, hook=name):
+                self.assertIn(M.hook_shape(texts[name], FOLDER), M.RELEASED_HOOKS)
+        tag = f"v{last}"
+        src = subprocess.run(["git", "show", f"{tag}:scripts/minions.py"], cwd=ROOT, capture_output=True) \
+            if os.path.exists(os.path.join(ROOT, ".git")) else None
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            self.assertTrue(src is not None and src.returncode == 0,
+                            f"CI could not read {tag}: its checkout needs the whole history (fetch-depth: 0)")
+        if src is None or src.returncode != 0:
+            return  # a copy without git history (a release archive): the fixtures above stand alone
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "released_minions.py")
+            with open(path, "wb") as f:
+                f.write(src.stdout)
+            spec = importlib.util.spec_from_file_location("released_minions", path)
+            old = importlib.util.module_from_spec(spec)
+            sys.modules["released_minions"], was = old, sys.dont_write_bytecode
+            sys.dont_write_bytecode = True
+            try:
+                spec.loader.exec_module(old)
+            finally:
+                sys.modules.pop("released_minions", None)
+                sys.dont_write_bytecode = was
+        kw = {"path": "/usr/bin:/bin"}
+        if "every_s" in inspect.signature(old.job_started_script).parameters:
+            kw["every_s"] = old.WATCH_EVERY_S
+        made = {"job-started.sh": old.job_started_script(FOLDER, **kw),
+                "job-completed.sh": old.job_completed_script(FOLDER, path="/usr/bin:/bin")}
+        for name in made:
+            with self.subTest(tag=tag, hook=name):
+                self.assertEqual(texts[name].replace("/home/minions-runner/runners/example-org-example-repo", FOLDER),
+                                 made[name])
+
+    @waits_for_windows("R284")
+    def test_G4_19_a_fresh_setup_keeps_the_shapes_of_the_hooks_it_wrote(self):
+        # R360: up to 0.1.6 a fresh setup recorded its hooks' shapes on the entry it was setting up, and the end of setup
+        # kept only env_sum and env_aside of that entry, so the record that tells this tool's own hooks from a stranger's
+        # was not there until a second setup. A later version whose hooks differ reads the recorded ones as an older
+        # version's, also when it knows no released hook at all.
+        host, sha = setup_host()
+        fresh_look(host)
+        self.assertEqual(run_setup(setup_gh(sha), host)[0], M.EXIT_OK)
+        start, done = f"{M.hook_dir(REPO)}/job-started.sh", f"{M.hook_dir(REPO)}/job-completed.sh"
+        data = M.load_state(host)
+        self.assertNotIn("setting_up", data)
+        mine = data["runners"][REPO]
+        self.assertEqual(mine.get("hook_sums"), {"job-started.sh": M.hook_shape(host.files[start], FOLDER),
+                                                 "job-completed.sh": M.hook_shape(host.files[done], FOLDER)})
+        now = M.job_started_script
+        with mock.patch.object(M, "RELEASED_HOOKS", set()), \
+                mock.patch.object(M, "job_started_script", lambda *a, **k: now(*a, **k) + "# a later version\n"):
+            self.assertEqual(M.hooks_read(host, REPO, mine), ("older", "job-started.sh"))
+            self.assertEqual(M.hooks_read(host, REPO, {k: v for k, v in mine.items() if k != "hook_sums"})[0], "other")
+
+    @waits_for_windows("R284")
+    def test_G4_19_an_upgrade_from_a_fresh_0_1_6_setup_reads_its_hooks_as_an_older_versions(self):
+        # Seen 2026-12-21 on a stock guest: 0.1.6 set up once, then the 0.1.7 candidate's setup called 0.1.6's own start
+        # hook "not as this tool wrote it" and stopped. 0.1.6's hooks, with the record as its one setup left it.
+        host, sha = setup_host()
+        fresh_look(host)
+        self.assertEqual(run_setup(setup_gh(sha), host)[0], M.EXIT_OK)
+        start, done = f"{M.hook_dir(REPO)}/job-started.sh", f"{M.hook_dir(REPO)}/job-completed.sh"
+        now = {x: host.files[x] for x in (start, done)}
+        for path, name in ((start, "job-started-0.1.6.sh"), (done, "job-completed-0.1.6.sh")):
+            with open(os.path.join(FIX, name), encoding="utf-8") as f:
+                host.files[path] = f.read().replace("/home/minions-runner/runners/example-org-example-repo", FOLDER)
+        data = M.load_state(host)
+        data["runners"][REPO].pop("hook_sums", None)
+        M.save_state(host, data)
+        older = [n for n, x in (("job-started.sh", start), ("job-completed.sh", done))
+                 if M.hook_shape(host.files[x], FOLDER) != M.hook_shape(now[x], FOLDER)]
+        self.assertEqual(M.hooks_read(host, REPO, data["runners"][REPO]), ("older", " and ".join(older)))
+        code, lines = run_setup(setup_gh(sha), host)
+        self.assertEqual(code, M.EXIT_OK, lines[-1])
+        self.assertEqual({x: host.files[x] for x in (start, done)}, now)
+        self.assertFalse([x for x in lines if "is not as this tool wrote it" in x])
+
     @waits_for_windows("R284")
     def test_G4_3_below_the_floor_the_watch_holds_and_lifts_by_itself(self):
         # P4 (seen 2026-11-23: 4 GB free and the watch said only "online, not busy"): held before the disk fills.
@@ -6160,6 +7154,431 @@ class G5(unittest.TestCase):
         run_cmd(M.watch, host=host, gh=gh)
         self.assertEqual(len(gh.puts), n)
         self.assertFalse([a for a in host.ran if a[:1] == ("sudo",)], "the watch asks for no admin rights")
+
+    def doctor_lines(self, host, gh):
+        out = Out()
+        M.doctor_one(gh, host, REPO, M.load_state(host)["runners"][REPO], M.Report(out))
+        return out.getvalue().splitlines()
+
+    def doctor_names_a_record_that_disagrees(self, host, gh, words):
+        lines = self.doctor_lines(host, gh)
+        named = [x for x in lines if words in x and "so it is not held and jobs land here" in x and f"`drain {REPO}`" in x]
+        self.assertEqual(len(named), 1, lines)
+        self.assertFalse([x for x in lines if "held" in x and x not in named], lines)
+
+    @waits_for_windows("R284")
+    def test_G5_55_doctor_says_that_jobs_land_here_only_where_the_runner_can_take_one(self):
+        # Row R379: a hold in the record that GitHub does not list is named, in each world; that jobs land here is so only
+        # where the service runs and GitHub reads the runner online.
+        for mark in ({}, {"hold_unread": True}):
+            for online in (True, False):
+                for word, code in (("active", 0), ("inactive", 3), ("failed", 3)):
+                    with self.subTest(online=online, service=word, mark=mark):
+                        host, _ = g5_host()
+                        gh, data = StatusGH(), M.load_state(host)
+                        gh.r[REPO].update(labels=["minions", "minions-medium"], status="online" if online else "offline")
+                        data["runners"][REPO].update(held_for="drain", labels_before_hold=["minions", "minions-medium"], **mark)
+                        M.save_state(host, data)
+                        host.runs[("systemctl", "is-active", data["runners"][REPO]["unit"])] = (code, word + "\n")
+                        lines = self.doctor_lines(host, gh)
+                        named = [x for x in lines if "held for drain, and GitHub lists minions-box-1 with minions, minions-medium, so it is not held" in x]
+                        self.assertEqual(len(named), 1, lines)
+                        self.assertIn(f"`drain {REPO}` holds it", named[0])
+                        self.assertEqual("jobs land here" in "\n".join(lines), online and word == "active", lines)
+                        self.assertEqual("so it is not held, and reads it offline: " in named[0], not online, lines)
+
+    @waits_for_windows("R284")
+    def test_G5_55_a_hold_github_did_not_take_is_never_kept_as_held(self):
+        # Row R379 (FALSE and RUNS, every version since 0.1.0): the record said held before GitHub was asked and kept it
+        # when GitHub refused, so the watch never asked for a low disk's or a battery's hold again, and jobs went on.
+        LIVE, HELD, FULL, ROOMY = ["minions", "minions-medium"], ["minions-held"], (1024 ** 3, 10 ** 11), (10 ** 11, 10 ** 12)
+        keys = ("held_for", "held_at", "labels_before_hold", "hold_unread")
+
+        class Refusing(StatusGH):
+            """GitHub refuses the next `refuse` label changes, with `code`. `took`: it answers an error and takes it.
+            `unread`: after a label change that failed, its list of runners is not read either, that many times."""
+            refuse, code, took, unread, blind, why = 0, 502, False, 0, 0, ""
+
+            def api(self, method, path, body=None):
+                if method == "PUT" and path.endswith("/labels") and self.refuse:
+                    self.refuse, self.blind = self.refuse - 1, self.unread
+                    self.asked = getattr(self, "asked", 0) + 1
+                    if self.took:
+                        super().api(method, path, body)
+                    return self.code, None
+                if method == "GET" and path.endswith("/actions/runners?per_page=100") and self.blind:
+                    self.blind -= 1
+                    return 0, None
+                return super().api(method, path, body)
+
+        def world(**kw):
+            host, clock = g5_host()
+            refuse_sudo(host)
+            host.free, gh = ROOMY, Refusing()
+            for k, v in kw.items():
+                setattr(gh, k, v)
+            return host, gh
+
+        def low(host, why, on):
+            if why == "low disk":
+                host.free = FULL if on else ROOMY
+                return
+            host.dirs["/sys/class/power_supply"] = ["AC", "BAT0"]
+            host.files.update({"/sys/class/power_supply/AC/type": "Mains\n", "/sys/class/power_supply/BAT0/type": "Battery\n",
+                               "/sys/class/power_supply/AC/online": "0\n" if on else "1\n"})
+
+        def mine(host):
+            return M.load_state(host)["runners"][REPO]
+
+        def session(host):
+            return " ".join(x for _, x in M.session_runner(host, M.load_state(host), REPO, mine(host), host.now()))
+
+        def watch(host, gh):
+            return run_cmd(M.watch, host=host, gh=gh)
+
+        for why in ("low disk", "on battery"):
+            for code in (502, 0, 403):
+                with self.subTest("refused once: the next pass asks again", why=why, code=code):
+                    host, gh = world(refuse=1, code=code)
+                    low(host, why, True)
+                    watch(host, gh)
+                    self.assertEqual((gh.asked, gh.puts, [k for k in keys if k in mine(host)]), (1, [], []))
+                    self.assertNotIn("held", session(host))
+                    watch(host, gh)
+                    self.assertEqual((gh.puts, gh.r[REPO]["labels"], mine(host)["held_for"]), ([(REPO, HELD)], HELD, why))
+                    self.assertNotIn("hold_unread", mine(host))
+                    self.assertIn(f"held here for {why}", session(host))
+                    low(host, why, False)
+                    watch(host, gh)
+                    self.assertEqual((gh.r[REPO]["labels"], [k for k in keys if k in mine(host)]), (LIVE, []))
+            for took in (True, False):
+                with self.subTest("not read: said so, and the next pass settles it", why=why, took=took):
+                    host, gh = world(refuse=1, took=took, unread=1)
+                    low(host, why, True)
+                    watch(host, gh)
+                    self.assertIn(f"may be held here for {why}", session(host))
+                    self.assertNotIn("are held here", session(host))
+                    watch(host, gh)
+                    self.assertEqual((gh.r[REPO]["labels"], mine(host)["held_for"], len(gh.puts)), (HELD, why, 1))
+                    self.assertNotIn("hold_unread", mine(host))
+                    low(host, why, False)
+                    watch(host, gh)
+                    self.assertEqual((gh.r[REPO]["labels"], [k for k in keys if k in mine(host)]), (LIVE, []))
+            with self.subTest("a record an older version left: held in it, live on GitHub", why=why):
+                for left in (why, "drain"):
+                    host, gh = world()
+                    data = M.load_state(host)
+                    data["runners"][REPO].update(held_for=left, held_at="2026-11-22T22:10:00Z", labels_before_hold=LIVE)
+                    M.save_state(host, data)
+                    low(host, why, True)
+                    watch(host, gh)
+                    self.assertEqual((gh.puts, mine(host)["held_for"]), ([(REPO, HELD)], why))
+            with self.subTest("a drain refused, then low: the hold is still taken", why=why):
+                host, gh = world(refuse=1, code=403)
+                code, lines = run_cmd(M.drain, REPO, host=host, gh=gh)
+                self.assertEqual(code, M.EXIT_STOP, lines)
+                self.assertEqual([k for k in keys if k in mine(host)], [])
+                self.assertNotIn("held", session(host))
+                low(host, why, True)
+                watch(host, gh)
+                self.assertEqual((gh.puts, mine(host)["held_for"]), ([(REPO, HELD)], why))
+            with self.subTest("a drain is never lifted by what lifts the other hold", why=why):
+                for first in ("the drain, not read", "the low hold"):
+                    host, gh = world(**({"refuse": 1, "took": True, "unread": 1} if first != "the low hold" else {}))
+                    if first == "the low hold":
+                        low(host, why, True)
+                        watch(host, gh)
+                        self.assertEqual(mine(host)["held_for"], why)
+                    run_cmd(M.drain, REPO, host=host, gh=gh)
+                    low(host, why, True)
+                    watch(host, gh)
+                    self.assertEqual(mine(host)["held_for"], "drain")
+                    low(host, why, False)
+                    for _ in range(2):
+                        watch(host, gh)
+                    self.assertEqual((gh.r[REPO]["labels"], mine(host)["held_for"]), (HELD, "drain"))
+        with self.subTest("a drain not read, that GitHub did not take: the next pass ends it in the record"):
+            host, gh = world(refuse=1, unread=1)
+            self.assertIn("may be held", run_cmd(M.drain, REPO, host=host, gh=gh)[1][-1])
+            self.assertIn("may be held here for drain", session(host))
+            self.doctor_names_a_record_that_disagrees(host, gh, "it may be held for drain")
+            watch(host, gh)
+            self.assertEqual((gh.puts, [k for k in keys if k in mine(host)], session(host)), ([], [], ""))
+        with self.subTest("doctor says held from GitHub's list only, and names a record that disagrees"):
+            host, gh = world()
+            run_cmd(M.drain, REPO, host=host, gh=gh)
+            self.assertIn("idle, held for drain; the service is active", "\n".join(self.doctor_lines(host, gh)))
+            gh.r[REPO]["labels"] = LIVE
+            self.doctor_names_a_record_that_disagrees(host, gh, "our record says held for drain")
+        for unread in (False, True):
+            with self.subTest("an answer without the runner's labels settles nothing", unread=unread):
+                host, gh = world(**({"refuse": 1, "took": True, "unread": 1} if unread else {}))
+                run_cmd(M.drain, REPO, host=host, gh=gh)
+                before, whole = mine(host), gh.api
+
+                def no_labels(method, path, body=None):
+                    s, d = whole(method, path, body)
+                    if path.endswith("/actions/runners?per_page=100"):
+                        d = {**d, "runners": [{k: v for k, v in x.items() if k != "labels"} for x in d["runners"]]}
+                    return s, d
+                gh.api = no_labels
+                watch(host, gh)
+                self.assertEqual({k: mine(host).get(k) for k in keys}, {k: before.get(k) for k in keys})
+                self.assertEqual((before["held_for"], bool(before.get("hold_unread"))), ("drain", unread))
+        with self.subTest("uninstall's hold over a low disk's: space coming back does not hand the runner jobs again"):
+            host, gh = world()
+            low(host, "low disk", True)
+            watch(host, gh)
+            self.assertIsNotNone(M.hold_runner(gh, host, REPO, M.load_state(host), M.Report(Out()), "removal"))
+            low(host, "low disk", False)
+            watch(host, gh)
+            self.assertEqual((gh.r[REPO]["labels"], mine(host)["held_for"]), (HELD, "removal"))
+        with self.subTest("a repository no longer private: asked again each pass until GitHub took it"):
+            host, gh = world(refuse=2, private=False)
+            gh.r[REPO]["busy"] = True  # so the runner itself cannot be taken off yet
+            for asked, took in ((1, False), (2, False), (2, True), (2, True)):
+                watch(host, gh)
+                self.assertEqual((gh.asked, mine(host)["public_stop"]["labels_off"], "held_for" in mine(host)), (asked, took, took))
+            self.assertEqual(gh.puts, [(REPO, HELD)])
+
+    @waits_for_windows("R284")
+    def test_G5_56_a_hold_for_a_restart_is_ended_by_the_restart_also_when_the_command_stopped_part_way(self):
+        # Row R380 (the maintainer's reading, tried 2026-12-22; every version since 0.1.0): with two runners, a second
+        # hold that GitHub refused, or a job that outlasted the wait, left the holds with nothing that ended them.
+        A, B, LIVE, HELD = REPO, "example-org/other-repo", ["minions", "minions-medium"], ["minions-held"]
+        boot = "/proc/sys/kernel/random/boot_id"
+
+        class Refusing(StatusGH):
+            no, blind, why = 0, 0, ""
+
+            def api(self, method, path, body=None):
+                if method == "PUT" and path.startswith(f"repos/{B}/") and self.no:
+                    self.no -= 1
+                    if self.no_read:
+                        self.blind = 1
+                        super().api(method, path, body)
+                    return 403, {}
+                if method == "GET" and path == f"repos/{B}/actions/runners?per_page=100" and self.blind:
+                    self.blind -= 1
+                    return 502, None
+                return super().api(method, path, body)
+
+        for how in ("refused", "not read, and taken", "a job outlasts the wait"):
+            for then in ("a restart", "resume", "the same command again"):
+                with self.subTest(how=how, then=then):
+                    host, clock = g5_host(repos=(A, B))
+                    host.files[boot] = "boot-one\n"
+                    gh = Refusing(repos=(A, B))
+                    gh.no, gh.no_read, gh.r[B]["busy"] = int("wait" not in how), "taken" in how, "wait" in how
+                    code, lines = run_cmd(M.drain, None, host=host, gh=gh, restart=True, wait_s=60)
+                    held = [A] if how == "refused" else [A, B]
+                    self.assertEqual((code, M.load_state(host)["restart_hold"]["repos"]),
+                                     (M.EXIT_WAIT if "wait" in how else M.EXIT_STOP, held), lines)
+                    self.assertFalse([x for x in lines if "safe to restart" in x], lines)
+                    if "wait" not in how:
+                        self.assertIn(f"held for a restart already: {', '.join(held)}. That hold ", lines[-1])
+                        for x in held:
+                            self.assertIn(f"`resume {x}`", lines[-1])
+                    gh.r[B]["busy"] = False
+                    if then == "a restart":
+                        host.files[boot] = "boot-two\n"
+                        run_cmd(M.watch, host=host, gh=gh)
+                    elif then == "resume":
+                        for x in held:
+                            self.assertEqual(run_cmd(M.resume, x, host=host, gh=gh)[0], M.EXIT_OK)
+                    else:
+                        self.assertEqual(run_cmd(M.drain, None, host=host, gh=gh, restart=True)[0], M.EXIT_OK)
+                        self.assertEqual([gh.r[x]["labels"] for x in (A, B)], [HELD, HELD])
+                        host.files[boot] = "boot-two\n"
+                        run_cmd(M.watch, host=host, gh=gh)
+                    d = M.load_state(host)
+                    self.assertEqual([gh.r[x]["labels"] for x in (A, B)], [LIVE, LIVE])
+                    self.assertEqual([d["runners"][x].get("held_for") for x in (A, B)] + [d.get("restart_hold")], [None] * 3)
+        with self.subTest("one repository by name keeps what an earlier one held for the restart"):
+            host, clock = g5_host(repos=(A, B))
+            gh = StatusGH(repos=(A, B))
+            for x in (A, B):
+                self.assertEqual(run_cmd(M.drain, x, host=host, gh=gh, restart=True)[0], M.EXIT_OK)
+            self.assertEqual(M.load_state(host)["restart_hold"]["repos"], [A, B])
+
+    @waits_for_windows("R284")
+    def test_G5_57_what_resume_says_of_a_hold_is_so(self):
+        # Row R381 (FALSE, every version since 0.1.0): "still held" was said of a runner GitHub had let go, or had not been
+        # read; on battery "the hold lifts by itself" was said of holds that nothing lifts.
+        LIVE, HELD, PUBLIC = ["minions", "minions-medium"], ["minions-held"], "the repository being no longer private"
+        keys = ("held_for", "held_at", "labels_before_hold", "hold_unread")
+
+        class Answers(StatusGH):
+            """The next label change is answered with `code`; `takes`: GitHub makes it all the same. After it the list of
+            runners is, once: "read", "not read", "without labels", "without it" or "with others"."""
+            code, takes, after, now, why = None, False, "read", "read", ""
+
+            def api(self, method, path, body=None):
+                if method == "PUT" and path.endswith("/labels") and self.code is not None:
+                    code, self.code, self.now = self.code, None, self.after
+                    if self.takes:
+                        super().api(method, path, body)
+                    return code, None
+                s, d = super().api(method, path, body)
+                if method == "GET" and path.endswith("/actions/runners?per_page=100"):
+                    now, self.now = self.now, "read" if self.now != "never read" else self.now
+                    one = d["runners"][0]
+                    if now in ("not read", "never read"):
+                        return 502, None
+                    if now == "without labels":
+                        one.pop("labels")
+                    elif now == "without it":
+                        d["runners"] = []
+                    elif now == "with others":
+                        one["labels"] = [{"name": "minions"}]
+                return s, d
+
+        def mine(host):
+            return M.load_state(host)["runners"][REPO]
+
+        def kept(host):
+            return [k for k in keys if k in mine(host)]
+
+        def session(host):
+            return " ".join(x for _, x in M.session_runner(host, M.load_state(host), REPO, mine(host), host.now()))
+
+        def drained():
+            host, clock = g5_host()
+            gh = Answers()
+            self.assertEqual(run_cmd(M.drain, REPO, host=host, gh=gh)[0], M.EXIT_OK)
+            return host, gh
+
+        for code in (502, 0, 403):
+            with self.subTest("an error, and GitHub took our labels: resumed", code=code):
+                host, gh = drained()
+                gh.code, gh.takes = code, True
+                got, lines = run_cmd(M.resume, REPO, host=host, gh=gh)
+                self.assertEqual((got, gh.r[REPO]["labels"], kept(host)), (M.EXIT_OK, LIVE, []), lines)
+                self.assertTrue(lines[-1].startswith("ok resumed: "), lines)
+            for after, says in (("read", "the runner is still held"), ("without it", "it no longer lists minions-box-1"),
+                                ("with others", "it lists minions-box-1 with minions.")):
+                with self.subTest("an error, and GitHub did not take them: as it lists the runner", code=code, after=after):
+                    host, gh = drained()
+                    gh.code, gh.after = code, after
+                    got, lines = run_cmd(M.resume, REPO, host=host, gh=gh)
+                    self.assertEqual((got, gh.r[REPO]["labels"]), (M.EXIT_STOP, HELD), lines)
+                    self.assertIn(f"GitHub did not take our labels back (HTTP {code}): {says}", lines[-1])
+                    if after == "read":
+                        self.assertEqual((mine(host)["held_for"], "hold_unread" in mine(host)), ("drain", False))
+                        self.assertIn("held here for drain", session(host))
+                    else:
+                        self.assertNotIn("still held", lines[-1])
+            for after in ("not read", "without labels"):
+                for takes in (True, False):
+                    with self.subTest("an error, and not read after it: not known, until a pass reads it", code=code,
+                                      after=after, takes=takes):
+                        host, gh = drained()
+                        gh.code, gh.takes, gh.after = code, takes, after
+                        got, lines = run_cmd(M.resume, REPO, host=host, gh=gh)
+                        self.assertEqual(got, M.EXIT_STOP, lines)
+                        self.assertIn("so the runner may be held or free", lines[-1])
+                        self.assertNotIn("still held", lines[-1])
+                        self.assertIn("may be held here for drain", session(host))
+                        run_cmd(M.watch, host=host, gh=gh)
+                        self.assertNotIn("hold_unread", mine(host))
+                        self.assertEqual((gh.r[REPO]["labels"], mine(host).get("held_for")),
+                                         (LIVE, None) if takes else (HELD, "drain"))
+        with self.subTest("GitHub's list not read at all: nothing is said of the hold"):
+            host, gh = drained()
+            n, gh.now = len(gh.puts), "never read"
+            got, lines = run_cmd(M.resume, REPO, host=host, gh=gh)
+            self.assertEqual((got, len(gh.puts)), (M.EXIT_STOP, n), lines)
+            self.assertIn("so no hold was lifted, and whether the runner is held now is not known", lines[-1])
+            self.assertNotIn("still held", lines[-1])
+
+        for hold in ("none", "not read", "drain"):
+            with self.subTest("under the disk floor: no word of a hold that was not read now", hold=hold):
+                host, clock = g5_host()
+                gh = Answers()
+                if hold == "not read":
+                    gh.code, gh.after = 502, "not read"
+                if hold != "none":
+                    run_cmd(M.drain, REPO, host=host, gh=gh)
+                self.assertEqual((mine(host).get("held_for"), "hold_unread" in mine(host)),
+                                 (None if hold == "none" else "drain", hold == "not read"))
+                was, n, host.free = gh.r[REPO]["labels"], len(gh.puts), (1024 ** 3, 10 ** 12)
+                got, lines = run_cmd(M.resume, REPO, host=host, gh=gh)
+                self.assertEqual((got, gh.r[REPO]["labels"], len(gh.puts)), (M.EXIT_STOP, was, n), lines)
+                self.assertIn("under the 5.0 GB floor: this command lifts no hold now. Free some space first", lines[-1])
+                self.assertNotIn("held", lines[-1])
+
+        # On battery: each reason a hold can have (read from the code), the service running or stopped, the watch on or off.
+        import ast
+        tree, found = ast.parse(_read(os.path.join(ROOT, "scripts", "minions.py"), encoding="utf-8")), {"drain"}
+
+        def words(n):
+            return (words(n.body) | words(n.orelse) if isinstance(n, ast.IfExp) else {n.value} if isinstance(n, ast.Constant)
+                    else {getattr(M, n.id)} if hasattr(M, n.id) else set())
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "hold_runner" and len(n.args) > 5:
+                found |= words(n.args[5])
+            if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Subscript) and \
+                    getattr(n.targets[0].slice, "value", "") == "held_for" and not isinstance(n.value, ast.Name):
+                found |= words(n.value)
+        self.assertEqual(found, {"drain", "removal", "a restart", "low disk", "on battery", PUBLIC})
+
+        def world(why, service, watch):
+            host, clock = g5_host()
+            gh, up, unit = StatusGH(), {"now": True}, mine(host)["unit"]
+
+            def turn(on):
+                def go(argv, _):
+                    up["now"], gh.r[REPO]["status"] = on, "online" if on else "offline"
+                    return 0, ""
+                return go
+            host.runs.update({("systemctl", "is-active", unit): lambda a, i: (0, "active\n") if up["now"] else (3, "inactive\n"),
+                              ("sudo", "-n", "systemctl", "start", unit): turn(True),
+                              ("systemctl", "is-active", "minions-watch.timer"): (0, "active\n") if watch else (3, "inactive\n")})
+            host.free = (int(5.5 * 1024 ** 3) if why == "low disk" else 10 ** 11, 10 ** 12)
+            if why == "a restart":
+                self.assertEqual(run_cmd(M.drain, None, host=host, gh=gh, restart=True)[0], M.EXIT_OK)
+            elif why:
+                self.assertIsNotNone(M.hold_runner(gh, host, REPO, M.load_state(host), M.Report(Out()), why.replace("+", "")))
+            if why == PUBLIC + "+":  # what the watch wrote down, a job still running, so the runner is not taken off yet
+                data, gh.r[REPO]["busy"] = M.load_state(host), True
+                data["runners"][REPO]["public_stop"] = {"time": "2026-11-22T22:58:00Z", "labels_off": True, "removed": False}
+                M.save_state(host, data)
+            if not service:
+                turn(False)(None, None)
+            return host, gh, up
+
+        def mains(host, on):
+            host.dirs["/sys/class/power_supply"] = ["AC", "BAT0"]
+            host.files.update({"/sys/class/power_supply/AC/type": "Mains\n", "/sys/class/power_supply/BAT0/type": "Battery\n",
+                               "/sys/class/power_supply/AC/online": "1\n" if on else "0\n"})
+
+        for why in (None, PUBLIC + "+", *sorted(found)):
+            for service, watch in ((True, True), (False, True), (True, False)):
+                with self.subTest("resume on battery, then plugged in", held_for=why, service=service, watch=watch):
+                    host, gh, up = world(why, service, watch)
+                    again = {"private_again": True} if why == PUBLIC + "+" else {}
+                    was = gh.r[REPO]["labels"]
+                    mains(host, False)
+                    got, lines = run_cmd(M.resume, REPO, host=host, gh=gh, **again)
+                    self.assertEqual((got, gh.r[REPO]["labels"], up["now"]), (M.EXIT_STOP, was, service), lines)
+                    by_itself = bool(why) and PUBLIC not in why and service and watch
+                    ends = " and the hold lifts by itself" if by_itself else ", then run the same command again"
+                    self.assertIn(f"plug it in{ends}, or `resume {REPO}{' --private-again' if again else ''} --on-battery-too`",
+                                  lines[-1])
+                    mains(host, True)
+                    for _ in range(2 if watch else 0):
+                        run_cmd(M.watch, host=host, gh=gh)
+                    self.assertEqual(gh.r[REPO]["labels"], LIVE if by_itself else was)
+                    if not by_itself:
+                        got, lines = run_cmd(M.resume, REPO, host=host, gh=gh, **again)
+                        self.assertEqual(got, M.EXIT_OK, lines)
+                    self.assertEqual((gh.r[REPO]["labels"], up["now"], kept(host)), (LIVE, True, []))
+                    self.assertEqual((M.load_state(host).get("restart_hold"), mine(host).get("public_stop")), (None, None))
+                    # The other way the line names: jobs on battery, by the person's word.
+                    host, gh, up = world(why, service, watch)
+                    mains(host, False)
+                    got, lines = run_cmd(M.resume, REPO, host=host, gh=gh, on_battery="too", **again)
+                    self.assertEqual((got, gh.r[REPO]["labels"], up["now"], kept(host)), (M.EXIT_OK, LIVE, True, []), lines)
 
     @waits_for_windows("R284")
     def test_G5_10_a_change_in_the_cost_rule_is_told(self):
@@ -6281,6 +7700,69 @@ class G5(unittest.TestCase):
     CUT_STEPS = [{"name": "Set up job", "conclusion": "success"}, {"name": "Run tests", "conclusion": "cancelled"}]
 
     @waits_for_windows("R284")
+    def test_G5_45_a_failed_job_whose_notes_could_not_be_read_is_said_and_read_again(self):
+        # Row R345, read 2026-12-20 in the code: a failed read of GitHub's notes on a job was taken as "no notes", and the job was
+        # settled for good. Here the service stopped during the job, and the notes alone say on GitHub's side that it was cut.
+        t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
+        start = f"start {t0} 555 1 0 check\n"
+        failed = {"conclusion": "failure", "steps": [{"name": "Run tests", "conclusion": "failure"}]}
+        stopped = {("systemctl", "show", "actions.runner.example-org-example-repo.minions-box-1.service", "-p",
+                    "ActiveEnterTimestamp"): (0, "ActiveEnterTimestamp=@%d\nInactiveEnterTimestamp=@%d\n" % (t0 + 30, t0 + 20))}
+
+        def world(answer, here=stopped, record=start, job=failed):
+            host, gh, _ = self._named(record, job, here, notes=[M.CANCELED])
+            gh.say, was = answer, gh.api
+            gh.asked = []
+
+            def api(method, path, body=None):
+                if path.endswith("/annotations"):
+                    gh.asked.append(path)
+                    if gh.say is not None:
+                        return gh.say
+                return was(method, path, body)
+            gh.api = api
+            return host, gh, lambda: [x for x in run_cmd(M.status, REPO, host=host, gh=gh)[1] if "job 'check'" in x or "notes" in x]
+        which = "job 'check' of .github/workflows/ci.yml (run 555, started 22:40:00Z)"
+        for answer, words in (((403, {"message": "Resource not accessible by personal access token"}), "HTTP 403: GitHub refused this login"),
+                              ((502, None), "HTTP 502: an answer from GitHub's own side"), ((200, {"message": "odd"}), "its answer was not a list of notes")):
+            with self.subTest(answer=answer[0]):
+                host, gh, said = world(answer)
+                for again in range(2):  # said each time, asked each time
+                    got = said()
+                    self.assertEqual(len(got), 1, got)
+                    self.assertTrue(got[0].startswith(f"warn whether {which} was cut by a stop of this computer's runner service could not be "
+                                                      "read: GitHub's notes on that job were not read (" + words), got)
+                    self.assertTrue(got[0].endswith("They are read again at the next status or watch pass"), got)
+                    self.assertEqual(len(gh.asked), again + 1)
+                self.assertEqual(M.load_state(host)["runners"][REPO].get("settled_jobs") or {}, {})
+                self.assertNotIn("named", M.load_state(host))
+                run_cmd(M.watch, host=host, gh=gh)  # the watch reads it again too, and settles nothing
+                self.assertEqual(len(gh.asked), 3)
+                gh.say = None  # GitHub answers: the job is named, and settled
+                self.assertTrue(said()[0].startswith(f"warn {which} was cut by a stop of this computer's runner service, not a failing test"))
+                asked = len(gh.asked)
+                said()
+                self.assertEqual(len(gh.asked), asked, "a settled job is not asked about again")
+        with self.subTest("an end to the tries: the job is named, with what could not be read"):
+            host, gh, said = world((403, None))
+            for n in range(M.NOTES_TRIES - 1):
+                run_cmd(M.watch, host=host, gh=gh)
+            self.assertNotIn("named", M.load_state(host))
+            want = (f"warn {which} failed, and a stop of this computer's runner service came while it ran, so that may have cut it. Whether it did "
+                    f"could not be read: GitHub gave no notes on that job in {M.NOTES_TRIES} tries, and it is not asked again. To run it again, "
+                    f"once: `status {REPO} --rerun 9001`.")
+            self.assertEqual(said(), [want])
+            self.assertEqual((said(), len(gh.asked)), ([want], M.NOTES_TRIES), "said each time, asked no more")
+            self.assertEqual(M.load_state(host)["runners"][REPO]["notes_unread"], {})
+        with self.subTest("nothing here cut it, so the notes could change nothing"):
+            host, gh, said = world((403, None), here=None, record=start + f"end {t0 + 70} 555 1 0 check\n")
+            self.assertEqual((said(), len(gh.asked)), ([], 1))
+            self.assertEqual((said(), len(gh.asked)), ([], 1), "settled: not asked again")
+        with self.subTest("its steps show the cut, so the notes are not needed"):
+            host, gh, said = world((403, None), job={"conclusion": "failure", "steps": self.CUT_STEPS})
+            self.assertIn("was cut by a stop of this computer's runner service, not a failing test", said()[0])
+
+    @waits_for_windows("R284")
     def test_G8_80_the_readme_counts_the_calls_an_ended_job_costs(self):
         # Row R363, read in the code 2026-12-22: the README said "one call for each job that has ended". A pass of the
         # watch, each GitHub call counted: 2 at rest, and once for each ended job 1 more when it did not fail, 2 when
@@ -6299,11 +7781,27 @@ class G5(unittest.TestCase):
                 gh.calls.clear()
                 run_cmd(M.watch, host=host, gh=gh)
                 self.assertEqual(len(gh.calls), 2, gh.calls)  # an ended job is read once
+        with self.subTest("cut here, and GitHub refuses the notes (row R345)"):
+            stopped = {("systemctl", "show", "actions.runner.example-org-example-repo.minions-box-1.service", "-p",
+                        "ActiveEnterTimestamp"): (0, "ActiveEnterTimestamp=@%d\nInactiveEnterTimestamp=@%d\n" % (t0 + 30, t0 + 20))}
+            host, gh, _ = self._named(f"start {t0} 555 1 0 check\n", {"conclusion": "failure"}, stopped, notes=[M.CANCELED])
+            was, asked, passes = gh.api, [], []
+
+            def api(method, path, body=None):
+                asked.append(path)
+                return (403, None) if path.endswith("/annotations") else was(method, path, body)
+            gh.api = api
+            for n in range(M.NOTES_TRIES + 2):
+                asked.clear()
+                run_cmd(M.watch, host=host, gh=gh)
+                passes.append(len(asked))
+            self.assertEqual((passes, M.NOTES_TRIES), ([5] * 12 + [2] * 2, 12))
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "README.md"), encoding="utf-8") as f:
             readme = " ".join(f.read().split())
         self.assertIn("2 calls a pass (it reads the repository and its runners), 24 an hour, 576 a day for one "
                       "repository. Each job that has ended adds one call, once; one that failed adds two, or three "
-                      "when `status` can say why it was stopped.", readme)
+                      "when `status` can say why it was stopped. Where this computer stopped while a job ran and GitHub "
+                      "refuses its notes on that job, those three are spent again at each check, for 12 checks at most.", readme)
 
     @waits_for_windows("R284")
     def test_G5_7_a_job_cut_by_a_restart_is_named_and_offered_again(self):
@@ -7168,6 +8666,94 @@ class G1Unread(unittest.TestCase):
             self.assertEqual(gh.api("GET", RUNNERS_PATH), (200, json.loads(whole)))
             self.assertEqual(gh.why, "")
             self.assertIn("no answer from GitHub", M.answer_named(0, gh))
+
+    def test_G1_40_githubs_answer_is_read_the_same_in_every_character_set(self):
+        # R354 (seen 2026-12-20 with a stand-in gh and real language settings): GitHub writes UTF-8, and its answer was
+        # read in the computer's own character set, where one character can take the quotation mark or the backslash after
+        # it. Here a real child writes the bytes; where the tool names no encoding, the computer's own is put in.
+        titles = ("\u4fee\u590d\"bug\"", "\u4fee\"x\"", "\u4fee\u6b63 \\ \u30ed\u30b0\"x\"", "\U0001f680 \"x\"", "caf\u00e9")
+        answer = {"total_count": len(titles), "workflow_runs": [{"id": n, "display_title": x} for n, x in enumerate(titles)]}
+        raw = b"HTTP/2.0 200 OK\r\nX: y\r\n\r\n" + json.dumps(answer, ensure_ascii=False).encode("utf-8")
+        real = subprocess.run
+
+        def gh_says(argv, input=None, env=None, **kw):
+            return real([sys.executable, "-I", "-c", "import sys; sys.stdout.buffer.write(bytes.fromhex(sys.argv[1]))",
+                         raw.hex()], **{"encoding": charset, **kw})
+        for charset in ("gbk", "cp936", "cp932", "big5", "euc_kr", "euc_jp", "cp1252", "utf-8"):
+            with self.subTest(charset=charset):
+                gh = M.GitHub(M.Host())
+                gh._gate = ""  # the login is read elsewhere; here only the answer
+                with mock.patch.object(M.subprocess, "run", gh_says):
+                    self.assertEqual(gh.api("GET", f"repos/{REPO}/actions/runs"), (200, answer), gh.why)
+
+    def test_G1_40_a_name_the_terminal_cannot_show_never_ends_a_command(self):
+        # R354: a name read right is printed on a terminal that cannot show it with a question mark in its place. The
+        # terminal keeps its own character set (what it can show comes out right), and a stream that takes everything
+        # already (Python's own choice with no language setting) is left as it is.
+        name = "\u4fee \U0001f680 caf\u00e9"
+        for charset, errors, want, kept in (("gbk", "strict", "\u4fee ? caf\u00e9", "replace"), ("euc_jp", "strict", "\u4fee ? caf\u00e9", "replace"),
+                                            ("iso8859-1", "strict", "? ? caf\u00e9", "replace"), ("utf-8", "strict", name, "replace"),
+                                            ("utf-8", "surrogateescape", name, "surrogateescape")):
+            for system in ("linux", "darwin"):
+                with self.subTest(charset=charset, errors=errors, system=system):
+                    raws = [io.BytesIO(), io.BytesIO()]
+                    out, err = (io.TextIOWrapper(r, encoding=charset, errors=errors, write_through=True) for r in raws)
+                    with mock.patch.object(M.sys, "platform", system), mock.patch.object(M.sys, "stdout", out), \
+                            mock.patch.object(M.sys, "stderr", err):
+                        M.streams_utf8()
+                        M.say_lines(f"ok {name}", out)
+                        err.write(name)
+                    self.assertEqual([(s.encoding, s.errors) for s in (out, err)], [(charset, kept)] * 2)
+                    self.assertEqual(raws[0].getvalue().decode(charset), f"ok {want}{os.linesep}")
+                    self.assertEqual(raws[1].getvalue().decode(charset), want)
+
+    def test_G1_40_a_name_goes_back_to_github_whole_whatever_the_terminal_shows(self):
+        # R354: a name read right (an environment's, a branch's, a workflow file's) goes into the path of a later call. In a
+        # character set that is not UTF-8 a program's words take other bytes, or none at all, so the path goes out as its
+        # UTF-8 bytes, each with a percent sign, as a web address has them; a path in plain letters goes out as it is.
+        sent = []
+
+        def gh_hears(argv, **kw):
+            sent.append(argv[argv.index("GET") + 1])
+            return subprocess.CompletedProcess(argv, 0, "HTTP/2.0 200 OK\r\n\r\n{}", "")
+        gh = M.GitHub(M.Host())
+        gh._gate = ""
+        from urllib.parse import unquote
+        for name in ("\u4fee \U0001f680", "caf\u00e9", "prod", "a%20b"):
+            path = f"repos/{REPO}/environments/{name}/secrets?per_page=100"
+            with self.subTest(name=name), mock.patch.object(M.subprocess, "run", gh_hears):
+                self.assertEqual(gh.api("GET", path)[0], 200, gh.why)
+                self.assertTrue(sent[-1].isascii(), sent[-1])
+                if name.isascii():
+                    self.assertEqual(sent[-1], path)
+                else:
+                    self.assertEqual(unquote(sent[-1]), path)
+
+    @waits_for_windows("R284")
+    def test_G1_40_a_whole_look_on_a_terminal_that_cannot_show_a_name_ends_as_it_does_elsewhere(self):
+        # R354: the command ends with its own exit code, the rest of the line is whole, and the question
+        # mark is in the print alone: the call that asks for this environment's secrets carries its whole name.
+        name = "\u4fee \U0001f680 caf\u00e9"
+        asked = ("GET", f"repos/{REPO}/environments/{name}/secrets?per_page=100")
+        seen = {}
+        for charset in ("utf-8", "gbk", "iso8859-1"):
+            gh = StandIn(load("look-recent-runs.jsonl"), overrides={
+                ("GET", f"repos/{REPO}/environments?per_page=100"): (200, {"total_count": 1, "environments": [{"name": name}]}),
+                asked: (200, {"total_count": 1, "secrets": [{"name": "PROD_DB"}]})})
+            raw = io.BytesIO()
+            term = io.TextIOWrapper(raw, encoding=charset, errors="strict", write_through=True)
+            err = io.TextIOWrapper(io.BytesIO(), encoding=charset, errors="strict", write_through=True)
+            with mock.patch.object(M.sys, "stdout", term), mock.patch.object(M.sys, "stderr", err):
+                code = M.main(["look", REPO], host=linux_host(), gh=gh)
+            self.assertIn(asked, gh.calls)
+            seen[charset] = (code, raw.getvalue().decode(charset).splitlines())
+        code, lines = seen["utf-8"]
+        self.assertEqual(len([x for x in lines if f"PROD_DB (environment {name})" in x]), 1, lines)
+        for charset in ("gbk", "iso8859-1"):
+            with self.subTest(charset=charset):
+                shown = [x.encode(charset, "replace").decode(charset) for x in lines]
+                self.assertNotEqual(shown, lines)
+                self.assertEqual(seen[charset], (code, shown))
 
     @waits_for_windows("R284")
     def test_G1_39_an_answer_with_no_text_by_its_nature_stays_an_answer(self):
@@ -9510,6 +11096,11 @@ class G6(unittest.TestCase):
         with self.subTest(stop="read, and the cause is what was read"):
             gh, rep = StandIn([], {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, [])}), M.Report(Out())
             self.assertIsNone(M.runner_release(gh, REPO, linux_host(), rep))
+            # R356: an empty list is GitHub's answer for the repository, never a fact about this computer
+            self.assertIn(f"GitHub's list of runners to download for {REPO} came back empty", folded(rep.lines)[-1])
+            mac_only = [{"os": "osx", "architecture": "arm64", "filename": "actions-runner-osx-arm64-2.338.2.tar.gz"}]
+            gh, rep = StandIn([], {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, mac_only)}), M.Report(Out())
+            self.assertIsNone(M.runner_release(gh, REPO, linux_host(), rep))
             self.assertIn("GitHub's list of runners was read and offers none for linux x64", folded(rep.lines)[-1])
             gh, rep = StandIn([], {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, {"message": "x"})}), M.Report(Out())
             self.assertIsNone(M.runner_release(gh, REPO, linux_host(), rep))
@@ -10478,7 +12069,15 @@ class G6(unittest.TestCase):
             M._LOCK["fd"] = fd
             try:
                 # within its limit: in the record before it starts, with its process while it is at work, and gone at its end
-                rc, _ = M.sudo(host, ["sh", "-c", f"cp {record} {copy}-0; sleep 1; cp {record} {copy}"], timeout=30)
+                t0 = time.monotonic()
+                step_before = repr(M._STEP)
+                rc, out = M.sudo(host, ["sh", "-c", f"cp {record} {copy}-0; sleep 1; cp {record} {copy}"], timeout=30)
+                # R355 (seen once 2026-12-20, cause not read): where a copy is missing, the cause is said BEFORE a copy is read
+                self.assertTrue(rc == 0 and host.read(copy + "-0") is not None and host.read(copy) is not None,
+                                f"rc {rc}; took {time.monotonic() - t0:.2f} s of its limit 30; sudo_said "
+                                f"{getattr(out, 'sudo_said', None)!r}; out {str(out)!r}; err {getattr(out, 'err', '')!r}; "
+                                f"copy-0 there {os.path.exists(copy + '-0')}; copy there {os.path.exists(copy)}; "
+                                f"_STEP before {step_before}; _STEP after {M._STEP!r}")
                 first, was = (json.loads(host.read(x))["begun"]["step"] for x in (copy + "-0", copy))
                 self.assertEqual(rc, 0)
                 self.assertTrue(was["what"].startswith("sudo sh -c 'cp ") and was["start"] and was["boot"] and was["pid"], was)
@@ -10487,8 +12086,10 @@ class G6(unittest.TestCase):
                 self.assertEqual(M.sudo(host, ["no-such-program-here"])[0], 127)
                 self.assertNotIn("begun", M.load_state(host))
                 # as a run cut before it wrote the process down leaves it: found by its words, among the real processes
-                there = started(self, ["sudo", "-n", "-"], executable="/bin/cat", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
-                held = {"what": "sudo -", "at": "2026-12-13T08:00:00Z", "boot": M.boot_id(host)}
+                mark = os.path.join(home, "mark")  # this run's own, so a second copy of this test beside it is never found
+                open(mark, "w").close()
+                there = started(self, ["sudo", "-n", "-", mark], executable="/bin/cat", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+                held = {"what": M.step_words(["sudo", "-n", "-", mark]), "at": "2026-12-13T08:00:00Z", "boot": M.boot_id(host)}
                 self.assertEqual((M.step_state(host, held), held.get("pid")), ("at work", there.pid))
                 there.communicate()
                 self.assertEqual(M.step_state(host, {k: v for k, v in held.items() if k not in ("pid", "start")}), "")
@@ -10531,7 +12132,7 @@ class G6(unittest.TestCase):
                     raise KeyboardInterrupt
                 M.steps_afresh()
                 with mock.patch.object(M.subprocess, "Popen", cut_in_the_start), self.assertRaises(KeyboardInterrupt) as cut:
-                    M.sudo(host, ["-"], timeout=30)
+                    M.sudo(host, ["-", mark], timeout=30)
                 self.assertEqual(cut.exception.admin_step["pid"], there[0].pid)
                 self.assertEqual(M.load_state(host)["begun"]["step"]["pid"], there[0].pid)
                 there[0].communicate()
@@ -10565,6 +12166,9 @@ M.uninstall = uninstall
 M.not_set_up_stop = lambda *a, **kw: None
 print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush=True)
 """)
+        def as_a_terminal_starts_it():  # seen 2026-12-20: a suite started under nohup leaves the hang-up ignored in every child
+            for n in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+                signal.signal(n, signal.SIG_DFL)
         # Seen on a stock Ubuntu 24.04.5 machine, 2026-12-13: the system holds a step that asks at the terminal only while
         # this tool runs. The tool's end ends it, so "it will not end by itself" and a restart would be false words here.
         with self.subTest("a step that asks at the terminal ends with this run, and no restart is asked for"):
@@ -10575,6 +12179,7 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                 f.write("open('/dev/tty').readline()\n")
             pid, fd = pty.fork()
             if pid == 0:
+                as_a_terminal_starts_it()
                 os.execve(sys.executable, [sys.executable, "-I", drive, home, asks, os.path.join(home, "beside"), "2"],
                           {**env, "PYTHONDONTWRITEBYTECODE": "1"})
             held = {}
@@ -10613,11 +12218,13 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
                             f"open({begun!r}, 'w').close(); time.sleep(4); open({over!r}, 'w').close()\n")
                 pid, fd = pty.fork()
                 if pid == 0:
+                    as_a_terminal_starts_it()
                     os.execve(sys.executable, [sys.executable, "-I", drive, home, long_, beside],
                               {**env, "PYTHONDONTWRITEBYTECODE": "1"})
                 try:
                     end_by = time.monotonic() + 20
-                    while not (os.path.exists(begun) and "step" in (M.load_state(host).get("begun") or {})):
+                    # the record's second write names the process; the stand-in sudo above no longer has its words by then
+                    while not (os.path.exists(begun) and ((M.load_state(host).get("begun") or {}).get("step") or {}).get("pid")):
                         self.assertLess(time.monotonic(), end_by, "the step was not seen in the record")
                         time.sleep(0.05)
                     held, shown = M.load_state(host)["begun"]["step"], b""
@@ -11174,11 +12781,10 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
         # R168: every test of this file run again with every answer on its own stream and a warning line on standard
         # error at every command: each world the suite has, the same end.
         env = dict(os.environ, MINIONS_TEST_STREAMS="1")
-        p = subprocess.run([sys.executable, "-m", "unittest", "test_minions"], cwd=os.path.dirname(
+        p = subprocess.run([sys.executable, "-m", "unittest", "-v", "test_minions"], cwd=os.path.dirname(
             os.path.abspath(__file__)), env=env, capture_output=True, text=True, timeout=900)
-        last = [x for x in p.stderr.splitlines() if x.strip()][-3:]
-        self.assertEqual(p.returncode, 0, nested_red_message(p.stderr))
-        self.assertTrue(last and last[-1].startswith("OK"), last)
+        wrong = nested_fault(p.stderr, p.returncode, *ci_job.promises(ROOT), system_here())
+        self.assertFalse(wrong, wrong)
 
     def test_G6_28_b_a_red_nested_run_names_its_inner_tests_last(self):
         # R226: the red nested run's names stand in the message's last line, past a failure block of 60 lines
@@ -11197,6 +12803,33 @@ print("code", M.main(["uninstall", "--all"], host=Here(), out=sys.stdout), flush
         self.assertTrue(nested_red_message(many).endswith("FAIL: test_n9 (test_minions.X.test_n9); and 3 more"))
         self.assertNotIn("test_n10", nested_red_message(many).splitlines()[-1])
         self.assertEqual(nested_red_message("OK\n").splitlines()[-1], "the nested run's tests that did not pass: none named")
+
+    def test_G6_28_c_a_nested_run_is_red_for_a_fault_only(self):
+        # R341: a test written first for a later version is red in the nested run too, and that is owed, not a fault of
+        # the run around it; whatever is a fault there is one here, and its lines are never counted as the outer file's
+        rows = {"R1": {"id": "R1", "codon": "G1.1", "ship_in": "0.1.0", "test": "test_G1_1_built"},
+                "R2": {"id": "R2", "codon": "G1.2", "ship_in": "0.3.0", "test": ""}}
+        def ran(*names, end=None, body="AssertionError: planted"):
+            blocks = [x for n in names for x in ("=" * 70, f"FAIL: {n} (test_minions.T.{n})", "-" * 70, body, "")]
+            return "\n".join(["test_x (test_minions.T.test_x) ... ok", ""] + blocks + ["-" * 70, "Ran 9 tests in 1.0s", "",
+                             end or (f"FAILED (failures={len(names)})" if names else "OK"), ""])
+        def read(text, code):
+            return nested_fault(text, code, rows, (0, 1, 7), "Linux")
+        self.assertEqual(read(ran(), 0), "")
+        self.assertEqual(read(ran("test_G1_2_later"), 1), "")
+        for name, text, code, want in (
+                ("a built row's", ran("test_G1_1_built"), 1, "test_G1_1_built failed: row R1 is built"),
+                ("owed beside a fault", ran("test_G1_2_later", "test_G1_1_built"), 1, "row R1 is built"),
+                ("no row's", ran("test_plain"), 1, "test_plain failed: no row names it"),
+                ("ended early", "test_x (test_minions.T.test_x) ... ok\n", 0, "ended without its runner's summary (exit 0)"),
+                ("one not named", ran("test_G1_2_later", end="FAILED (failures=2)"), 1, "counts 2 failed, and 1 could be read"),
+                ("an exit nothing explains", ran(), 3, "exit 3, though its summary names no failure")):
+            with self.subTest(world=name):
+                got = read(text, code)
+                self.assertIn(want, got)
+                outer = ran("test_G6_28_outer", body="AssertionError: " + got)
+                self.assertEqual(ci_job.read_log(outer, 1)["failed"], ["test_G6_28_outer"])
+                self.assertEqual(ci_job.read_log(outer, 1)["problems"], [])
 
     def test_G6_27_stopped_is_said_only_from_a_word_seen_after_a_real_stop(self):
         # R167 (rule 30): after the stop and no process left, the service's is-active word decides: "inactive" (every
@@ -12271,7 +13904,7 @@ class G8(unittest.TestCase):
         self.assertLess(body.index('sys.platform == "win32"'), body.index("sys.version_info < PYTHON_FLOOR"))
         # CI holds this test, R258's (G7_23) and the version line (-h) on a stock Windows, each by its name, with the oldest Python a
         # person may still have there and the newest, on a leg that must pass (owner 2026-12-09); the whole suite runs
-        # there too, as an inventory that never makes the run red, named for what it is.
+        # there too, as an inventory named for what it is, red for a fault only (R341).
         def jobs(text):  # each job of a workflow, by name: the lines from "  name:" to the next job
             parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", text.split("\njobs:\n", 1)[1], flags=re.M)
             return dict(zip(parts[1::2], parts[2::2]))
@@ -12304,19 +13937,12 @@ class G8(unittest.TestCase):
                          "grep -qE '^Ran 1 test in ' \"$log\" && grep -qE '^OK$' \"$log\" || {"):
                 if line not in leg:
                     out.append(f"windows-promise: lacks {line!r}")
-            if not re.search(r"^    continue-on-error: true\s*$", inv, re.M):
-                out.append("windows-inventory: its red would make the run red")
+            if "continue-on-error" in inv:  # R341: red for a fault only, so its red is the run's
+                out.append("windows-inventory: may fail without the run being red")
             if f'name: "windows: inventory, what waits for {M.WINDOWS_PLANNED} skipped by name"' not in inv:
                 out.append("windows-inventory: its name does not say what it is")
-            for line in ('[ "$code" = 0 ] || [ "$t" = tests/test_strand.py ] || {',  # R289: its green means something
-                         "grep -qE '^Ran [0-9]+ tests? in ' \"$log\" && grep -qE '^OK( \\(.*\\))?$' \"$log\" || {",
-                         "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)",
-                         '"gate: FAILED: "*) [ "$unasked" = 3 ] || {', "exit $red\n",
-                         # The gate's FAILED is taken here, so the leg says in its own line that no row is checked on
-                         # Windows (the maintainer, 2026-12-17; cured by R288).
-                         f'echo "Windows: no row is checked here until R288 ({M.WINDOWS_PLANNED})"'):
-                if line not in inv:
-                    out.append(f"windows-inventory: lacks {line!r}")
+            if '          python tests/ci_job.py . "$RUNNER_TEMP"\n' not in inv + "\n":
+                out.append("windows-inventory: does not run the whole suite by tests/ci_job.py")
             return out
 
         real = _read(os.path.join(ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8")
@@ -12326,6 +13952,8 @@ class G8(unittest.TestCase):
         self.assertIn("    def test_G9_26_the_gates_limit_stops_every_process_a_test_file_started(self):",
                       _read(os.path.join(ROOT, "tests", "test_strand.py"), encoding="utf-8"))
         # Each fault planted on a copy, never the real file.
+        inventory_step = real[real.index('tempfile.gettempdir())"\n          python tests/ci_job.py'):].split("\n")[1]
+        inventory_step = 'tempfile.gettempdir())"\n' + inventory_step
         for name, old, new, want in (
                 ("no 3.9", 'python: ["3.9", ', 'python: [', "3.9 is not among them"),
                 ("not the newest", '"3.9", "3.14"]', '"3.9", "3.13"]', "3.14 is not among them"),
@@ -12339,15 +13967,11 @@ class G8(unittest.TestCase):
                  '"tests/test_skill.py Skill.test_G8_33_the_windows_command_is_python"', "lacks '\"tests/test_skill.py"),
                 ("ok not read", 'ok$" "$log" || { echo "::error::$name has', 'ok$" "$log"; true || { echo "::error::$name has',
                  "lacks 'grep -qE \"^$name"),
-                ("inventory turns red", "    continue-on-error: true\n", "", "would make the run red"),
+                ("inventory may fail", "    timeout-minutes: 30\n", "    timeout-minutes: 30\n    continue-on-error: true\n",
+                 "windows-inventory: may fail"),
                 ("inventory unnamed", f'    name: "windows: inventory, what waits for {M.WINDOWS_PLANNED} skipped by name"\n',
                  "", "does not say what it is"),
-                ("a red file unread", '[ "$code" = 0 ] || [ "$t" = tests/test_strand.py ] || {', "true || {",
-                 "windows-inventory: lacks"),
-                ("any red gate taken", '"gate: FAILED: "*) [ "$unasked" = 3 ] || {', '"gate: FAILED: "*) true || {',
-                 "windows-inventory: lacks"),
-                ("FAILED taken unsaid", f'echo "Windows: no row is checked here until R288 ({M.WINDOWS_PLANNED})"',
-                 'true', "windows-inventory: lacks"),
+                ("its red not taken", inventory_step, inventory_step + " || true", "windows-inventory: does not run"),
                 ("a third Windows job", "\n  windows-inventory:\n", "\n  windows:\n    runs-on: windows-2025\n"
                  "\n  windows-inventory:\n", "the jobs on Windows are")):
             with self.subTest(plant=name):
@@ -12461,7 +14085,7 @@ class G8(unittest.TestCase):
         # 0.1.5's own checks put back (platform.system(), before the stop and in the session hook): with ComSpec bare,
         # every command starts "ver" through the shell, which on Windows runs the cmd.exe in that folder.
         old = src
-        for cure, was in (('    if sys.platform != "win32":  # R312', '    if platform.system() != "Windows":  # R312'),
+        for cure, was in (('    windows = sys.platform == "win32"  # R312', '    windows = platform.system() == "Windows"  # R312'),
                           ('    if sys.platform == "win32" or no_person(', '    if platform.system() == "Windows" or no_person('),
                           (stop, '    if platform.system() == "Windows":  # R239')):
             self.assertEqual(old.count(cure), 1, cure)
@@ -12507,9 +14131,32 @@ class BlindGH(StatusGH):
         return 0, {"message": self.blind_why}
 
 
-def hook_run(folder, seen_value, wait_s=0, event=None):
+def _put(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def python_of_charset(folder, charset):
+    """A folder with one program, `python3`: this Python, which opens a text file as a computer does whose language
+    setting names `charset` (R352: such a setting is seldom installed where the tests run). Bytes stay bytes."""
+    where = os.path.join(folder, "python-" + charset)
+    os.makedirs(where, exist_ok=True)
+    code = ("import builtins, sys\nreal = builtins.open\n"
+            "def text_as_there(file, mode='r', buffering=-1, encoding=None, *more, **named):\n"
+            "    if encoding is None and 'b' not in mode: encoding = %r\n"
+            "    return real(file, mode, buffering, encoding, *more, **named)\n"
+            "builtins.open = text_as_there\nexec(sys.argv[1])\n" % charset)
+    with open(os.path.join(where, "python3"), "w", encoding="utf-8") as f:
+        f.write("#!/bin/sh\n[ \"$1 $2\" = '-I -c' ] || exit 64\nexec %s -I -c %s \"$3\"\n" % (
+            shlex.quote(sys.executable), shlex.quote(code)))
+    os.chmod(f.name, 0o755)
+    return where
+
+
+def hook_run(folder, seen_value, wait_s=0, event=None, first=""):
     """Runs the job-started hook for real, with a stand-in for its sleep locks; returns (exit, its output).
-    `event`: GitHub's record of the event, as the runner gives it to the job (None: none given)."""
+    `event`: GitHub's record of the event, as the runner gives it to the job (None: none given; bytes: as they are).
+    `first`: a folder whose programs the hook finds before the system's."""
     seen = fresh_seen(folder, seen_value)
     recs = os.path.join(folder, "records")
     os.makedirs(recs, exist_ok=True)
@@ -12519,10 +14166,12 @@ def hook_run(folder, seen_value, wait_s=0, event=None):
     with open(path, "w") as f:
         f.write(text)
     env = dict(no_event(), PATH=machine_guard.path("/usr/bin:/bin"), GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="j")
+    if first:
+        env["PATH"] = first + ":" + env["PATH"]
     if event is not None:
         env["GITHUB_EVENT_PATH"] = os.path.join(folder, "event.json")
-        with open(env["GITHUB_EVENT_PATH"], "w") as f:
-            json.dump(event, f)
+        with open(env["GITHUB_EVENT_PATH"], "wb") as f:
+            f.write(event if isinstance(event, bytes) else json.dumps(event).encode("utf-8"))
     r = subprocess.run([*RUNNER_BASH, path], env=env, capture_output=True, text=True, timeout=60)
     HOOKS.append((test_of_stack(), (r.stdout + r.stderr).split("\n")))  # rule 31 (v): read by ZRule31
     return r.returncode, r.stdout + r.stderr
@@ -13007,8 +14656,9 @@ class P1a(unittest.TestCase):
         host, gh, _ = G5._named(G5(), f"start {t0} 555 1 0 check\nend {t0 + 70} 555 1 1 check\n", failed,
                                      notes=["Process completed with exit code 137."])
         lines = run_cmd(M.status, REPO, host=host, gh=gh)[1]
-        self.assertEqual(lines[-2], "tell the person 1 of 1: " + M.MEMORY_TRADE_OFF, lines)
-        self.assertTrue(lines[-1].startswith("----- end of the lines for the person"), lines)
+        self.assertEqual(lines[-3], "tell the person 1 of 1: " + M.MEMORY_TRADE_OFF, lines)
+        self.assertTrue(lines[-2].startswith("----- end of the lines for the person"), lines)
+        self.assertRegex(lines[-1], "^(ok|warn) outcome: ")  # R340: the outcome is status' last line
         self.assertNotIn("than that", M.MEMORY_TRADE_OFF)  # it stands alone now, away from the limits line
 
     @waits_for_windows("R284")
@@ -13276,6 +14926,34 @@ class P1a(unittest.TestCase):
             self.assertLess(script.index(check), script.index("setsid"), check)
 
     @waits_for_windows("R284")
+    def test_G5_47_the_job_hook_reads_the_event_file_the_same_in_every_character_set(self):
+        # R352, seen 2026-12-20 with real language settings made by localedef: the reader opened GitHub's file as text in
+        # the character set of the computer's language setting, and an ordinary commit message it could not hold made
+        # "public" into "names no repository". Here a python3 that opens text so stands in for such a computer.
+        message = "\u4fee\u6b63 \U0001f680 caf\u00e9"
+        with tempfile.TemporaryDirectory(dir=TMP) as folder:
+            def ran(private, charset, mark=b""):
+                event = {"head_commit": {"message": message}, "repository": {
+                    "full_name": REPO, "private": private, "visibility": "private" if private else "public"}}
+                record = mark + json.dumps(event, ensure_ascii=False).encode("utf-8")
+                return hook_run(folder, str(int(time.time())), event=record,
+                                first=python_of_charset(folder, charset) if charset else "")
+            # The stand-in is one: text it cannot hold fails there, and plain text is read.
+            for text, code in ((message, 1), ("plain", 0)):
+                _put(os.path.join(folder, "text"), text)
+                r = subprocess.run([os.path.join(python_of_charset(folder, "euc_jp"), "python3"), "-I", "-c",
+                                    "import sys; open(%r).read()" % os.path.join(folder, "text")], capture_output=True, timeout=60)
+                self.assertEqual(r.returncode, code, r.stderr)
+            for charset in ("euc_jp", "shift_jis", "big5", "gbk", "euc_kr", "latin-1", "utf-8", ""):
+                for mark in (b"", b"\xef\xbb\xbf"):
+                    with self.subTest(charset=charset or "this computer's own", mark=bool(mark)):
+                        code, out = ran(False, charset, mark)
+                        self.assertEqual(code, 1, out)
+                        self.assertIn("GitHub's own record of this event says the repository is not private", out)
+                        code, out = ran(True, charset, mark)
+                        self.assertEqual(code, 0, out)
+
+    @waits_for_windows("R284")
     def test_G5_15_status_names_a_refused_job_as_refused(self):
         t0 = int(M.parse_stamp("2026-11-22T22:40:00Z").timestamp())
         failed = {"conclusion": "failure", "steps": [{"name": "Set up job", "conclusion": "failure"}]}
@@ -13521,7 +15199,13 @@ class G8Limit(unittest.TestCase):
         gh.calls.clear()
         run_cmd(M.watch, host=host, gh=gh)
         self.assertEqual(len(gh.calls), 2, gh.calls)
-        self.assertIn(f"and at most {M.WATCH_CALLS_PER_JOB} more for each job that ends here", M.limit_words(host.now()))
+
+    def test_G8_83_the_words_of_a_spent_limit_name_no_most_that_a_job_can_pass(self):
+        # Row R370 (FALSE): the line said "at most 2 more for each job that ends here"; G8.80's test counts 3 for one
+        # that status can explain, and the same 3 again at up to 12 passes where GitHub refuses its notes (R345).
+        words = M.limit_words(M.parse_stamp("2026-12-22T05:20:27Z"))
+        self.assertIn(f"about {M.WATCH_CALLS_PER_HOUR} calls an hour of it, and a few more for each job that ends here", words)
+        self.assertNotIn("at most", words)
 
 
 class INV(unittest.TestCase):
@@ -13751,6 +15435,7 @@ class G8Words(unittest.TestCase):
         self.assertIn("trouble on GitHub's side often clears within minutes", said)
         self.assertTrue(self.NEXT.search(said), said)
 
+    @not_for("Windows", "it pipes through bash, which is not on this computer", when=shutil.which("bash") is None)
     def test_G8_13_a_reader_that_stops_reading_never_cuts_a_command_short(self):
         # Seen: `look ... | head -2` ended in a BrokenPipeError traceback. A closed pipe stops the printing only: the
         # command finishes its work and its exit code, with no traceback.
@@ -14736,7 +16421,10 @@ class Helpers(unittest.TestCase):
                          (404, {"message": "x"}))
 
     def test_classify_run_tells_the_four_cases_apart(self):
-        self.assertEqual(M.classify_run({"conclusion": "startup_failure"}, [])[0], "stop")
+        self.assertEqual(M.classify_run({"conclusion": "startup_failure", "path": M.LOCKED_PATH}, [])[0], "stop")
+        self.assertEqual(M.classify_run({"conclusion": "startup_failure", "path": ".github/workflows/x.yml"}, [])[0], "file")
+        self.assertEqual(M.classify_run({"conclusion": "startup_failure", "path": M.START_FILE}, [], ours=True)[0], "stop")
+        self.assertEqual(M.classify_run({"conclusion": "startup_failure"}, [])[0], "unsaid")
         self.assertEqual(M.classify_run({"conclusion": "failure", "path": ".github/workflows/x.yml"}, [])[0], "broken")
         self.assertEqual(M.classify_run({"status": "queued"}, [{"status": "queued"}])[0], "ok")
         self.assertEqual(M.classify_run(None, [])[0], "warn")
@@ -14764,6 +16452,68 @@ class Helpers(unittest.TestCase):
                     for i, node in account_ids(json.loads(line)):
                         self.assertIn(i, (None, 1), name)
                         self.assertIn(node, (None, "EXAMPLE_NODE_ID"), name)
+
+    def test_G9_39_no_recorded_answer_holds_a_token_github_put_in_it(self):
+        # R347: the tokens GitHub puts inside its own answers for a private repository (a clone token; one in the link
+        # to a file's text). Read in every fixture, then planted in the recorder's and the scrubber's way. A failure
+        # names the file or the place, never the value.
+        blank = "RECORDED-TOKEN-REMOVED"
+        field = re.compile(r'\\*"(?:[A-Za-z_]*_)?token\\*"\s*:\s*\\*"([^"\\]+)', re.I)  # in a text too, quotes escaped
+        link = re.compile(r"[?&]token=([^&\"\\\s]+)", re.I)
+
+        def held(text):  # how many values are there that are not the blank: a count, never the values
+            return sum(v != blank for v in field.findall(text) + link.findall(text))
+        read = []
+        for name in sorted(os.listdir(FIX)):
+            path = os.path.join(FIX, name)
+            if os.path.isfile(path) and name != "scrub.py":
+                with open(path, encoding="utf-8") as f:
+                    self.assertEqual(held(f.read()), 0, f"{name} holds tokens GitHub put in its answer")
+                read.append(name)
+        self.assertIn("look-recent-runs.jsonl", read)
+
+        made_up = ["MADEUPCLONE0000000000000000X", "MADEUPLINK000000000X", "MADEUPREG0000000000X"]  # no real token's value
+        answer = {"name": "r", "temp_clone_token": made_up[0], "token": made_up[2], "expires_at": "2026-11-22T00:00:00Z",
+                  "files": [{"path": "a b.yml", "download_url": "https://raw.example.invalid/o/r/main/a?token=" + made_up[1]},
+                            {"path": "c.yml", "download_url": None, "temp_clone_token": ""}],
+                  "next": "https://x.example.invalid/?page=2&token=" + made_up[1] + "&per_page=3"}
+        self.assertEqual(held(json.dumps(answer)), 4)  # the reader sees what is planted
+
+        def fake_run(argv, input=None, **kw):
+            out = "made-up-login-value\n" if argv[1:3] == ["auth", "token"] else "HTTP/2.0 200 OK\nX: y\n\n" + json.dumps(answer)
+            return mock.Mock(stdout=out, stderr="", returncode=0)
+        with tempfile.TemporaryDirectory() as d:
+            for name, before in (("new.jsonl", None), ("there.jsonl", "")):
+                rec = os.path.join(d, name)
+                if before is not None:
+                    with open(rec, "w", encoding="utf-8") as f:
+                        f.write(before)
+                    os.chmod(rec, 0o664)
+                with mock.patch.object(M.subprocess, "run", fake_run), mock.patch.dict(os.environ, {"MINIONS_RECORD": rec}):
+                    status, data = M.GitHub(M.Host()).api("GET", "repos/o/r")
+                self.assertEqual((status, data), (200, answer))  # the tool itself gets GitHub's answer whole
+                with open(rec, encoding="utf-8") as f:
+                    text = f.read()
+                self.assertEqual(held(text), 0, f"{name}: the recorder wrote a token")
+                kept = json.loads(text)["data"]
+                self.assertEqual((kept["name"], kept["files"][0]["path"], kept["files"][1]["download_url"],
+                                  kept["files"][1]["temp_clone_token"]), ("r", "a b.yml", None, ""))
+                self.assertTrue(kept["next"].endswith("&per_page=3"))
+                if os.name == "posix":
+                    self.assertEqual(os.stat(rec).st_mode & 0o777, 0o600, name)
+
+            raw = os.path.join(d, "raw.jsonl")  # recorded by a version before this one: the tokens are still in it
+            def scrub(data):
+                with open(raw, "w", encoding="utf-8") as f:
+                    f.write(json.dumps({"method": "GET", "path": "repos/o/r", "body": None, "status": 200, "data": data}) + "\n")
+                return subprocess.run([sys.executable, "-I", os.path.join(FIX, "scrub.py"), raw, "o/r"], capture_output=True,
+                                      text=True, encoding="utf-8")
+            p = scrub(answer)
+            self.assertEqual((p.returncode, held(p.stdout)), (0, 0))
+            self.assertIn(blank, p.stdout)
+            p = scrub({"message": 'a text: "temp_clone_token": "' + made_up[0] + '"'})  # inside a text, where no field is
+            self.assertEqual((p.returncode, p.stdout), (1, ""))
+            self.assertFalse([1 for v in made_up if v in p.stderr], "the refusal shows the token")
 
     def test_G9_5_scrubbing_never_changes_paths(self):
         import importlib.util
@@ -16451,6 +18201,16 @@ def kept_of(host):
     return {k: v for k, v in host.files.items() if k.startswith(host.record_dir() + "/" + M.KEPT_ENV)}
 
 
+def journal_of(host):
+    """The journal as this tool wrote it: a real file in the stand-in's state folder, and what the record took of it."""
+    path = os.path.join(host.state_dir(), "journal.log")
+    text = ""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    return text + host.files.get(f"{host.record_dir()}/journal.log", "")
+
+
 class G6Env(unittest.TestCase):
     """R209: no road of the tool deletes a runner's .env that is not shown to
     be as the tool left it; such a file is set aside as the person's, named by path with its lines by count."""
@@ -16469,12 +18229,11 @@ class G6Env(unittest.TestCase):
         line = [x for x in lines if f"{FOLDER}/.env is a settings file of the runner's" in x]
         self.assertEqual(len(line), 1, lines)
         self.assertIn(f"its lines are not the ones this tool wrote there): it is kept as yours in {path} (yours "
-                      "alone, mode 600; 5 lines, naming ACTIONS_RUNNER_HOOK_JOB_COMPLETED, ACTIONS_RUNNER_HOOK_JOB_STARTED, "
-                      "JAVA_HOME, LANG, MADE_BY_THE_PERSON), never deleted; the folder goes", line[0])
-        # nothing of it printed, logged or journaled: names and counts only
+                      "alone, mode 600; 5 lines), never deleted; the folder goes", line[0])
+        # nothing of it printed, logged or journaled: the count only
         self.assertNotIn("made-value-r209", "\n".join(lines))
-        self.assertNotIn("made-value-r209", host.files.get(os.path.join(host.state_dir(), "journal.log"), "")
-                         + "".join(v for k, v in host.files.items() if k.endswith("journal.log")))
+        self.assertIn(f"{path} (5 lines)", journal_of(host))
+        self.assertNotIn("made-value-r209", journal_of(host))
         self.assertIn(("sudo", "-n", "-u", "minions-runner", "--", "cat", f"{FOLDER}/.env"), host.ran, "as the runner user")
         self.assertNotIn(("sudo", "-n", "cat", f"{FOLDER}/.env"), host.ran, "never as root")
 
@@ -16514,6 +18273,68 @@ class G6Env(unittest.TestCase):
         kept, why = M.keep_copy(host, REPO, f"{FOLDER}/.env", key, M.env_sum(key))
         self.assertEqual((host.files.get(kept), why), (key, ""))
         self.assertEqual(host.files[f"{host.record_dir()}/README.txt"], M.RECORD_README)
+
+    @waits_for_windows("R284")
+    def test_G6_60_a_kept_settings_file_is_named_by_its_path_and_line_count_never_by_a_word_of_its_lines(self):
+        # Row R369, read in the code 2026-12-22: the kept file's "variable names" were whatever stood before a "=", and
+        # the last line of a key of several lines can be letters that end in "=". A made-up key, never a real one.
+        tail = "MadeUpTailOfTheKey42"
+        text = TOOLS_ENV + f'DEPLOY_KEY="first line of a made-up key\nMadeUpMiddle/Of+TheKey42\n{tail}==\n'
+        gh, world, host = env_world(text, M.env_sum(TOOLS_ENV))
+        code, lines = run_uninstall(gh, host)
+        self.assertEqual(code, M.EXIT_OK, lines)
+        (path,) = kept_of(host)
+        self.assertEqual(host.files[path], text, "kept byte for byte")
+        count = len(text.splitlines())
+        self.assertIn(f"it is kept as yours in {path} (yours alone, mode 600; {count} lines), never deleted; the folder "
+                      "goes", "\n".join(lines))
+        self.assertIn(f"{path} ({count} lines)", journal_of(host))
+        rest = "\n".join(lines) + journal_of(host) + "".join(v for k, v in host.files.items() if k not in (path, f"{FOLDER}/.env"))
+        for word in (tail, "MadeUpMiddle", "DEPLOY_KEY"):
+            self.assertNotIn(word, rest)
+        # a key of one line: neither its name nor its value, and no line is said to be an earlier version's
+        gh, world, host = env_world(TOOLS_ENV + "DEPLOY_KEY=made-key-r369\n", M.env_sum(TOOLS_ENV))
+        code, lines = run_uninstall(gh, host)
+        self.assertEqual(code, M.EXIT_OK, lines)
+        (path,) = kept_of(host)
+        rest = "\n".join(lines) + journal_of(host) + "".join(
+            v for k, v in host.files.items() if k not in (path, f"{FOLDER}/.env"))
+        self.assertIn("mode 600; 5 lines)", rest)
+        for word in ("made-key-r369", "DEPLOY_KEY", "an earlier version of this tool wrote words"):
+            self.assertNotIn(word, rest)
+
+    @waits_for_windows("R284")
+    def test_G6_60_a_journal_line_an_earlier_version_wrote_with_such_words_is_named_and_never_edited(self):
+        # Row R369: the line as 0.1.6 and every version before it wrote it, its last "name" the end of a made-up key
+        kept = f"/home/you/{M.RECORD_NAME}/kept-env-example-org_example-repo-.env-20261201T010203Z"
+        old = (f"2026-12-01T01:02:03Z kept {FOLDER}/.env as {kept} (3 lines, naming LANG, MadeUpTailOfTheKey42, and 1 line "
+               "that names no variable)")
+        fine = f"2026-12-01T01:02:03Z kept {FOLDER}/.env as {kept} (3 lines)"
+        said = "an earlier version of this tool wrote words of a runner's settings file there"
+        for text, where in ((f"{fine}\n{old}\n{fine}\n", "line 2:"), (f"{old}\n{fine}\n{old}\n", "lines 1, 3:"),
+                            (f"{fine}\n", None), (None, None)):
+            with self.subTest(where=where, there=text is not None):
+                gh, world, host = env_world(TOOLS_ENV, M.env_sum(TOOLS_ENV))
+                journal = f"{host.record_dir()}/journal.log"
+                if text is not None:
+                    host.files[journal] = text
+                _, lines = run_uninstall(gh, host)
+                got = [x for x in lines if said in x]
+                self.assertEqual(len(got), 1 if where else 0, lines)
+                if where:
+                    self.assertIn(f"the journal {journal}, {where}", got[0])
+                    self.assertIn("This tool does not change the line", got[0])
+                self.assertNotIn("MadeUpTailOfTheKey42", "\n".join(lines))
+                self.assertTrue(host.files.get(journal, "").startswith(text or ""), "never edited")
+        # the journal still in use, where other runners stay: the same; and one that could not be read is said so, never
+        # taken for one with no such line (uninstall itself stops at such a journal before it deletes anything)
+        for state, words in ((old, "line 1: "), (None, "not read")):
+            _, _, host = env_world(TOOLS_ENV, M.env_sum(TOOLS_ENV))
+            journal, out = os.path.join(host.state_dir(), "journal.log"), Out()
+            host.files[journal], host.unreadable = state, () if state else (journal,)
+            M.old_env_words(host, M.Report(out))
+            self.assertEqual(out.getvalue().count(f"census: the journal {journal}"), 1, out.getvalue())
+            self.assertIn(words, out.getvalue())
 
     @waits_for_windows("R284")
     def test_G6_37_a_env_as_the_tool_left_it_goes_with_the_folder_and_one_with_no_sum_on_record_is_kept(self):
@@ -17029,7 +18850,7 @@ class G6Lock(unittest.TestCase):
         rec, _ = read_whole(os.path.join(sd, "minions.json"))
         self.assertEqual(set(rec["looks"]), {"o/held", "o/drain"})
 
-    @unittest.skipIf(os.name == "nt", "not on Windows: os.kill(pid, 0) there is CTRL_C_EVENT to the whole console; row R239")
+    @not_for("Windows", "os.kill(pid, 0) there is CTRL_C_EVENT to the whole console; row R239")
     @reads_linux("a process's children and open files in Linux's /proc")
     def test_G6_36_no_program_the_tool_starts_holds_the_lock(self):
         # A long child (sleep, through the tool's own Host.run), the tool ended by its
@@ -18639,22 +20460,24 @@ class G5Voice(unittest.TestCase):
                 self.assertEqual((r.returncode, r.stderr), (0, ""))
                 self.assertIn(words, json.loads(r.stdout)["systemMessage"])
 
-    def test_G5_31_the_hooks_line_is_one_comment_to_powershell_and_whole_to_a_shell(self):
+    def test_G5_31_the_hooks_line_has_a_part_for_a_shell_and_a_part_for_powershell(self):
         # Claude Code gives this one line to sh, to Git Bash on Windows, and to PowerShell on a Windows without Git Bash
         # (its hooks page, read 2026-12-13). Seen that day on Windows 11 in PowerShell 5.1: a line that is sh's alone is
         # a parse error, exit 1, at the start of every session. So the line begins with a word sh sets aside and
-        # PowerShell reads as the start of a comment that ends with the line. Each system runs its own reader here.
+        # PowerShell reads as the start of a comment; where that comment ends, PowerShell's own part begins, which a shell
+        # reads as a comment to the line's end. PowerShell loses its first statement without the ";" after the comment.
         with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
             line = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         self.assertTrue(line.startswith('set x "\\" <# "; '), line[:40])
-        self.assertTrue(line.endswith(" #>"), line[-40:])
+        self.assertTrue(line.endswith("; exit 0"), line[-40:])
+        self.assertEqual(line.count(" #>; "), 1)
         self.assertEqual((line.count("<#"), line.count("#>"), line.count("\n")), (1, 1, 0))
         home = tempfile.mkdtemp(dir=TMP)
         os.mkdir(os.path.join(home, ".minions"))
         with open(os.path.join(home, ".minions", "minions.json"), "w", encoding="utf-8") as f:
             f.write("{")  # a record that cannot be read: the line has something to say
-        readers, speaks = {"nt": ([["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]], False)}.get(
-            os.name, ([[x, "-c"] for x in ("sh", "bash", "dash", "zsh", "ksh") if shutil.which(x)], True))
+        readers, says = {"nt": ([["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]], "does not run on Windows yet")}.get(
+            os.name, ([[x, "-c"] for x in ("sh", "bash", "dash", "zsh", "ksh") if shutil.which(x)], "could not read"))
         self.assertTrue(readers)
         for reader in readers:
             with self.subTest(reader=reader[0]):
@@ -18662,10 +20485,10 @@ class G5Voice(unittest.TestCase):
                 r = subprocess.run([*reader, line], input='{"session_id": "one"}', capture_output=True, text=True, timeout=60,
                                    env={**env, "HOME": home, "USERPROFILE": home, "CLAUDE_PLUGIN_ROOT": ROOT})
                 self.assertEqual((r.returncode, r.stderr), (0, ""))
-                self.assertEqual("could not read" in r.stdout, speaks, r.stdout)
-                self.assertEqual(bool(r.stdout), speaks, r.stdout)
+                self.assertEqual(len(r.stdout.splitlines()), 1, r.stdout)
+                self.assertIn(says, json.loads(r.stdout)["systemMessage"])
 
-    @unittest.skipIf(os.name == "nt", "the shell's part of the line; PowerShell reads it as a comment")
+    @not_for("Windows", "the shell's part of the line; PowerShell has its own (G5.44)")
     def test_G5_31_where_nothing_is_set_up_the_hook_starts_no_python(self):
         # The line runs at the start of every session of a person who has the plugin, set up here or not. With nothing
         # set up the shell alone sees it: no Python is started, nothing is printed, nothing is made. With the folder of
@@ -18699,7 +20522,7 @@ class G5Voice(unittest.TestCase):
                     with open(calls, encoding="utf-8") as f:
                         self.assertIn("minions.py session", f.read())
 
-    @unittest.skipIf(os.name == "nt", "the shell's part of the line; PowerShell reads it as a comment")
+    @not_for("Windows", "the shell's part of the line; PowerShell has its own (G5.44)")
     def test_G5_31_where_python_does_not_run_the_hook_says_so_and_never_that_something_was_set_up(self):
         # The shell's own last words, with a python3 that answers nothing. After a look alone there is a record and
         # nothing was set up, so the words claim neither; the watch's unit with the record gone is not silent.
@@ -18726,6 +20549,81 @@ class G5Voice(unittest.TestCase):
                                        "PATH": bin_ + os.pathsep + os.environ["PATH"], "HOME": home, "CLAUDE_PLUGIN_ROOT": ROOT})
                 self.assertEqual((r.returncode, r.stderr), (0, ""))
                 self.assertEqual(json.loads(r.stdout or "null"), said if speaks else None)
+
+    def test_G5_44_on_windows_a_session_is_told_once_that_this_version_does_not_run_there(self):
+        # Row R342: the plugin can be installed on Windows, where this version stops before it does anything, and a session
+        # there was told nothing. Both parts of the line say it: the shell's (Git Bash) and PowerShell's, each by every
+        # reader this system has. Windows sets OS for every program; here it is planted.
+        with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
+            line = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        powershell = [[x, "-NoProfile", "-NonInteractive", "-Command"] for x in (
+            (os.path.join(os.environ["SystemRoot"], "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),) if os.name == "nt" else
+            (shutil.which("pwsh"),)) if x]
+        shells = [] if os.name == "nt" else [[shutil.which(x), "-c"] for x in ("sh", "bash", "dash", "zsh", "ksh") if shutil.which(x)]
+        self.assertTrue(powershell + shells)
+        keep = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") and k != "OS"}
+
+        def run(reader, data, system="Windows_NT", root=ROOT, **facts):
+            base = tempfile.mkdtemp(dir=TMP)
+            home, bin_, calls = (os.path.join(base, x) for x in ("home", "bin", "calls"))
+            os.makedirs(os.path.join(home, ".minions")), os.mkdir(bin_)  # a folder from a look elsewhere changes nothing
+            for name in ("python3", "python", "py", "git", "gh") if os.name != "nt" else ():
+                with open(os.path.join(bin_, name), "w", encoding="utf-8") as f:
+                    f.write(f'#!/bin/sh\necho {name} >> "{calls}"\n')
+                os.chmod(os.path.join(bin_, name), 0o755)
+            env = {**keep, "PATH": bin_ + os.pathsep + os.environ["PATH"], "HOME": home, "USERPROFILE": home,
+                   "CLAUDE_PLUGIN_ROOT": root, **facts}
+            env.update({k: v for k, v in (("OS", system), ("CLAUDE_PLUGIN_DATA", data)) if v})
+            r = subprocess.run([*reader, line], input='{"source": "startup"}', capture_output=True, text=True, encoding="utf-8",
+                               timeout=60, env=env)
+            self.assertEqual((r.returncode, r.stderr), (0, ""))
+            self.assertFalse(os.path.exists(calls), "no program of these is started")
+            self.assertEqual(os.listdir(os.path.join(home, ".minions")), [])
+            return json.loads(r.stdout) if r.stdout else None
+
+        for reader in powershell + shells:
+            data = os.path.join(tempfile.mkdtemp(dir=TMP), "data")  # Claude Code gives its name; it may not be there yet
+            with self.subTest(reader=reader[0], case="with no person in the session, nothing, and nothing is kept"):
+                for facts in ({"CLAUDE_CODE_SESSION_ATTENDED": "0"}, {"CLAUDE_CODE_ENTRYPOINT": "sdk-py"}):
+                    self.assertIsNone(run(reader, data, **facts))
+                self.assertFalse(os.path.exists(data))
+            with self.subTest(reader=reader[0], case="said, for the person alone"):
+                said = run(reader, data, CLAUDE_CODE_SESSION_ATTENDED="1", CLAUDE_CODE_ENTRYPOINT="cli")
+                self.assertEqual(list(said), ["systemMessage"])
+                for words in ("Repo Minions: this version does not run on Windows yet", "sets nothing up here",
+                              "it runs on Linux with systemd", f"Windows is planned for {M.WINDOWS_PLANNED}"):
+                    self.assertIn(words, said["systemMessage"])
+                # R357: the one note the line names is the one thing kept, beside the words that say so
+                self.assertIn(self.WINDOWS_NOTE_WORDS, said["systemMessage"])
+                self.assertEqual(os.listdir(data), ["windows-said"])
+            with self.subTest(reader=reader[0], case="once: a later session is not told again"):
+                self.assertIsNone(run(reader, data))
+                self.assertEqual(len(os.listdir(data)), 1)
+            with self.subTest(reader=reader[0], case="where it cannot be kept, it is said, never silence and never an error"):
+                held = os.path.join(tempfile.mkdtemp(dir=TMP), "a file")
+                open(held, "w").close()
+                for place in (None, held):
+                    self.assertTrue(run(reader, place), place)
+            with self.subTest(reader=reader[0], case="the plugin's tool gone: nothing"):
+                self.assertIsNone(run(reader, None, root=os.path.join(data, "gone")))
+        for reader in powershell:  # PowerShell on another system is told nothing of Windows
+            self.assertIsNone(run(reader, None, system=None))
+
+    WINDOWS_NOTE_WORDS = ("It sets nothing up here and writes nothing but one note in its own data folder, so that this is "
+                          "said once.")
+
+    def test_G5_48_the_windows_line_names_the_one_note_the_hook_writes(self):
+        # Row R357: the line said the hook "changes nothing" while the same hook writes one file in the plugin's own
+        # data folder, so that the line is said once. Both roads (the shell's and PowerShell's) carry the line as
+        # written text; each names the note, neither says it changes nothing, and they say the same words.
+        with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
+            line = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        said = re.findall(r'\{"systemMessage": "(Repo Minions: this version does not run on Windows yet[^"]*)"\}', line)
+        self.assertEqual(len(said), 2, "one line on each road")
+        self.assertEqual(said[0], said[1], "the two roads say the same words")
+        self.assertIn(self.WINDOWS_NOTE_WORDS, said[0])
+        self.assertNotIn("changes nothing", line)
+        self.assertEqual(line.count("windows-said"), 4, "the note's one name: read and written on each road")
 
     def test_G5_31_on_windows_the_hook_says_nothing_and_does_not_fail(self):
         with mock.patch.object(M.sys, "platform", "win32"):

@@ -24,20 +24,17 @@ jobs:
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # R359: test_G4_18 reads the last release's tag
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
       - run: |
           # R169 (the gate recipe's ninth case): a test process that ends early with exit 0 (os._exit, a parent
-          # leaving after a fork) writes no summary: green only with each file's own "Ran" and "OK" lines, and the
-          # gate's own last line, which it writes only after its whole run has ended
-          set -o pipefail
-          for t in tests/test_*.py; do
-            log="$RUNNER_TEMP/$(basename "$t").log"
-            python "$t" -v 2>&1 | tee "$log" || exit 1
-            grep -qE '^Ran [0-9]+ tests? in ' "$log" && grep -qE '^OK( \(.*\))?$' "$log" || { echo "::error::$t ended without its runner's summary: a run that ends early is not a pass"; exit 1; }
-          done
-          tail -n 1 "$RUNNER_TEMP/test_strand.py.log" | grep -qE '^gate: passed: ' || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
+          # leaving after a fork) writes no summary: each file needs its own "Ran" and "OK" or "FAILED" lines, and the
+          # gate its own last line, which it writes only after its whole run has ended. Row R341: ci_job.py reads them,
+          # is red for a fault only, and prints what is owed to a later version by its row
+          python tests/ci_job.py . "$RUNNER_TEMP"
   # Row R248: the suite on GitHub's Ubuntu 26.04 image, named by its image and never by latest, with that image's
   # own python3 (no setup-python): the Python a person on Ubuntu 26.04 runs the tool with. Its gh is only read.
   ubuntu-26-04:
@@ -45,18 +42,15 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # R359: test_G4_18 reads the last release's tag
       - run: |
           set -o pipefail
           py=$(command -v python3) || { echo "::error::this image has no python3"; exit 1; }
           [ "$py" = /usr/bin/python3 ] || { echo "::error::python3 is $py, not the system's own /usr/bin/python3"; exit 1; }
           python3 -c "import platform, sys; print(sys.executable, sys.version.split()[0], platform.freedesktop_os_release().get('PRETTY_NAME'))"
           { gh --version | head -n 1; dpkg-query -W -f='gh package ${Version}\n' gh; } || echo "gh: not on this image"
-          for t in tests/test_*.py; do
-            log="$RUNNER_TEMP/$(basename "$t").log"
-            python3 "$t" -v 2>&1 | tee "$log" || exit 1
-            grep -qE '^Ran [0-9]+ tests? in ' "$log" && grep -qE '^OK( \(.*\))?$' "$log" || { echo "::error::$t ended without its runner's summary: a run that ends early is not a pass"; exit 1; }
-          done
-          tail -n 1 "$RUNNER_TEMP/test_strand.py.log" | grep -qE '^gate: passed: ' || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
+          python3 tests/ci_job.py . "$RUNNER_TEMP"
   release-place:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -220,6 +214,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # R359: test_G4_18 reads the last release's tag
       - run: |
           set -o pipefail
           py=/usr/bin/python3
@@ -251,7 +247,11 @@ jobs:
           # R332's test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell runs both hooks under bash, where a Mac's
           # chmod takes "--" as a file name and there is no /proc/self/mountinfo and no setsid. The reason, as ruled:
           # red on a Mac until macOS is set up there: R332
-          known="97 74565d3f0cbb9b84c8685609aaf7b0ec01466b247492ee26cba34fe6c0f164bb"
+          # Setup's stop on a Mac (SOCK_CLOEXEC) also ends R360's two test_G4_19, R367's test_G5_49 and R368's
+          # test_G2_35, which run the whole of setup, as test_G4_15_setup_again... does. main() stops at the Python
+          # floor (R95) for test_G1_16_names_are_printed_only... and R354's test_G1_40_a_whole_look..., which run the
+          # whole of a command.
+          known="102 58b0a2d86832cb108ef338c40d061fdd82cab386ba593cbc0998e7730465071f"
           red=$(grep 'did not pass' "$log" | grep -oE 'test_minions\.py: test_[A-Za-z0-9_]+' | sed 's/^test_minions\.py: //' | LC_ALL=C sort -u || true)
           now="$(grep -c . <<<"$red" || true) $(shasum -a 256 <<<"$red" | cut -d ' ' -f 1)"
           [ "$now" = "$known" ] || { printf 'red on this Mac now:\n%s\n' "$red"; echo "::error::the tests of test_minions.py red on a Mac are not the ones known: now $now, known $known"; exit 1; }
@@ -284,6 +284,8 @@ jobs:
           # (a Windows Python ends a line with a carriage return; it is taken off before the lines are read).
           for spec in "tests/test_minions.py G8.test_G8_29_on_windows_every_command_says_what_is_not_there_yet" \
                       "tests/test_minions.py P1a.test_G7_23_on_windows_a_name_outside_the_code_page_comes_through_a_pipe_whole" \
+                      "tests/test_minions.py G5Voice.test_G5_44_on_windows_a_session_is_told_once_that_this_version_does_not_run_there" \
+                      "tests/test_minions.py G5Voice.test_G5_31_the_hooks_line_has_a_part_for_a_shell_and_a_part_for_powershell" \
                       "tests/test_strand.py Strand.test_G9_26_the_gates_limit_stops_every_process_a_test_file_started" \
                       "tests/test_skill.py Skill.test_G8_32_the_readme_says_how_to_report_a_problem"; do
             set -- $spec; name="${2#*.}"; log="$RUNNER_TEMP/$name.log"
@@ -292,15 +294,17 @@ jobs:
             grep -qE '^Ran 1 test in ' "$log" && grep -qE '^OK$' "$log" || { echo "::error::$name: its file did not end in Ran 1 test and OK"; exit 1; }
           done
   # Row R239: the whole suite on the same Windows, kept as an inventory of what breaks there. A test that waits for
-  # Windows support is skipped by its name, with its row in the reason (row R289), so this leg is green when every other
-  # test passes, and a new failure shows. It never makes the run red. Every file runs to its end, even after one is red.
+  # Windows support is skipped by its name, with its row in the reason (row R289). Row R341: this job is red for a fault
+  # only, as the Linux jobs are, and prints what is owed by its row. Three readers of the gate are among the skipped, so
+  # the gate says FAILED there and that no row was asked; the job lists them under row R288 (0.2.0), which brings them.
   windows-inventory:
     name: "windows: inventory, what waits for 0.2.0 skipped by name"
     runs-on: windows-2025
     timeout-minutes: 30
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # R359: test_G4_18 reads the last release's tag
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -310,24 +314,4 @@ jobs:
           # Row R239: the suite's temporary folder under the runner's own temp, never under the account's home.
           suite="$RUNNER_TEMP/suite"; mkdir -p "$suite"; export TMPDIR="$suite" TEMP="$suite" TMP="$suite"
           python -c "import os, platform, sys, tempfile; print(sys.executable, sys.version.split()[0], platform.platform(), os.name, tempfile.gettempdir())"
-          red=0
-          for t in tests/test_*.py; do
-            log="$RUNNER_TEMP/$(basename "$t").log"; code=0
-            python "$t" -v 2>&1 | tr -d '\r' | tee "$log" || code=$?
-            # The gate's own exit is read below: it is not 0 while its three readers wait for row R288.
-            [ "$code" = 0 ] || [ "$t" = tests/test_strand.py ] || { echo "::error::$t exited non-zero"; red=1; }
-            grep -qE '^Ran [0-9]+ tests? in ' "$log" && grep -qE '^OK( \(.*\))?$' "$log" || { echo "::error::$t ended without its runner's summary and OK: a run that ends early is not a pass"; red=1; }
-          done
-          # While the three readers are skipped the gate says FAILED, and that no row was asked: never passed. That last
-          # line, those three lines and the file's own OK above are the one end this leg takes beside "passed". The gate
-          # lists what was skipped after its last line, so those lines are set aside first.
-          log="$RUNNER_TEMP/test_strand.py.log"; last=$(grep -v '^not run here: ' "$log" | tail -n 1)
-          unasked=$(grep -cE '^gate: test_[A-Za-z0-9_]+ did not pass, so no row was asked whether its test passed' "$log" || true)
-          case "$last" in
-            "gate: passed: "*) ;;
-            "gate: FAILED: "*) [ "$unasked" = 3 ] || { echo "::error::the gate failed for more than its three readers"; red=1; }
-              # The FAILED above is taken, so this leg says plainly what that means (cured by R288).
-              echo "Windows: no row is checked here until R288 (0.2.0)" ;;
-            *) echo "::error::the gate's own last line is not there: it did not run to its end"; red=1 ;;
-          esac
-          exit $red
+          python tests/ci_job.py . "$RUNNER_TEMP"

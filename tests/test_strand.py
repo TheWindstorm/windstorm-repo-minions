@@ -30,6 +30,7 @@ import atexit
 import collections
 import contextlib
 import datetime
+import io
 import json
 import os
 import re
@@ -42,9 +43,10 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
+import ci_job  # noqa: E402  R341: what the CI jobs run; its sorter is read here
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
 import windows_waits  # noqa: E402  R289: the one mark of a test that waits for Windows support
-from windows_waits import waits_for_windows  # noqa: E402  R289: the one mark of a test that waits for Windows support
+from windows_waits import not_for, waits_for_windows  # noqa: E402  R289, R341: the two marks of a test not run here
 
 if R263_PREFIX:
     atexit.register(shutil.rmtree, R263_PREFIX, True)  # R263: the gate's own byte-code folder goes at its end
@@ -130,10 +132,17 @@ def not_proven_faults(rows, ver, listed=BEING_READ) -> list:
 
 
 def all_test_names():
+    """Every test written in a test file. A name that stands only in a text, or inside another test, is one that test
+    plants for itself."""
     names = set()
-    for name in sorted(os.listdir(TESTS)):
-        if name.startswith("test_") and name.endswith(".py"):
-            names |= set(re.findall(r"def (test_[A-Za-z0-9_]+)\(", fread(os.path.join(TESTS, name))))
+    todo = [ast.parse(fread(os.path.join(TESTS, name))) for name in sorted(os.listdir(TESTS))
+            if name.startswith("test_") and name.endswith(".py")]
+    while todo:
+        for x in ast.iter_child_nodes(todo.pop()):
+            if not isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                todo.append(x)
+            elif x.name.startswith("test_"):
+                names.add(x.name)
     return names
 
 
@@ -890,7 +899,10 @@ class Strand(unittest.TestCase):
         missing = named - ran_here()
         self.assertEqual(missing, set(), "the plan names tests that were not collected or did not pass"
                          + why_not_passed(missing))
-        self.assertEqual(real - named, set(), "tests with no codon in the plan")
+        # R341: a test written first, red until its cure, stands in the plan as planned; once it passes it must be named
+        planned = set(re.findall(r"planned: (test_[A-Za-z0-9_]+)", plan)) - ran_here()
+        self.assertEqual(real - named - planned, set(), "tests with no codon in the plan")
+        self.assertEqual(ran_here() - all_test_names(), set(), "tests that ran and were not read")
 
     def test_G9_6_the_gate_counts_only_tests_that_ran(self):
         """The gate's self-test: it plants every way a test can look present and not run, and must refuse each.
@@ -1173,7 +1185,7 @@ def load_tests(loader, tests, pattern):
         finally:
             del NOT_COUNTED[before:]
 
-    @unittest.skipIf(os.name == "nt", "Windows starts a test file in a Job Object, not a new session (G9.26)")
+    @not_for("Windows", "it starts a test file in a Job Object, not a new session (G9.26)")
     def test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_never_counts(self):
         # R282 (2026-12-12): G9.26's refusal is planted above OwnGroup, so it could not see that on Linux and macOS a
         # refused new session left OwnGroup as a bare PermissionError. Here the start itself is refused, so OwnGroup's
@@ -1210,7 +1222,7 @@ def load_tests(loader, tests, pattern):
                 with self.assertRaises(type(other)):
                     OwnGroup([sys.executable, "-c", "pass"], subprocess.DEVNULL)
 
-    @unittest.skipIf(os.name == "nt", "Windows ends a test file's Job Object when the gate ends (G9.26)")
+    @not_for("Windows", "it ends a test file's Job Object when the gate ends (G9.26)")
     def test_G9_32_a_gate_stopped_by_hand_or_by_its_own_error_leaves_nothing_of_its_test_file(self):
         # R283 (2026-12-12): since R249 each test file is at the head of a session of its own, so a Ctrl-C in the gate's
         # terminal ended the gate and left the test file, and what it had started, running. Here a gate runs one
@@ -1218,6 +1230,10 @@ def load_tests(loader, tests, pattern):
         # 2 seconds after its end the file's group is read: none left, some left, or could not be read, which is
         # never taken as none.
         import signal
+
+        def as_a_terminal_starts_it():  # seen 2026-12-20: a shell's "&" can leave Ctrl-C ignored in every child
+            for n in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+                signal.signal(n, signal.SIG_DFL)
         gate = ("import os, signal, sys, unittest\n"
                 "sys.path.insert(0, sys.argv[1])\n"
                 "import test_strand\n"
@@ -1257,7 +1273,8 @@ def load_tests(loader, tests, pattern):
                             "        time.sleep(300)\n")
                 with open(os.path.join(d, "said.txt"), "wb") as out:
                     proc = subprocess.Popen([sys.executable, "-c", gate, TESTS, d, how], stdin=subprocess.DEVNULL,
-                                            stdout=out, stderr=out, start_new_session=True)
+                                            stdout=out, stderr=out, start_new_session=True,
+                                            preexec_fn=as_a_terminal_starts_it)
                 head = None
                 try:
                     wait_for_file(child_pid, 60)
@@ -1331,10 +1348,8 @@ def load_tests(loader, tests, pattern):
                 f.write(printed)
             self.assertEqual(names_that_ran(d), {"test_probe_writes"})
         step = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
-        for line in ("set -o pipefail", "python \"$t\" -v 2>&1 | tee \"$log\" || exit 1",
-                     "grep -qE '^Ran [0-9]+ tests? in ' \"$log\" && grep -qE '^OK( \\(.*\\))?$' \"$log\" || {",
-                     "tail -n 1 \"$RUNNER_TEMP/test_strand.py.log\" | grep -qE '^gate: passed: ' || {"):
-            self.assertIn(line, step)
+        # R341: the CI step is tests/ci_job.py, whose reads of these lines G9.38 plants one by one
+        self.assertIn('          python tests/ci_job.py . "$RUNNER_TEMP"\n', step)
         # R184: the last line says passed only when the run succeeded AND each of the READERS itself passed
         me = fread(__file__)
         self.assertIn("    ok = result.wasSuccessful() and not unasked\n", me)
@@ -1531,6 +1546,142 @@ def load_tests(loader, tests, pattern):
                       "[`PROMISES.json`](PROMISES.json) it waits for, and counts as not run, never as passed.", readme)
         self.assertIn("    runs-on: windows-2025\n", fread(os.path.join(ROOT, ".github", "workflows", "tests.yml")))
 
+    def test_G9_38_a_job_is_red_for_a_fault_only_and_prints_what_is_owed(self):
+        # Row R341: in the last run on main the Windows job was green while its gate said FAILED, and a test written first
+        # for a later version turned every Linux job red though nothing was broken. Here the sorter the jobs call
+        # (tests/ci_job.py) is run whole, as a job runs it, on planted projects: one test file and a gate's file each.
+        rows = [{"id": "R1", "codon": "G1.1", "ship_in": "0.1.0", "test": "test_G1_1_built", "promise": "A thing holds."},
+                {"id": "R2", "codon": "G1.2", "ship_in": "0.3.0", "test": "", "promise": "A later thing holds."},
+                {"id": "R3", "codon": "G1.3", "ship_in": "0.1.0", "test": "test_G1_3_everywhere",
+                 "promise": "On Linux and Windows, a thing holds."},
+                {"id": "R4", "codon": "G1.4", "ship_in": "0.1.0", "test": "test_G1_4_not_built_in_time", "promise": "It holds."},
+                {"id": "R5", "codon": "G1.5", "ship_in": "0.1.0", "test": "", "promise": "It was due."},
+                {"id": "R6", "codon": "G1.6", "ship_in": "0.3.0", "test": "test_G1_6_early", "promise": "Built ahead."},
+                {"id": "R7", "codon": "G1.7", "ship_in": "0.1.0", "test": "test_G1_7_scoped",
+                 "promise": "On Linux and macOS, a thing ends. On Windows the Job Object stays."}]
+        head = "import os, sys, unittest\n\n\nclass T(unittest.TestCase):\n"
+        ok = "    def test_G1_1_built(self):\n        pass\n\n"
+        red = "    def {}(self):\n        self.fail('planted')\n\n"
+        unrun = "    @unittest.skip({!r})\n    def {}(self):\n        pass\n\n"
+        end = "\n\nif __name__ == '__main__':\n    unittest.main()\n"
+        good_gate = "gate: passed: 1 test(s) of the gate"
+
+        def job(body, gate=good_gate, system="Linux", strand="", more_rows=()):
+            """What the sorter says and its exit, over a planted project whose gate's file ends in these lines."""
+            with tempfile.TemporaryDirectory() as d:
+                for sub in ("tests", "scripts", "logs"):
+                    os.mkdir(os.path.join(d, sub))
+                for rel, text in (("scripts/minions.py", 'VERSION = "0.1.5"\n'),
+                                  ("PROMISES.json", json.dumps({"rows": rows + list(more_rows)})),
+                                  ("tests/test_one.py", head + body + end),
+                                  ("tests/test_strand.py", head + "    def test_the_gate(self):\n        pass\n\n" + strand
+                                   + "\n\nif __name__ == '__main__':\n    r = unittest.main(exit=False).result\n"
+                                   + f"    print({gate!r}, flush=True)\n"
+                                   + "    print('not run here: test_one.py: test_x (why)', file=sys.stderr)\n"
+                                   + "    sys.exit(0 if r.wasSuccessful() and 'passed' in " + repr(gate) + " else 1)\n")):
+                    with open(os.path.join(d, rel), "w", encoding="utf-8") as f:
+                        f.write(text)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = ci_job.main([d, os.path.join(d, "logs")], system=system)
+                return code, out.getvalue()
+        waits = "not on Windows until 0.3.0: row R2"
+        unasked = "gate: test_reader did not pass, so no row was asked whether its test passed (R184)\n"
+        failed = "gate: FAILED: 1 test(s) of the gate"
+        for name, kw, code, want in (
+                ("all passed", dict(body=ok), 0, ["owed, not a fault (0)", "faults (0)"]),
+                ("red first, its row due later", dict(body=ok + red.format("test_G1_2_later")), 0,
+                 ["owed, not a fault (1)", "R2, due in 0.3.0 (1): test_G1_2_later failed", "faults (0)"]),
+                ("a built row's test failed", dict(body=red.format("test_G1_1_built")), 1,
+                 ["::error::test_one.py: test_G1_1_built failed: row R1 is built"]),
+                ("a row built ahead of its version failed", dict(body=red.format("test_G1_6_early")), 1, ["row R6 is built"]),
+                ("a row due by now and not built", dict(body=red.format("test_G1_5_late")), 1, ["row R5 was due in 0.1.0"]),
+                ("a failing test no row names", dict(body=red.format("test_plain")), 1, ["test_plain failed: no row names it"]),
+                ("a part of a built row's test", dict(body=ok + "    def test_G1_3_everywhere(self):\n        for i in (1, 2):\n"
+                 "            with self.subTest(i=i):\n                self.assertEqual(i, 1)\n\n"), 1, ["row R3 is built"]),
+                ("an error outside any test", dict(body="    @classmethod\n    def setUpClass(cls):\n        raise OSError('x')\n\n"
+                 + ok), 1, ["no test's name"]),
+                ("a file that ended early", dict(body="    def test_G1_1_built(self):\n        os._exit(0)\n\n"), 1,
+                 ["test_one.py ended without its runner's summary"]),
+                ("a skip that waits for a later row", dict(body=ok + unrun.format(waits, "test_G1_4_not_built_in_time"), system="Windows"),
+                 0, ["R2, due in 0.3.0 (1): test_G1_4_not_built_in_time not run here", "faults (0)"]),
+                ("a skip that waits for a built row", dict(body=unrun.format("not on Windows until 0.1.0: row R1", "test_G1_4_not_built_in_time"),
+                 system="Windows"), 1, ["waits for row R1, which is built"]),
+                ("a skip that waits for no such row", dict(body=unrun.format("not on Windows until 0.1.0: row R99", "test_G1_1_built"),
+                 system="Windows"), 1, ["row R99 is not in PROMISES.json"]),
+                ("a skip with no kind", dict(body=unrun.format("not today", "test_G1_1_built")), 1,
+                 ["says neither the open row it waits for nor that it is not for this system"]),
+                ("a skip with no kind, its own row due later", dict(body=unrun.format("not today", "test_G1_2_later")), 1,
+                 ["says neither the open row it waits for nor that it is not for this system"]),
+                ("not for a system its row does not name", dict(body=unrun.format("not for Windows: os.kill", "test_G1_1_built"),
+                 system="Windows"), 0, ["not for Windows (1): test_G1_1_built", "owed, not a fault (0)", "faults (0)"]),
+                ("not for a system its row names", dict(body=unrun.format("not for Windows: os.kill", "test_G1_3_everywhere"),
+                 system="Windows"), 1, ["row R3 names Windows"]),
+                ("not for Linux, which every row is for", dict(body=unrun.format("not for Linux: no", "test_G1_1_built")), 1,
+                 ["row R1 names Linux"]),
+                ("a row that opens with its systems", dict(body=unrun.format("not for Windows: a session", "test_G1_7_scoped"),
+                 system="Windows"), 0, ["not for Windows (1): test_G1_7_scoped"]),
+                ("not for a system this is not", dict(body=unrun.format("not for Windows: no", "test_G1_1_built")), 1,
+                 ["it ran on Linux"]),
+                ("not for this system, and no row", dict(body=unrun.format("not for Windows: no", "test_plain"), system="Windows"), 1,
+                 ["no row names it"]),
+                ("the gate's FAILED with nothing owed", dict(body=ok, gate=failed), 1, ["the gate's last line is"]),
+                ("the gate's FAILED over readers that wait", dict(body=ok, gate=unasked + failed, system="Windows",
+                 strand=unrun.format(waits, "test_reader")), 0, ["R2, due in 0.3.0 (1): test_reader not run here", "faults (0)"]),
+                ("the gate's FAILED over a reader that does not", dict(body=ok, gate=unasked + failed, system="Windows"), 1,
+                 ["test_reader did not pass"]),
+                ("the gate's file red first", dict(body=ok, gate=failed, strand=red.format("test_G1_2_later")), 0,
+                 ["R2, due in 0.3.0 (1): test_G1_2_later failed", "faults (0)"]),
+                ("no last line of the gate", dict(body=ok, gate="nothing"), 1, ["the gate's own last line is not there"])):
+            with self.subTest(world=name):
+                got, said = job(**kw)
+                self.assertEqual(got, code, (name, said))
+                for x in want:
+                    self.assertIn(x, said, name)
+                self.assertEqual("::error::" in said, code == 1, said)  # red only with its fault printed, and the reverse
+        # every file runs to its end, also after a red one, and each outcome stays in the log by its name
+        code, said = job(red.format("test_G1_1_built"))
+        self.assertIn("test_the_gate", said)
+        self.assertIn(good_gate, said)
+        # a skip the log does not show by its test's name is not passed over: the counts must meet
+        log = ("test_a (t.T.test_a) ... words of a program\nskipped 'not today'\n\n" + "-" * 70
+               + "\nRan 1 test in 0.001s\n\nOK (skipped=1)\n")
+        self.assertTrue(any("1 skipped, and 0 could be read" in x for x in ci_job.read_log(log, 0)["problems"]))
+
+        # every skip written in this project's own tests is one of the two kinds, read here on every system, and one
+        # that says "not for" a system stands on no test whose row names it
+        real = {r["id"]: r for r in jload(os.path.join(ROOT, "PROMISES.json"))["rows"]}
+        files = {n: fread(os.path.join(TESTS, n)) for n in sorted(os.listdir(TESTS))
+                 if n.startswith("test_") and n.endswith(".py")}
+        marks, faults = written_skips(files, real)
+        self.assertEqual(faults, [])
+        self.assertIn(("test_G4_4_no_sleep_during_a_job", "Windows"), marks)
+        one = "class T:\n    {}\n    def {}(self):\n        {}\n"
+        there = {r["id"]: r for r in rows}
+        for name, text, want in (
+                ("a bare skip", one.format('@unittest.skip("no")', "test_G1_1_built", "pass"), "a skip with no kind"),
+                ("a skip by a test on the system", one.format('@unittest.skipIf(os.name == "nt", "no")', "test_G1_1_built", "pass"),
+                 "a skip with no kind"),
+                ("a skip inside", one.format("# a line", "test_G1_1_built", 'self.skipTest("no")'), "a skip with no kind"),
+                ("not for a system its row names", one.format('@not_for("Windows", "no")', "test_G1_3_everywhere", "pass"),
+                 "row R3 names Windows"),
+                ("not for, and no row", one.format('@not_for("Windows", "no")', "test_plain", "pass"), "no row names it"),
+                ("not for no such system", one.format('@not_for("Plan 9", "no")', "test_G1_1_built", "pass"), "its system")):
+            with self.subTest(plant=name):
+                got = written_skips({"t.py": text}, there)[1]
+                self.assertTrue(any(want in g for g in got), (name, got))
+        self.assertEqual(written_skips({"t.py": one.format('@not_for("Windows", "no")', "test_G1_1_built", "pass")}, there),
+                         ([("test_G1_1_built", "Windows")], []))
+
+        # the jobs of every pull request that run the whole suite go through it, and none may fail without being red
+        text = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
+        parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", text.split("\njobs:\n", 1)[1], flags=re.M)
+        jobs = dict(zip(parts[1::2], parts[2::2]))
+        for job_name, python in (("test", "python"), ("ubuntu-26-04", "python3"), ("windows-inventory", "python")):
+            self.assertRegex(jobs[job_name], rf'(?m)^ +{python} tests/ci_job\.py \. "\$RUNNER_TEMP"$', job_name)
+            self.assertNotIn("for t in tests/test_*.py", jobs[job_name], job_name)
+        self.assertEqual(re.findall(r"(?m)^ *continue-on-error:.*$", text), [])
+
     def test_no_codon_is_used_twice_in_the_plan(self):
         seen = collections.Counter(re.findall(r"^\| ((?:G|INV)[0-9.]+) \|", plan_text(), re.M))
         self.assertEqual([c for c, n in seen.items() if n > 1], [], "a codon is used for two claims")
@@ -1580,6 +1731,49 @@ def windows_wait_faults(files: dict, rows: dict, planned: str) -> list:
                     out.append(f"{name}: {fn.name} line {n.lineno}: an if on the system ends the test early; mark the "
                                "test instead")
     return out
+
+
+# R341: the skips that give neither kind of reason, because no job's whole run reaches them: one reached there is a fault.
+NOT_ON_A_JOB = {
+    "test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell": "as root, and no job runs as root",
+    "test_G6_28_the_whole_suite_with_a_warning_at_every_command": "in the second run of the suite, the one it starts",
+    "test_rule_31_every_line_every_road_printed": "in a run narrowed by name",
+    "test_G9_6_the_gate_counts_only_tests_that_ran": "planted in a class of its own",
+    "reads_linux": "the mark of a test that reads what Linux alone gives: its reason is the second kind",
+}
+
+
+def written_skips(files: dict, rows: dict) -> tuple:
+    """R341: over the test files given as name -> text, (each test that says "not for" a system, with that system; what is
+    wrong with a written skip). The mark that waits for a row is read by windows_wait_faults."""
+    marks, out = [], []
+    for name, text in files.items():
+        todo, tops = [ast.parse(text)], []
+        while todo:  # each function that is not inside another, and what stands outside them all
+            for x in todo.pop().body:
+                (todo if isinstance(x, ast.ClassDef) else tops).append(x)
+        for top in tops:
+            own = getattr(top, "name", "the file itself")
+            for d in getattr(top, "decorator_list", []):
+                mark = getattr(getattr(d, "func", None), "id", "")
+                if mark == "reads_linux":
+                    system = "macOS"
+                elif mark == "not_for":
+                    system = d.args[0].value if d.args and isinstance(d.args[0], ast.Constant) else None
+                else:
+                    continue
+                if system not in windows_waits.SYSTEMS.values():
+                    out.append(f"{name}: {own}: its mark does not write its system out")
+                    continue
+                marks.append((own, system))
+                wrong = ci_job.not_for_fault(own, system, rows)
+                if wrong:
+                    out.append(f"{name}: {own} is marked not for {system}: {wrong}")
+            for x in ast.walk(top):
+                if (isinstance(x, (ast.Name, ast.Attribute)) and getattr(x, "attr", getattr(x, "id", ""))
+                        in ("skip", "skipIf", "skipUnless", "skipTest", "SkipTest") and own not in NOT_ON_A_JOB):
+                    out.append(f"{name}: {own} line {x.lineno}: a skip with no kind: use waits_for_windows or not_for")
+    return marks, out
 
 
 class Hygiene(unittest.TestCase):
@@ -1640,10 +1834,7 @@ class Hygiene(unittest.TestCase):
                 out.append(f"{on[0]}: sets up its own Python; the image's own python3 is the one a person has")
             if '[ "$py" = /usr/bin/python3 ]' not in b:
                 out.append(f"{on[0]}: does not refuse a python3 other than the system's own /usr/bin/python3")
-            for line in ('python3 "$t" -v 2>&1 | tee "$log" || exit 1',
-                         "grep -qE '^Ran [0-9]+ tests? in ' \"$log\" && grep -qE '^OK( \\(.*\\))?$' \"$log\" || {",
-                         "tail -n 1 \"$RUNNER_TEMP/test_strand.py.log\" | grep -qE '^gate: passed: ' || {",
-                         "set -o pipefail", "gh --version"):
+            for line in ('python3 tests/ci_job.py . "$RUNNER_TEMP"\n', "set -o pipefail", "gh --version"):
                 if line not in b:
                     out.append(f"{on[0]}: lacks {line!r}")
             return out
@@ -1659,10 +1850,9 @@ class Hygiene(unittest.TestCase):
                  "    runs-on: ubuntu-26.04\n    timeout-minutes: 40\n    steps:\n      - uses: actions/checkout@v4\n"
                  "      - uses: actions/setup-python@v5\n", "sets up its own Python"),
                 ("any python3", '[ "$py" = /usr/bin/python3 ]', "true", "/usr/bin/python3"),
-                ("python, not python3", 'python3 "$t" -v', 'python "$t" -v', "lacks 'python3 \"$t\""),
-                ("no gate line", "tail -n 1 \"$RUNNER_TEMP/test_strand.py.log\" | grep -qE '^gate: passed: ' || {"
-                 " echo \"::error::the gate's own last line is not there: it did not run to its end\"; exit 1; }\n"
-                 "  release-place:", "  release-place:", "lacks 'tail -n 1")):
+                ("python, not python3", 'python3 tests/ci_job.py', 'python tests/ci_job.py', "lacks 'python3 tests/ci_job.py"),
+                ("its red not taken", 'python3 tests/ci_job.py . "$RUNNER_TEMP"\n',
+                 'python3 tests/ci_job.py . "$RUNNER_TEMP" || true\n', "lacks 'python3 tests/ci_job.py")):
             with self.subTest(name):
                 self.assertEqual(real.count(old), 1, name)  # each plant changes one place, the one named
                 got = faults(real.replace(old, new))

@@ -36,7 +36,7 @@ with `python` in place of `py`, and without the `-3`. If neither `py` nor `pytho
 tool can use, and installing one is the person's step: the install manager from python.org, then
 `cd ~; py install default` in their own PowerShell; then run the line again. If the file is not there, this skill was installed
 without its plugin: read step 0 under "Before setup", then get it with
-`cd ~` and then `git clone --branch v0.1.6 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
+`cd ~` and then `git clone --branch v0.1.7 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
 person's home folder. If `git` is not installed (a stock Debian has none), installing it is the person's step, like any `need you`:
 ask them to run `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. Nothing that `setup`
 installs runs from the clone, but `status` and `uninstall` are run from it later, and a clone under `/tmp` is gone
@@ -57,7 +57,8 @@ there, as one word. The tool refuses OWNER/REPO itself, so a step run as written
    terminal it shows them what they must read before anything changes, and goes on only when they press Enter.
 4. **move**: `minions.py move OWNER/REPO`.
 5. **verify**: after the person merged, `minions.py move OWNER/REPO --verify`.
-6. **status**: `minions.py status OWNER/REPO`, whenever the person asks how it is doing.
+6. **status**: `minions.py status OWNER/REPO`, whenever the person asks how it is doing. Its last line is the outcome:
+   GREEN, RED with why, or could not be read. Begin with that line when you tell the person, and never call "could not be read" well.
 
 To pause it: `minions.py drain OWNER/REPO` holds the runner and waits until no job runs (nothing is cut);
 `minions.py resume OWNER/REPO` lets jobs land again. Before a restart or an update of the computer, drain before anything else.
@@ -96,6 +97,8 @@ The exit code is the worst line's:
 | 2 | a `stop` line |
 | 3 | a `need you` line and no `stop` (also the start test's yes, which comes before the other lines) |
 | 4 | a `waiting` line and neither of those |
+| 5 | `status` only: its last line, the outcome, says RED: a job for this computer is not taken, and why |
+| 6 | `status` only: the outcome could not be read; never tell the person that all is well |
 | 1 | the tool itself failed; its `stop` line names the error and the last step it wrote down |
 | 64 | the command was typed wrong |
 | 130 | the person interrupted it; the journal says which step it was on |
@@ -131,6 +134,13 @@ folder).
   names (ports open to the network, containers) and that jobs here would share its processors, memory and disk.
   Ask whether to use another computer or to run jobs here anyway. Only on their yes in words, run
   `setup OWNER/REPO --beside-live-too`.
+- **A yes to updates.** Where `status` or setup says that updates of this skill are off, ask whether Claude Code may
+  update it by itself. Say that the switch counts for every plugin from the same catalog. Only on their yes in words,
+  give them the setup command with `--updates-on` at its end: it writes that one word in their Claude Code settings,
+  after a copy, and `uninstall --all` switches updates off again, as they were before setup, unless another plugin from that
+  catalog is installed then: the switch stays on, and it says so. Where Claude Code had copied the word into its own
+  list, uninstall leaves `"autoUpdate": false` in their settings, and says why. Never write it yourself. Without the
+  yes, change nothing.
 - **The start test's yes.** Before `--start-test`, say what it does, in look's own words: one temporary branch
   with one workflow file, a job that runs on no machine; the branch is deleted when the test ends, and its run too
   once GitHub has made it; a run GitHub makes later can stay, waiting for a machine that never comes, until GitHub
@@ -217,7 +227,11 @@ amount, a promise that something costs nothing, or that the person spends less: 
   (`~/windstorm-repo-minions`), the GitHub CLI's own login (`~/.config/gh`, written by the person's `gh auth login`),
   the tool's notes (`~/.minions`), the person's record (`~/repo-minions-record`, after uninstall, or when setup kept a
   runner's settings file for them), and, where it is a plugin, a note of which line each session has had, in the folder
-  Claude Code gives the plugin for its data. It changes no other file of theirs; neither do you. Installing
+  Claude Code gives the plugin for its data. Only on their yes to updates
+  (`setup --updates-on`) it writes one word in their Claude Code settings; `uninstall --all` takes it back, or leaves it as said
+  above under "A yes to updates". It changes no other file of theirs; neither do you. It
+  reads Claude Code's own settings and its lists of plugins and catalogs, to say whether the skill is still installed
+  there and whether its updates are on. Installing
   the plugin is Claude Code's own act: it writes only Claude Code's plugin places. The skill itself makes nothing until the person asks for runners to be set up.
 - **What uninstall kept.** Never delete, and never offer to delete, what an uninstall kept (the person's record of
   what this tool did), unless the person asks for it in their own words in this conversation.

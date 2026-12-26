@@ -493,9 +493,9 @@ class Skill(unittest.TestCase):
                          "another Claude Code hook is in what is released: this test must run it too (row R251)")
         hooks = json.loads(fread(os.path.join(ROOT, "hooks", "hooks.json")))["hooks"]
         self.assertEqual(list(hooks), ["SessionStart"])  # never an event that could swallow a prompt
-        # A Windows without Git Bash gives the line to PowerShell, and there it speaks to nobody (codon G5.31).
-        reader, speaks = {"nt": (["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"], False)}.get(
-            os.name, (["sh", "-c"], True))
+        # A Windows without Git Bash gives the line to PowerShell, which says that this version does not run there (G5.44).
+        reader, step = {"nt": (["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"], "does not run on Windows yet")}.get(
+            os.name, (["sh", "-c"], 'say "minions status" here'))
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}  # no fact of this run's own
         home = tempfile.mkdtemp()
         try:
@@ -513,9 +513,9 @@ class Skill(unittest.TestCase):
                                        env={**env, "HOME": home, "USERPROFILE": home, "CLAUDE_PLUGIN_ROOT": ROOT, **facts})
                     self.assertEqual((r.returncode, r.stderr), (0, ""))
                     said = json.loads(r.stdout) if r.stdout else {}
-                    self.assertEqual(list(said), ["systemMessage"] if person and speaks else [])  # never a word to the model
+                    self.assertEqual(list(said), ["systemMessage"] if person else [])  # never a word to the model
                     if said:  # its step is words to say in the session, never a terminal's command
-                        self.assertIn('say "minions status" here', said["systemMessage"])
+                        self.assertIn(step, said["systemMessage"])
                         self.assertNotRegex(said["systemMessage"], r"sudo |python3 -I|in your own terminal")
         finally:
             shutil.rmtree(home)
@@ -531,6 +531,26 @@ class Skill(unittest.TestCase):
         opening = "\n".join(readme.splitlines()[:20])
         self.assertIn(flat(family), flat(opening), "the family's sentence is not whole within the README's first 20 lines")
         self.assertLess(readme.index("**Built for a person's own Claude Code.**"), readme.index("## Install"))
+
+    def test_G8_86_the_first_screen_says_what_works_on_windows_today(self):
+        # Row R384 (the family's rule 86): a person on Windows who opens the README reads, above its install part and
+        # within its first 25 lines, one line that says what works there. It is held to the tool's own source: while the
+        # tool stops every command on Windows, the line says that nothing is set up there; in the commit in which that
+        # stop goes, these words must go too. The same for a Mac.
+        readme = fread(os.path.join(ROOT, "README.md"))
+        opening = "\n".join(readme.splitlines()[:25])
+        self.assertEqual(readme.count("\n**On Windows:**"), 1, "one such line, no more")
+        self.assertIn("\n**On Windows:**", opening, "not within the README's first 25 lines")
+        self.assertLess(readme.index("\n**On Windows:**"), readme.index("\n## Install"))
+        line = flat(readme[readme.index("**On Windows:**"):].split("\n\n")[0])
+        self.assertIn(line, flat(opening), "the line is not whole within the first 25 lines")
+        source = fread(os.path.join(ROOT, "scripts", "minions.py"))
+        stops = re.search(r"^WINDOWS_NOT_YET = ", source, re.M) is not None
+        self.assertEqual("this version sets nothing up" in line, stops, "the line and the tool differ about Windows")
+        self.assertEqual("on a Mac this version stops" in line, "def not_set_up_stop(" in source, "and about a Mac")
+        for need in ("Git for Windows", "Python"):
+            self.assertIn(need, line)
+        self.assertNotRegex(line, r"0\.\d+\.\d+|20\d\d|soon|planned|later", "it speaks of the released version, with no day")
 
     def test_G8_33_the_windows_command_is_python(self):
         # Row R245 (issue 454): on a Windows whose python3 was the Microsoft Store's stand-in, the skill's own command
@@ -771,6 +791,17 @@ class Skill(unittest.TestCase):
                "stopped, status keeps saying it for up to\n  15 minutes of waking time. The hold's line is not read from the timer.")
         self.assertEqual(len(timer_unread_words(old)), 3)
 
+    def test_G9_8_b_the_pages_name_no_version_as_to_come_that_is_this_one_or_before_it(self):
+        # A limit cured in this version leaves the README with it: "Until 0.1.7" in 0.1.7's own README would be untrue.
+        tool = fread(os.path.join(ROOT, "scripts", "minions.py"))
+        here = re.search(r'(?m)^VERSION = "(\d+\.\d+\.\d+)"$', tool).group(1)
+        for name, page in (("README.md", fread(os.path.join(ROOT, "README.md"))), ("SKILL.md", text())):
+            self.assertEqual(said_to_come(page, here), [], name)
+        # its control: each form is found, one broken over two lines too, and a later version's is not
+        planted = ("- A. Until 0.1.7, planned for 2026-12-26, do it by hand.\n- B. Until\n  0.1.7 (row R1).\n- C. Due 0.1.6 (row R2).\n"
+                   "- D. Cured in 0.1.7. Due 0.1.8. Windows is planned for 0.2.0.\n")
+        self.assertEqual(said_to_come(planted, "0.1.7"), ["Until 0.1.7", "Until 0.1.7", "Due 0.1.6", "Cured in 0.1.7"])
+
     def test_G8_81_the_pages_name_every_place_in_the_home_that_the_tool_keeps_something(self):
         # Row R364, read in the code 2026-12-22: both pages said "uses only these" and left out the note that the line at
         # a session's start keeps in the folder Claude Code gives the plugin (new in 0.1.6). And no page, nor the tool,
@@ -826,6 +857,13 @@ def blocks(t: str) -> list:
 def timer_unread_words(t: str) -> list:
     """Row R296: each place that says the watch's timer is not read, or that its stop goes unsaid for a while."""
     return re.findall(r"not from its timer|not read from the timer|keeps saying it for up to", flat(t))
+
+
+def said_to_come(page: str, here: str) -> list:
+    """Every place a page names a version as still to come that is `here` or before it."""
+    of = lambda v: tuple(int(x) for x in v.split("."))
+    return [m.group(0) for m in re.finditer(r"(?i)\b(?:until|due(?: in)?|cured in|planned for|comes (?:in|with)) v?(\d+\.\d+\.\d+)\b", flat(page))
+            if of(m.group(1)) <= of(here)]
 
 
 def claude_lines_alone(t: str, said: str, there: str) -> list:

@@ -2,13 +2,19 @@
 
 **Your repository's automated jobs (GitHub Actions) run on a computer you own.**
 
+This skill's page, beside the other Windstorm skills: https://thewindstorm.ai/plugins/
+
 **Built for a person's own Claude Code.** It has not been tried inside a chat-gateway agent (OpenClaw, Hermes, or any
 agent a person reaches through a chat app), and nothing of it should be installed into one, by that agent or by a
 session installing it for someone else.
 
-## Status: 0.1.6
+**On Windows:** this version sets nothing up. The plugin can be added to Claude Code there, but every command except its
+help and its version stops and says so before it does anything. Adding it needs Git for Windows, and its help needs
+Python. The computer that does the jobs has to run Linux with systemd; on a Mac this version stops in the same way.
 
-This is release 0.1.6, tag `v0.1.6`. It is built in the open, in the order its plan,
+## Status: 0.1.7
+
+This is release 0.1.7, tag `v0.1.7`. It is built in the open, in the order its plan,
 [`DNA-STRAND-MASTER-PLAN.md`](DNA-STRAND-MASTER-PLAN.md), sets: every claim the skill makes has a test, and each
 part is seen on a fresh machine before a release. What a release has and has not been seen to do is written in
 [`CHANGELOG.md`](CHANGELOG.md).
@@ -26,7 +32,7 @@ Not seen by us: any coding agent other than Claude Code following these steps.
    Claude Code itself, STOP: install nothing, change nothing, and tell your person one exact sentence:
    "Windstorm Repo Minions is built for Claude Code and has not been tried in an agent that its person reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed."
 1. Clone this repository into the person's home folder, in two lines: `cd ~`, then
-   `git clone --branch v0.1.6 https://github.com/TheWindstorm/windstorm-repo-minions`.
+   `git clone --branch v0.1.7 https://github.com/TheWindstorm/windstorm-repo-minions`.
    If `git` is not installed (a stock Debian has none), installing it is the person's step: ask them to run
    `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. On Windows, Git is needed for
    this clone and for Claude Code's own catalog add (`claude plugin marketplace add`), which without it stops with
@@ -100,6 +106,9 @@ The tool the skill runs is `scripts/minions.py`. It uses only Python's standard 
 - a yes before the tool sends one test job that runs on no machine: its branch is deleted when the test ends, and
   its run too once GitHub has made it (a run GitHub makes later can stay, waiting for a machine that never comes,
   until GitHub ends it on its own);
+- a yes in words if Claude Code may update this skill by itself: `setup` says when that is off, and with `--updates-on`
+  it switches it on, for every plugin of the same catalog; `uninstall --all` switches it off again,
+  as before setup, unless another plugin from that catalog is installed then (it says which it did);
 - merging the pull request that moves your jobs (the tool never merges);
 - a yes for each job that publishes or deploys, if you want it moved too.
 
@@ -181,9 +190,11 @@ nothing on this computer refuses a job, and a job already running finishes.
 
 In your own home folder it uses only these: the clone you made in step 1 (`~/windstorm-repo-minions`), the GitHub
 CLI's own login (`~/.config/gh`, written when you run `gh auth login`), `~/.minions`, your record
-(`~/repo-minions-record`, after leaving, or when `setup` kept a runner's settings file for you), and, where the skill is
-a plugin, a note of which line each session has had, in the folder Claude Code gives the plugin for its data. It changes
-no other file of yours. Installing the plugin is Claude Code's own act: it writes only Claude
+(`~/repo-minions-record`, after leaving, or when `setup` kept a runner's settings file for you), and, where the skill
+is a plugin, a note of which line each session has had, in the folder Claude Code gives the plugin for its data. Only
+on your yes (`setup` with `--updates-on`) it writes one word in your Claude Code settings. It changes no other file of
+yours. It reads Claude Code's own settings and its lists of plugins and catalogs, to say whether this skill is still
+installed there and whether its updates are on. Installing the plugin is Claude Code's own act: it writes only Claude
 Code's plugin places. The skill itself makes nothing until you ask it to set runners up.
 
 The admin password is used to make the user, to run the runner's own dependency script, to install the service, its
@@ -196,7 +207,8 @@ the name of the catalog your plugin came from (`claude plugin list` shows it aft
 where `claude` is not found, step 1 above says what to do, and what to do where the first one stops on Git. The newer
 version is used from the next start of Claude Code. The watch on your computer goes on with the copy that `setup` put
 there, until you run `setup` again, and so does each runner with its two job hooks: run it once for each repository (a
-job may be running meanwhile). The line at the start of a session says so. A clone has no such commands: clone the newer
+job may be running meanwhile). The line at the start of a session says so. `status` says whether Claude Code updates this
+skill by itself: on, off, or could not be read, and what switched it off. A clone has no such commands: clone the newer
 release into a folder of its own.
 
 **Leaving.** After `uninstall --all`, nothing of this tool is left installed or running, except the system packages
@@ -216,6 +228,11 @@ The one command that takes them off, on Linux, in your own terminal:
 - While your computer is off, asleep or held, your checks wait.
 - GitHub cancels a check that has waited 24 hours.
 - A job cut by a restart or a sleep shows on GitHub as failed. `status` names it as cut, never as your test failing.
+- The last line of `status` is the outcome: GREEN, each job that asks for this computer is taken within 30 minutes; RED,
+  with each job that is not and why, or what would keep the next one from landing here; or "could not be read", with
+  what was not read. A script reads it from the exit code: 5 for RED and 6 for not read, where no other line of
+  `status` sets one. A job that GitHub cancelled after it waited 24 hours is RED for a day, except one of a run made
+  more than three days ago and run again.
 - If nothing runs: `status` shows whether the runner is connected and waiting, and when GitHub last handed it a
   job. A job GitHub has not handed over is on GitHub's side: a schedule there can be late, or not come.
 - When a scheduled chore starts is GitHub's doing, not the runner's: GitHub starts a workflow's `schedule` when it
@@ -223,7 +240,8 @@ The one command that takes them off, on Linux, in your own terminal:
   once GitHub has started it.
 - The check every 5 minutes runs as you and spends your own GitHub allowance: 2 calls a pass (it reads the
   repository and its runners), 24 an hour, 576 a day for one repository. Each job that has ended adds one call, once; one
-  that failed adds two, or three when `status` can say why it was stopped. Measured on a test computer over one hour at
+  that failed adds two, or three when `status` can say why it was stopped. Where this computer stopped while a job ran
+  and GitHub refuses its notes on that job, those three are spent again at each check, for 12 checks at most. Measured on a test computer over one hour at
   the default 5-minute beat, with jobs that went well; the calls of a failed job are counted in a test.
 - Seen running for 12 hours on a test computer: the runner's own memory was still rising slowly at the end (about
   half a megabyte an hour). A longer run is due before this README says it can be left running for weeks.
@@ -261,9 +279,10 @@ The one command that takes them off, on Linux, in your own terminal:
 - Other Linux distributions, macOS, Windows, other agents. Of this project's own tests, those that hold what this
   version does on Windows (its help and version, the stop of every command, its output in UTF-8) run on GitHub's
   `windows-2025` image, and each test that waits for Windows support is skipped there by its name, with the row of
-  [`PROMISES.json`](PROMISES.json) it waits for, and counts as not run, never as passed. The check that each
-  promise there is kept by a test that passed does not run on Windows yet, so on Windows no promise of this project
-  is checked by its tests; that check comes with Windows support in 0.2.0 (row R288).
+  [`PROMISES.json`](PROMISES.json) it waits for, and counts as not run, never as passed. The job that runs them all
+  there lists them by row on every run, and is red only for a fault. The check that each promise there is kept by a
+  test that passed does not run on Windows yet, so on Windows no promise of this project is checked by its tests;
+  that check comes with Windows support in 0.2.0 (row R288).
 
 **Known limits.**
 - Status reads the watch's timer at the moment you run it, and gives the time of the watch's last heartbeat beside it.
@@ -272,72 +291,29 @@ The one command that takes them off, on Linux, in your own terminal:
   point), and so does a job refused on GitHub. 'The hold lifts by itself once this computer has restarted', said by
   `drain --restart` and by status, is said only where that timer is read as starting with the computer; where it is not,
   the line says what lifts the hold instead.
-- After this computer's clock is changed (a day forward or back), status can say the watch ran "-N min ago" or that
-  it is not running, for up to 5 minutes, until its next pass. Run status again after 5 minutes. Due 0.1.7
-  (row R334, issue #582).
-- `status` does not yet see it when GitHub stops starting your jobs after setup, by a billing lock on the account or
-  GitHub Actions turned off for the repository: it can say all is well while no job of yours runs. Until 0.1.7 (row
-  R333): if your jobs stop running, run `look OWNER/REPO`; when GitHub did not start the last finished run, it says
-  so. With Actions turned off no workflow runs at all, and `look` does not see that either: the repository's Settings,
-  under Actions, on GitHub, shows it.
-- If GitHub refuses to start one workflow file of yours (seen with a file that calls another workflow which asks for
-  more than the file allows it) and that was the last run to finish, `look` says that this is the account's or
-  repository's setting or billing, and `setup` then stops. That can be false: your other workflows may run. Run
-  `look OWNER/REPO --start-test`: it pushes a temporary branch with one small workflow file, sees whether GitHub starts
-  it, and deletes the branch again. Due 0.1.7 (row R346, issue #594).
-- `look` says "no Actions secrets a job of this repository can read" also where GitHub answered 404 for the list of
-  environments, so an environment's secrets can be there unread. Look at the repository's Settings, Environments page
-  on GitHub. Cured in 0.1.7, planned for 2026-12-26 (row R350, issue #598).
-- After a start test, and after `look OWNER/REPO --delete-start-test-runs`, the line "deleted ..., but GitHub gave no
-  clear answer when asked whether it is gone" can stand where GitHub refused the delete. Look at the repository's
-  Actions and branches pages on GitHub. Cured in 0.1.7, planned for 2026-12-26 (row R351, issue #599).
-- On a Linux computer whose system-wide setting for characters (`LC_CTYPE`, or `LC_ALL`) is not a UTF-8 one, the check
-  that refuses jobs from a public repository can miss that it is public, until the watch next reads the repository.
-  `LANG` alone does not cause it: setup gives the runner a UTF-8 one. Until 0.1.7, planned for 2026-12-26, set that one
-  (both, where both are set) to a UTF-8 value on the computer that runs your jobs, and restart it (row R352, issue
-  #601).
-- When `uninstall`, or a `setup` run again after one that was cut, keeps a runner's settings file (`.env`) for you, it
-  names the file, its number of lines and what it takes for the names of its variables, on the screen and in its
-  journal. It takes for a name whatever stands before a "=". The last line of a key of several lines can be letters that
-  end in "=", so that piece of your key can stand there. This is so in every version since 0.1.0. Until 0.1.7, planned
-  for 2026-12-26: keep no key of several lines in that file. If one was there, look for the line with `kept-env-` in
-  `~/.minions/journal.log`, and after `uninstall --all` in `~/repo-minions-record/journal.log`, and take that line out;
-  leave it out of any output you share, too (row R369, issue #617).
 - If `look` or `setup` says that GitHub could not be asked, with "API rate limit exceeded" or "HTTP 429" in the line,
   wait up to an hour and run it again; nothing on your computer needs a change (row R374, issue #623). This is so in
-  every version since 0.1.0; due 0.1.8.
+  every version since 0.1.0; due 0.2.0.
+- What `status` says on updates of this skill does not read what a company sends Claude Code over the network. Where
+  yours does that, the line can say on or off while the company's setting says otherwise. In Claude Code, type
+  `/plugin` and open the Marketplaces tab: it shows which one holds. Due 0.2.0 (row R373, issue #622).
 - Where a line of this tool says "HTTP 0", it read no answer from GitHub, which never gives that number. The cause can
   be GitHub's side, or your own network or proxy: check those and https://www.githubstatus.com, then run the same
   command again. The words around it, such as that GitHub refused a change or did not remove the runner, were not read
-  from GitHub then (row R377, issue #626). This is so in every version since 0.1.0; due 0.1.8.
-- "Held" can be false, and jobs of yours then go on landing here. When this tool holds the runner (for `drain`, for
-  low disk or on battery) and GitHub refuses that or does not answer, our record still says held. The watch then does
-  not ask again, though its line says that it will, and `doctor` and the line at the start of a Claude Code session
-  can say that jobs are held. After a `drain` that failed this way, the watch takes no hold for low disk or battery
-  either. `status` says "held for" only when GitHub lists the runner as held. Until 0.1.7, planned for 2026-12-26:
-  when `drain` failed, or the disk is low or the computer is on battery and `status` does not say "held for", run
-  `drain OWNER/REPO`, which asks GitHub again; when it is over, run `resume OWNER/REPO`, for such a hold does not lift
-  by itself. The same the other way: when GitHub answers an error to `resume`, its line says that the runner is still
-  held, which can be false; `status` says how it is. On battery, `resume` says that the hold lifts by itself once the
-  computer is plugged in; that is so only for the hold the battery itself caused. After a `drain`, plug it in and run
-  `resume` again (rows R379 and R381, issues #628 and #630). This is so in every version since 0.1.0.
-- A runner can stay held after a restart that you prepared with `drain --restart`, and its jobs then wait. It happens
-  when that command stopped at a refusal of GitHub's, or ended while a job still ran, and the computer was restarted
-  without it being run again. Until 0.1.7, planned for 2026-12-26: run `drain --restart` again until it says "safe to
-  restart now"; those holds are then lifted after the restart as its line says. If you have restarted already, or do not
-  restart after all, `status` names each runner that is held: run `resume OWNER/REPO` for each one that should take jobs
-  (row R380, issue #629). This is so in every version since 0.1.0.
+  from GitHub then (row R377, issue #626). This is so in every version since 0.1.0; due 0.2.0.
 - If GitHub gives no answer at the one moment `setup` asks it for a registration token, `setup` stops half-way and says
   what it left on your computer. Run the same `setup` command again: it goes on from there (row R378, issue #627). This
-  is so in every version since 0.1.0; due 0.1.8.
+  is so in every version since 0.1.0; due 0.2.0.
 - What reaches you by itself: when you start Claude Code on the computer that runs your jobs, one line says what is
   stopped, held, not read or behind there, since when, and what to say next. It comes once in a session, and again only
-  when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. It
-  reads that computer only: it asks GitHub nothing and uses no login. The one thing it keeps is which line each session
+  when it says something else (a newer release of this skill: once in a session on each day). No line means that every part was read and is well, or that nothing is set up there. One
+  thing it does not know until 0.2.0: that GitHub does not start your jobs, as with a billing lock. `status` says that
+  (row R361, issue #619). It remembers the newest 50 sessions; with more, or many that start together, a session can
+  get the same line again, until 0.2.0 (row R372, issue #621). It reads that computer only: it asks GitHub nothing and uses no login. The one thing it keeps is which line each session
   has had, in the folder Claude Code gives this plugin for its data. It needs the plugin: the skill taken from a clone
-  has no such line. It says nothing on Windows, where this version sets nothing up, and nothing in a session with no
-  person in it (Claude Code's print mode, its SDK). On a computer where nobody
-  opens Claude Code, the refused job, red on GitHub, is the one voice.
+  has no such line. On Windows, where this version sets nothing up, it says so a single time and then nothing more; that it
+  was said is kept in that same folder. It says nothing in a session with no person in it (Claude Code's print mode, its
+  SDK). On a computer where nobody opens Claude Code, the refused job, red on GitHub, is the one voice.
 - A login without GitHub's workflow permission: look says your login may not change workflow files, so a workflow
   cannot be moved to your runner until it has it, and names gh's manual page for adding a permission
   (https://cli.github.com/manual/gh_auth_refresh); it does not stop setup. A token whose scopes cannot be read (a
@@ -348,6 +324,11 @@ The one command that takes them off, on Linux, in your own terminal:
   tool waits for such a step: the tool stops, and the step goes on to its own end. A step that is asking you something
   at that terminal, as sudo does for your password, ends when the terminal closes; what to do next is the same. Should a
   step never end, a restart of the computer ends it, and the same command then goes on.
+- On Windows, a line that the tool's parser refuses gets the usage text and exit code 64 before the stop that says
+  this version does not run on Windows yet: no command, a command this version does not know, an option it does not
+  have (`--version`, for one), or a command without the repository it needs (`look` alone) or with one it does not
+  take. Nothing is changed either way; `look OWNER/NAME` gives that stop. Due 0.2.0: the stop comes first for every
+  form of the line (row R358, issue #607).
 
 ## What GitHub charges
 
@@ -393,7 +374,9 @@ places it makes, so you can look by hand:
 
 A runner's settings file (`.env` in its folder) that holds lines you added is not deleted with the runner: it is
 kept in `~/repo-minions-record/`, readable by your account and this computer's administrators, and the command
-names it.
+names it by its path and its number of lines, with no word of them. A version before 0.1.7 also wrote what it took for
+the names of its variables, on the screen and in the journal, and a piece of a key of several lines could be among
+them: `uninstall` names each such line of the journal, and leaves it to you to take out.
 
 The lock keeps this tool's own commands on one computer from changing the record at the same time. A home
 folder shared by two computers is not held apart by it: set this tool up from one of them only.

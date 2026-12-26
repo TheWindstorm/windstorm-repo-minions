@@ -358,7 +358,7 @@
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
    "test": "test_G9_4_fixtures_hold_no_token_no_email_no_real_names",
-   "proven": "Read 2026-11-23 on the main branch: every committed fixture holds no token, only person@example.invalid as an e-mail address, and no account number, node id or numbered avatar address; the G9.4 test refuses each. A read of the repository, not of a machine.",
+   "proven": "Read 2026-11-23 on the main branch: every committed fixture holds no login key (that it held no token of any kind, as this line said until 2026-12-20, was wrong: R347), only person@example.invalid as an e-mail address, and no account number, node id or numbered avatar address; the G9.4 test refuses each. A read of the repository, not of a machine.",
    "issue": 34,
    "moved_why": "",
    "moved_by_person": ""
@@ -2943,7 +2943,7 @@
   {
    "id": "R209",
    "seen": "2026-11-26, by the maintainer, reading the code and in a stand-in trial: uninstall, and setup run again after a setup that was cut short, deleted a runner's settings file (.env) with the runner's folder, whatever lines a person had added to it, and said nothing of it. Seen in a stand-in trial, not on a real machine.",
-   "promise": "No road of this tool deletes a runner's settings file (.env) that is not shown to be as this tool left it. setup keeps the sum of what it writes there. Before a runner's folder is deleted, after the runner's stop is read back, the file is read as the runner user, only when it is a plain file of at most 1 MiB: with the same sum it goes with the folder; with another sum, no sum kept, or a read that fails, it is the person's. It is then kept in their record (repo-minions-record in their home, mode 600 from its first byte, a new name for each event), its copy read back and compared with the original before anything in that folder is deleted, and named by path, line count and variable names; none of its lines is printed, logged or journaled. Where the file cannot be read or is over the bound, or its copy cannot be made or does not compare, the file and its folder stay, named: uninstall goes to its end saying so, and setup stops with the step that ends that stop for its kind (the chown line for a file the runner user cannot read, room in the record for a copy that could not be made, and otherwise moving the file out of the folder: move, never remove). The same holds for the name R206's step moves the file to. uninstall --delete-record names the kept settings files before the word is typed. Not held: a line already in the file when setup wrote it, which is part of what setup left and goes with the folder; the runner's .path file (a later version); and files a job wrote outside the runner's folder.",
+   "promise": "No road of this tool deletes a runner's settings file (.env) that is not shown to be as this tool left it. setup keeps the sum of what it writes there. Before a runner's folder is deleted, after the runner's stop is read back, the file is read as the runner user, only when it is a plain file of at most 1 MiB: with the same sum it goes with the folder; with another sum, no sum kept, or a read that fails, it is the person's. It is then kept in their record (repo-minions-record in their home, mode 600 from its first byte, a new name for each event), its copy read back and compared with the original before anything in that folder is deleted, and named by path and line count (row R369); no word of its lines is printed, logged or journaled. Where the file cannot be read or is over the bound, or its copy cannot be made or does not compare, the file and its folder stay, named: uninstall goes to its end saying so, and setup stops with the step that ends that stop for its kind (the chown line for a file the runner user cannot read, room in the record for a copy that could not be made, and otherwise moving the file out of the folder: move, never remove). The same holds for the name R206's step moves the file to. uninstall --delete-record names the kept settings files before the word is typed. Not held: a line already in the file when setup wrote it, which is part of what setup left and goes with the folder; the runner's .path file (a later version); and files a job wrote outside the runner's folder.",
    "codon": "G6.37",
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
@@ -3369,7 +3369,7 @@
   {
    "id": "R239",
    "seen": "2026-12-03, Windows 11 (build 26300) with Python 3.14.2 installed at C:\\Python314, on a test laptop: every command of 0.1.1 tried (look, --version) ended in Python's own traceback at the script's first lines, \"No module named 'fcntl'\", before any word of the tool; nothing was made. scripts/minions.py imports fcntl, grp and pwd at its top, and Python on Windows has none of them. 2026-12-09: on build-0.1.3 at 1a200c5 (CI run 48353368418) the whole suite on windows-2025 ended 292 tests, 22 failures and 578 errors, as at 78094cf before it (289 tests, 19 failures, 564 errors): a job red by design hides the next new red. 2026-12-09: on build-0.1.3 at 2b5f4a8 (CI run 48386715515) the windows-promise leg passed, each test read by its own line ending in ok: Python 3.9.13 on the image windows-2025-vs2026 20261129.326.1 (job 148599094255) and Python 3.14.10 on the image windows-2025-vs2026 20261207.335.1 (job 148599094191), two image builds for the two legs. The inventory, on Python 3.13.17 and the image windows-2025-vs2026 20261129.326.1, ended as at d4eb90d: 293 tests, 22 failures, 579 errors.",
-   "promise": "On Windows, every command of the tool runs to its first act and says there, in its own words, what does not work on Windows yet and the version it is planned for, and makes nothing, on this computer or on GitHub. The README's 'What you need' and the skill's description say, part by part, what works on Windows and what does not yet; WSL is named as its own world, not yet walked. On GitHub's own Windows runner (windows-2025), with a native Windows Python (GitHub's setup-python build), not WSL, at 3.9 (below the tool's floor: the Windows stop comes first) and the newest, a leg that must pass runs this promise's test and the version line's (-h) by name, and reads each one's own line; the whole suite runs there too, as an inventory named for what it is that never makes the run red, its totals read at every push: its Linux-only tests stay red there until 0.2.0 marks them. Two tests send os.kill and are skipped on Windows with that reason printed (on Windows, os.kill(pid, 0) is CTRL_C_EVENT to the whole console): test_G4_4_no_sleep_during_a_job and test_G6_36_no_program_the_tool_starts_holds_the_lock; the skip is not their proof there: native setup's pid check (0.2.0: OpenProcess and GetExitCodeProcess, three answers: alive, gone, could not be read) brings a Windows twin of each. A test runs the tool with the Unix-only modules hidden and reads the words, through main() and as the script a person types (python -I scripts/minions.py), in an empty home that is also every place a Windows Python reads as home or temporary (USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP); it is red before the cure.",
+   "promise": "On Windows, every command of the tool runs to its first act and says there, in its own words, what does not work on Windows yet and the version it is planned for, and makes nothing, on this computer or on GitHub. The README's 'What you need' and the skill's description say, part by part, what works on Windows and what does not yet; WSL is named as its own world, not yet walked. On GitHub's own Windows runner (windows-2025), with a native Windows Python (GitHub's setup-python build), not WSL, at 3.9 (below the tool's floor: the Windows stop comes first) and the newest, a leg that must pass runs this promise's test and the version line's (-h) by name, and reads each one's own line; the whole suite runs there too, as an inventory named for what it is, its totals read at every push and its red the run's own, for a fault only (row R341): its Linux-only tests are skipped there by name until 0.2.0 brings them. Two tests send os.kill and are skipped on Windows with that reason printed (on Windows, os.kill(pid, 0) is CTRL_C_EVENT to the whole console): test_G4_4_no_sleep_during_a_job and test_G6_36_no_program_the_tool_starts_holds_the_lock; the skip is not their proof there: native setup's pid check (0.2.0: OpenProcess and GetExitCodeProcess, three answers: alive, gone, could not be read) brings a Windows twin of each. A test runs the tool with the Unix-only modules hidden and reads the words, through main() and as the script a person types (python -I scripts/minions.py), in an empty home that is also every place a Windows Python reads as home or temporary (USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP); it is red before the cure.",
    "codon": "G8.29",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
@@ -3379,7 +3379,8 @@
    "filed": "",
    "issue": 447,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "promise_changed": "Its clause on the whole suite's job on Windows (\"never makes the run red\") changed on 2026-12-20 with row R341, by the maintainer's ruling: a job that can fail without the run being red hid a gate that said FAILED."
   },
   {
    "id": "R240",
@@ -3880,8 +3881,7 @@
    "issue": 514,
    "moved_why": "",
    "moved_by_person": ""
-  }
-,
+  },
   {
    "id": "R276",
    "seen": "2026-12-11, in this repository's CI, not on a person's computer: main's run 48736526619, job test (3.13). Row R261's test placed a gh that cannot be started in a temporary folder whose random name held \"401\", and the watch's line for a pass that could not read the repository told the person to log in to GitHub again, where it should say to make gh reachable. The watch took the login step when its reason held \"401\" anywhere, before its test for a gh not found or not started, and those reasons name gh's path. Every real refusal of the login is said with \"HTTP 401\" (\"(HTTP 401)\", or the watch's \"GitHub answered HTTP 401\"). Only the words were wrong: the count of passes and the job hook's hold are the same. Its kind is FALSE (the maintainer's ruling, 2026-12-11).",
@@ -3895,8 +3895,7 @@
    "issue": 516,
    "moved_why": "rides with R278, which holds 0.1.4; built and tested",
    "moved_by_person": ""
-  }
-,
+  },
   {
    "id": "R277",
    "seen": "2026-12-11, read in the code (scripts/minions.py, the runs-on label test in plan_job), not seen on a machine: a job is left as asking for a GPU when any of its runs-on labels holds the letters \"gpu\" anywhere, so a label such as nogpu is read as asking for one. A job the person meant to move is left where it is; nothing is lost and nothing is run. Its kind is MISS (the maintainer's ruling, 2026-12-11).",
@@ -3911,8 +3910,7 @@
    "issue": 517,
    "moved_why": "",
    "moved_by_person": ""
-  }
-,
+  },
   {
    "id": "R278",
    "seen": "2026-12-11, read in the code and run through plan_job as look runs it (on Linux, x86_64), not seen on a machine: a job whose runs-on labels are [ubuntu-latest, gpu] is left with the words \"asks for a GPU (ubuntu-latest)\": the line names the job's first label, not the one that asks for the GPU; [ubuntu-24.04, linux-gpu] gave \"(ubuntu-24.04)\" and [ubuntu-latest, gpu, nvidia-gpu] gave \"(ubuntu-latest)\". The line is the same in look's line for the job and in the pull request that move opens. A job with [self-hosted, gpu] never reaches it: it is left as asking for a runner that is not ours, with all its labels named. Nothing is lost and nothing is run. Its kind is FALSE (the maintainer's ruling, 2026-12-11).",
@@ -3926,8 +3924,7 @@
    "issue": 518,
    "moved_why": "",
    "moved_by_person": ""
-  }
-,
+  },
   {
    "id": "R279",
    "seen": "2026-12-11, read in the code and run through plan_job and look's line as look runs them (on Linux, x86_64), not seen on a machine, while row R278 was cured: four more lines that leave or judge a job named the job's first label, not the label that made the judgement. [ubuntu-latest, linux-arm64] and [ubuntu-latest, linux-arm, linux-arm64] gave \"asks for an ARM machine (ubuntu-latest)\"; [ubuntu-latest, 32-cores] gave \"asks for 32 cores (ubuntu-latest)\"; [large, macos-latest] on Linux gave \"asks for GitHub's large; this computer is Linux, so it stays on GitHub\"; [large, ubuntu-latest] with sudo gave \"on GitHub's large now; uses sudo, ...\". Each is the same in look's line and in the pull request that move opens; where the matching label comes first or is the only one, as in GitHub's own ubuntu-24.04-arm and ubuntu-latest-32-cores, the line is right. Nothing is lost and nothing is run. Its kind is FALSE (the maintainer's ruling, 2026-12-11).",
@@ -4071,7 +4068,7 @@
   {
    "id": "R289",
    "seen": "2026-12-12, in this repository's CI (main 31f3560, the Windows inventory job: GitHub's windows-2025 image, Python 3.13.17): the whole suite there is 369 tests, 93 passed, 4 skipped, 272 failed, and no row held any of those 272. The README lists Windows under what is not seen yet and does not say which of this project's tests run there. A job that is red by design also hides the next new failure: its 272 were counted by hand from the log.",
-   "promise": "The README says in one sentence which tests run on Windows and that each test that waits for Windows support is skipped there by its name. Each such skip is a mark on the test itself, never an if inside it, and its reason names the row it waits for and that row's version. A test, red before the cure, reads every mark: its row is there, is not built and is due in the version the tool itself names for Windows, so a mark left behind when its row is built turns the gate red. The Windows inventory job is then green only when every other test passes there, and still never makes the run red.",
+   "promise": "The README says in one sentence which tests run on Windows and that each test that waits for Windows support is skipped there by its name. Each such skip is a mark on the test itself, never an if inside it, and its reason names the row it waits for and that row's version. A test, red before the cure, reads every mark: its row is there, is not built and is due in the version the tool itself names for Windows, so a mark left behind when its row is built turns the gate red. The Windows inventory job is then green only when every other test passes there, or is not for Windows by its own row; its red is the run's own (row R341).",
    "codon": "G9.36",
    "first_ship_in": "0.1.5",
    "ship_in": "0.1.5",
@@ -4080,7 +4077,8 @@
    "proven": "2026-12-13, at main 4f0f7cb, in this repository's CI and not on a person's computer: GitHub's windows-2025 image (20261207.335.1), Python 3.13.17, run 49125198132, job 151115255951, the Windows inventory. It ended green: of test_minions.py's 310 tests 270 were skipped and the rest passed. Its log lists 271 tests not run there, each by its name with its reason: 269 wait for one of the open rows R284 to R288, due in 0.2.0, and two are never run on Windows (row R239). The gate's own last line there is FAILED, by rule, since three of its readers are among the skipped. The README's sentence is the one at that commit.",
    "issue": 542,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "promise_changed": "Its last clause (\"still never makes the run red\") changed on 2026-12-20 with row R341, by the maintainer's ruling: a job that can fail without the run being red hid a gate that said FAILED."
   },
   {
    "id": "R290",
@@ -4105,7 +4103,7 @@
    "ship_in": "0.1.6",
    "test": "test_G5_31_a_held_or_stopped_part_is_said_at_the_start_of_a_session",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine with Claude Code itself at 059e0c6, the same code as v0.1.6, with no GitHub login. Steered: the computer was planted by the tool's own writers. No line came with nothing set up, nor when all was well; one line came, with what it was, since when and one next step, for the watch stopped, a limit changed beside the tool, the runner stopped, a record that could not be read, the record gone while the watch's unit was there, and python3 not running. With each put right, the line was gone at the next start. Not in this walk: a hold by the person, and the same line kept back in one session. Log sum bc2d6def.",
    "issue": 544,
    "moved_why": "",
    "moved_by_person": ""
@@ -4119,7 +4117,7 @@
    "ship_in": "0.1.6",
    "test": "test_G4_13_a_copy_behind_the_plugin_is_said_at_the_start_of_a_session",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine with Claude Code itself at 059e0c6 (the same code as v0.1.6), steered: the computer was planted by the tool's own writers; after the plugin was brought to a newer version (this code with its number raised by one for the walk), the line named both versions and the one step, setup; once the watch's copy was that version, there was no line. Log sum bc2d6def.",
    "exception": "The copy is root's file, so that neither the runner nor a job can change the code the watch runs as the person. The watch has no admin rights, so only a helper running as root could move the copy by itself, and it would take, unattended, whatever stands in a folder that the person's own account can write. That same copy, run by hand at uninstall, asks for the admin password. So setup moves it, where the person gives the password, and the line says so.",
    "issue": 545,
    "moved_why": "",
@@ -4134,7 +4132,7 @@
    "ship_in": "0.1.6",
    "test": "test_G10_3_a_newer_release_is_said_from_the_catalog_s_own_pin",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine with Claude Code itself at 059e0c6 (the same code as v0.1.6), steered: a catalog on that machine released the next version. Before Claude Code had read the catalog again there was no line; after, the line named that version as out, 0.1.6 as the one here, and the one step. With the list of releases 21 days old, the line gave its age and said that a newer release cannot be seen. Not in this walk: a catalog that cannot be read. Log sum bc2d6def.",
    "issue": 546,
    "moved_why": "",
    "moved_by_person": ""
@@ -4148,7 +4146,7 @@
    "ship_in": "0.1.6",
    "test": "test_G5_32_the_watch_reads_the_units_and_limits_and_status_names_what_it_leaves",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine with Claude Code itself at 059e0c6 (the same code as v0.1.6), steered: a memory limit changed beside the tool was named in the line, with its value, since when, and doctor as the step; put back, there was no line. status marked with warn what it leaves to doctor. Log sum bc2d6def.",
    "issue": 547,
    "moved_why": "",
    "moved_by_person": ""
@@ -4191,7 +4189,7 @@
    "ship_in": "0.1.6",
    "test": "test_G5_34_just_started_is_not_called_stopped",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine with Claude Code itself at 059e0c6 (the same code as v0.1.6): after a real restart of the machine, with the watch's last pass some minutes old (its timer had been stopped for that), status did not call the watch stopped, and said when the computer started and when the first pass comes; the session's start had no line; later status said that the watch ran. Log sum bc2d6def.",
    "issue": 552,
    "moved_why": "",
    "moved_by_person": ""
@@ -4219,7 +4217,7 @@
    "ship_in": "0.1.6",
    "test": "test_G7_30_no_admin_step_is_started_beside_one_still_at_work",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), two walks on stock Ubuntu 24.04.5 virtual machines (sudo 1.9.15p5) at 059e0c6, the same code as v0.1.6, with no GitHub login, in a real terminal with the password typed once. Steered: planted steps of 12.5 seconds with a limit of 3 seconds in place of the tool's own, in three kinds (silent, printing, handling signals itself), each left in four ways (at the limit, by Ctrl-C, by closing the terminal, by closing it as the step began): in all twelve the step came to its own end, nothing was started beside it, the next run saw it and stopped, and the run after it went on. A step stopped by hand was named as one that will not end by itself, and after a real restart the same command went on; where the system hides other accounts' processes the tool said that it could not tell, and started nothing. With setup's own steps (gh a stand-in): Ctrl-C while the runner's dependency script ran apt-get; that step ended by itself after about 40 seconds with no package half installed, setup again, at once, named it and started nothing, and once it was through setup went on. Log sums 48cf5e96 and 1f4e2180.",
    "issue": 557,
    "moved_why": "",
    "moved_by_person": ""
@@ -4233,7 +4231,7 @@
    "ship_in": "0.1.6",
    "test": "test_G2_33_what_setup_is_about_to_make_is_in_the_record_first",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine at 059e0c6 (the same code as v0.1.6), steered (gh a stand-in that refuses the registration, so no runner was made). Setup was ended by kill -9 while useradd ran, and the user was made: the record held the step as begun, status said that a setup was cut part-way and named the user, and setup again knew the user by its own mark, said so and went on. Setup was then cut by Ctrl-C while the dependency script ran: the next setup said when an earlier one had begun that script and that there may be more, and the census of uninstall --all said \"not known\", when it was begun, and which file lists what was installed. Log sum 1f4e2180.",
    "issue": 558,
    "moved_why": "",
    "moved_by_person": ""
@@ -4247,7 +4245,7 @@
    "ship_in": "0.1.6",
    "test": "test_G7_31_no_admin_step_waits_on_a_question_nobody_sees",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine at 059e0c6 (the same code as v0.1.6), steered (gh a stand-in that refuses the registration): the runner's own dependency script ran as sudo -n env DEBIAN_FRONTEND=noninteractive bash SCRIPT, as the list of running programs showed, added three packages and ended by itself. Whether one of them would otherwise have asked a question was not read: this shows the form, not a question kept away. Log sum 1f4e2180.",
    "issue": 560,
    "moved_why": "",
    "moved_by_person": ""
@@ -4261,7 +4259,7 @@
    "ship_in": "0.1.6",
    "test": "test_G4_14_what_stays_after_a_job_is_said",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine at 059e0c6 (the same code as v0.1.6), steered: a planted runner's user, the job hook run by hand, no job of GitHub's. With another disk or a folder of the person's mounted in the work folder, or in the place of the job's temporary folder, the hook named the mount, touched nothing in that folder, and emptied the others. With no table of mounts (a mount namespace with /proc taken away, the hook's bytes unchanged), and steered with an empty, a cut and an unfinished table, it said that this could not be read and touched nothing; the person's two files were there each time. With the mounts taken away the next run emptied all three. The hook of 0.1.5 deleted the person's two files in the same mounted folder and said \"emptied\". Not in this walk: folders their own user had closed, and containers. Log sum 409a22e3.",
    "issue": 565,
    "moved_why": "",
    "moved_by_person": ""
@@ -4275,7 +4273,7 @@
    "ship_in": "0.1.6",
    "test": "test_G4_15_setup_again_puts_this_versions_hooks_in_place",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine with Claude Code itself at 059e0c6 (the same code as v0.1.6) with its number raised by one for the walk, steered: the computer was planted as 0.1.5 set it up. The line at a session's start and status named the two job hooks as an older version's; setup, run again, put both of this version's in their place; status then said that they are this version's, and a further setup changed nothing. Judged a second time from the saved answers, because the first judge still named one hook of 13 December. Not in this walk: a job running while the hooks are changed. Log sums b508966c and, for the second judging, 3359d436.",
    "issue": 567,
    "moved_why": "",
    "moved_by_person": ""
@@ -4289,7 +4287,7 @@
    "ship_in": "0.1.6",
    "test": "test_G6_53_what_is_mounted_in_the_runners_home_stops_uninstall_before_it_deletes",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine at 059e0c6 (the same code as v0.1.6), steered: a planted runner's user and home, no runner and no GitHub login; another disk and folders of the same disk mounted in that home, each with a person's files. uninstall --all stopped with exit 2, named the three mounts and changed nothing; its three printed steps, typed as printed, took them away. One runner's folder and the user's home were refused in the same way while the mounts were there, and went through after. The printed userdel line, typed with the mounts there, left the home and every file; the printed line for a home that stayed named what to take away first, and typed in that order it deleted the home and none of the mounted files. A mount in /tmp with a file of the runner's user in it was named and left. Not steered here: a table of mounts that cannot be read. Log sum a63d0f17.",
    "issue": 568,
    "moved_why": "",
    "moved_by_person": ""
@@ -4303,7 +4301,7 @@
    "ship_in": "0.1.6",
    "test": "test_G6_54_a_typed_delete_never_calls_the_tools_own_list_not_its_own",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine at 059e0c6 (the same code as v0.1.6), steered: the computer was planted by the tool's own writers and gh was a stand-in. uninstall --all --delete-record three times, the word delete typed each time: with no list there before, the record folder was gone; with left-behind.txt there, the tool named it as its own list and left it; with a file of the person's beside it, it named that file alone as not written by this tool, and both files were there after, the person's as it was. Exit 0 each time. Log sum 1d3d9faf.",
    "issue": 569,
    "moved_why": "",
    "moved_by_person": ""
@@ -4317,7 +4315,7 @@
    "ship_in": "0.1.6",
    "test": "test_G6_55_a_put_back_github_did_not_take_keeps_the_record_that_names_the_lines",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), one walk on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 059e0c6, the same code as v0.1.6, with no GitHub login. Steered: the computer was planted by the tool's own writers and gh was a stand-in; the person's part was typed at a terminal, with sudo's own password question. uninstall --all where GitHub took no branch from the login (HTTP 403): 0.1.5 deleted its record and then, run again as it said, opened no pull request. This version stopped with exit 2, printed the line as it was, and kept its record and its own copy; run again when GitHub took the branch, it opened one pull request with the line as it was, and only then deleted its record (exit 3, for the pull request that is the person's to merge). Where the repository was not shown to the login (HTTP 404) it stopped and kept both. Log sum 9bdd4f91.",
    "issue": 571,
    "moved_why": "",
    "moved_by_person": ""
@@ -4331,7 +4329,7 @@
    "ship_in": "0.1.6",
    "test": "test_G8_64_no_line_the_pages_give_joins_two_commands_with_and_and",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-24, seen on a Windows 11 Pro laptop of ours (build 26300), an ordinary account at a network (ssh) logon: the two lines as v0.1.6 gives them, \"cd ~\" and then the clone, each typed on the standard input of Windows PowerShell 5.1 after the README's own line that puts Git on the path. Both ran as written, and the clone ended 0 at the tagged commit, 31f212e.",
    "issue": 572,
    "moved_why": "Moved into 0.1.6 by the maintainer's word, 2026-12-14: the released words are false on Windows, so they are cured in the next version; the rest of Windows waits for 0.2.0.",
    "moved_by_person": "the maintainer"
@@ -4359,7 +4357,7 @@
    "ship_in": "0.1.6",
    "test": "test_G9_19_the_suite_runs_with_the_tag_at_its_head_before_the_push",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-24, seen on a computer of ours (Ubuntu 26.04.1, git 2.53.0), cloning from GitHub: git clone --branch v0.1.5 prints \"warning: refs/tags/v0.1.5 ... is not a commit!\", and git clone --branch v0.1.6 prints no warning, ends 0 and stands at the tagged commit, 31f212e; GitHub names v0.1.6's tag a commit, not a tag object.",
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
@@ -4387,7 +4385,7 @@
    "ship_in": "0.1.6",
    "test": "test_G8_75_python_off_the_path_is_said_as_both_ways_it_was_seen",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-12 and 2026-12-16 (UTC), both ways seen, each at a Remote Desktop logon on a Windows 11 Pro laptop of ours, in PowerShell. On 2026-12-12, during another skill's walk, python and python3 answered \"Python was not found\" with exit 9009, the Microsoft Store's stand-in. On 2026-12-16, after python.org's 3.14.11 installer with Install Now, both were not recognized; the line that starts with py -3 -I ran the tool, 0.1.5 then (steered: Python's own manager was told not to install anything). The pages' words are the cure, and the row's test passed by name in the project's CI at the commit that was tagged, run on the release branch before the tag, run 51210349421. Log sums a05b6a2c and bccdd183.",
    "issue": null
   },
   {
@@ -4399,19 +4397,19 @@
    "ship_in": "0.1.6",
    "test": "test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine at 059e0c6 (the same code as v0.1.6), with GitHub's own runner 2.338.2 and one real job of a private test repository of ours: the runner ran both hooks, each ended well, the job's log said that the work folder was emptied and the fetched actions were deleted, and GitHub marked the job a success. A second job, after setup had put a later build's hooks in place, ended the same. An earlier run of this walk the same day, at about 12:55 PM ET, had stopped at the registration token, with no answer from GitHub, cause not known; this one did not meet it. Not in this walk: the failures that the row lists; the tests hold those. Log sum 6d677a1c.",
    "issue": 580
   },
   {
    "id": "R333",
    "seen": "2026-12-18, read in the code at this version's head: status reads the runner list, the runner's word and the queue of runs that have not begun or are under way. A run that GitHub makes and does not start ends completed with no job, and status never reads it: it says that no job waits and that the runner is idle, both ok, while no job of the person's runs. The check that names such a run (a finished run that ended startup_failure with no job) is made only by look. Met for real on one of our own accounts: GitHub started no job in its private repositories (startup_failure, 0 jobs) while the runner was online and idle. With GitHub Actions turned off for a repository no workflow runs at all, and no command of this tool reads that setting.",
-   "promise": "When GitHub stops starting the person's jobs after setup, status no longer says ok. It names the last finished run of each moved repository that GitHub did not start (one that ended startup_failure with no job), as a stop with look's next step. And it reads whether GitHub Actions is turned on for each moved repository, with three answers: on; off, as a stop that names the step in the repository's Settings, under Actions; and could not be read, said as such and never as ok. Each is held by a test that was red first, on a planted answer. Not built.",
+   "promise": "When GitHub stops starting the person's jobs after setup, status no longer says ok. It names the last finished run of each moved repository that GitHub did not start (one that ended startup_failure with no job), as a stop with look's next step. And it reads whether GitHub Actions is turned on for each moved repository, with three answers: on; off, as a stop that names the step in the repository's Settings, under Actions; and could not be read, said as such and never as ok. Each is held by a test that was red first, on a planted answer.",
    "codon": "G5.39",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",
-   "test": "",
+   "test": "test_G5_39_status_says_when_github_starts_no_job",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), seen twice. From GitHub itself, on a stock Ubuntu 24.04.5 virtual machine at 26653eb, with GitHub's own runner and a private test repository of ours: with GitHub Actions turned off for the repository, status stopped with exit 2, named that and the place in the repository's Settings, and its last line said RED; turned on again, exit 0 and nothing of it (log sum 2aacfb6e). And at fceca56 on another, steered, with a stand-in for GitHub: the same (log sum 8f7aed28). Between the two builds status gained only the line on updates (R367) and new words on a spent GitHub limit (R370). Not seen on a machine, held by its test: a run that GitHub did not start.",
    "issue": 581
   },
   {
@@ -4423,8 +4421,238 @@
    "ship_in": "0.1.6",
    "test": "test_G1_39_an_answer_that_cannot_be_read_is_never_an_empty_one",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-20 (UTC), one walk on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 7bb6a06, with no GitHub login; since then the code this row rests on has changed (GitHub's answer is now read as UTF-8 on every computer, and uninstall's last line about the record says more), so this walk is made again before 0.1.7. Steered: the computer was planted by the tool's own writers, gh was a stand-in, and the walk cut the stand-in's answers; the person's part was typed at a terminal, with sudo's own password question. uninstall --all, five cells. 0.1.5 with every list of runners cut: it said that GitHub no longer lists the runner and went on to its end (exit 3, for the pull request that is the person's to merge), its record and the runner user gone, with the runner still on the list and no delete asked. This version with every list cut, with gh's exit 0 and then with its exit 1: it stopped with exit 2, named the call, HTTP 200 and why the answer could not be read (cut off; gh ended with an error), and the runner, its service, its user and the record were as before. With only the read back after the removal cut: exit 2, nothing on this computer deleted yet, the record kept. With the cut once and the same command typed again on whole answers: it went on to its end, one delete and one pull request asked, the runner read back as gone. 0 answers not as wanted. The walk's log: sha256 0af824bd078ac05eeb25f60ef56c07a3019c7cd4b9311887de9988755ccab92a. Not seen on a machine: a real connection that ends inside an answer, and any command but uninstall, which the row's tests hold; a computer whose character set is not UTF-8 is row R354's.",
    "issue": 602,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R334",
+   "seen": "2026-12-18, read in the code at 0.1.6's head and run in the heartbeat reader directly: after this computer's clock is set back further than the time since the watch's last pass (a few seconds can do it), status says ok \"heartbeat: the watch ran -1 min ago\" (\"-1440 min ago\" a day back); after it is set a day forward, status and the line at the start of a Claude Code session say \"the watch is not running\" while its timer runs. Both until the watch's next pass, at most 5 minutes. The heartbeat's age was read by the wall clock alone. Already so in 0.1.5. The job hook is not affected: it waits for a fresh read and goes on.",
+   "promise": "status never says a time in the future or \"not running\" because the clock moved. A heartbeat stamped later than the clock, or whose age by the clock disagrees with this computer's waking time since the pass, is said as \"the clock changed since the last pass; the next pass is within 5 min\"; a watch truly silent is still said, by its waking time. Held by a test that was red first, on a test-made clock: set back a few seconds, back a day, forward a day.",
+   "codon": "G5.40",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_40_status_says_the_clock_changed_not_that_the_watch_stopped",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), seen twice, on stock Ubuntu 24.04.5 virtual machines whose clock was set by hand 20 seconds back, a day back and a day forward: at 26653eb with GitHub itself (log sum 2aacfb6e), and at fceca56 with a stand-in for GitHub (log sum 8f7aed28). Each time status said that the clock changed and when the next pass comes, named no time to come and no stopped watch, and ended with exit 0; after the next pass there was nothing of it. Between the two builds status gained only the line on updates (R367) and new words on a spent GitHub limit (R370).",
+   "issue": 582
+  },
+  {
+   "id": "R340",
+   "seen": "2026-12-20, read in the code and run on planted answers; not yet seen on a machine; already so in 0.1.5: status prints one line per fact and none says whether each job that asks for this computer is taken by it. A job that has waited an hour while the runner is online and not held is counted in the queue line, marked ok. A job GitHub cancelled after it waited 24 hours is in no queue and no line names it. When GitHub's side could not be read the lines say so, and the command ends 0, which a script reads as all is well. Its kind is FALSE.",
+   "promise": "The last line of status is the outcome, in one of three answers: GREEN, each job that asks for this computer is taken within 30 minutes; RED, naming each job that waits longer and what it waits behind, each job GitHub cancelled in the last day after it waited 24 hours, and, where no job waits, what would keep the next one from landing (GitHub shows the runner offline, its service is stopped, its label is gone, the watch does not run), and any stop above; or could not be read, with what was not read. A part that was not read is never GREEN. RED ends with exit code 5 and not read with 6, where no line above sets a code. A job of a run made more than three days ago and run again is not looked for once GitHub has cancelled it.",
+   "codon": "G5.43",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_43_the_last_line_of_status_is_the_outcome_in_three_answers",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), seen twice, on stock Ubuntu 24.04.5 virtual machines: at 26653eb with GitHub itself (log sum 2aacfb6e), and at fceca56 with a stand-in for GitHub (log sum 8f7aed28). GREEN with exit 0 on a computer that is well; RED where a line above was a stop (GitHub Actions turned off), with that line's exit 2; and, steered, with GitHub out of reach, could not be read, with what was not read and exit 6, and GREEN again at the next read. Between the two builds status gained only the line on updates (R367) and new words on a spent GitHub limit (R370). Not seen on a machine, held by its tests: RED with exit 5 for a job that waits, and a job GitHub cancelled after 24 hours.",
+   "issue": 588
+  },
+  {
+   "id": "R341",
+   "seen": "2026-12-16, in the last run on the main branch: the Windows job that runs the whole suite was green while its gate's last line said FAILED; it is marked never to make the run red. Read in the workflow file on 2026-12-18: a test written first for a promise of a later version turns every Linux job red, though nothing is broken. Its kind is REPORT.",
+   "promise": "A job of this project's checks is red only for a fault: a test of a promise already built that failed or did not run, a test file that ended early, a failing test that no row names, or the gate's own error. What is owed to a later version is printed on every run by its row, with a count, and is not red. A skipped test says why in words the gate reads: the open row it waits for, or that the system it runs on is not one its promise is about. A skip that says neither is a fault, and so is one that says it is not for a system its row names.",
+   "codon": "G9.38",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G9_38_a_job_is_red_for_a_fault_only_and_prints_what_is_owed",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 589
+  },
+  {
+   "id": "R342",
+   "seen": "2026-12-20, read in this version's code and said in its README: on Windows, where every command of this version stops, the plugin can be installed, and at the start of a Claude Code session it says nothing. A person who waits for something to happen there is not told that nothing will. Its kind is REPORT.",
+   "promise": "On Windows, with the plugin installed, one line at the start of a session says that this version does not run on Windows yet and where it does run. It is said once, not at every session, and never in a session with no person in it. Nothing else is written or started.",
+   "codon": "G5.44",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_44_on_windows_a_session_is_told_once_that_this_version_does_not_run_there",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), a Windows 11 Home laptop of ours (build 26300), a standard account over ssh, the real Claude Code 2.1.356 with Git Bash there, at 620272b; steered: a stand-in for the model, a made-up key, an empty home for each case, the plugin given by --plugin-dir. 0.1.6's code at 59b5b16 said nothing. With this version the first session with a person showed the line, whole and once; the second showed nothing; a print-mode session showed nothing and kept no note, and the first session with a person after it still showed the line. No .minions folder was made and the plugin's own files stayed as they were. The same six sessions went the same way on a Windows 10 Pro laptop of ours (22H2) on 2026-12-23 at e556f63, whose hook and script are the same bytes. There three more were steered onto PowerShell's road by one key, shell, in a copy of the hook file: print mode showed nothing and kept no note, the first session with a person showed the line once, the second nothing. Not in this walk: an installed plugin from the catalog, and a computer without Git Bash. Log sums 6b49ebdb and e0723d0e.",
+   "issue": 590
+  },
+  {
+   "id": "R345",
+   "seen": "2026-12-20, read in the code of every released version; not seen on a machine: for a job that failed, status and the watch ask GitHub for the notes on it, since for some jobs only those say that it was cut short. A read that failed was taken as \"there are no notes\", and the job was written down as judged and never asked about again, so a job cut by a restart, a sleep or a stopped service could stay unnamed. GitHub's table of permissions for fine-grained keys names none for these notes. Its kind: REPORT.",
+   "promise": "Where GitHub's notes on a failed job could show that this computer cut it, and they could not be read, status says so, with the job, what this computer's own record shows and what GitHub answered; the job is not written down as judged, and is read again at the next passes. After 12 tries, about an hour, the job is named as one that this computer may have cut, with that it could not be read, and it can be run again. Where the notes could change nothing, nothing is said.",
+   "codon": "G5.45",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_45_a_failed_job_whose_notes_could_not_be_read_is_said_and_read_again",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered: the computer was planted by the tool's own writers, a job was cut by a stop of the runner's service, and GitHub refused its notes on that job (HTTP 403). 0.1.6 (59b5b16) asked once and said nothing of the cut, then or later; this version said at each read that it could not be read, with GitHub's answer, asked again at the next, and named the job as cut once GitHub gave the notes. Not in this walk: the end of the 12 tries, and running the job again. Log sum 609be823.",
+   "issue": 593,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R346",
+   "seen": "2026-12-20, on GitHub itself, in a private test repository: a workflow file that calls another workflow, where the called one asks for more permission than the calling file allows it, gives a run that ends startup_failure with no job and carries that file's path. look, in every version since 0.1.0, takes such a run as a sign that GitHub starts no jobs, says that this is the account's or repository's setting or billing, and setup then stops; status would say it too, with R333. For that person it is false: one file of theirs is at fault, and their other workflows may run. Seen 2026-12-21 on a stock Ubuntu 24.04 guest, released v0.1.5 setup by its tag: the repository's last finished run was a startup_failure of one broken workflow file; setup stopped and said the account's or repository's setting or billing. Before it stopped, setup itself had not begun, look had written only its own data folder, and nothing else was made on the computer or on GitHub (no runner, service, user or copy of the tool). The runs of an account under a billing lock carried the path BuildFailed and no name: one sighting, on one account, 2026-11-22. Its kind: FALSE.",
+   "promise": "A run that GitHub did not start and that carries a workflow file's path is told in one warning that names the file and the run, never as the account's matter; status's outcome is not RED for it. A run with the path BuildFailed keeps the account's words and the stop. With anything else, the tool says that the cause could not be read from it. A file at fault does not hide an older run that shows the account's stop.",
+   "codon": "G1.36",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G1_36_a_file_github_will_not_start_is_not_told_as_the_accounts_matter",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered (gh was a stand-in). For a run that carries a workflow file's path, 0.1.6 (59b5b16) stopped with the account's words; this version named the file and the run in one warning. With the path BuildFailed it kept the account's stop, and with both runs it named the file and still stopped for the account. On a computer planted by the tool's own writers, status named the file with an outcome that was not RED, and the account's case was RED. Not in this walk: the third answer, a cause that cannot be read from the run, and a run on GitHub itself. Log sum 609be823.",
+   "issue": 594,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R347",
+   "seen": "2026-12-20, in this repository: two recorded GitHub answers in tests/fixtures, published since 0.1.0, still held the short-lived tokens GitHub puts inside its own answers for a private repository: a clone token in the repository's answer, and one in the link to each file's text. They were of a private test repository of this project; GitHub refused all 14 on 2026-12-20, each tried once, four weeks after they were recorded. R25 says that no fixture holds a token; its test and the scrubber looked only for the shapes of login keys. MINIONS_RECORD, which writes GitHub's answers to a file, wrote both as well, and its words said that no answer holds a token. Its kind: FALSE.",
+   "promise": "No recorded GitHub answer in this repository holds a token of any kind GitHub is known to put in its answers: a field whose name is token or ends in _token, or a token in a link. The recorder blanks both before it writes and keeps its file for its owner only (mode 600, on Linux and macOS); the scrubber blanks both and refuses what it could not blank; a test reads every fixture and refuses any of them without showing it.",
+   "codon": "G9.39",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G9_39_no_recorded_answer_holds_a_token_github_put_in_it",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered (gh was a stand-in), with made-up tokens. What the recorder of 0.1.6 (59b5b16) kept held a clone token and one in a link, in a file that others can read; this version's file held neither, each was blanked in its place, and the file was for its owner only (mode 600). The scrubber left none in either. Not in this walk: an older file with wider rights, and macOS. Log sum 609be823.",
+   "issue": 595,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R350",
+   "seen": "2026-12-20, read in the code and asked of a stand-in for GitHub: when GitHub answers 404 for a repository's list of environments, look takes it for none, and where the repository has no secrets of its own it says \"no Actions secrets a job of this repository can read\". With any other refusal it says that the environments could not be read. So in every version since 0.1.0. A 404 was not seen from GitHub: three repositories without an environment, two private and one public, in an organisation on the free plan, all answered 200 with an empty list, so none is a 200 and a 404 is not known to mean none. Its kind: FALSE.",
+   "promise": "look says that a job can read no Actions secrets only where GitHub gave each list it asks for. A 404 for the list of environments is said as could not be read, as every other refusal is.",
+   "codon": "G1.37",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G1_37_environments_answered_404_are_not_told_as_no_secrets",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, with no GitHub login; steered: gh was a stand-in that gives GitHub's recorded answers. With a 404 for the list of environments, look of 0.1.6 (59b5b16) said that a job can read no Actions secrets; this version said that the environments could not be read and gave no ok. Not in this walk: the answers 403 and 502 there; the tests hold those. Log sum 609be823.",
+   "issue": 598,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R351",
+   "seen": "2026-12-20, read in the code and asked of a stand-in for GitHub: the start test deletes its branch and its run, and reads back whether each is gone, but does not keep GitHub's answer to the delete. Where GitHub refused the delete and the read back gave no clear answer, the tool says \"deleted ..., but GitHub gave no clear answer when asked whether it is gone\". So in every version since 0.1.0; since 0.1.3 also after look --delete-start-test-runs. Not seen from GitHub. Its kind: FALSE.",
+   "promise": "Where the read back of a start test's branch or run gives no clear answer, the words follow what GitHub answered to the delete: it took the delete; it refused it, so the thing is not deleted as far as the tool knows, with GitHub's code and one next step; or it gave no clear answer, so it is not known whether the thing was deleted. A clear read back decides by itself. This holds for the branch, for its run, for a run GitHub made late, and for look --delete-start-test-runs.",
+   "codon": "G1.38",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G1_38_a_delete_github_refused_is_not_told_as_done",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered (gh was a stand-in). GitHub refused the delete of the start test's branch and run (HTTP 403) and gave no clear answer to the read back: 0.1.6 (59b5b16) said \"deleted\"; this version said of each that it is not deleted as far as it knows, with GitHub's code and one next step. A delete that GitHub took and that was read back gone was said as done. Not in this walk: a delete with no clear answer, a late run, and look --delete-start-test-runs; the tests hold those. Log sum 609be823.",
+   "issue": 599,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R352",
+   "seen": "2026-12-20, on Linux, this version's reader alone run over files made for it, not a whole job on a runner: with a language setting whose character set is not UTF-8, an ordinary commit message made the file unreadable for it, and an event that said \"public\" was read as one that names no repository. With EUC-JP a message with Japanese characters or with an emoji did it; with Shift JIS, Big5 and EUC-KR an emoji; with GBK and EUC-KR Japanese characters. With UTF-8, and with no language setting, it read right. Only the computer's system-wide `LC_CTYPE` or `LC_ALL` can do this (and where both are set, `LC_ALL` decides); `LANG` alone does not, as setup writes a UTF-8 one into the runner's own settings. Second, a file that begins with a byte order mark was read as none in every setting; none of GitHub's files seen so far began with one. The watch's own record then decides alone. Its kind: RUNS.",
+   "promise": "On Linux, the job hook reads GitHub's event file the same in every language setting, and with a byte order mark as without. A file that says the repository is not private refuses the job before its first step, whatever the commit message holds. A test gives the hook both worlds and reads the refusal.",
+   "codon": "G5.47",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_47_the_job_hook_reads_the_event_file_the_same_in_every_character_set",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered: the job hook was run by bash as the runner runs it, no job of GitHub's. For a public repository's event file with a commit message in other characters, the hook of 0.1.6 (59b5b16) let the job go on in EUC-JP and in GBK, and with a byte order mark; this version refused it in all five worlds, before its first step, and let a private one go on in both. Not in this walk: a real job. Log sum 609be823.",
+   "issue": 601,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R354",
+   "seen": "2026-12-20, on Linux, with this version's reader and a stand-in for the GitHub CLI: GitHub writes its answers in UTF-8, and the tool read them in the computer's own character set. With a real GBK or Big5 language setting, one run with Chinese characters and a quotation mark in its title made the whole list unreadable (said to be not read since row R353, taken for an empty list before); an answer that can be read gives its names in other characters. Beside it, the same day: on a terminal set to GBK or EUC-JP, printing an emoji ends a Python program in an error, so a name read right would end the command. A person's computer with such a setting was not seen. Its kind: FALSE.",
+   "promise": "GitHub's answer is read as UTF-8 on every computer, whatever its character set. On Linux and macOS, a character the terminal cannot show is printed as a question mark, and never ends the command in an error; the question mark is in the print alone, and a name that goes back to GitHub goes back whole. A test asks with the same answer in eight character sets and reads the same list each time, and prints to terminals that cannot show it.",
+   "codon": "G1.40",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G1_40_githubs_answer_is_read_the_same_in_every_character_set",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered (gh was a stand-in), on a computer whose language setting is GBK. 0.1.6 (59b5b16) could not read the list of runs; this version read it, printed a question mark for the one character the terminal cannot show, and gave the name back to GitHub whole. It ended the same in GBK and in UTF-8. Not in this walk: the other six character sets, and macOS. Log sum 609be823.",
+   "issue": 603,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R355",
+   "seen": "2026-12-20, seen once: on Linux with Python 3.10, in the gate's own run of every test file, the test of row R300 ran an admin step within its limit, found no copy of the record the step should have made, and ended in an error on reading nothing (TypeError: the JSON object must be str, bytes or bytearray, not NoneType). It did not say whether the step failed, ran over its limit, or ran and left no copy. The same test passed in the same leg's direct run of that file, and with Python 3.11, 3.12, 3.13 and 3.14 on the same version. Not seen again in 50 runs of the test alone (Python 3.10) or in 3 runs of the whole gate (Python 3.10, on another Linux computer). Its cause is not read. Not seen on a person's computer: this is a test of this repository.",
+   "promise": "Where the test of row R300 finds a copy missing after an admin step run within its limit, it says why before it reads one: the step's exit code, how long it took against its limit, what sudo said, the step's output, which copies are there, and what the tool had recorded of the step before and after. So the next red names its own cause; where that cause is in the tool, a row follows that names it.",
+   "codon": "G7.32",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G7_30_no_admin_step_is_started_beside_one_still_at_work",
+   "owner": "maintainer",
+   "proven": "2026-12-23 (UTC), at e556f63, on an Ubuntu 24.04 computer of ours with Python 3.12.3, steered: the test of row R300 itself, not changed, was run three times. With the system's own cp it passed. With a cp that refuses, and with one that ends well and copies nothing, it failed before it read a copy, and its message gave the step's exit code (1, and 0), the time it took against its limit, what sudo and the step said, that neither copy was there, and what the tool had recorded of the step before and after. The red of 2026-12-20 was not seen again, so its cause stays unread. Log sum 44acddcf.",
+   "issue": 604,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R356",
+   "seen": "2026-12-21, on a fresh Ubuntu 24.04.5 virtual machine, setup of 0.1.5 by its tag for a private test repository: GitHub's list of runners to download for that repository answered HTTP 200 with an empty list, and the same four more times over the next minute, while two other test repositories with the same Actions settings answered seven entries. Setup stopped with \"GitHub's list of runners was read and offers none for linux x64: there is no runner of GitHub's for this computer, so there is no step to take here. Nothing was downloaded\". A list that names no computer at all says nothing about this one, and \"no step\" sends the person away. The same words in every version since 0.1.2 (0.1.0 and 0.1.1 said \"GitHub offers no runner for linux x64 (HTTP 200)\" and to run the same command again). Why the list was empty is not read. Not seen on a person's computer. Its kind: FALSE.",
+   "promise": "Where GitHub's list of runners to download comes back empty, setup says so in its own words: the list names no computer at all, so this is GitHub's answer for that repository, not a fact about this computer; nothing was downloaded; and one step: run setup again later, and if it stops the same way, the cause lies with GitHub for that repository and is not known to this tool: open an issue on this project, with no keys or tokens in it. Where the list has entries and none for this computer, it says that, as now. A test holds the two cases apart.",
+   "codon": "G2.34",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G2_34_an_empty_runner_list_is_said_as_githubs_answer",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered (gh was a stand-in): setup, typed at a terminal with sudo's own password question, got an empty list of runners to download. 0.1.6 (59b5b16) said that there is none for this computer; this version said that the list came back empty, that this is GitHub's answer for that repository, and the one step. It ended with exit 2 and downloaded nothing. Not in this walk: a list with entries and none for this computer. Log sum 609be823.",
+   "issue": 605,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R357",
+   "seen": "2026-12-21, read in this line's code (row R342's hook, not yet released): on Windows, the line at the start of a session said that the plugin \"sets nothing up here and changes nothing\", while the same hook writes one file, windows-said, in the plugin's own data folder, so that the line is said once. Not seen on a person's computer. Its kind: FALSE.",
+   "promise": "On Windows, the line at the start of a session says what the hook does: \"It sets nothing up here and writes nothing but one note in its own data folder, so that this is said once.\" Both of the hook's roads (the shell's and PowerShell's) say the same words, and no line says the hook changes nothing. A test reads the words beside the note on both roads; where the note cannot be written, the line is said and nothing is kept.",
+   "codon": "G5.48",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_48_the_windows_line_names_the_one_note_the_hook_writes",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), a Windows 11 Home laptop of ours (build 26300), a standard account over ssh, the real Claude Code 2.1.356 with Git Bash there, at 620272b; steered: a stand-in for the model, a made-up key, an empty home, the plugin given by --plugin-dir. The line said that it writes nothing but one note in its own data folder; after the session the home held one new file of this plugin, the note windows-said in that folder, and nothing else of the tool's. The same on a Windows 10 Pro laptop of ours (22H2) on 2026-12-23 at e556f63, whose hook and script are the same bytes, by Git Bash and, steered by one key in a copy of the hook file, by PowerShell. Not in this walk: a data folder that cannot be written. Log sums 6b49ebdb and e0723d0e.",
+   "issue": 606,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R358",
+   "seen": "2026-12-21, read in this line's code and run on Linux with Python told it was on Windows (a stand-in): every command stops first on Windows (exit 2), but a line the parser refuses (no command, a command this version does not know, an option it does not have such as --version, or a command without the repository it needs, such as look alone, or with one it does not take, such as watch OWNER/NAME) gets the usage text and exit code 64 before that stop, so a person who types no command is not told that this version does not run on Windows yet. Nothing is changed either way. Not seen on a Windows computer. Its kind: REPORT.",
+   "promise": "On Windows, the stop that says this version does not run there comes before the parser, for every form of the line: no command, an unknown command or option, a command without the repository it needs or with one it does not take. The help (-h) stays as it is. A test holds every form.",
+   "codon": "G8.79",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.2.0",
+   "test": "",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 607,
+   "moved_why": "0.1.8 is not released by itself: by the maintainer's word, 2026-12-24, what is built for it ships in 0.2.0, whose work on Windows comes first.",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R359",
+   "seen": "2026-12-21, on a stock Ubuntu 24.04 guest: 0.1.6 set up once and a real job ran, then setup of the 0.1.7 candidate said that 0.1.6's own start hook \"is not as this tool wrote it\", left it and stopped; the step it gave moves that hook aside. 0.1.7 changed the start hook (row R352), and its list of released hooks, known by their shape, held only those of 0.1.0 to 0.1.5. Not on a person's computer: 0.1.7 is not released. Its kind: LOSES (the road from one version to the next), with false words in the stop.",
+   "promise": "A version whose job hooks differ from the last release's knows that release's hooks by their shape: on a computer the last release set up, setup puts this version's hooks in their place and says so. The last release is the newest heading of CHANGELOG.md below this version; its two hooks are kept as test fixtures made by that release's own code. A test finds their shapes in the list and, where git holds that release's tag (always in the project's CI), compares them with what the tag's own code writes.",
+   "codon": "G4.18",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G4_18_the_last_released_versions_job_hooks_are_known_by_their_shape",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) with GitHub itself, a private test repository of ours and GitHub's own runner. 0.1.6's code at 059e0c6 was set up and a real job ran; setup of this version's candidate at 26653eb, run there again, did not stop on 0.1.6's start hook: it put its own in that place and said so (\"the job hooks are this version's now (job-started.sh)\"), and the next real job ended with success. The day before, the candidate without this cure had stopped at that place. Not in this walk: hooks that a person had changed. Log sums 6d677a1c (the walk) and bbe61601 (that step's own words).",
+   "issue": 608,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R360",
+   "seen": "2026-12-21, on the same guest and read in the code: a first setup records the shape of each job hook it writes on the entry it is setting up, and the end of setup keeps only env_sum and env_aside of that entry, so after a first setup the record is gone; had it been kept, the 0.1.7 candidate would have known 0.1.6's start hook by it (row R359). Reasoned, not seen: the record began in 0.1.6 (row R307), and in 0.1.6 a lost record matters only at a setup of a later version whose hooks differ; 0.1.7 is the first, and it knows 0.1.6's hooks by their shape, so 0.1.6 is not changed. Its kind: LOSES.",
+   "promise": "A first setup keeps the record of its job hooks' shapes. A later version whose hooks differ reads the recorded ones as an older version's, even when it knows no released hook. A test sets up once and reads the record; another sets up once, puts 0.1.6's hooks in place with the record as 0.1.6's one setup left it, and sees setup put this version's hooks there with no stop.",
+   "codon": "G4.19",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G4_19_a_fresh_setup_keeps_the_shapes_of_the_hooks_it_wrote",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 609,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -4437,7 +4665,7 @@
    "ship_in": "0.1.6",
    "test": "test_G6_59_the_record_says_that_a_kept_settings_file_can_hold_a_key",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), one walk on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at fceca56, with no GitHub login. Steered: the computer was planted by the tool's own writers, gh was a stand-in, and a line of the person's own, a key made up for the walk, stood in the runner's settings file; uninstall was typed at a terminal, with sudo's own password question. 0.1.5 kept the file and its README said that the record holds nothing secret. This version kept its file too, whole and with mode 600; the README, written again, says that no login or key of this tool's own is in it and that a kept line can be a key or a password; uninstall's last line named both kept files and said the same. Log sum 65a0f3ad.",
    "issue": 610,
    "moved_why": "",
    "moved_by_person": ""
@@ -4451,7 +4679,7 @@
    "ship_in": "0.1.6",
    "test": "test_G8_80_the_readme_counts_the_calls_an_ended_job_costs",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), in the same walk, at fceca56, steered as there: gh's calls were counted in passes of the watch's own service, one ended job at a time. A pass with no ended job made 2; a job that went well added 1, one that failed 2, one stopped by the memory limit, whose reason is read, 3; the next pass made 2 again in all four cases. Log sum 65a0f3ad.",
    "issue": 611,
    "moved_why": "",
    "moved_by_person": ""
@@ -4465,7 +4693,7 @@
    "ship_in": "0.1.6",
    "test": "test_G8_81_the_pages_name_every_place_in_the_home_that_the_tool_keeps_something",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-22 (UTC), in the same walk, at fceca56, steered as there: what came new in the person's home while the watch, a session's start and uninstall ran was in the places the README names, the note of the line at a session's start among them, and nowhere else. Log sum 65a0f3ad.",
    "issue": 612,
    "moved_why": "",
    "moved_by_person": ""
@@ -4479,7 +4707,7 @@
    "ship_in": "0.1.6",
    "test": "test_G8_82_the_install_steps_say_that_updates_are_off_until_the_person_switches_them_on",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-23 (UTC), a Windows 11 Home laptop of ours (build 26300), a standard account over ssh, the README's step as it stands at 59b5b16, real Claude Code 2.1.356 against a stand-in for the model on the same machine, no account; steered: a made-up key, an empty home, and a made-up catalog added as a folder. /plugin opened, the Marketplaces tab listed the catalog, its menu held \"Turn on auto-update\", and after Enter the menu read \"Turn off auto-update\" and \"Auto-update is on for this marketplace and its installed plugins.\" In Claude Code's own list of catalogs only that catalog's autoUpdate changed, from not there to true. Not in this walk: our catalog from GitHub, an update that really comes, and a clone. Log sum d99b91af.",
    "issue": 613,
    "moved_why": "",
    "moved_by_person": ""
@@ -4495,6 +4723,133 @@
    "owner": "maintainer",
    "proven": "2026-12-22, over ssh, in two sightings. First, by the maintainer, not steered: on two Windows 11 Pro computers and one Windows 10 Home, none with py, the page's line for PowerShell printed Python 3.13.17 with exit 0; on one of them the Microsoft Store's stand-in, called by its path with -I -V, printed no version and ended with 9009. Second, on a Windows 11 Pro test computer (build 26300) with neither py nor python, at 13fafc5, steered: the Python Software Foundation's signed Python 3.13.12 stood on the path because we put it there for each window. py was not recognized; in PowerShell 5.1 and in Git Bash the pages' line printed Python 3.13.12, and minions.py status, with python in place of py and without the -3, said that this version does not run on Windows yet and ended with 2. Log r366-python-line of 15:30:34Z, sum fee98f2b. Not seen: a person or an agent who follows the new words from the start.",
    "issue": 614,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R367",
+   "seen": "2026-12-22, read in the code and on Claude Code's own pages: Claude Code does not update a plugin by itself until the person switches that on for its catalog, and status says nothing about it. A person whose updates are off keeps the version of the day they installed, with its faults, and nothing on their computer tells them. Its kind: REPORT.",
+   "promise": "Status says one of three: updates of this skill are on, are off, or could not be read, with the file or the variable that says so. Off comes with the one step that switches them on; a clone is said as never updated by itself. Status changes nothing: the switch is the person's.",
+   "codon": "G5.49",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_49_status_says_whether_claude_code_updates_this_skill",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) at 4a67b75, steered: Claude Code's own files were made up and no Claude Code was there. status said off, with the one step; on, with the file that says so; off for every catalog, with the variable that says so; could not be read, with the file; and of a clone that nothing updates it by itself. Not in this walk: a company's settings, and Claude Code itself. Log sum 609be823.",
+   "issue": 615,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R368",
+   "seen": "2026-12-22, read on Claude Code's own pages: a plugin is not updated by itself until the person switches that on for its catalog. Setup neither said so nor offered it, so a person who follows our steps keeps the version of that day. Its kind: REPORT.",
+   "promise": "Where Claude Code's own updates of this skill are off, setup says so before anything changes. Only by the person's word (--updates-on) and Enter it switches them on, in their own settings and after a copy. uninstall --all switches them off again as they were before setup, unless another plugin of the catalog is installed (row R371), also where Claude Code has copied the word into its own list. Another catalog, a company's settings and Claude Code's own list are never written.",
+   "codon": "G2.35",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G2_35_setup_switches_updates_on_only_by_the_persons_word_and_uninstall_puts_it_back",
+   "owner": "maintainer",
+   "proven": "2026-12-23, a throwaway Ubuntu 24.04 virtual machine of ours, the real Claude Code 2.1.356, at ae7e887f; steered: a stand-in for the model and a made-up key, a made-up catalog in a folder, setup's runner and its service planted, no login to GitHub, no line out of the machine. Setup without the word said that updates are off and how to say yes, and wrote nothing. With --updates-on it said before what it would write, wrote that one setting, and Claude Code's own menu then said that updates were on. With a session of Claude Code open, uninstall --all switched them off, left \"autoUpdate\": false and said why. That session answered one message after it, wrote the settings file itself, and the false stood. Updates stayed off through the next two sessions, by both files, and in the first by Claude Code's own menu. The person then removed the catalog, and it was not back after one new session. The code before the cure, walked the same way, left them on. Not in this walk: a session that has read the word as on and writes it only later, a company's settings, a settings file that did not name the catalog before. 205 checks, none other than wanted. Log sum b4f887df.",
+   "issue": 616,
+   "moved_why": "",
+   "moved_by_person": "",
+   "promise_changed": "Its clause on uninstall (\"uninstall --all puts back what was there\") changed on 2026-12-22 by the maintainer's ruling, before its release: seen in a virtual machine with the real Claude Code 2.1.356, the file was as before and the updates stayed on, because Claude Code had copied the word into its own list of catalogs."
+  },
+  {
+   "id": "R369",
+   "seen": "2026-12-22, read in the code of every version since 0.1.0 and made to happen on the tests' stand-in computer with a made-up key: when uninstall or setup keeps a runner's settings file (.env) that is not as this tool left it, the line it prints and the journal it keeps name the file's \"variable names\", and it takes for a name whatever stands before a \"=\". The last line of a key of several lines can be letters that end in \"=\", and that piece of the person's key was printed and journaled as a name. Row R209 had promised that none of the file's lines is. One of R209's checks said that no such name stands in the journal, but it read a place where the tests' stand-in computer keeps no journal, so it proved nothing until this row; it now reads the journal itself. Not seen on a real machine. Its kind: FALSE.",
+   "promise": "A runner's settings file that this tool keeps is named by its path and its line count only: no word of its lines, a variable's name included, is printed, logged or journaled. A line that an earlier version wrote with such words in the journal is named by uninstall, by its file and its number, with no word of it, and is the person's to take out: this tool never edits it.",
+   "codon": "G6.60",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G6_60_a_kept_settings_file_is_named_by_its_path_and_line_count_never_by_a_word_of_its_lines",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), in the same walk, at fceca56, steered as there. The fault was seen first: 0.1.5's uninstall showed the last line of the made-up key as a variable's name, on the terminal and in the journal. This version's uninstall, over the record 0.1.5 left, showed no line of the key on the terminal and wrote none in the journal, named its kept file by path and number of lines, and named 0.1.5's line by the journal's file and the line's number, without a word of it; the line was left as it was. Log sum 65a0f3ad.",
+   "issue": 617,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R370",
+   "seen": "2026-12-22, read in the code of every version since 0.1.0: when GitHub's limit on calls is spent, the line that says so ends \"this tool's watch uses about 24 calls an hour of it, and at most 2 more for each job that ends here\". A job that failed can cost 3 (row R363 counted them), and since row R345 the same 3 can be spent again at up to 12 passes. Row R90 had promised that line. Seen only by a person whose limit is spent. Its kind: FALSE.",
+   "promise": "The line about a spent limit names no most for a job that a job can pass: it says \"a few more for each job that ends here\", and the README has the count. This replaces the words that row R90 promised; what R90 cured, that a finished job is read again at every pass, stays cured.",
+   "codon": "G8.83",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G8_83_the_words_of_a_spent_limit_name_no_most_that_a_job_can_pass",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), on the same virtual machine after that walk, at fceca56, steered: gh was a stand-in that answers with a spent limit. look of 0.1.5 said \"at most 2 more for each job that ends here\"; this version says \"a few more for each job that ends here\"; both stopped with exit 2 and named the time the limit comes back. Log sum cc11284b.",
+   "issue": 618,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R379",
+   "seen": "2026-12-22, read in the code of every version since 0.1.0 and made to happen on the tests' stand-in computer: a hold of the runner was written into this tool's record as held before GitHub was asked, and stayed there when GitHub refused it or did not answer. The watch's hold for low disk or on battery was then asked for once and never again, though its line said that the next pass tries again; after a refused `drain` neither was asked for at all. `doctor` and the line at the start of a session said held while jobs went on landing. Its kind: FALSE and RUNS.",
+   "promise": "On Linux (Windows: row R382), the record says held only once GitHub lists the runner as held. A hold that GitHub did not take is asked for again at the watch's next pass. Where GitHub's answer could not be read, the tool says that the runner may be held, and the next pass that reads GitHub's list settles it either way. `doctor` says held from GitHub's list only, and names a record that says otherwise.",
+   "codon": "G5.55",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_55_a_hold_github_did_not_take_is_never_kept_as_held",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), a stock Ubuntu 24.04.5 virtual machine at fceca56, with no GitHub login. Steered: two runners planted by the tool's own writers, whose services slept and took no job, with GitHub's own runner program 2.339.1 in each folder; gh was a stand-in that keeps the list of runners and was told to refuse a change of labels, or to take it and answer with an error; the disk was really filled under the floor. The fault was seen first: 0.1.5's record said held for low disk while the list had the runners live, it asked once in two passes of the watch, and its doctor said held. This version, over that record, said in doctor that the runner is not held and that jobs land here, and its next pass took the hold. Refused, the record had no hold and the next pass asked again; taken but not read, the record and the line at a session's start said \"may be held\", and the next pass settled it without asking again. With space back both were lifted. Log sum c24d8b7f.",
+   "issue": 628,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R380",
+   "seen": "2026-12-22, read in the code and made to happen on the tests' stand-in computer with two runners, on v0.1.0, v0.1.5 and the line of 0.1.7: `drain --restart` wrote down which holds a restart ends only after every runner was held and idle. When GitHub refused the second hold, or a job outlasted the wait, the runners held so far stayed held after the restart, until the person ran `resume`, and the stop did not name them. Its kind: RUNS (jobs that should run wait).",
+   "promise": "Each hold that `drain --restart` takes is written down for the restart as it is taken, so a restart ends it also where the command stopped part-way. A stop names the runners that are held already, what ends that hold, and the `resume` line for each.",
+   "codon": "G5.56",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_56_a_hold_for_a_restart_is_ended_by_the_restart_also_when_the_command_stopped_part_way",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), in the same walk, at fceca56, steered as there, with three real restarts of the machine. The fault was seen first: 0.1.5's drain --restart was refused for the second runner, wrote no hold for the restart, and the first runner was still held after the restart and two passes of the watch. This version wrote the hold it had taken, named that runner, what ends its hold and the resume line, and after the restart the watch's own timer lifted it. The same where the command ended because a job had not ended in time: both holds were written, and both were lifted after the restart. Log sum c24d8b7f.",
+   "issue": 629,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R381",
+   "seen": "2026-12-22, read in the code and made to happen on the tests' stand-in computer, in every version since 0.1.0: when GitHub answered an error to the change of labels, `resume` said that the runner is still held without reading GitHub's list again, though GitHub can answer an error and make the change; and on battery it said that the hold lifts by itself once the computer is plugged in, which nothing did for the hold of a `drain`, a `drain --restart`, an uninstall that stopped part-way or a low disk with little space back. With 0.1.6 it also says still held where GitHub's list could not be read at all. Its kind: FALSE.",
+   "promise": "`resume` says that the runner is still held only when GitHub lists it as held: after an error it reads the list again, and where that cannot be read it says that the runner may be held or free, and the watch's next pass that reads the list settles it. On battery it says that the hold lifts by itself only where the watch will lift it: the runner's service and the watch's timer run, and the battery takes the hold over. Everywhere else it says to plug the computer in and run the same command again.",
+   "codon": "G5.57",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G5_57_what_resume_says_of_a_hold_is_so",
+   "owner": "maintainer",
+   "proven": "2026-12-22 (UTC), in the same walk, at fceca56, steered as there, the battery by the kernel's own test module (test_power). The faults were seen first: 0.1.5's resume said \"still held\" where GitHub had taken the labels back and answered with an error, and on battery it said that a drained runner's hold lifts by itself, which it did not. This version read the list again and said resumed; still held where the list had it held; and may be held or free where the list could not be read, which the next pass settled. On battery it said that the hold lifts by itself, and it did; with the runner's service stopped, or the watch's timer stopped, it said to plug in and run the same command again, and that lifted it. Log sum c24d8b7f.",
+   "issue": 630,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R371",
+   "seen": "2026-12-22, read in the code of the 0.1.7 line before its release: the switch for Claude Code's updates belongs to a catalog, and one catalog can hold several plugins. Where setup switched it on by the person's word (row R368), uninstall --all puts it back off, also when another plugin from the same catalog is still installed, which then gets no more updates by itself, and nothing says so. Today this skill's own catalog holds this one plugin, so nobody meets it there. Its kind: REPORT.",
+   "promise": "Before uninstall --all puts the switch back, it reads Claude Code's own list of installed plugins. Where another plugin from the same catalog is there, or the list could not be read, the switch stays on, and the person is told so with the one step that switches it off. Only where ours was the last one does it put back what was there. A test holds a neighbour, an unread list and a plugin of another catalog.",
+   "codon": "G2.35",
+   "first_ship_in": "0.1.8",
+   "ship_in": "0.1.7",
+   "test": "test_G2_35_setup_switches_updates_on_only_by_the_persons_word_and_uninstall_puts_it_back",
+   "owner": "maintainer",
+   "proven": "2026-12-23, a throwaway Ubuntu 24.04 virtual machine of ours, the real Claude Code 2.1.356, at ae7e887f; steered: a stand-in for the model and a made-up key, a made-up catalog in a folder, setup's runner and its service planted, no login to GitHub, no line out of the machine. A second plugin from the same catalog was installed. uninstall --all left updates on, wrote nothing into the settings file, and named the other plugin and the one step that switches them off; Claude Code's own menu said that they were on. Where this skill was the only plugin from its catalog, uninstall --all switched them off (row R368's line, same log). Not in this walk, held by the test: a list of plugins that could not be read, and a plugin of another catalog. Log sum b4f887df.",
+   "issue": 620,
+   "moved_why": "Moved into 0.1.7 by the maintainer's word, 2026-12-22: row R368's cure really switches the updates off, so without this rule taking only this skill away would switch them off for every other plugin of its catalog.",
+   "moved_by_person": ""
+  },
+  {
+   "id": "R384",
+   "seen": "2026-12-22, read in the README of the released version: its first screen says nothing about Windows. A person on Windows reads the install steps, adds the plugin, and learns only from the tool's own stop that this version sets nothing up there. The page says so further down. Nothing it says is false. Its kind: WORDS.",
+   "promise": "Above its install part and within its first 25 lines the README says, in one line that begins with \"On Windows:\", what of the released version works there, what does not, and what it needs, and how it is on a Mac. A test holds that line to the tool's own stop, so both change in one commit.",
+   "codon": "G8.86",
+   "first_ship_in": "0.1.7",
+   "ship_in": "0.1.7",
+   "test": "test_G8_86_the_first_screen_says_what_works_on_windows_today",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 633,
    "moved_why": "",
    "moved_by_person": ""
   }
