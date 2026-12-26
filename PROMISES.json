@@ -5595,7 +5595,7 @@
    "test": "test_G2_40_setup_on_windows_names_the_folders_a_job_can_change_here",
    "owner": "maintainer",
    "proven": "",
-   "issue": 651,
+   "issue": 650,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -5609,7 +5609,7 @@
    "test": "test_G6_61_what_another_program_holds_is_waited_for_and_all_waits_of_a_command_have_one_limit",
    "owner": "maintainer",
    "proven": "",
-   "issue": 653,
+   "issue": 651,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -5623,7 +5623,7 @@
    "test": "test_G8_94_the_version_has_a_command_and_both_pages_name_it",
    "owner": "maintainer",
    "proven": "",
-   "issue": 654,
+   "issue": 652,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -5637,7 +5637,7 @@
    "test": "test_G4_20_a_number_a_power_cut_left_ends_no_other_program",
    "owner": "maintainer",
    "proven": "",
-   "issue": 655,
+   "issue": 653,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -5665,7 +5665,7 @@
    "test": "test_G5_63_on_windows_a_job_runs_with_nobody_signed_in_once_github_shows_a_stranger_nothing",
    "owner": "maintainer",
    "proven": "",
-   "issue": 657,
+   "issue": 654,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -5693,7 +5693,7 @@
    "test": "test_G5_65_a_hold_is_never_green_in_the_last_line_of_status",
    "owner": "maintainer",
    "proven": "",
-   "issue": 659,
+   "issue": 655,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -5707,7 +5707,7 @@
    "test": "test_G2_42_a_certificate_windows_does_not_have_yet_is_asked_for_and_never_waved_through",
    "owner": "maintainer",
    "proven": "",
-   "issue": 660,
+   "issue": 656,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -5721,7 +5721,7 @@
    "test": "test_G6_62_one_reading_that_no_moved_job_is_left_never_lets_go_of_the_record",
    "owner": "maintainer",
    "proven": "",
-   "issue": 661,
+   "issue": 657,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -5735,7 +5735,7 @@
    "test": "test_G8_96_on_windows_a_jobs_files_lie_no_deeper_than_where_github_puts_a_runner",
    "owner": "maintainer",
    "proven": "",
-   "issue": 662,
+   "issue": 658,
    "moved_why": "",
    "moved_by_person": ""
   }
