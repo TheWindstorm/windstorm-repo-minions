@@ -12688,7 +12688,7 @@ class G6(unittest.TestCase):
                                 isinstance(a, ast.Constant) and isinstance(a.value, str) and a.value.endswith("HTTP ")):
                             continue
                         if by:
-                            b = ast.FormattedValue(b.value.args[0])  # the number alone, not gh
+                            b = ast.FormattedValue(b.value.args[0], conversion=-1)  # the number alone, not gh
                         if by == "answer_told":
                             out.append((ch.lineno, f.name if f else "", True))
                             continue

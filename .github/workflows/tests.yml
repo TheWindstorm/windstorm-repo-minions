@@ -276,6 +276,7 @@ jobs:
           red=$(grep 'did not pass' "$log" | grep -oE 'test_minions\.py: test_[A-Za-z0-9_]+' | sed 's/^test_minions\.py: //' | LC_ALL=C sort -u || true)
           now="$(grep -c . <<<"$red" || true) $(shasum -a 256 <<<"$red" | cut -d ' ' -f 1)"
           [ "$now" = "$known" ] || { printf 'red on this Mac now:\n%s\n' "$red"; echo "::error::the tests of test_minions.py red on a Mac are not the ones known: now $now, known $known"; exit 1; }
+          [[ "$last" == "gate: passed"* ]] || echo "the gate's own line says FAILED, and this job is not red for it: the ${known%% *} tests of test_minions.py that are red here are the known ones, held to this job's list by their count and the sum of their names"
           list > "$RUNNER_TEMP/home-after.txt"
           diff "$RUNNER_TEMP/home-before.txt" "$RUNNER_TEMP/home-after.txt" || { echo "::error::something was written in $cache"; exit 1; }
           echo "totals on $py $ver, below the tool's floor:"; grep -E '^(Ran [0-9]+ tests? in |OK|FAILED)' "$log" || true

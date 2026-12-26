@@ -255,7 +255,7 @@ The one command that takes them off, on Linux, in your own terminal:
   job. A job GitHub has not handed over is on GitHub's side: a schedule there can be late, or not come.
 - When a scheduled chore starts is GitHub's doing, not the runner's: GitHub starts a workflow's `schedule` when it
   can, sometimes late, and in a new or quiet repository it may not start it at all; a runner here takes the job only
-  once GitHub has started it.
+  once GitHub has started it. A planned run can start many hours late; we saw 4 to 7.5 hours.
 - The check every 5 minutes runs as you and spends your own GitHub allowance: 2 calls a pass (it reads the
   repository and its runners), and 2 more every half hour (whether GitHub starts its jobs): 28 an hour, 672 a day for
   one repository. Each job that has ended adds one call, once; one

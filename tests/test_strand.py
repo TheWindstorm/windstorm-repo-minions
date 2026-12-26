@@ -1941,6 +1941,7 @@ def load_tests(loader, tests, pattern):
                 for x in want:
                     self.assertIn(x, said, name)
                 self.assertEqual("::error::" in said, code == 1, said)  # red only with its fault printed, and the reverse
+                self.assertEqual(ci_job.KNOWN_RED in said, code == 0 and "gate: FAILED" in kw.get("gate", ""), said)
         # every file runs to its end, also after a red one, and each outcome stays in the log by its name
         code, said = job(red.format("test_G1_1_built"))
         self.assertIn("test_the_gate", said)
@@ -1985,6 +1986,16 @@ def load_tests(loader, tests, pattern):
             self.assertRegex(jobs[job_name], rf'(?m)^ +{python} tests/ci_job\.py \. "\$RUNNER_TEMP"$', job_name)
             self.assertNotIn("for t in tests/test_*.py", jobs[job_name], job_name)
         self.assertEqual(re.findall(r"(?m)^ *continue-on-error:.*$", text), [])
+        self.assertIn("this job is not red for it: the ${known%% *} tests of test_minions.py that are red here are the known ones", jobs["macos-15"])
+
+        # one job alone may be red for a step still to come, and the promise names it; a second one cannot come in unseen
+        self.assertEqual(jobs_unsorted(jobs, real["R341"]["promise"]), [])
+        second = dict(jobs, **{"catalog-place": jobs["release-place"]})
+        self.assertEqual(jobs_unsorted(second, real["R341"]["promise"]),
+                         ["catalog-place: can be red for a tag not made yet, and R341's promise does not name it",
+                          "catalog-place: a job no list of this test names"])
+        self.assertEqual(jobs_unsorted(jobs, "A job is red for a fault only."),
+                         ["release-place: can be red for a tag not made yet, and R341's promise does not name it"])
 
     def test_G9_42_a_test_file_that_leaves_something_in_the_temporary_folder_makes_its_job_red(self):
         # Row R393: this suite left six folders in the temporary folder on every run, and no run was red. The jobs' runner
@@ -2166,6 +2177,20 @@ NOT_ON_A_JOB = {
     "test_G9_30_a_test_that_fails_part_way_leaves_nothing_open": "its reason is the second kind, and names the test it would stop",
     "reads_linux": "the mark of a test that reads what Linux alone gives: its reason is the second kind",
 }
+
+
+JOBS = ("test", "ubuntu-26-04", "release-place", "older-tool", "skill-spec", "python-floor", "macos-15", "windows-promise",
+        "windows-inventory")
+
+
+def jobs_unsorted(jobs: dict, promise: str) -> list:
+    """R341: the jobs of tests.yml that may be red for a step still to come and are not the promise's own exception, and the
+    jobs this file does not know. A new job is read by a person, once, for what can make it red, and then named in JOBS."""
+    named = re.search(r"One job is the exception, by its name: ([a-z0-9-]+),", promise)
+    to_come = sorted(n for n, body in jobs.items() if "is not a tag of this repository yet" in body)
+    out = [f"{n}: can be red for a tag not made yet, and R341's promise does not name it" for n in to_come
+           if not named or n != named.group(1)]
+    return out + [f"{n}: a job no list of this test names" for n in sorted(set(jobs) - set(JOBS))]
 
 
 def written_skips(files: dict, rows: dict) -> tuple:

@@ -4453,13 +4453,14 @@
   {
    "id": "R341",
    "seen": "2026-12-16, in the last run on the main branch: the Windows job that runs the whole suite was green while its gate's last line said FAILED; it is marked never to make the run red. Read in the workflow file on 2026-12-18: a test written first for a promise of a later version turns every Linux job red, though nothing is broken. Its kind is REPORT.",
-   "promise": "A job of this project's checks is red only for a fault: a test of a promise already built that failed or did not run, a test file that ended early, a failing test that no row names, or the gate's own error. What is owed to a later version is printed on every run by its row, with a count, and is not red. A skipped test says why in words the gate reads: the open row it waits for, or that the system it runs on is not one its promise is about. A skip that says neither is a fault, and so is one that says it is not for a system its row names.",
+   "promise": "A job of this project's checks is red only for a fault: a test of a promise already built that failed or did not run, a test file that ended early, a failing test that no row names, or the gate's own error. What is owed to a later version is printed on every run by its row, with a count, and is not red. A skipped test says why in words the gate reads: the open row it waits for, or that the system it runs on is not one its promise is about. A skip that says neither is a fault, and so is one that says it is not for a system its row names. One job is the exception, by its name: release-place, which reads that each install line names a released tag. It is red from the commit that names a new version until that version's tag is made and the main branch holds it: a step still to come, not a fault.",
    "codon": "G9.38",
    "first_ship_in": "0.1.7",
    "ship_in": "0.1.7",
    "test": "test_G9_38_a_job_is_red_for_a_fault_only_and_prints_what_is_owed",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen in part. 2026-12-26 (UTC), this project's own checks on GitHub for the main branch at f611ebe, run 51934495817: 13 jobs, all green. The Windows inventory job printed \"owed, not a fault (333)\", by five rows with a count each (R284 298, R285 6, R286 3, R287 1, R288 25), each due in 0.2.0, and \"faults (0)\"; the five Linux test jobs on Ubuntu 24.04 and the one on Ubuntu 26.04 printed both lists with 0. 2026-12-24 (UTC), run 51595218501 at 4db7767: eight jobs red. In seven, the five Linux jobs on Ubuntu 24.04, the one on Ubuntu 26.04 and the Windows inventory, the log listed \"faults (1)\" with the test by name, test_PROMISES_the_version_after_needs_proof_on_a_real_machine; it said that R314 and R317 shipped in 0.1.6 and no real machine had proven them yet. That was a fault of the record, not of the tool's code. The next commit, 4b1ca33, wrote both lines, and the same seven jobs were green in run 51613141995. The eighth, release-place, was red because the README cloned v0.1.7, a tag not made yet: the exception this promise names since. Not so in those runs: the macOS job printed no such list and does not now; it holds the 102 tests that fail there to a known list, and its log and the Windows inventory's carried the gate's line FAILED in a green job with no word on why. Log sums 03dead54 (Windows, green), ebfe9ae4 (Python 3.12, red), a33d1ff3 (Windows, red), ebae552a (release-place, red).",
+   "promise_changed": "Its last sentence, on the job release-place, came on 2026-12-26 by the maintainer's ruling: that job was red before 0.1.7's tag was made, for no fault, as it is meant to be, and the promise had said that no job ever is.",
    "issue": 589
   },
   {
@@ -5059,7 +5060,7 @@
    "ship_in": "0.1.7",
    "test": "test_G4_19_a_fresh_setup_keeps_the_shapes_of_the_hooks_it_wrote",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-25 (UTC), a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3) with GitHub itself, a private test repository of ours and GitHub's own runner, at 20728d9, the commit of v0.1.7; a helper program typed the person's part. After the first setup the record held one runner and the shapes of both job hooks (job-started.sh and job-completed.sh), and status said that the hooks there are this version's. Not in this walk: a later version whose hooks differ reading that record; that half is held by the test alone. Log sum e1dd7e24.",
    "issue": 609,
    "moved_why": "",
    "moved_by_person": ""
@@ -5677,7 +5678,7 @@
    "ship_in": "0.1.7",
    "test": "test_G8_86_the_first_screen_says_what_works_on_windows_today",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-26, read in the README at the tag v0.1.7 as GitHub gives it: the paragraph that begins with \"On Windows:\" stands on lines 11 to 14, above the install part on line 22. It says that this version sets nothing up there, that every command but its help and its version stops and says so, that adding the plugin needs Git for Windows and its help needs Python, and that on a Mac this version stops in the same way. Not in this reading: a person on Windows or on a Mac who reads it and tries. README sum b0ba85f7.",
    "issue": 633,
    "moved_why": "",
    "moved_by_person": ""

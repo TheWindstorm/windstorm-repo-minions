@@ -27,6 +27,8 @@ CODON = re.compile(r"^test_(INV|G)([0-9]+)(?:_([0-9]+))?(?:_|$)")
 WAITS = re.compile(r"^not on Windows until ([0-9.]+): row (R[0-9]+)$")
 NOT_FOR = re.compile(r"^not for ([A-Za-z0-9]+): \S")
 OURS = ("minions-", "lock-home-", "strand-pycache-")  # how the folders this project's tests make begin
+KNOWN_RED = ("the gate's own line says FAILED, and this job is not red for it: each test behind it is a known one, owed to a later "
+             "version by its row in the list above")
 UNASKED = re.compile(r"^gate: (test_\w+) did not pass, so no row was asked")
 
 
@@ -205,7 +207,7 @@ def main(argv, system: str = "") -> int:
     root, logs = os.path.abspath(argv[0]), os.path.abspath(argv[1])
     system = system or system_here()
     rows, now = promises(root)
-    owed, aside, faults = {}, [], []
+    owed, aside, faults, gate_red = {}, [], [], False
     files = sorted(x for x in os.listdir(os.path.join(root, "tests")) if re.match(r"test_.*\.py$", x))
     if "test_strand.py" not in files:
         faults.append("tests/test_strand.py, the gate, is not there")
@@ -223,6 +225,7 @@ def main(argv, system: str = "") -> int:
             else:
                 aside.append(test)
         if name == "test_strand.py" and got["ran"] is not None:
+            gate_red = text.rstrip().split("\n")[-1].startswith("gate: FAILED: ")
             faults += [f"{name}: {x}" for x in gate_faults(text, got, owed_here, len(faults) == before)]
         elif code != 0 and got["ran"] is not None and not got["failed"] and not got["problems"]:
             faults.append(f"{name}: exit {code}, though its summary names no failure")
@@ -233,6 +236,8 @@ def main(argv, system: str = "") -> int:
         print(f"  {i}, due in {rows[i]['ship_in']} ({len(owed[i])}): " + ", ".join(owed[i]))
     if aside:
         print(f"not for {system} ({len(aside)}): " + ", ".join(aside))
+    if gate_red and not faults:
+        print(KNOWN_RED)
     print(f"faults ({len(faults)}):")
     for x in faults:
         print(f"::error::{x}")
