@@ -47,7 +47,7 @@ If the script is not there, this skill was installed
 without its plugin: read step 0 under "Before setup", then get it. On Windows, Git for
 Windows from https://git-scm.com, where it is not there yet, and a new terminal come before the lines, and are the
 person's step. The lines are
-`cd ~` and then `git clone --branch v0.1.6 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
+`cd ~` and then `git clone --branch v0.1.7 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
 person's home folder. If `git` is not installed (a stock Debian has none), installing it is the person's step, like any `need you`:
 ask them to run `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. On Windows, PowerShell
 says of a Git it does not find: "The term 'git' is not recognized as the name of a cmdlet, function, script file, or operable
