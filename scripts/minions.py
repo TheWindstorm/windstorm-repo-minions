@@ -8471,8 +8471,7 @@ def windows_long_paths(gh: GitHub, host: Host, repo: str, rep: Report) -> None:
     status, data = gh.api("GET", f"repos/{repo}/git/trees/HEAD?recursive=1")
     rows = data.get("tree") if status == 200 and isinstance(data, dict) else None
     if not isinstance(rows, list):
-        rep.warn("whether this repository's paths are short enough for a job without git here: not read ("
-                 + (getattr(gh, "why", "") or f"GitHub answered HTTP {status} to the list of its files") + ")")
+        rep.warn(f"whether this repository's paths are short enough for a job without git here: not read ({answer_told(status, gh)})")  # R231
         return
     paths = [(str(r.get("path")), r.get("type") != "blob") for r in rows if isinstance(r, dict) and r.get("path")]
     owner, name = repo.split("/", 1)

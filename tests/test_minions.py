@@ -19422,6 +19422,7 @@ class P1a(unittest.TestCase):
         with self.subTest("the list was not read"):
             for answer in ((404, {"message": "Not Found"}), (200, {}), (0, {})):
                 self.assertIn("warn whether this repository's paths are short enough for a job without git here: not read", said([], answer=answer))
+            self.assertIn("not read (HTTP 404: not there for this login", said([], answer=(404, {"message": "Not Found"})), "GitHub's answer in the shared words (R231)")
         with self.subTest("jobs find git, or PowerShell 7, or neither was read: nothing is measured"):
             for odd in ({"for jobs": {"git": WIN_GIT}}, {"for jobs": {"pwsh": "C:\\Program Files\\PowerShell\\7\\pwsh.exe"}}, {"for jobs unread": "x"}):
                 self.assertEqual(said([("d" * 300, "blob")], **odd), "")
@@ -19431,6 +19432,24 @@ class P1a(unittest.TestCase):
             M.look(REPO, False, host=w, out=out, gh=StandIn(load("look-recent-runs.jsonl"), {("GET", f"repos/{REPO}/git/trees/HEAD?recursive=1"): (
                 200, {"truncated": False, "tree": [{"path": "f" * 200, "type": "blob"}]})}))
             self.assertIn("too long for a job without git here", out.getvalue())
+        with self.subTest("GitHub's hourly limit is used up at that very call: the line says so with its time, and look goes on to the same end"):
+            def look_at(limited):
+                out, w, asked = Out(), WinComputer(**{"for jobs": {}}), f"repos/{REPO}/git/trees/HEAD?recursive=1"
+                w.cpu_count = lambda: 8
+                gh = StandIn(load("look-recent-runs.jsonl"), {("GET", asked): (200, {"truncated": False, "tree": [{"path": "a", "type": "blob"}]})})
+                real = gh.api
+
+                def api(m, path, b=None):
+                    got = real(m, path, b)
+                    gh.limited_until = M.parse_stamp("2026-12-26T15:23:21Z") if limited and path == asked else None
+                    return (403, {"message": "API rate limit exceeded for user ID 1."}) if gh.limited_until else got
+                gh.api = api
+                return M.look(REPO, False, host=w, out=out, gh=gh), [x for x in out.getvalue().splitlines()
+                                                                           if "for a job without git here" not in x and not x.startswith("ok disk ")], out.getvalue()
+            (code, rest, _), (code_limited, rest_limited, text) = look_at(False), look_at(True)
+            self.assertEqual((code_limited, rest_limited), (code, rest))
+            self.assertIn("warn whether this repository's paths are short enough for a job without git here: not read (HTTP 403: GitHub's API limit for this login "
+                          "is spent until 15:23Z, and it comes back by itself then)", text)
         with self.subTest("a second repository gets no place in the first one's folder"):
             w, out = WinComputer(), Out()
             self.assertEqual(win_setup(w)[0], M.EXIT_OK)
