@@ -3057,6 +3057,10 @@ def start_test(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int = 90,
             post(gh, f"repos/{repo}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
             ref_made = True
         except GitHubError as e:
+            if no_files_yet(e.status, e.data):
+                rep.warn("the start test was not run: this repository has no files yet, and GitHub takes no branch there before "
+                         "its first one; nothing was pushed. Reading recent runs instead")
+                return recent_runs(gh, repo, rep)
             # GitHub's own answer naming the scope is said as before; any other refusal by R230's words (R246:
             # GitHub's bare 404 named nothing)
             own = e.data.get("message") if isinstance(e.data, dict) else None
@@ -3106,6 +3110,11 @@ def start_test(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int = 90,
     finally:
         cleanup_start_test(gh, host, repo, branch if ref_made else None, run_id, rep)
     return result
+
+
+def no_files_yet(s: int, d) -> bool:
+    """R412: GitHub's answer for a repository with no commit, read from a real one (409, "Git Repository is empty."): no trouble of GitHub's."""
+    return s == 409 and isinstance(d, dict) and str(d.get("message")).startswith("Git Repository is empty")
 
 
 def post(gh: GitHub, path: str, body: dict) -> dict:
@@ -8469,6 +8478,9 @@ def windows_long_paths(gh: GitHub, host: Host, repo: str, rep: Report) -> None:
         if found or why:  # one that was not read is said already, with git and bash
             return
     status, data = gh.api("GET", f"repos/{repo}/git/trees/HEAD?recursive=1")
+    if no_files_yet(status, data):
+        rep.ok("this repository has no files yet, so there is nothing to measure for a job without git here")
+        return
     rows = data.get("tree") if status == 200 and isinstance(data, dict) else None
     if not isinstance(rows, list):
         rep.warn(f"whether this repository's paths are short enough for a job without git here: not read ({answer_told(status, gh)})")  # R231

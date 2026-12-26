@@ -19423,6 +19423,16 @@ class P1a(unittest.TestCase):
             for answer in ((404, {"message": "Not Found"}), (200, {}), (0, {})):
                 self.assertIn("warn whether this repository's paths are short enough for a job without git here: not read", said([], answer=answer))
             self.assertIn("not read (HTTP 404: not there for this login", said([], answer=(404, {"message": "Not Found"})), "GitHub's answer in the shared words (R231)")
+        with self.subTest("nothing in the repository yet: no trouble of GitHub's, in look's line and in the start test's"):
+            empty = (409, {"message": "Git Repository is empty.", "status": "409"})  # GitHub's own answer, 2026-12-26, from a private repository just made
+            self.assertEqual(said([], answer=empty), "ok this repository has no files yet, so there is nothing to measure for a job without git here\n")
+            self.assertIn("not read (HTTP 409: ", said([], answer=(409, {"message": "Conflict"})), "any other 409 stays unread")
+            gh = StandIn(load("look-start-test.jsonl"), overrides={("POST", f"repos/{REPO}/git/blobs"): empty, ("GET", f"repos/{REPO}/actions/runs?per_page=10"): (200, {"workflow_runs": []})})
+            _, lines = look(gh, linux_host(), start=True)
+            self.assertIn("warn the start test was not run: this repository has no files yet, and GitHub takes no branch there before its first one; nothing was "
+                          "pushed. Reading recent runs instead", lines)
+            self.assertEqual([p for m, p in gh.calls if m == "POST"], [f"repos/{REPO}/git/blobs"], "nothing after the refusal is asked")
+            self.assertFalse([x for x in lines if "often clears" in x], lines)
         with self.subTest("jobs find git, or PowerShell 7, or neither was read: nothing is measured"):
             for odd in ({"for jobs": {"git": WIN_GIT}}, {"for jobs": {"pwsh": "C:\\Program Files\\PowerShell\\7\\pwsh.exe"}}, {"for jobs unread": "x"}):
                 self.assertEqual(said([("d" * 300, "blob")], **odd), "")
