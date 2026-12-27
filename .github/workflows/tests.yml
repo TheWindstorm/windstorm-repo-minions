@@ -262,17 +262,20 @@ jobs:
           for t in test_G9_10_main_carries_install_lines_only_pinned_to_a_released_tag test_G9_16_a_gate_reads_a_version_only_where_it_stands_whole test_G9_21_a_release_line_differs_from_main_only_in_what_names_its_version; do grep -qE "^$t \(.*\) \.\.\. ok$" "$log" || { echo "::error::$t did not end in ok on this image's bash, $(bash --version | head -n 1)"; exit 1; }; done
           # The tests of test_minions.py that are red on a Mac until macOS is set up there, by their count and the sum of
           # their names, one per line in byte order (issue 559): one more, one fewer or another one is said and fails.
-          # The two that rows R306 and R307 brought: test_G4_15_setup_again... runs the whole of setup, which stops on a
-          # Mac; test_G4_15_a_job_that_runs... runs the start hook, whose lock against sleep is taken with setsid, a
-          # program of Linux that a Mac does not have. Neither is a fault of the hooks.
+          # test_G4_15_a_job_that_runs... runs the start hook, whose lock against sleep is taken with setsid, a program of
+          # Linux that a Mac does not have: no fault of the hooks.
           # R332's test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell runs both hooks under bash, where a Mac's
           # chmod takes "--" as a file name and there is no /proc/self/mountinfo and no setsid. The reason, as ruled:
           # red on a Mac until macOS is set up there: R332
-          # Setup's stop on a Mac (SOCK_CLOEXEC) also ends R360's two test_G4_19, R367's test_G5_49 and R368's
-          # test_G2_35, which run the whole of setup, as test_G4_15_setup_again... does. main() stops at the Python
-          # floor (R95) for test_G1_16_names_are_printed_only... and R354's test_G1_40_a_whole_look..., which run the
-          # whole of a command.
-          known="102 58b0a2d86832cb108ef338c40d061fdd82cab386ba593cbc0998e7730465071f"
+          # main() stops at the Python floor (R95) for test_G1_16_names_are_printed_only... and R354's
+          # test_G1_40_a_whole_look..., which run the whole of a command.
+          # 0.2.0: 36 where 0.1.7 had 102. The lock is not lent through a socket any more (row R297); that
+          # needed a flag a Mac does not have.
+          # Eight are new. The Mac's stop or the Python floor comes first in test_G7_31_an_admin_ask..., test_G8_59,
+          # test_G8_70 and the two test_G8_93. test_G8_67 and test_G8_68 read the source with a part of ast that
+          # Python 3.9 does not have. test_G6_36_a_file_where... types a printed step for Linux, mv -n -T, and a Mac's
+          # mv has no -T.
+          known="36 0e54240da78e6ad759d3fc331e6d20c474fc272adabdce14e200ebe3b64b7769"
           red=$(grep 'did not pass' "$log" | grep -oE 'test_minions\.py: test_[A-Za-z0-9_]+' | sed 's/^test_minions\.py: //' | LC_ALL=C sort -u || true)
           now="$(grep -c . <<<"$red" || true) $(shasum -a 256 <<<"$red" | cut -d ' ' -f 1)"
           [ "$now" = "$known" ] || { printf 'red on this Mac now:\n%s\n' "$red"; echo "::error::the tests of test_minions.py red on a Mac are not the ones known: now $now, known $known"; exit 1; }

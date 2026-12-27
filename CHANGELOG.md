@@ -3,8 +3,9 @@
 ## 0.2.0 (2027-01-05)
 
 This version runs on Windows 11 too: a computer of yours with Windows 11 can now run your repository's jobs. It was
-set up, looked at and uninstalled on one Windows 11 laptop, with stand-ins for GitHub and for its runner program; a real
-job from GitHub was not run there yet.
+set up, looked at and uninstalled on one Windows 11 laptop, with stand-ins for GitHub and for its runner program. In a
+fresh Windows 11 virtual machine, with GitHub itself, it was set up, a real job ran and ended with success, and uninstall
+took it away again. A job after a restart of Windows was not tried yet.
 
 If a runner is set up on your computer already, say `minions setup OWNER/REPO` to your agent once for each repository
 after this update (in a terminal of your own: `python3 -I`, on Windows `python -I`, the path of `minions.py`, then
@@ -59,7 +60,8 @@ On Windows
 - `look` says whether your jobs will find git and bash on this computer, and what a job meets where they are not found:
   a job runs in an account of the runner's own, which has none of what you added for yourself alone. Where Git is
   installed and only its folder is off the PATH, it names the folder to add. A runner that is here already keeps the PATH of the
-  moment it started, and `look` says that too (row R388; not yet seen with a real job).
+  moment it started, and `look` says that too (row R388; a real job ran without git, none yet with a
+  git installed later).
 - The README and the skill ask for `python` first and for `py` second, and name the install only where neither gives a
   Python 3.10 or newer. Before this version they led with `py`, which was missing on Windows computers that had a Python (row
   R391).

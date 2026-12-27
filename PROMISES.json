@@ -4555,7 +4555,7 @@
    "ship_in": "0.2.0",
    "test": "test_G8_66_what_this_version_leaves_out_on_windows_is_said_before_enter_and_in_the_readme",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-27 (UTC), a stock Windows 11 virtual machine (24H2, build 26100.9457, no git) with GitHub itself, a private test repository of ours and GitHub's own runner 2.338.2, at 9f6df92; steered: gh was a relay of ours to GitHub, so that no login was in that machine, and a helper program typed the person's part. Before Enter, setup said that this version serves one repository per computer, that it sets no limit on processors, memory and disk and does not hold off sleep, that setup was tried on Windows 11 alone and Windows 10 not yet, that the watch reads while the person is signed in and what becomes of a job that comes while the person is not, and that this tool never asks for the Windows password and keeps none. The README's Windows limits say the same. Not in this run: a job that came with nobody signed in (row R407). From 9f6df92 to this version's code the tool's script changed in three things: its number, its words for a repository with no files yet, and its list of earlier versions' hook files. Log sum 87fea698.",
    "issue": 577,
    "moved_why": "",
    "moved_by_person": ""
@@ -5439,7 +5439,7 @@
    "ship_in": "0.2.0",
    "test": "test_G8_87_look_on_windows_says_whether_jobs_will_find_git_and_bash",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen in part. 2026-12-27 (UTC), a stock Windows 11 virtual machine (24H2, build 26100.9457, no git) with GitHub itself, a private test repository of ours and GitHub's own runner 2.338.2, at 9f6df92; steered: gh was a relay of ours to GitHub, so that no login was in that machine, and a helper program typed the person's part. look said that jobs there will find neither git nor bash, that actions/checkout then downloads the files without git, that a step which calls git or says shell: bash fails, and that installing Git for Windows is the person's own step. A real job then ran there: actions/checkout got the files without git, and the job ended with success. From 9f6df92 to this version's code the tool's script changed in three things: its number, its words for a repository with no files yet, and its list of earlier versions' hook files. Log sum 87fea698.",
    "proof_owed": "a real job on a real Windows, with git installed for every account after the runner had started: whether the job finds it before a restart, and after one; and `look` on a real Windows where the tool's own folder was closed to it while it ran, so that whether a runner is here could not be read",
    "issue": 638,
    "moved_why": "",
@@ -5706,7 +5706,7 @@
    "ship_in": "0.2.0",
    "test": "test_G2_42_a_certificate_windows_does_not_have_yet_is_asked_for_and_never_waved_through",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-27 (UTC), a stock Windows 11 virtual machine (24H2, build 26100.9457, no git) with GitHub itself, a private test repository of ours and GitHub's own runner 2.338.2, at 9f6df92; steered: gh was a relay of ours to GitHub, so that no login was in that machine, and a helper program typed the person's part. Before look, Python's own check trusted none of github.com, api.github.com, docs.github.com and the site GitHub serves the runner from: no issuer certificate there. look said that this Windows did not have the certificate for docs.github.com yet, that Windows has it now, after its own curl.exe asked there, and that it was checked as always; it then read GitHub's page about charges. setup said the same of github.com, and downloaded the runner with its checksum checked. After setup all four were trusted, and a first real job ended with success. Not in this run: a job after a restart of Windows, and a certificate that curl.exe does not bring; the test holds the second. From 9f6df92 to this version's code the tool's script changed in three things: its number, its words for a repository with no files yet, and its list of earlier versions' hook files. Log sum 87fea698.",
    "issue": 656,
    "moved_why": "",
    "moved_by_person": ""
@@ -5734,7 +5734,7 @@
    "ship_in": "0.2.0",
    "test": "test_G8_96_on_windows_a_jobs_files_lie_no_deeper_than_where_github_puts_a_runner",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-27 (UTC), a stock Windows 11 virtual machine (24H2, build 26100.9457, no git) with GitHub itself, a private test repository of ours and GitHub's own runner 2.338.2, at 9f6df92; steered: gh was a relay of ours to GitHub, so that no login was in that machine, and a helper program typed the person's part. look said that this repository's paths are short enough for a job without git there. setup put the runner into C:\\repo-minions\\r, and a real job ended with success there, its actions/checkout too, which had failed in the run of the day before: without git it downloaded the files. The job's own folder was empty after it, and uninstall took C:\\repo-minions away whole. Not in this run: a path that is too long, a second repository, a folder of that name that is not this tool's, and a repository with no files; the tests hold those. From 9f6df92 to this version's code the tool's script changed in three things: its number, its words for a repository with no files yet, and its list of earlier versions' hook files. Log sum 87fea698.",
    "issue": 658,
    "moved_why": "",
    "moved_by_person": ""
