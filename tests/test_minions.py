@@ -2402,6 +2402,7 @@ class WinComputer(FakeHost):
         self.drive = tempfile.mkdtemp(dir=TMP)
         self.odd, self.lists, self.svc, self.task, self.source, self.steps = odd, {}, None, None, odd.get("source", False), []
         self.kept_env, self.machine = None, lambda: "AMD64"
+        self.profiles, self.profile = tempfile.mkdtemp(dir=TMP), None  # R413: Windows' ServiceProfiles, and its list's one entry
         self.owners, self.programs, self.slept_for = {}, [], 0
         self.runs[("gh", "api", "-i", "user")] = (0, 'HTTP/2.0 200 OK\n\n{"login":"you"}\n')
         import zipfile
@@ -2490,6 +2491,8 @@ class WinComputer(FakeHost):
             if "CreateEventSource" in text:
                 self.source = not self.gone_wrong("log source")
             if "DeleteEventSource" in text:
+                if not self.source and "if (Test-Path" not in text:  # .NET throws for a name that is not there
+                    return 1, "The event source ActionsRunnerService is not registered on machine '.'\r\n"
                 self.steps.append("log source away")
                 self.source = False
             return 0, f"there={self.source}\r\n"
@@ -2505,6 +2508,10 @@ class WinComputer(FakeHost):
                 self.svc = {"State": "Stopped", "StartMode": "Auto", "StartName": w["obj="], "PathName": w["binPath="]}
             elif argv[1] in ("start", "stop"):
                 self.svc["State"] = {"start": "Running", "stop": "Stopped"}[argv[1]]
+                if argv[1] == "start":  # R413: the account's own folder, made by Windows at its first start
+                    self.profile = os.path.join(self.profiles, self.svc["StartName"].split("\\", 1)[1])
+                    os.makedirs(os.path.join(self.profile, "AppData", "Local"), exist_ok=True)
+                    _put(os.path.join(self.profile, "AppData", "Local", "a-job-left-this.txt"), "x")
             elif argv[1] == "delete":
                 self.svc = None
             return 0, ""
@@ -2531,6 +2538,31 @@ class WinComputer(FakeHost):
 
     def there(self, path):
         return M.Host.there(self, path)
+
+    def service_profiles(self):
+        return self.profiles
+
+    def profile_of(self, sid):
+        if self.odd.get("profile unread"):
+            return "unread", "Access is denied"
+        return ("there", self.profile) if self.profile else ("gone", "")
+
+    def profile_delete(self, sid):
+        """As the worst Windows could do it: through every link that is still there."""
+        self.hooks_then = [x for d, _, names in os.walk(self.drive) for x in names if x in ("job-started.ps1", "job-completed.ps1")]
+        if self.gone_wrong("profile away"):
+            return 87
+        for d, folders, names in os.walk(self.profile, topdown=False, followlinks=True):
+            for x in names:
+                if x != self.odd.get("Windows leaves"):
+                    os.remove(os.path.join(d, x))
+            for x in folders:
+                if not os.listdir(os.path.join(d, x)):
+                    os.rmdir(os.path.join(d, x))
+        if not os.listdir(self.profile):
+            os.rmdir(self.profile)
+        self.profile = None
+        return 0
 
     def read(self, path):
         return M.Host.read(self, path) if path not in self.files and path.startswith(self.drive + os.sep) else super().read(path)
@@ -18586,7 +18618,7 @@ class P1a(unittest.TestCase):
         w.programs = ["9 left-by-a-job.exe"]
         code, said = win_uninstall(w, gh)
         self.assertEqual(code, M.EXIT_OK, said)
-        self.assertEqual(w.steps, ["held", "service delete", "programs ended", "deleted on GitHub", "task away", "log source away"])
+        self.assertEqual(w.steps, ["held", "service delete", "programs ended", "deleted on GitHub", "task away", "log source away", "profile away"])
         self.assertEqual((os.listdir(w.drive), w.svc, w.task, w.source), ([], None, None, False), said)
         self.assertIn("end 1 2 1 0 build", w.read(os.path.join(w.record_dir(), "jobs-windows.log")))
         self.assertFalse({"runners", "setting_up", "watch"} & set(M.load_state(w)))
@@ -18658,6 +18690,129 @@ class P1a(unittest.TestCase):
         if os.name == "nt":  # the owner of a file, by this Windows' own answer
             me = M.person_sid(M.Host())[0]
             self.assertIn(M.Host().owner_of(put(os.path.join(tempfile.mkdtemp(dir=TMP), "mine.txt"))), (me, M.SID_ADMINS))
+
+    def test_G8_97_uninstall_on_windows_takes_the_runner_accounts_own_folder_and_no_other(self):
+        # R413, seen on 26, 27 and 28 December in a Windows 11 virtual machine: after uninstall the folder Windows had made for
+        # the runner's own account was still there, with whatever jobs had left in it, and the last line said this tool was off.
+        def ready():
+            w = WinComputer()
+            gh = win_github(w)
+            self.assertEqual(win_setup(w, gh)[0], M.EXIT_OK)
+            w.steps.clear()
+            return w, gh, w.profile, M.load_state(w)["runners"][REPO]
+
+        def every(w, gh):
+            out = Out()
+            w.enter = True
+            code = M.record_guard(lambda host=None, out=None: M.uninstall_all_on_windows(host, gh, M.Report(out), True, wait_s=0, poll_s=0))(host=w, out=out)
+            return code, out.getvalue()
+        off = "this tool is off this computer"
+        w, gh, at, mine = ready()
+        self.assertEqual(os.path.basename(at), mine["unit"])
+        away = tempfile.mkdtemp(dir=TMP)
+        _put(os.path.join(away, "letter.txt"), "mine")
+        plant_link(away, os.path.join(at, "AppData", "to-the-persons-folder"), folder=True)
+        code, said = every(w, gh)
+        self.assertEqual((code, os.listdir(w.profiles), w.profile, w.hooks_then), (M.EXIT_OK, [], None, []), said)
+        self.assertEqual(_read(os.path.join(away, "letter.txt")), "mine")
+        self.assertIn(f"The folder {at} goes too, with all that is in it", said[:said.index("pressed Enter")])
+        self.assertIn(f"{at} is gone, and Windows' list of profiles does not name it (read back)", said)
+        self.assertTrue(said.splitlines()[-1].endswith(off), said)
+        self.assertGreater(w.steps.index("profile away"), w.steps.index("programs ended"))
+
+        def elsewhere(w, at):
+            w.profile = tempfile.mkdtemp(dir=TMP)
+            _put(os.path.join(w.profile, "photo.txt"), "mine")
+            return w.profile
+
+        def a_link(w, at):
+            os.rename(at, at + "-moved")
+            plant_link(at + "-moved", at, folder=True)
+            return at
+
+        def not_listed(w, at):
+            w.profile = None
+            return at
+        for plant, words in ((elsewhere, "it is not the folder that Windows gives the runner's account by its name"), (a_link, "it is a link to another place"),
+                             (not_listed, "Windows' list of profiles does not name it for the runner's account")):
+            with self.subTest(not_this_tools_to_delete=plant.__name__):
+                w, gh, at, mine = ready()
+                there = plant(w, at)
+                before = sorted(os.path.join(d, x) for top in (w.profiles, there) for d, _, names in os.walk(top) for x in names)
+                code, said = every(w, gh)
+                self.assertEqual((code, "profile away" in w.steps), (M.EXIT_OK, False), said)
+                self.assertTrue(before and all(os.path.isfile(x) for x in before), before)
+                self.assertIn(f"{there} stays: {words}", said[:said.index("pressed Enter")])
+                self.assertIn(f"{there} was not deleted: {words}. It is yours to look at", said)
+                self.assertRegex(said, r"census: on this computer, a folder of the runner's own account: \S")
+                self.assertNotIn(off, said)
+
+        def stops(w, gh, at, words, kept=True):
+            code, said = every(w, gh)
+            self.assertEqual(code, M.EXIT_STOP, said)
+            self.assertIn(at, said)
+            self.assertIn(words, said)
+            self.assertNotIn(off, said)
+            self.assertIn(REPO, M.load_state(w)["runners"])
+            self.assertEqual(os.path.isfile(os.path.join(at, "AppData", "Local", "a-job-left-this.txt")), kept, said)
+
+        def goes_on(w, gh):
+            code, said = every(w, gh)
+            self.assertEqual((code, os.listdir(w.profiles), w.profile), (M.EXIT_OK, [], None), said)
+            self.assertTrue(said.splitlines()[-1].endswith(off), said)
+        with self.subTest("Windows' list not read"):
+            w, gh, at, mine = ready()
+            w.odd = {"profile unread": True}
+            stops(w, gh, at, "could not be read whole (Access is denied), so nothing in it was deleted")
+            self.assertNotIn("profile away", w.steps)
+            w.odd = {}
+            goes_on(w, gh)
+        with self.subTest("a name in the folder not read"):
+            w, gh, at, mine = ready()
+            plant_link(away, os.path.join(at, "AppData", "link"), folder=True)
+            with unread_at(M.long_name(os.path.join(at, "AppData", "Local"))):
+                stops(w, gh, at, "so nothing in it was deleted")
+            self.assertEqual(("profile away" in w.steps, os.path.lexists(os.path.join(at, "AppData", "link"))), (False, True))
+            goes_on(w, gh)
+            self.assertEqual(_read(os.path.join(away, "letter.txt")), "mine")
+        with self.subTest("Windows does not delete it yet"):
+            w, gh, at, mine = ready()
+            w.odd = {"profile away": "refused"}
+            stops(w, gh, at, "could not be deleted whole (Windows' error 87). Your next step: restart this computer, then run the same command again")
+            self.assertEqual((w.steps.count("profile away"), w.slept_for >= 25), (6, True))
+            w.odd = {}
+            goes_on(w, gh)
+        with self.subTest("Windows leaves a file"):
+            w, gh, at, mine = ready()
+            w.odd = {"Windows leaves": "a-job-left-this.txt"}
+            goes_on(w, gh)
+        with self.subTest("Windows leaves a file that is held, and the next run goes on"):
+            w, gh, at, mine = ready()
+            w.odd = {"Windows leaves": "a-job-left-this.txt"}
+            with mock.patch.object(M, "clear_windows_folder", lambda *a, **k: []):
+                stops(w, gh, at, "could not be deleted whole")
+            self.assertIsNone(w.profile)
+            goes_on(w, gh)
+        with self.subTest("the entry alone stays"):
+            w, gh, at, mine = ready()
+            shutil.rmtree(at)
+            w.odd = {"profile away": "refused"}
+            code, said = every(w, gh)
+            self.assertEqual(code, M.EXIT_OK, said)
+            self.assertIn("the folder itself is gone, and no file of your jobs with it", said)
+            self.assertNotIn(off, said)
+        with self.subTest("run again with nothing set up, and such a folder still there"):
+            w = WinComputer()
+            os.mkdir(os.path.join(w.profiles, "actions.runner.you-app.minions-box-1"))
+            code, said = every(w, win_github(w))
+            self.assertIn("minions-box-1", said)
+            self.assertNotIn(off, said)
+        if sys.platform == "win32":  # what this Windows answers; only read
+            host, me = M.Host(), M.person_sid(M.Host())[0]
+            kind, folder = host.profile_of(me)
+            self.assertEqual((kind, os.path.isdir(folder), host.profile_of("S-1-5-80-1-2-3-4-5")), ("there", True, ("gone", "")))
+            self.assertTrue(os.path.isdir(host.service_profiles()), host.service_profiles())
+            print("profile_of on this Windows: read for this account; ServiceProfiles is there")
 
     def test_G8_66_what_this_version_leaves_out_on_windows_is_said_before_enter_and_in_the_readme(self):
         # R316: each thing 0.2.0 leaves out on Windows, and the half of a restart it covers, is said before the person presses

@@ -236,7 +236,8 @@ it took and each job's start and end, in plain text, with no login or key of thi
 you share or back up that folder). `uninstall --all --delete-record` deletes that record too, once you
 type delete at your own terminal. Where something stayed on this computer, the list of it, `left-behind.txt`, is left
 there for you to delete. What belongs to the runner's user goes, also a file you gave to it. Your own files stay, and uninstall
-names them. If you remove the skill with Claude Code's own `plugin uninstall`, only the skill
+names them. On Windows the folder that Windows keeps for the runner's own account goes too, with what jobs left in it; a
+folder there that is not that one, or could not be read, stays and is named. If you remove the skill with Claude Code's own `plugin uninstall`, only the skill
 leaves Claude Code: the runner, its service, the check and the limits stay and go on taking your repository's jobs.
 The one command that takes them off, on Linux, in your own terminal:
 `python3 -I /usr/local/lib/windstorm-repo-minions/minions.py uninstall --all`.
@@ -255,7 +256,8 @@ The one command that takes them off, on Linux, in your own terminal:
   job. A job GitHub has not handed over is on GitHub's side: a schedule there can be late, or not come.
 - When a scheduled chore starts is GitHub's doing, not the runner's: GitHub starts a workflow's `schedule` when it
   can, sometimes late, and in a new or quiet repository it may not start it at all; a runner here takes the job only
-  once GitHub has started it. A planned run can start many hours late; we saw about 3 to 8 hours.
+  once GitHub has started it. A planned run can start many hours late. That lateness is
+  GitHub's; we saw about 3 to 11 hours, over six runs in two days.
 - The check every 5 minutes runs as you and spends your own GitHub allowance: 2 calls a pass (it reads the
   repository and its runners), and 2 more every half hour (whether GitHub starts its jobs): 28 an hour, 672 a day for
   one repository. Each job that has ended adds one call, once; one
@@ -298,8 +300,8 @@ The one command that takes them off, on Linux, in your own terminal:
 - The keyring lines above were seen on Ubuntu's server image with the desktop added, logged in at its login
   screen; a computer installed from Ubuntu's desktop installer: not seen.
 - Other Linux distributions, macOS, other agents.
-- `move`, a job from GitHub, the watch by itself while you are signed in, and a restart of the computer, on a real
-  Windows. `look`, `setup`, `status`, `doctor`, `watch`, `drain`, `resume` and `uninstall` ran on one Windows 11 laptop on
+- `move`, the watch by itself while you are signed in, and several days in a row, on Windows. A job from GitHub, also
+  after a restart with nobody signed in, was seen in a Windows 11 virtual machine alone. `look`, `setup`, `status`, `doctor`, `watch`, `drain`, `resume` and `uninstall` ran on one Windows 11 laptop on
   2026-12-23, typed over ssh in an account with administrator rights, with stand-ins of ours for GitHub and for its
   runner program; the Windows service, its account and the scheduled task were real there. What `look` reads was read on
   Windows 10 laptops too. This project's own tests run on GitHub's `windows-2025` image too. A test of something Windows does not have (`sudo`, `systemd`, a hook written for a shell) is

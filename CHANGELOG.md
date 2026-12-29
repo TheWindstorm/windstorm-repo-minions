@@ -5,7 +5,8 @@
 This version runs on Windows 11 too: a computer of yours with Windows 11 can now run your repository's jobs. It was
 set up, looked at and uninstalled on one Windows 11 laptop, with stand-ins for GitHub and for its runner program. In a
 fresh Windows 11 virtual machine, with GitHub itself, it was set up, a real job ran and ended with success, and uninstall
-took it away again. A job after a restart of Windows was not tried yet.
+took it away again. After a restart of that Windows, with nobody signed in, a second real job ran and ended with success.
+It has not been watched on a Windows computer for several days yet.
 
 If a runner is set up on your computer already, say `minions setup OWNER/REPO` to your agent once for each repository
 after this update (in a terminal of your own: `python3 -I`, on Windows `python -I`, the path of `minions.py`, then
@@ -24,7 +25,7 @@ On Windows
   comes while you are not, after a restart say, still runs: the job hook asks GitHub itself, without a login, whether a
   stranger can see the repository, and lets the job run only when GitHub shows a stranger no such repository. With no
   clear answer the job waits about 6 minutes and then fails on GitHub. This tool never asks for your Windows password
-  (rows R316, R407; not yet seen with a real job).
+  (rows R316, R407; seen with a real job in that virtual machine).
 - Before you agree, `look` and `setup` say what a job can change on this computer: your profile folder is closed to it, as
   Windows makes it, but a folder straight under C:\ or on another drive, and the Public folders, are usually open to every
   account. `setup` names the open ones it finds and changes no rights on them (row R401).
@@ -168,13 +169,16 @@ On every system
 - A job on a Windows without git now gets its repository. `actions/checkout` unpacks it there with Windows' own PowerShell, which
   makes no path longer than Windows' old limits, and this tool's folder was so long that a repository of two files failed. The folder
   is now as short as the one GitHub's own page suggests, and `look` names a file whose path would still be too long (row R412).
+- `uninstall` on Windows takes away the folder that Windows keeps for the runner's own account too, with what jobs left in
+  it, and names it before you agree. It takes that one folder and no other; what it could not read or delete it names, and
+  then it does not say that this tool is off this computer (row R413).
 
 Every row built for 0.2.0 in `PROMISES.json` has its test, and says whether, where and how it was seen on a real
-machine. Seen, as its row says: R295, R361, R374, R373, R372, R377. Not seen yet on a real machine, held by their
-tests only: R284, R285, R286, R287, R288, R297, R303, R304, R305, R308, R316, R318, R319, R320, R321, R322, R323,
+machine. Seen, as its row says: R295, R361, R374, R373, R372, R377, R316, R388, R407, R410, R411, R412. Not seen yet on a real machine, held by their
+tests only: R284, R285, R286, R287, R288, R297, R303, R304, R305, R308, R318, R319, R320, R321, R322, R323,
 R324, R325, R326, R327, R328, R329, R331, R311, R335, R336, R337, R338, R339, R343, R344, R348, R349, R358, R376,
-R375, R378, R382, R383, R385, R386, R387, R388, R389, R390, R391, R393, R394, R395, R396, R397, R398, R399, R401,
-R403, R404, R405, R392, R407, R409, R410, R411, R412. Of the rows 0.1.7 listed as not seen yet, these were seen since,
+R375, R378, R382, R383, R385, R386, R387, R389, R390, R391, R393, R394, R395, R396, R397, R398, R399, R401,
+R403, R404, R405, R392, R409, R413. Of the rows 0.1.7 listed as not seen yet, these were seen since,
 each as its row says: R341, R360, R384.
 
 ## 0.1.7 (2026-12-26)

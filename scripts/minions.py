@@ -1524,6 +1524,34 @@ class Host:
             k.LocalFree(held)
             k.LocalFree(ctypes.cast(text, wintypes.LPVOID))
 
+    def service_profiles(self) -> str:
+        """R413: the folder where Windows keeps the files of its services' own accounts, from Windows' own answer; "" where it gave none."""
+        at = windows_folders()
+        return ntpath.join(at[2], "ServiceProfiles") if at else ""
+
+    def profile_of(self, sid: str) -> tuple[str, str]:
+        """R413: the folder Windows' own list of profiles names for one account number: ("there", folder), ("gone", "") or ("unread", why)."""
+        import winreg
+        try:
+            k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\" + sid, 0,
+                               winreg.KEY_READ | winreg.KEY_WOW64_64KEY)
+        except FileNotFoundError:
+            return "gone", ""
+        except OSError as e:
+            return "unread", e.strerror or str(e)
+        try:
+            with k:
+                return "there", winreg.ExpandEnvironmentStrings(str(winreg.QueryValueEx(k, "ProfileImagePath")[0]))
+        except OSError as e:
+            return "unread", e.strerror or str(e)
+
+    def profile_delete(self, sid: str) -> int:
+        """R413: Windows' own way to delete an account's profile, its folder and its entry in the list; 0, or Windows' error."""
+        import ctypes
+        u = ctypes.WinDLL("userenv", use_last_error=True)
+        u.DeleteProfileW.argtypes = [ctypes.c_wchar_p] * 3
+        return 0 if u.DeleteProfileW(sid, None, None) else ctypes.get_last_error() or -1
+
     def top_folders(self) -> list[tuple[str, str, str]]:
         """R401: on Windows, each folder straight under a disk or a stick of this computer, with who may do what in it, read
         through Windows' own calls: (folder, "list", Windows' one-line form); (drive, "no rights", "") for one that keeps none, as
@@ -8330,7 +8358,7 @@ def log_source(host: Host, do: str = "", shell: str = "powershell.exe") -> tuple
     """G8.49: the name in the Application log: ("there", ""), ("gone", "") or ("unread", why). With `do` "make" or "take", that is
     done first, and what is said is what is read afterwards. Only a name the record says setup made is ever taken away."""
     step = {"": "", "make": f"[Diagnostics.EventLog]::CreateEventSource('{LOG_SOURCE}', 'Application'); ",
-            "take": f"[Diagnostics.EventLog]::DeleteEventSource('{LOG_SOURCE}'); "}[do]
+            "take": f"if (Test-Path -LiteralPath '{LOG_KEY}') {{ [Diagnostics.EventLog]::DeleteEventSource('{LOG_SOURCE}') }}; "}[do]
     rc, out = host.run([shell, "-NoProfile", "-NonInteractive", "-Command",
                         f"$ErrorActionPreference = 'Stop'; {step}'there=' + (Test-Path -LiteralPath '{LOG_KEY}')"], timeout=60)
     said = {"True": "there", "False": "gone"}.get(named_answers(out).get("there")) if rc == 0 else None
@@ -9366,6 +9394,122 @@ def windows_jobs_record(host: Host, records: str) -> str:
     return ""
 
 
+def long_name(path: str) -> str:
+    """A whole path in the form Windows takes at any length."""
+    return "\\\\?\\" + path if os.name == "nt" else path
+
+
+def profile_read(host: Host, service: str, going: str = "") -> tuple[str, str, str]:
+    """R413: the folder where Windows keeps the files of the runner's own account: (what, folder, why). "there": Windows' list
+    names it for this service's account number, it lies straight under ServiceProfiles, carries the service's name and is no link;
+    "gone": neither the entry nor the folder is there; "other": something is there that is not all of that, never deleted;
+    "unread". `going`: the folder this tool's record says it had begun to delete, whose entry may be gone already."""
+    top = host.service_profiles()
+    at = os.path.join(top or "ServiceProfiles", service)
+    if not top:
+        return "unread", at, "Windows did not name its own folder"
+    entry, said = host.profile_of(service_sid(service))
+    if entry == "unread":
+        return "unread", at, said
+    if entry == "there" and os.path.normcase(said.rstrip("\\/")) != os.path.normcase(at):
+        return "other", said, "it is not the folder that Windows gives the runner's account by its name"
+    try:
+        st = os.lstat(at)
+    except (FileNotFoundError, NotADirectoryError):
+        return ("there" if entry == "there" else "gone"), at, ""
+    except OSError as e:
+        return "unread", at, e.strerror or str(e)
+    if stat.S_ISLNK(st.st_mode) or names_elsewhere(getattr(st, "st_file_attributes", 0), getattr(st, "st_reparse_tag", 0)):
+        return "other", at, "it is a link to another place"
+    if entry == "gone" and going != at:
+        return "other", at, "Windows' list of profiles does not name it for the runner's account"
+    return "there", at, ""
+
+
+def links_in(top: str) -> tuple[list[str], str]:
+    """R413: every link under a folder, none of them entered; or why not every name in it could be read."""
+    links, todo = [], [top]
+    while todo:
+        path = todo.pop()
+        try:
+            for path in [os.path.join(path, n) for n in os.listdir(path)]:
+                st = os.lstat(path)
+                if stat.S_ISLNK(st.st_mode) or names_elsewhere(getattr(st, "st_file_attributes", 0), getattr(st, "st_reparse_tag", 0)):
+                    links.append(path)
+                elif stat.S_ISDIR(st.st_mode):
+                    todo.append(path)
+        except OSError as e:
+            return [], f"{path}: {e.strerror or e}"
+    return links, ""
+
+
+def profile_line(host: Host, service: str, going: str) -> list[str]:
+    """R413: what uninstall says of that folder before the person agrees."""
+    kind, at, why = profile_read(host, service, going)
+    return {"gone": [], "there": [f"The folder {at} goes too, with all that is in it: the runner's own account kept its files there, and so could your jobs. "
+                                  "What a link in it points to stays."],
+            "other": [f"{at} stays: {why}. It can hold files of your jobs."],
+            "unread": [f"Whether {at} is there, where the runner's own account keeps its files, could not be read ({why}). It goes only once it is read."]}[kind]
+
+
+def profile_away(host: Host, service: str, going: str) -> tuple[str, str]:
+    """R413: deletes that folder after the service and its programs were read gone: ("gone", ""), ("left", what stays and why)
+    where it is not this tool's to delete, or ("stop", why). Each link in it is taken away first, as the name it is, so that
+    nothing can go through one; then Windows deletes the profile its own way, and what that leaves of the folder goes after."""
+    kind, at, why = profile_read(host, service, going)
+    if kind == "gone":
+        return kind, ""
+    if kind == "other":
+        return "left", f"{at} was not deleted: {why}"
+    by_hand = f"Or look at {at} yourself, delete it as an administrator, and run the same command again"
+    links, unread = links_in(long_name(at)) if kind == "there" and os.path.lexists(at) else ([], "")
+    if kind == "unread" or unread:
+        return "stop", f"{at}, where the runner's own account kept its files, could not be read whole ({(why or unread).replace(long_name(at), at)}), so nothing in it was deleted. {by_hand}"
+    disk = next((x for x in links if names_a_volume(x)), "")
+    if disk:
+        return "left", f"{at} was not deleted: a disk is mounted in it, at {disk.replace(long_name(at), at)}"
+    try:
+        for x in links:
+            folder = os.name == "nt" and getattr(os.lstat(x), "st_file_attributes", 0) & 0x10
+            when_free(lambda: (os.rmdir if folder else os.remove)(x), x)
+    except OSError as e:
+        return "stop", f"a link in {at} could not be taken away ({e.strerror or e}), so nothing else in it was deleted. {by_hand}"
+    sid, code = service_sid(service), 0
+    for wait in (5, 5, 5, 5, 5, 0):  # Windows can hold an account's settings for a moment after its last program ended
+        if host.profile_of(sid)[0] == "gone":
+            break
+        code = host.profile_delete(sid)
+        if code and wait:
+            host.sleep(wait)
+    if host.profile_of(sid)[0] == "gone":
+        clear_windows_folder(host, long_name(at), lambda rel: True, "")
+    kind, now, why = profile_read(host, service)
+    if kind == "gone":
+        return kind, ""
+    if there_or_why(at)[0] is False:
+        return "left", f"Windows' own list of profiles still names {at} (error {code}); the folder itself is gone, and no file of your jobs with it"
+    return "stop", (f"{at}, where the runner's own account kept its files, could not be deleted whole"
+                    + (f" (Windows' error {code})" if code else f" ({why})" if why else "") + f". Your next step: restart this computer, then run the same command again. {by_hand}")
+
+
+def profiles_left(host: Host, services: list[str]) -> tuple[list[str], str]:
+    """R413: for the last reading of uninstall --all: each such folder that is there, of these services or by the name setup
+    gives a runner, and what could not be read."""
+    found, unread = [], []
+    for service in services:
+        kind, at, why = profile_read(host, service)
+        if kind == "unread":
+            unread.append(f"{at}: {why}")
+        elif kind != "gone":
+            found.append(at)
+    top = host.service_profiles()
+    try:
+        found += [os.path.join(top, n) for n in sorted(os.listdir(top)) if re.fullmatch(r"actions\.runner\..+\.minions-.*", n)]
+    except OSError as e:
+        unread.append(f"{top or 'ServiceProfiles'}: {e.strerror or e}")
+    return list(dict.fromkeys(found)), "; ".join(unread)
+
+
 def uninstall_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interactive: bool | None = None, wait_s: float = DRAIN_WAIT_S,
                          poll_s: float = 10, everything: bool = False) -> int:
     """G8.53: takes away what setup made on Windows, whole or cut part-way, as the record names it; each thing is read gone before
@@ -9394,6 +9538,7 @@ def uninstall_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interac
     lines = [f"This takes the runner for {repo} off this computer and off GitHub: it holds new jobs first, waits for one that runs, and cuts none.",
              f"Then the service, its account, the watch's task and what setup and the runner put into {root or folder} go. A file that somebody "
              "else put there stays, and is named.",
+             *profile_line(host, service, mine.get("profile") or ""),
              *moved_jobs_lines(repo, everything, data.get("moves") or {}),
              *([own_files_go(host)] if everything else []),
              f"Your record of what this tool did is kept in {host.record_dir()}; deleting it is only ever your own choice."]
@@ -9462,6 +9607,24 @@ def uninstall_on_windows(repo: str, host: Host, gh: GitHub, rep: Report, interac
         why = windows_jobs_record(host, mine["records"])
         if why:
             return no(why)
+    for hook in (os.path.join(mine["tool"], x) for x in ("job-started.ps1", "job-completed.ps1") if mine.get("tool")):
+        try:
+            when_free(lambda: os.remove(hook), hook)
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        except OSError as e:
+            return no(f"the runner's hook {hook} could not be deleted ({e.strerror or e})")
+    if profile_read(host, service, mine.get("profile") or "")[0] == "there":  # R413: written down first, so a cut is gone on with
+        mine["profile"] = os.path.join(host.service_profiles(), service)
+        save_state(host, data)
+        journal(host, "profile", f"{mine['profile']} away")
+    kind, why = profile_away(host, service, mine.get("profile") or "")
+    if kind == "stop":
+        return no(why)
+    if kind == "left":
+        rep.warn(f"{why}. It is yours to look at")
+    elif mine.get("profile"):
+        rep.ok(f"{mine['profile']} is gone, and Windows' list of profiles does not name it (read back)")
     kept, mounts = [], []
     if root:
         list_ = os.path.join(mine.get("tool") or root, RUNNER_LIST)
@@ -9555,9 +9718,12 @@ def uninstall_all_on_windows(host: Host, gh: GitHub, rep: Report, interactive: b
     there, why = left_on_windows(host)
     (rep.warn if there or why else rep.ok)("census: on this computer, the folder and the task of this tool: "
                                            + ("; ".join(there + ([f"whether {why}"] if why else [])) or "none"))
+    folders, unread = profiles_left(host, [service_name(rp, mine["name"]) for rp, mine in sorted(repos.items())])
+    (rep.warn if folders or unread else rep.ok)("census: on this computer, a folder of the runner's own account: "
+                                                + ("; ".join(folders + ([f"not read ({unread})"] if unread else [])) or "none"))
     gh_login_census(host, rep)
     skill_folder_census(host, kept_skill_from(data), rep)
-    if not (listed or there or why or left or rep.stopped):
+    if not (listed or there or why or folders or unread or left or rep.stopped):
         rep.ok("this tool is off this computer")
     return rep.code()
 
