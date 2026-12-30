@@ -2623,6 +2623,9 @@ class Hygiene(unittest.TestCase):
              {"origin": False}),
         ]
         for what, changes, ok, words, how in cases:
+            if os.name == "nt" and "chmod" in how:
+                print(f"not on Windows: {what}: a file there has no mode to change, so no such commit can be made", file=sys.stderr)
+                continue
             with self.subTest(what):
                 r = release_line(changes, **how)
                 out = r.stdout + r.stderr

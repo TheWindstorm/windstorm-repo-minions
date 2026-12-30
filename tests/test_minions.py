@@ -6025,14 +6025,23 @@ class G4(unittest.TestCase):
         tags = sorted(v for v in (tuple(map(int, x)) for x in found) if v < here)
         if os.environ.get("GITHUB_ACTIONS") == "true":
             self.assertIn((0, 1, 0), tags, "CI could not list the release tags: its checkout needs them (fetch-depth: 0)")
+        checked, not_loaded = [], []
         for v in tags:
             tag = "v%d.%d.%d" % v
             with self.subTest(tag=tag):
                 src = git("show", f"{tag}:scripts/minions.py")
                 self.assertEqual(src.returncode, 0, src.stderr)
+                if os.name == "nt" and re.search(rb"(?m)^import fcntl\b", src.stdout):  # read from the release's own file
+                    not_loaded.append(tag)
+                    continue
+                checked.append(tag)
                 text = _released_code(src.stdout).dropin_text(FOLDER)
                 self.assertIn("ExecStopPost=", text)
                 self.assertIn(M.hook_shape(text, FOLDER), {M.RELEASED_DROPIN, M.hook_shape(M.dropin_text(FOLDER), FOLDER)})
+        if not_loaded:
+            print(f"not on Windows: {', '.join(not_loaded)}: each imports fcntl at its top, which Windows has not, so its file "
+                  "does not load there", file=sys.stderr)
+            self.assertTrue(checked, "no release was left to check on Windows")
 
     def test_G4_9_the_inhibitor_never_holds_a_sleep_the_person_or_hardware_asks_for(self):
         argv = M.inhibitor_argv()

@@ -149,15 +149,21 @@ jobs:
           fetch-depth: 0
       - run: |
           set -o pipefail
+          # The released copy lies outside this account's home: the suite opens nothing in the real one, and RUNNER_TEMP is in it.
+          outside=$(mktemp -d /tmp/older.XXXXXX)
+          # R297 has 6 tests here. The seventh it had is G6.36's since 20 December and is asked for by its name: it plants the
+          # socket an older version left, by itself, and runs no released file.
+          socket=test_G6_36_the_socket_an_older_version_left_for_its_pass_is_taken_away
           for one in "0.1.4 887ed61f0250454b9d0dbffaa5f13fd68e088939" "0.1.5 fca0e41046297ef428615e6b297fc0b373026c88"; do
             read -r version commit <<<"$one"
-            old="$RUNNER_TEMP/minions-$version.py"; log="$RUNNER_TEMP/older-$version.log"
+            old="$outside/minions-$version.py"; log="$RUNNER_TEMP/older-$version.log"
             [ "$(git rev-parse "v$version^{commit}")" = "$commit" ] || { echo "::error::the tag v$version does not name $commit"; exit 1; }
             git show "$commit:scripts/minions.py" > "$old"
             grep -qxF "VERSION = \"$version\"" "$old" || { echo "::error::that file is not the tool of $version"; exit 1; }
-            MINIONS_OLD_TOOL="$old" python3 tests/test_minions.py -v -k test_G6_50_ 2>&1 | tee "$log" || exit 1
+            MINIONS_OLD_TOOL="$old" python3 tests/test_minions.py -v -k test_G6_50_ -k "$socket" 2>&1 | tee "$log" || exit 1
             ran=$(grep -cE '^test_G6_50_[A-Za-z0-9_]+ \(.*\) \.\.\. ok$' "$log" || true)
-            [ "$ran" = 7 ] || { echo "::error::$ran of row R297's 7 tests ended in ok with the tool of $version"; exit 1; }
+            [ "$ran" = 6 ] || { echo "::error::$ran of row R297's 6 tests ended in ok with the tool of $version"; exit 1; }
+            grep -qE "^$socket \(.*\) \.\.\. ok$" "$log" || { echo "::error::$socket did not end in ok with the tool of $version"; exit 1; }
           done
   skill-spec:
     runs-on: ubuntu-24.04
