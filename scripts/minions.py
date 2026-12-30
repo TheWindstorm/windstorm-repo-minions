@@ -1617,6 +1617,25 @@ class Host:
         k.LocalFree(held)
         return got
 
+    def admin_sid(self) -> str:
+        """R414: the number of this computer's built-in Administrator, the account a list names LA: Windows' own reading of those
+        two letters (the computer's own number with -500). "" where it is not read."""
+        import ctypes
+        from ctypes import wintypes
+        if not hasattr(ctypes, "WinDLL"):
+            return ""
+        k, a = ctypes.WinDLL("kernel32"), ctypes.WinDLL("advapi32")
+        k.LocalFree.argtypes = [wintypes.LPVOID]
+        a.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.LPVOID)]
+        a.ConvertSidToStringSidW.argtypes = [wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR)]
+        held, text = wintypes.LPVOID(), wintypes.LPWSTR()
+        if not a.ConvertStringSidToSidW("LA", ctypes.byref(held)):
+            return ""
+        got = (text.value or "") if a.ConvertSidToStringSidW(held, ctypes.byref(text)) else ""
+        k.LocalFree(ctypes.cast(text, wintypes.LPVOID))
+        k.LocalFree(held)
+        return got if re.fullmatch(r"S-1-5-21-[0-9-]+-500", got) else ""
+
     def is_group(self, sid: str) -> bool:
         """Whether Windows knows this number as a group's (of a domain, of this computer), and not a person's; one it does not know is none."""
         import ctypes
@@ -2704,21 +2723,21 @@ def others_record(host: Host, record: str) -> str:
     this account a right of its own, as every folder in its profile does, and no other person's account one."""
     me, why = person_sid(host)
     text, unread = host.access_list(record) if me else ("", why)
-    mine = {me, "LA"} if me.endswith("-500") else {me}  # LA: Windows' short name for its built-in Administrator
+    la = la_number(host, text)  # R414: LA is this computer's built-in Administrator, and no other account ending in -500
     owner = re.match(r"O:(LA|S-[0-9-]+)G:", text)
-    if me and owner and owner[1] in mine:
+    if me and owner and (la if owner[1] == "LA" else owner[1]) == me:
         return ""
-    got = read_access(text)
+    got = read_access(text, la)
     if not me or got is None:
         return f"whose folder {record} is could not be read ({unread or 'its list is of a form this tool does not read'}), so it is not read as this tool's record"
     # a person's number, on a computer or in a domain (S-1-5-21-) or of a work account (S-1-12-1-); a group's looks the same
     allowed = {r[3] for r in got[2] if r[0] == "A"}
-    others = sorted(x for x in {*allowed, got[0]} if (x == "LA" or x.startswith(("S-1-5-21-", "S-1-12-1-"))) and x not in mine
+    others = sorted(x for x in {*allowed, got[0]} if (x == "LA" or x.startswith(("S-1-5-21-", "S-1-12-1-"))) and x != me
                     and not host.is_group(x))
-    if got[0] == SID_ADMINS and allowed & mine and not others:
+    if got[0] == SID_ADMINS and me in allowed and not others:
         return ""
     return (f"{record} is not known to be this account's own alone: " + (f"the account with the number {others[0]} has rights of its own there"
-            if others else f"it belongs to {got[0]}" + ("" if allowed & mine else ", and this account has no rights of its own there"))
+            if others else f"it belongs to {got[0]}" + ("" if me in allowed else ", and this account has no rights of its own there"))
             + ", so it is not read as this tool's record")
 
 
@@ -8030,14 +8049,21 @@ def folder_access_wanted(may: dict) -> set[tuple[str, str]]:
     return {(RIGHTS_ALL, SID_SYSTEM), (RIGHTS_ALL, SID_ADMINS)}.union((how[1], sid) for sid, how in may.items())
 
 
-def read_access(text: str) -> tuple[str, bool, list[tuple[str, str, str, str]]] | None:
+def la_number(host: Host, text: str) -> str:
+    """R414: what LA means in this computer's list: its built-in Administrator's number, asked only for a list that has the two letters."""
+    return host.admin_sid() if "LA" in text else ""
+
+
+def read_access(text: str, la: str = "") -> tuple[str, bool, list[tuple[str, str, str, str]]] | None:
     """Windows' own one-line form of a folder's access (SDDL): its owner, whether it is cut off from the folders above, and
-    each entry as (kind, flags, rights, account number). None where it is not that form whole."""
+    each entry as (kind, flags, rights, account number). None where it is not that form whole. `la`: the number of this
+    computer's built-in Administrator (R414); "" where it was not read, and LA then stands as a name no list of ours has."""
     m = re.fullmatch(r"O:(.+?)G:(.+?)D:([A-Z]*)((?:\([^()]*\))*)", text)
     parts = [x.split(";") for x in re.findall(r"\(([^()]*)\)", m[4])] if m else []
     if not m or any(len(x) != 6 or x[3] or x[4] for x in parts):
         return None
-    return SDDL_NAMES.get(m[1], m[1]), "P" in m[3], [(x[0], x[1], x[2], SDDL_NAMES.get(x[5], x[5])) for x in parts]
+    names = {**SDDL_NAMES, "LA": la} if la else SDDL_NAMES
+    return names.get(m[1], m[1]), "P" in m[3], [(x[0], x[1], x[2], names.get(x[5], x[5])) for x in parts]
 
 
 # R401: the groups Windows puts the account of a service in (seen 2026-12-24, Windows 11): everyone, everyone who signed in, users,
@@ -8146,7 +8172,8 @@ def access_now(host: Host, folder: str, may: dict, shell: str = "powershell.exe"
         return "unread", f"{folder} could not be read ({unread})"
     if not itself:
         return "not ours alone", f"{folder} is a link to another place"
-    got = read_access(str(out).rstrip("\r\n")) if rc == 0 else None
+    said = str(out).rstrip("\r\n")
+    got = read_access(said, la_number(host, said)) if rc == 0 else None
     if got is None:
         return "unread", f"who may open {folder} could not be read ({powershell_why(rc, out)})"
     owner, cut, rules = got
@@ -8574,7 +8601,8 @@ def files_access(host: Host, paths: list[str], may: dict, shell: str = "powershe
     the system's own; or what was read. Every file setup puts down is read so before anything uses it."""
     rc, out = host.run([shell, "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference = 'Stop'; foreach ($p in "
                         + ", ".join(ps_quote(p) for p in paths) + ") { (Get-Acl -LiteralPath $p).Sddl }"])
-    got = [read_access(x.rstrip("\r")) for x in lines_of(str(out)) if x.strip(BLANKS + "\r")]
+    la = la_number(host, str(out))
+    got = [read_access(x.rstrip("\r"), la) for x in lines_of(str(out)) if x.strip(BLANKS + "\r")]
     if rc != 0 or len(got) != len(paths) or None in got:
         return f"who may open {paths[0]} could not be read ({powershell_why(rc, out)})"
     for path, (owner, _, rules) in zip(paths, got):

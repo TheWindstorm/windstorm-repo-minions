@@ -5752,6 +5752,20 @@
    "issue": 659,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R414",
+   "seen": "2026-12-30, in the checks of this version's pull request at 8bc6219 (run 52838413905), where the whole suite ran on GitHub's Windows machine for the first time, and its account is that computer's built-in Administrator: Windows wrote that account back as LA in the access list of a folder the tool had just made, and the tool read the folder as not its own alone, which is where setup stops. Seen in the function that setup makes its folders with, with Windows' own list, not in a whole setup. No released version has this: 0.1.7 sets up no runner on Windows. Nothing was lost or run by it. Its kind: MISS.",
+   "promise": "On Windows the computer's built-in Administrator account is taken for itself: where a folder's list says LA, the tool reads it as that one account, by the number Windows itself gives for those two letters on this computer, so setup run by it takes the folders it made as its own, and status and uninstall read them so. No other account is taken for it, a domain's Administrator whose number also ends in -500 neither. Where that number cannot be read, LA stays a name that no list of the tool's has, and the tool stops as before.",
+   "codon": "G8.98",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "test_G8_98_on_windows_the_built_in_administrators_two_letters_are_that_account_and_no_other",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 661,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

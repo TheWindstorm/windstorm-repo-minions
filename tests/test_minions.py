@@ -2396,6 +2396,10 @@ class WinComputer(FakeHost):
     """A Windows computer for setup's whole road: its folders are real ones under a drive of its own, and Windows' programs
     answer from what was put there. `odd`: a step's name and how it goes wrong; `steps`: what was made, in its order."""
     ME = "S-1-5-21-1-2-3-1001"
+    ADMIN = "S-1-5-21-1-2-3-500"  # the built-in Administrator of this computer; its lists write it as LA, as Windows does
+
+    def admin_sid(self):
+        return self.odd.get("admin", self.ADMIN)
 
     def __init__(self, **odd):
         super().__init__(system="Windows", which=("gh",))
@@ -2429,7 +2433,7 @@ class WinComputer(FakeHost):
         flags = "OICI" if folder == path else "ID"
         if self.odd.get("list") and os.path.basename(path) == self.odd["list"]:
             return "O:BAG:BAD:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;0x1301bf;;;AU)"
-        rows = "".join(f"(A;{flags};{M.RIGHTS_ALL if how == 'F' else M.RIGHTS_CHANGE if how == 'M' else M.RIGHTS_READ};;;{sid})"
+        rows = "".join(f"(A;{flags};{M.RIGHTS_ALL if how == 'F' else M.RIGHTS_CHANGE if how == 'M' else M.RIGHTS_READ};;;{'LA' if sid == self.ADMIN else sid})"
                        for sid, how in self.lists.get(folder, {}).items())
         return f"O:BAG:BAD:{'P' if folder == path else ''}AI{rows}"
 
@@ -16314,7 +16318,7 @@ class P1a(unittest.TestCase):
         if os.name == "nt":  # the reads themselves
             real = M.Host()
             text, sid = real.access_list(os.path.join(home, ".minions"))[0], M.person_sid(real)[0]
-            self.assertEqual(M.others_record(real, os.path.join(home, ".minions")) == "", sid in text or sid.endswith("-500") and "LA" in text, text)
+            self.assertEqual(M.others_record(real, os.path.join(home, ".minions")) == "", sid in text or sid == real.admin_sid() and "LA" in text, text)
             self.assertEqual([real.is_group(x) for x in (sid, "S-1-5-32-545", "S-1-5-21-1-2-3-1001")], [False, True, False])
 
     def test_G2_38_a_home_folder_whose_mode_cannot_be_read_stops_setup_before_any_change(self):
@@ -18690,6 +18694,57 @@ class P1a(unittest.TestCase):
         if os.name == "nt":  # the owner of a file, by this Windows' own answer
             me = M.person_sid(M.Host())[0]
             self.assertIn(M.Host().owner_of(put(os.path.join(tempfile.mkdtemp(dir=TMP), "mine.txt"))), (me, M.SID_ADMINS))
+
+    def test_G8_98_on_windows_the_built_in_administrators_two_letters_are_that_account_and_no_other(self):
+        # R414, seen on 30 December on GitHub's Windows machine, whose account is the built-in Administrator: Windows writes it
+        # back as LA in a folder's list, so setup read the folder it had just made as not ours, and stopped.
+        admin, domains, person, svc = WinComputer.ADMIN, "S-1-5-21-7-8-9-500", WinComputer.ME, "S-1-5-80-1-2-3"
+        w = WinComputer()  # setup and uninstall by that account go the whole road
+        w.ME = admin
+        gh = win_github(w)
+        code, said = win_setup(w, gh)
+        self.assertEqual(code, M.EXIT_OK, said)
+        written = [w.sddl(folder) for folder, rights in w.lists.items() if admin in rights]
+        self.assertTrue(written and all(";;;LA)" in x and admin not in x for x in written), written)
+        w.enter, out = True, Out()
+        M.record_guard(lambda host=None, out=None: M.uninstall_all_on_windows(host, gh, M.Report(out), True, wait_s=0,
+                                                                              poll_s=0))(host=w, out=out)
+        self.assertIn("this tool is off this computer", out.getvalue())
+
+        folder = os.path.realpath(tempfile.mkdtemp(dir=TMP))
+        head = f"O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;{M.RIGHTS_CHANGE};;;{svc})"
+        read = lambda who: f"(A;OICI;{M.RIGHTS_READ};;;{who})"
+        for label, me, computers, entries, ours in (
+                ("that account", admin, admin, read("LA"), True),
+                ("another account, LA in its place", person, admin, read("LA"), False),
+                ("another account, LA beside its own", person, admin, read(person) + read("LA"), False),
+                ("a domain's Administrator, LA in its place", domains, admin, read("LA"), False),
+                ("a domain's Administrator, its own number", domains, admin, read(domains), True),
+                ("the computer's number not read", admin, "", read("LA"), False)):
+            with self.subTest(label):
+                host = argparse.Namespace(run=lambda a, **k: (0, head + entries + "\r\n"), admin_sid=lambda: computers)
+                may = M.windows_may(me, svc)["records"]
+                self.assertEqual(M.access_now(host, folder, may)[0], "as set" if ours else "not ours alone")
+                self.assertEqual(M.files_access(host, [folder], may) == "", ours)
+
+        home = tempfile.mkdtemp(dir=TMP)  # R398's read of a record goes by the same number
+        os.mkdir(os.path.join(home, ".minions"))
+        lists = "O:{}G:SYD:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;LA)"
+        for label, me, computers, taken in (("that account", admin, admin, True), ("a domain's Administrator", domains, admin, False),
+                                            ("another account", person, admin, False), ("the number not read", admin, "", False)):
+            for owner in ("LA", "BA"):
+                with self.subTest(label, owner=owner):
+                    w = WinComputer(admin=computers)
+                    if os.name != "nt":
+                        w.uid = os.getuid
+                    w.is_group = lambda sid: False
+                    w.access_list = lambda path: (lists.format(owner), "")
+                    with mock.patch.object(M, "person_sid", return_value=(me, "")):
+                        self.assertEqual(M.others_record(w, os.path.join(home, ".minions")) == "", taken)
+        if os.name == "nt":  # the real read: Windows' own reading of the two letters
+            self.assertRegex(M.Host().admin_sid(), r"^S-1-5-21-[0-9-]+-500$")
+        else:
+            self.assertEqual(M.Host().admin_sid(), "")
 
     def test_G8_97_uninstall_on_windows_takes_the_runner_accounts_own_folder_and_no_other(self):
         # R413, seen on 26, 27 and 28 December in a Windows 11 virtual machine: after uninstall the folder Windows had made for

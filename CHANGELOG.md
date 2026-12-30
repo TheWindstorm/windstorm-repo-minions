@@ -172,13 +172,15 @@ On every system
 - `uninstall` on Windows takes away the folder that Windows keeps for the runner's own account too, with what jobs left in
   it, and names it before you agree. It takes that one folder and no other; what it could not read or delete it names, and
   then it does not say that this tool is off this computer (row R413).
+- On Windows the computer's built-in Administrator account is no longer taken for a stranger. Windows writes that account as two
+  letters in a folder's list, and the tool read a folder it had just made as not its own, where setup stops (row R414).
 
 Every row built for 0.2.0 in `PROMISES.json` has its test, and says whether, where and how it was seen on a real
 machine. Seen, as its row says: R295, R361, R374, R373, R372, R377, R316, R388, R407, R410, R411, R412. Not seen yet on a real machine, held by their
 tests only: R284, R285, R286, R287, R288, R297, R303, R304, R305, R308, R318, R319, R320, R321, R322, R323,
 R324, R325, R326, R327, R328, R329, R331, R311, R335, R336, R337, R338, R339, R343, R344, R348, R349, R358, R376,
 R375, R378, R382, R383, R385, R386, R387, R389, R390, R391, R393, R394, R395, R396, R397, R398, R399, R401,
-R403, R404, R405, R392, R409, R413. Of the rows 0.1.7 listed as not seen yet, these were seen since,
+R403, R404, R405, R392, R409, R413, R414. Of the rows 0.1.7 listed as not seen yet, these were seen since,
 each as its row says: R341, R360, R384.
 
 ## 0.1.7 (2026-12-26)
