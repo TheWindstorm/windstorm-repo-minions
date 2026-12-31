@@ -138,6 +138,33 @@ jobs:
               done
               echo "ok README on $BRANCH carries install lines pinned to released tags: $(echo $tags)" ;;
           esac
+  # Row R297: an older copy of the tool, run by hand while a setup hands its lock over, with the released tools
+  # themselves, each by its release's own commit. In the jobs above a stand-in takes their place.
+  older-tool:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          set -o pipefail
+          # The released copy lies outside this account's home: the suite opens nothing in the real one, and RUNNER_TEMP is in it.
+          outside=$(mktemp -d /tmp/older.XXXXXX)
+          # R297 has 6 tests here. The seventh it had is G6.36's since 20 December and is asked for by its name: it plants the
+          # socket an older version left, by itself, and runs no released file.
+          socket=test_G6_36_the_socket_an_older_version_left_for_its_pass_is_taken_away
+          for one in "0.1.4 887ed61f0250454b9d0dbffaa5f13fd68e088939" "0.1.5 fca0e41046297ef428615e6b297fc0b373026c88"; do
+            read -r version commit <<<"$one"
+            old="$outside/minions-$version.py"; log="$RUNNER_TEMP/older-$version.log"
+            [ "$(git rev-parse "v$version^{commit}")" = "$commit" ] || { echo "::error::the tag v$version does not name $commit"; exit 1; }
+            git show "$commit:scripts/minions.py" > "$old"
+            grep -qxF "VERSION = \"$version\"" "$old" || { echo "::error::that file is not the tool of $version"; exit 1; }
+            MINIONS_OLD_TOOL="$old" python3 tests/test_minions.py -v -k test_G6_50_ -k "$socket" 2>&1 | tee "$log" || exit 1
+            ran=$(grep -cE '^test_G6_50_[A-Za-z0-9_]+ \(.*\) \.\.\. ok$' "$log" || true)
+            [ "$ran" = 6 ] || { echo "::error::$ran of row R297's 6 tests ended in ok with the tool of $version"; exit 1; }
+            grep -qE "^$socket \(.*\) \.\.\. ok$" "$log" || { echo "::error::$socket did not end in ok with the tool of $version"; exit 1; }
+          done
   skill-spec:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -206,7 +233,7 @@ jobs:
   # That Python is below the tool's floor, so the tool's own tests stop at the floor there and their totals are only
   # printed. The job is green when five things hold: the tool, run as the README runs it, says row R299's one line (this
   # version sets up Linux only; it comes before the floor line on a Mac), exits 2 and writes nothing; the gate runs to
-  # its own last line (the tests not run here are listed after it); row R263's test ends in ok; the gate's three tests of the
+  # its own line, the log's last as it stands (row R339); row R263's test ends in ok; the gate's three tests of the
   # release-place step end in ok on this image's bash, a Mac's own /bin/bash 3.2 (row R269); and nothing is new or
   # changed in Apple's byte-code folder under the home, read before the first run and after the last.
   macos-15:
@@ -229,11 +256,11 @@ jobs:
           "$py" -I scripts/minions.py look example-org/example-repo > "$floor" 2>&1 || rc=$?
           cat "$floor"
           [ "$rc" = 2 ] || { echo "::error::the tool on $py $ver exited $rc, not 2, its stop on a Mac"; exit 1; }
-          grep -qxF "stop this version sets up Linux with systemd only; macOS comes in a later version. It set up nothing on this computer. Nothing was changed. What you need: a computer you own, running Linux with systemd" "$floor" || { echo "::error::the tool on $py $ver did not say row R299's one line"; exit 1; }
+          grep -qxF "stop this version sets up Linux with systemd, and Windows 11; macOS comes in a later version. It set up nothing on this computer. Nothing was changed. What you need: a computer you own, running Linux with systemd, or Windows 11" "$floor" || { echo "::error::the tool on $py $ver did not say row R299's one line"; exit 1; }
           [ "$(grep -c '' "$floor")" = 1 ] || { echo "::error::the tool on $py $ver said more than its one line"; exit 1; }
           log="$RUNNER_TEMP/test_strand.py.log"
           "$py" tests/test_strand.py -v 2>&1 | tee "$log" || echo "the gate on $py $ver ended red; read below what is checked here"
-          last=$(grep -v '^not run here: ' "$log" | tail -n 1)
+          last=$(tail -n 1 "$log")
           grep -qE '^gate: (passed|FAILED): [0-9]+ test\(s\) of the gate' <<<"$last" || { echo "::error::the gate's own last line is not there: it did not run to its end"; exit 1; }
           grep -qE '^test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home \(.*\) \.\.\. ok$' "$log" || { echo "::error::row R263's test did not end in ok on $py $ver"; exit 1; }
           grep -qE '^test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_never_counts \(.*\) \.\.\. ok$' "$log" || { echo "::error::row R282's test did not end in ok on $py $ver"; exit 1; }
@@ -241,20 +268,24 @@ jobs:
           for t in test_G9_10_main_carries_install_lines_only_pinned_to_a_released_tag test_G9_16_a_gate_reads_a_version_only_where_it_stands_whole test_G9_21_a_release_line_differs_from_main_only_in_what_names_its_version; do grep -qE "^$t \(.*\) \.\.\. ok$" "$log" || { echo "::error::$t did not end in ok on this image's bash, $(bash --version | head -n 1)"; exit 1; }; done
           # The tests of test_minions.py that are red on a Mac until macOS is set up there, by their count and the sum of
           # their names, one per line in byte order (issue 559): one more, one fewer or another one is said and fails.
-          # The two that rows R306 and R307 brought: test_G4_15_setup_again... runs the whole of setup, which stops on a
-          # Mac; test_G4_15_a_job_that_runs... runs the start hook, whose lock against sleep is taken with setsid, a
-          # program of Linux that a Mac does not have. Neither is a fault of the hooks.
+          # test_G4_15_a_job_that_runs... runs the start hook, whose lock against sleep is taken with setsid, a program of
+          # Linux that a Mac does not have: no fault of the hooks.
           # R332's test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell runs both hooks under bash, where a Mac's
           # chmod takes "--" as a file name and there is no /proc/self/mountinfo and no setsid. The reason, as ruled:
           # red on a Mac until macOS is set up there: R332
-          # Setup's stop on a Mac (SOCK_CLOEXEC) also ends R360's two test_G4_19, R367's test_G5_49 and R368's
-          # test_G2_35, which run the whole of setup, as test_G4_15_setup_again... does. main() stops at the Python
-          # floor (R95) for test_G1_16_names_are_printed_only... and R354's test_G1_40_a_whole_look..., which run the
-          # whole of a command.
-          known="102 58b0a2d86832cb108ef338c40d061fdd82cab386ba593cbc0998e7730465071f"
+          # main() stops at the Python floor (R95) for test_G1_16_names_are_printed_only... and R354's
+          # test_G1_40_a_whole_look..., which run the whole of a command.
+          # 0.2.0: 36 where 0.1.7 had 102. The lock is not lent through a socket any more (row R297); that
+          # needed a flag a Mac does not have.
+          # Eight are new. The Mac's stop or the Python floor comes first in test_G7_31_an_admin_ask..., test_G8_59,
+          # test_G8_70 and the two test_G8_93. test_G8_67 and test_G8_68 read the source with a part of ast that
+          # Python 3.9 does not have. test_G6_36_a_file_where... types a printed step for Linux, mv -n -T, and a Mac's
+          # mv has no -T.
+          known="36 0e54240da78e6ad759d3fc331e6d20c474fc272adabdce14e200ebe3b64b7769"
           red=$(grep 'did not pass' "$log" | grep -oE 'test_minions\.py: test_[A-Za-z0-9_]+' | sed 's/^test_minions\.py: //' | LC_ALL=C sort -u || true)
           now="$(grep -c . <<<"$red" || true) $(shasum -a 256 <<<"$red" | cut -d ' ' -f 1)"
           [ "$now" = "$known" ] || { printf 'red on this Mac now:\n%s\n' "$red"; echo "::error::the tests of test_minions.py red on a Mac are not the ones known: now $now, known $known"; exit 1; }
+          [[ "$last" == "gate: passed"* ]] || echo "the gate's own line says FAILED, and this job is not red for it: the ${known%% *} tests of test_minions.py that are red here are the known ones, held to this job's list by their count and the sum of their names"
           list > "$RUNNER_TEMP/home-after.txt"
           diff "$RUNNER_TEMP/home-before.txt" "$RUNNER_TEMP/home-after.txt" || { echo "::error::something was written in $cache"; exit 1; }
           echo "totals on $py $ver, below the tool's floor:"; grep -E '^(Ran [0-9]+ tests? in |OK|FAILED)' "$log" || true
@@ -282,10 +313,10 @@ jobs:
           python -c "import os, platform, sys, tempfile; print(sys.executable, sys.version.split()[0], platform.platform(), os.name, tempfile.gettempdir())"
           # Each test by its name: green only with its own line ending in "ok", and its file's "Ran 1 test" and "OK"
           # (a Windows Python ends a line with a carriage return; it is taken off before the lines are read).
-          for spec in "tests/test_minions.py G8.test_G8_29_on_windows_every_command_says_what_is_not_there_yet" \
+          for spec in "tests/test_minions.py G8.test_G8_29_on_windows_every_command_starts_and_stops_in_the_tools_own_words" \
                       "tests/test_minions.py P1a.test_G7_23_on_windows_a_name_outside_the_code_page_comes_through_a_pipe_whole" \
-                      "tests/test_minions.py G5Voice.test_G5_44_on_windows_a_session_is_told_once_that_this_version_does_not_run_there" \
-                      "tests/test_minions.py G5Voice.test_G5_31_the_hooks_line_has_a_part_for_a_shell_and_a_part_for_powershell" \
+                      "tests/test_minions.py G5Voice.test_G5_44_on_windows_no_session_is_told_that_this_version_does_not_run_there" \
+                      "tests/test_minions.py G5Voice.test_G5_31_the_hooks_line_has_a_half_for_a_shell_and_a_half_for_powershell" \
                       "tests/test_strand.py Strand.test_G9_26_the_gates_limit_stops_every_process_a_test_file_started" \
                       "tests/test_skill.py Skill.test_G8_32_the_readme_says_how_to_report_a_problem"; do
             set -- $spec; name="${2#*.}"; log="$RUNNER_TEMP/$name.log"
@@ -293,14 +324,13 @@ jobs:
             grep -qE "^$name \(.*\) \.\.\. ok$" "$log" || { echo "::error::$name has no line of its own ending in ok"; exit 1; }
             grep -qE '^Ran 1 test in ' "$log" && grep -qE '^OK$' "$log" || { echo "::error::$name: its file did not end in Ran 1 test and OK"; exit 1; }
           done
-  # Row R239: the whole suite on the same Windows, kept as an inventory of what breaks there. A test that waits for
-  # Windows support is skipped by its name, with its row in the reason (row R289). Row R341: this job is red for a fault
-  # only, as the Linux jobs are, and prints what is owed by its row. Three readers of the gate are among the skipped, so
-  # the gate says FAILED there and that no row was asked; the job lists them under row R288 (0.2.0), which brings them.
+  # Row R239: the whole suite on the same Windows. A test of something Windows does not have is skipped by its name, with
+  # its reason (rows R289, R341), and the gate names it and the rows it does not check there (row R288). This job is red
+  # for a fault only, as the Linux jobs are. The gate runs every other test file once more, so its limit is 60 minutes.
   windows-inventory:
-    name: "windows: inventory, what waits for 0.2.0 skipped by name"
+    name: "windows: the whole suite, each test not run there named with its reason"
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:

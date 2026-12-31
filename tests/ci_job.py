@@ -5,14 +5,17 @@ two kinds of reason (see windows_waits.py). What a later version owes is OWED: p
 
     python tests/ci_job.py ROOT LOGS     ROOT: this project's folder; LOGS: a folder for one log per test file
 
-Exit 0 with no fault, 1 with one or more, each printed as a line that starts with ::error::. Nothing here changes how a
-file runs: it is the same `python tests/test_x.py -v` a person types."""
+Exit 0 with no fault, 1 with one or more, each printed as a line that starts with ::error::. A file runs as when a person
+types `python tests/test_x.py -v`, but for one thing: it gets a temporary folder of its own, and what it leaves there, or
+beside it under a name our tests give, is a fault (row R393)."""
 import ast
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 from windows_waits import SYSTEMS, system_here
 
@@ -23,6 +26,9 @@ HEAD = re.compile(r"^(FAIL|ERROR): (.*)$")
 CODON = re.compile(r"^test_(INV|G)([0-9]+)(?:_([0-9]+))?(?:_|$)")
 WAITS = re.compile(r"^not on Windows until ([0-9.]+): row (R[0-9]+)$")
 NOT_FOR = re.compile(r"^not for ([A-Za-z0-9]+): \S")
+OURS = ("minions-", "lock-home-", "strand-pycache-")  # how the folders this project's tests make begin
+KNOWN_RED = ("the gate's own line says FAILED, and this job is not red for it: each test behind it is a known one, owed to a later "
+             "version by its row in the list above")
 UNASKED = re.compile(r"^gate: (test_\w+) did not pass, so no row was asked")
 
 
@@ -132,9 +138,9 @@ def not_for_fault(test: str, system: str, rows: dict) -> str:
 
 
 def gate_faults(text: str, got: dict, owed_tests: set, only_owed: bool) -> list:
-    """The gate's own last line. FAILED is no fault only where each cause it gives is owed: the tests of its own file that
-    failed, and the readers that did not pass."""
-    lines = [x for x in text.replace("\r", "").split("\n") if x.strip() and not x.startswith("not run here: ")]
+    """The gate's own line, the last of its log as it stands (row R339). FAILED is no fault only where each cause it gives
+    is owed: the tests of its own file that failed, and the readers that did not pass."""
+    lines = [x for x in text.replace("\r", "").split("\n") if x.strip()]
     last = lines[-1] if lines else ""
     if last.startswith("gate: passed: "):
         return []
@@ -147,12 +153,40 @@ def gate_faults(text: str, got: dict, owed_tests: set, only_owed: bool) -> list:
     return out
 
 
-def run_file(path: str, root: str, log: str) -> tuple:
-    """One test file, run as a person runs it, each line printed as it comes and kept in its log: (its text, its exit)."""
+def names_in(folder: str, begins=("",)) -> set:
+    """The names in a folder that begin so. A folder that cannot be read raises: it is not an empty one."""
+    return {x for x in os.listdir(folder) if x.startswith(tuple(begins))}
+
+
+def run_and_look(path: str, root: str, log: str) -> tuple:
+    """One test file in a temporary folder of its own: (its text, its exit, what it left behind, in words). Only that one
+    folder is taken away. What is new beside it under our names is named and stays: it may be another run's."""
+    start = tempfile.gettempdir()
+    before = names_in(start, OURS)
+    own = tempfile.mkdtemp(prefix="minions-run-", dir=start)
+    left = []
+    try:
+        text, code = run_file(path, root, log, dict(os.environ, TMPDIR=own, TEMP=own, TMP=own))
+        try:
+            beside = names_in(start, OURS) - before - {os.path.basename(own)}
+            for where, names in (("its temporary folder", names_in(own)), (start, beside)):
+                if names:
+                    left.append(f"left {len(names)} behind in {where}: {', '.join(sorted(names))}")
+        except OSError as e:
+            left.append(f"what it left behind could not be read: {e}")
+    finally:
+        shutil.rmtree(own, ignore_errors=True)
+    if os.path.lexists(own):
+        left.append(f"its temporary folder {own} could not be taken away")
+    return text, code, left
+
+
+def run_file(path: str, root: str, log: str, env: dict) -> tuple:
+    """One test file, each line printed as it comes and kept in its log: (its text, its exit)."""
     kept = []
     with open(log, "w", encoding="utf-8", newline="\n") as f:
         with subprocess.Popen([sys.executable, path, "-v"], cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT) as p:
+                              stderr=subprocess.STDOUT, env=env) as p:
             for raw in p.stdout:
                 line = raw.decode("utf-8", "replace").replace("\r", "")
                 kept.append(line)
@@ -173,12 +207,12 @@ def main(argv, system: str = "") -> int:
     root, logs = os.path.abspath(argv[0]), os.path.abspath(argv[1])
     system = system or system_here()
     rows, now = promises(root)
-    owed, aside, faults = {}, [], []
+    owed, aside, faults, gate_red = {}, [], [], False
     files = sorted(x for x in os.listdir(os.path.join(root, "tests")) if re.match(r"test_.*\.py$", x))
     if "test_strand.py" not in files:
         faults.append("tests/test_strand.py, the gate, is not there")
     for name in files:
-        text, code = run_file(os.path.join("tests", name), root, os.path.join(logs, name + ".log"))
+        text, code, left = run_and_look(os.path.join("tests", name), root, os.path.join(logs, name + ".log"))
         got, before, owed_here = read_log(text, code), len(faults), set()
         faults += [f"{name} {x}" if x.startswith("ended ") else f"{name}: {x}" for x in got["problems"]]
         for test, why in dict.fromkeys([(t, None) for t in got["failed"] if t] + got["skipped"]):
@@ -191,15 +225,19 @@ def main(argv, system: str = "") -> int:
             else:
                 aside.append(test)
         if name == "test_strand.py" and got["ran"] is not None:
+            gate_red = text.rstrip().split("\n")[-1].startswith("gate: FAILED: ")
             faults += [f"{name}: {x}" for x in gate_faults(text, got, owed_here, len(faults) == before)]
         elif code != 0 and got["ran"] is not None and not got["failed"] and not got["problems"]:
             faults.append(f"{name}: exit {code}, though its summary names no failure")
+        faults += [f"{name}: {x}" for x in left]
     print(f"\n{len(files)} test files run whole on {system}, at version {'.'.join(map(str, now))}")
     print(f"owed, not a fault ({sum(map(len, owed.values()))}):")
     for i in sorted(owed, key=lambda x: int(x[1:])):
         print(f"  {i}, due in {rows[i]['ship_in']} ({len(owed[i])}): " + ", ".join(owed[i]))
     if aside:
         print(f"not for {system} ({len(aside)}): " + ", ".join(aside))
+    if gate_red and not faults:
+        print(KNOWN_RED)
     print(f"faults ({len(faults)}):")
     for x in faults:
         print(f"::error::{x}")

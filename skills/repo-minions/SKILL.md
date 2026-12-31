@@ -1,6 +1,6 @@
 ---
 name: repo-minions
-description: 'Windstorm Repo Minions: your own computers do your repo''s chores. It sets up a GitHub Actions runner on a computer the person owns, for one private repository, moves the jobs that computer can take onto it through a pull request the person merges, and keeps it ready, watched and capped so the computer stays theirs. Use when the user says "repo minions", "minions look", "minions setup", "minions status", "minions drain" or "minions resume"; asks to run their GitHub Actions jobs on their own computer, laptop or server; wants a self-hosted runner set up, checked, held or uninstalled for a private repository; or asks why a job on their own runner is waiting, was cut or stopped. Linux with systemd in this version. Never for a public repository.'
+description: 'Windstorm Repo Minions: your own computers do your repo''s chores. It sets up a GitHub Actions runner on a computer the person owns, for one private repository, moves the jobs that computer can take onto it through a pull request the person merges, and keeps it ready and watched, and on Linux capped, so the computer stays theirs. Use when the user says "repo minions", "minions look", "minions setup", "minions status", "minions drain" or "minions resume"; asks to run their GitHub Actions jobs on their own computer, laptop or server; wants a self-hosted runner set up, checked, held or uninstalled for a private repository; or asks why a job on their own runner is waiting, was cut or stopped. Linux with systemd, or Windows 11 (x64), in this version. Never for a public repository.'
 license: Apache-2.0
 ---
 
@@ -12,33 +12,48 @@ user of their own with no admin rights, inside processor and memory limits, and 
 
 The whole tool is one script: `scripts/minions.py`, two levels above this skill's base directory
 (`../../scripts/minions.py` from there). It uses only the Python standard library and the GitHub CLI (`gh`). On Linux,
-run it with `python3 -I`. On Windows, this version stops and says so, before it does anything: Windows is planned for
-0.2.0. To see that message or the version, run it there, in PowerShell, with
-`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I` in place of `python3 -I`, and the script by its full path
-(in Git Bash, which Claude Code's Bash tool runs there, `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I`),
-so that Python's install manager installs no Python just to run it. Type these lines in PowerShell, as given: each starts with `cd ~`, because the Command Prompt looks for
+run it with `python3 -I`. On Windows every command of the tool runs too. Run it there, in PowerShell, with the Python this
+computer has. It may answer to `python` or to `py`, and where one of the two is missing the other can still work, so ask
+in this order, and give the script by its full path:
+
+1. `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V` (in Git Bash, which Claude Code's Bash tool runs
+   there, `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I -V`). If that prints Python 3.10 or newer, run every
+   command with `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` in place of `python3 -I` (in Git Bash,
+   `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I`); `--version` after the script prints the version.
+2. If it prints anything else, the same with `py`:
+   `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I -V` (in Git Bash,
+   `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I -V`), and if that prints Python 3.10 or newer,
+   `cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I` (in Git Bash, `cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; py -3 -I`).
+3. Only if neither of the two gives you such a Python, there is none here that this tool can use, and installing one is
+   the person's step: the install manager from python.org, then `cd ~; py install default` in their own PowerShell; then
+   start again at 1.
+
+The variable is set so that Python's install manager installs no Python just to run the tool. Type these lines in PowerShell, as given: each starts with `cd ~`, because the Command Prompt looks for
 `py` in the folder it is in before anywhere else, so in a folder somebody else wrote it could start their program in
 place of Python. These lines are for PowerShell. In
 Command Prompt, open PowerShell before typing them (type powershell and press Enter). A `python3` line typed on Windows,
 with its file missing or with no file at all, can make Python's install manager
-install a Python by itself (seen on Windows 11). `py` leads because python.org's installer, with its defaults, puts
-`py` on the path and leaves `python` off it; there `python` and `python3` either reach the Microsoft Store's stand-in,
+install a Python by itself (seen on Windows 11).
+
+What a person may see where a name has no Python behind it: `python` and `python3` either reach the Microsoft Store's stand-in,
 which prints "Python was not found" and runs nothing (seen at a Windows 11 desktop), or are not recognized at all
-(seen at another Windows 11 desktop), and either way the next step is the same, the `py -3 -I` line;
-`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I` is only for a Python on the path. Where Python is not installed,
-the line never reaches the tool: with the Python install manager (python.org's download for Windows today) and no
-Python installed through it, it stops with "No runtimes are installed" (seen on Windows 11 over ssh), and where there
-is no `py` at all, PowerShell and the Command Prompt say "'py' is not recognized" (seen on Windows 11 over ssh). Where
-`py` is not recognized, a Python can still be there under the name `python` (seen on Windows 11): run
-`cd ~; $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V` (in Git Bash,
-`cd ~; export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; python -I -V`). If that prints Python 3.10 or newer, use the lines above
-with `python` in place of `py`, and without the `-3`. If neither `py` nor `python` gives you such a Python, there is none here that this
-tool can use, and installing one is the person's step: the install manager from python.org, then
-`cd ~; py install default` in their own PowerShell; then run the line again. If the file is not there, this skill was installed
-without its plugin: read step 0 under "Before setup", then get it with
-`cd ~` and then `git clone --branch v0.1.7 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
+(seen at another Windows 11 desktop); python.org's installer, with its defaults, puts `py` on the path and leaves
+`python` off it. With the Python install manager (python.org's download for Windows today) and no Python installed
+through it, the `py` line stops with "No runtimes are installed" (seen on Windows 11 over ssh), and where there
+is no `py` at all, PowerShell and the Command Prompt say "'py' is not recognized" (seen on Windows 11 over ssh);
+a Python can still be there under the name `python` (seen on Windows 11).
+
+If the script is not there, this skill was installed
+without its plugin: read step 0 under "Before setup", then get it. On Windows, Git for
+Windows from https://git-scm.com, where it is not there yet, and a new terminal come before the lines, and are the
+person's step. The lines are
+`cd ~` and then `git clone --branch v0.2.0 https://github.com/TheWindstorm/windstorm-repo-minions`, two lines, in the
 person's home folder. If `git` is not installed (a stock Debian has none), installing it is the person's step, like any `need you`:
-ask them to run `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. Nothing that `setup`
+ask them to run `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. On Windows, PowerShell
+says of a Git it does not find: "The term 'git' is not recognized as the name of a cmdlet, function, script file, or operable
+program" (PowerShell 7 says it in almost the same words). Where the folder `C:\Program Files\Git\cmd` is there, run
+`$env:Path += ';C:\Program Files\Git\cmd'` and the line again in the same window; where it is not, installing Git for Windows
+from git-scm.com, and then a new terminal, is the person's step. Nothing that `setup`
 installs runs from the clone, but `status` and `uninstall` are run from it later, and a clone under `/tmp` is gone
 after a restart.
 
@@ -58,7 +73,8 @@ there, as one word. The tool refuses OWNER/REPO itself, so a step run as written
 4. **move**: `minions.py move OWNER/REPO`.
 5. **verify**: after the person merged, `minions.py move OWNER/REPO --verify`.
 6. **status**: `minions.py status OWNER/REPO`, whenever the person asks how it is doing. Its last line is the outcome:
-   GREEN, RED with why, or could not be read. Begin with that line when you tell the person, and never call "could not be read" well.
+   GREEN, HELD, RED with why, or could not be read. Begin with that line when you tell the person. HELD: say what ends the hold.
+   Never call HELD or "could not be read" well.
 
 To pause it: `minions.py drain OWNER/REPO` holds the runner and waits until no job runs (nothing is cut);
 `minions.py resume OWNER/REPO` lets jobs land again. Before a restart or an update of the computer, drain before anything else.
@@ -103,12 +119,17 @@ The exit code is the worst line's:
 | 64 | the command was typed wrong |
 | 130 | the person interrupted it; the journal says which step it was on |
 
+Exit 0 is not "all well": a read that failed is a `warn` line, never a `stop`, and doctor names each such read under
+"Not read" in its last line (or, where the tool's own folder was not read, says so there, with the next step). Read the
+lines, not the exit code alone.
+
 ## Waiting
 
 `waiting` is not done. Never tell the person it worked while the last line is `waiting`.
 Tell them what is being waited for, that nothing is broken, and when the wait ends: the line carries its own
 deadline. Then run the command the line names, at that time or when the person asks. For example: "GitHub has not
-shown the runner online yet. Nothing is broken; it is waiting until 21:40 UTC. I will check again then."
+shown the runner online yet. Nothing is broken; it is waiting until 4:40 PM EST. I will check again then."
+Every time in a printed line is on this computer's clock, with its zone: pass it on as printed.
 A waiting `move --verify` starts no run, and neither do you: where its line says the person can start the workflow
 on its Actions page, pass that on as theirs.
 
@@ -122,6 +143,12 @@ run it. If you cannot do what a line says, or the command fails, tell the person
 find another route (a download instead of the named install, another package source, another login, another
 folder).
 
+- **Installing Python.** When the person says "install Python for Repo Minions" (the line at a session's start names
+  those words where it found no Python 3 it can run), check with the line above for this system, then name the step;
+  you never run it. Windows: the Python install manager from https://www.python.org/downloads/windows/, then
+  `cd ~; py install default` in their own PowerShell. macOS: the installer from https://www.python.org/downloads/macos/.
+  Debian, Ubuntu: `sudo apt update && sudo apt install python3`. Then ask them to start a new session: a running one
+  can keep the list of places it looks in from before the install.
 - **Logging in to GitHub.** If look says `need you: log in to GitHub`, ask the person to run `gh auth login` in
   their own terminal. The tool acts only as the login gh saved for github.com; a token or host exported in the
   shell (`GH_TOKEN`, `GH_HOST`) is named and not used, because the watch runs without that shell. Never export one
@@ -145,6 +172,8 @@ folder).
   with one workflow file, a job that runs on no machine; the branch is deleted when the test ends, and its run too
   once GitHub has made it; a run GitHub makes later can stay, waiting for a machine that never comes, until GitHub
   ends it on its own.
+  Where look says "no runs to read", say what the test is good for there too: until a repository has had a run, GitHub
+  was seen to offer no runner to download, and setup stops; this one small run ends that.
   Run it only after the person says yes.
 - **A start test's run left behind.** If look names a run of an earlier start test still on the repository, say
   what it names (the run, its branch, when GitHub made it, its state) and that the delete touches nothing else (a

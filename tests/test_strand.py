@@ -35,8 +35,10 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
+import textwrap
 import time
 import unittest
 from unittest import mock
@@ -44,9 +46,11 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import machine_guard  # noqa: E402  rule 17 (R142): first, so no test here reaches this machine
 import ci_job  # noqa: E402  R341: what the CI jobs run; its sorter is read here
+import released  # noqa: E402  R385: what the newest release held, and whether this tree still does
 import version_places  # noqa: E402  R194: the gates' reads of a version from a name, one place
+from held_process import Held  # noqa: E402  R405: a process whose number a test read
 import windows_waits  # noqa: E402  R289: the one mark of a test that waits for Windows support
-from windows_waits import not_for, waits_for_windows  # noqa: E402  R289, R341: the two marks of a test not run here
+from windows_waits import not_for  # noqa: E402  R289, R341: the mark of a test not run here
 
 if R263_PREFIX:
     atexit.register(shutil.rmtree, R263_PREFIX, True)  # R263: the gate's own byte-code folder goes at its end
@@ -191,14 +195,13 @@ def names_that_ran(tests_dir: str = TESTS) -> set:
                     stopped.ends(group)
                     code = group.wait(name, FILE_LIMIT)
                 finally:
-                    group.close()
+                    group.close(name)
             if not os.path.exists(out):
                 raise AssertionError(f"{name} ended before its run finished (exit {code}, no outcome written): "
                                      "an early end is never a pass (R169)")
             got = jload(out)
         ran |= set(got["passed"])
-        for test, why in got["skipped"]:  # an honest skip is "not run here", never a pass
-            NOT_RUN_HERE.append(f"{name}: {test} ({why})")
+        note_skips(name, got["skipped"], {test for test, *_ in got.get("failed", [])}, *ci_job.promises(ROOT))
         LEFT_OPEN.extend(f"{name}: {x}" for x in got.get("left_open", []))  # R177
         for test, where, text, cut in got.get("failed", []):  # R226: why a test of that file did not pass, kept
             FAILED_THERE.setdefault(test, []).append(f"{name}: {where} did not pass; the last {cut} characters of "
@@ -278,10 +281,34 @@ class OwnGroup:
             with contextlib.suppress(ProcessLookupError):  # it ended in this moment
                 end_group(self.proc.pid)
 
-    def close(self):
+    EMPTY_LIMIT = 60  # seconds
+
+    def emptied(self) -> str:
+        """Windows: "none" once no process of the job is left, else what was read last by EMPTY_LIMIT: "some" still
+        running, or "unread" (an answer not read is never taken as none). Windows ends a job's processes one by one after
+        the call that ends them returns, and until each has ended it holds its files: the output file could not be
+        deleted then (its error 32, seen on Windows 11 in the whole run, 2026-12-16)."""
+        import ctypes
+        info, end = job_accounting(), time.monotonic() + self.EMPTY_LIMIT
+        while True:
+            ok = self.k.QueryInformationJobObject(self.job, 1, ctypes.byref(info), ctypes.sizeof(info), None)
+            if ok and info.ActiveProcesses == 0:
+                return "none"
+            last = "some" if ok else "unread"
+            if time.monotonic() >= end:
+                return last
+            time.sleep(0.05)
+
+    def close(self, name: str = "the test file"):
         if self.job:
+            self.k.TerminateJobObject(self.job, 1)  # what the head left running ends here, as closing the job would end it
+            left = self.emptied()
             self.k.CloseHandle(self.job)
             self.job = None
+            if left != "none":
+                raise AssertionError(f"{name}: " + ("processes of its job were still running" if left == "some" else
+                                                    "whether every process of its job had ended could not be read")
+                                     + f" {self.EMPTY_LIMIT} seconds after the job was ended (R249): nothing of it counts")
         elif self.proc.returncode is None:
             self.end()
             with contextlib.suppress(subprocess.TimeoutExpired):
@@ -356,6 +383,18 @@ class GateStopped:
             self.do(self.came, None)
 
 
+def job_accounting():
+    """R249: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, whose ActiveProcesses says how many processes of a job are left."""
+    import ctypes
+
+    class Accounting(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_int64) for n in ("TotalUserTime", "TotalKernelTime", "ThisPeriodTotalUserTime",
+                                                  "ThisPeriodTotalKernelTime")] + \
+                   [(n, ctypes.c_uint32) for n in ("TotalPageFaultCount", "TotalProcesses", "ActiveProcesses",
+                                                   "TotalTerminatedProcesses")]
+    return Accounting()
+
+
 def _windows_job_calls():
     """R249: the Windows calls a Job Object needs, typed, and its extended limit structure."""
     import ctypes
@@ -378,6 +417,8 @@ def _windows_job_calls():
                     ("PeakJobMemoryUsed", ctypes.c_size_t)]
 
     k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.QueryInformationJobObject.restype = wintypes.BOOL
+    k.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
     k.CreateJobObjectW.restype = wintypes.HANDLE
     k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
     k.SetInformationJobObject.restype = wintypes.BOOL
@@ -441,7 +482,7 @@ def group_left(pgid: int) -> tuple:
     be read" (no ps, its failure, a line that is no process, or a list without this very process), which is never none.
     A process that ended and waits to be reaped is not left."""
     try:
-        r = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,stat="], capture_output=True, text=True, timeout=30)
+        r = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,stat="], capture_output=True, text=True, timeout=30, encoding="utf-8")
         rows = [(int(pid), int(group), stat) for pid, group, stat in (x.split() for x in r.stdout.splitlines())]
     except (OSError, ValueError, subprocess.SubprocessError):
         return "could not be read", []
@@ -449,28 +490,6 @@ def group_left(pgid: int) -> tuple:
         return "could not be read", []
     left = [pid for pid, group, stat in rows if group == pgid and not stat.startswith("Z")]
     return ("some left" if left else "none left"), left
-
-
-def end_planted(pid: int) -> None:
-    """R249: end one process a test planted itself, by its exact pid, so no test leaves it behind."""
-    if os.name == "nt":
-        import ctypes
-        from ctypes import wintypes
-        k = ctypes.WinDLL("kernel32", use_last_error=True)
-        k.OpenProcess.restype = wintypes.HANDLE
-        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        k.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
-        k.CloseHandle.argtypes = [wintypes.HANDLE]
-        h = k.OpenProcess(0x0001, False, pid)  # PROCESS_TERMINATE
-        if h:
-            k.TerminateProcess(h, 1)
-            k.CloseHandle(h)
-        return
-    import signal
-    try:
-        os.kill(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
 
 
 def why_not_passed(names) -> str:
@@ -493,7 +512,7 @@ class Passed(unittest.TestResult):
         self.passed.append(test._testMethodName)
 res = Passed()
 TAIL = 6000  # R226: one fixed count, from the end of each message
-with open(os.devnull, "w") as dn, contextlib.redirect_stdout(dn), contextlib.redirect_stderr(dn), \
+with open(os.devnull, "w", encoding="utf-8") as dn, contextlib.redirect_stdout(dn), contextlib.redirect_stderr(dn), \
         warnings.catch_warnings(record=True) as seen:  # R177: every file a test leaves open is named
     warnings.simplefilter("always", ResourceWarning)
     suite.run(res)
@@ -503,15 +522,55 @@ def who(t):  # a subtest's failure is its test's; an error outside any test keep
     case = getattr(t, "test_case", t)
     return getattr(case, "_testMethodName", None) or str(t)
 failed = [[who(t), str(t), text[-TAIL:], TAIL] for t, text in res.failures + res.errors]  # R226
-with open(out, "w") as f:
+with open(out, "w", encoding="utf-8") as f:
     json.dump({"passed": res.passed, "skipped": [[t._testMethodName, w] for t, w in res.skipped],
                "run": res.testsRun, "left_open": left_open, "failed": failed}, f)
 """
 
 
 NOT_RUN_HERE: list = []
+SET_ASIDE: dict = {}  # R288: test name -> "file: reason", not run on this system by a mark that is right
+
+
+def set_aside_here(test: str, why: str, rows: dict, now: tuple, system: str = "") -> bool:
+    """R288: the readers set aside a test its mark keeps from running on this system, where G9.38's sorter finds the mark
+    right: it waits for an open row, or its own row is not about this system. Any other skip stays missing, red."""
+    return ci_job.sort(test, why, rows, now, system or windows_waits.system_here())[0] != "fault"
+
+
+def note_skips(name: str, skipped, failed, rows: dict, now: tuple, system: str = "") -> None:
+    """Each skip of a file's run is "not run here", never a pass. A test is set aside only where every skip of it is by a
+    mark that is right and no part of it failed."""
+    good, bad = {}, set(failed)
+    for test, why in skipped:
+        NOT_RUN_HERE.append(f"{name}: {test} ({why})")
+        if set_aside_here(test, why, rows, now, system):
+            good[test] = f"{name}: {why}"
+        else:
+            bad.add(test)
+    SET_ASIDE.update({test: why for test, why in good.items() if test not in bad})
+
+
+def aside_lines(aside: dict, rows, system: str = "") -> list:
+    """R288: what the readers set aside on this system, each by name with its mark's reason, their count, and the rows
+    whose test that is: those that promise something on this system, and those about another system alone."""
+    system = system or windows_waits.system_here()
+    if not aside:
+        return []
+    out = [f"set aside on {system} by its mark, {len(aside)} test(s); none of them counts as passed here"]
+    for test in sorted(aside):
+        where, why = aside[test].split(": ", 1)
+        out.append(f"set aside on {system}: {where}: {test} ({why})")
+    for lead, here in ((f"rows promised on {system} whose test does not run there: ", True),
+                       (f"rows not about {system}, not checked by this run: ", False)):
+        ids = [r["id"] for r in rows if r.get("test") in aside and (system in ci_job.systems_of(r)) is here]
+        out += [lead + ", ".join(ids)] if ids else []
+    return out
+
+
 NOT_COUNTED: list = []  # R249: files none of whose tests counted, each with why
-FILE_LIMIT = 1800  # R249: seconds one other test file may run in the gate before every process it started is stopped
+FILE_LIMIT = 4200 if os.name == "nt" else 1800  # R249: seconds one other test file may run in the gate before every process it
+#   started is stopped. Windows: test_minions.py ran 2051 and 2118 s on a Windows 11 laptop, 1591 and 1601 s on a Windows 10 one
 FAILED_THERE: dict = {}  # R226: test name -> what each other file's own run said of it when it failed or errored
 LEFT_OPEN: list = []  # R177: the ResourceWarnings each other test file's own run raised
 
@@ -562,6 +621,12 @@ class GateResult(unittest.TextTestResult):
         super().addSuccess(test)
         if type(test).__module__ == __name__:
             OWN_PASSED.add(test._testMethodName)
+
+    def addSkip(self, test, reason):
+        super().addSkip(test, reason)  # R288: a part of this file's own that fails is red by this result itself
+        case = getattr(test, "test_case", test)
+        if type(case).__module__ == __name__:
+            note_skips("test_strand.py", [[case._testMethodName, reason]], (), *ci_job.promises(ROOT))
 
 
 class GateRunner(unittest.TextTestRunner):
@@ -619,12 +684,13 @@ def filed(r) -> bool:
     return bool(str(r.get("filed") or "").strip())
 
 
-def due_not_built(rows, version, ran, plan) -> list:
+def due_not_built(rows, version, ran, plan, aside=()) -> list:
     """Rows due in this version or before with no test that ran and passed, or whose test the plan does not name.
-    An unbuilt filed row is due in no version, whatever 'ship_in' says."""
+    An unbuilt filed row is due in no version, whatever 'ship_in' says. A row whose test is set aside on this system
+    (R288) is named by aside_lines instead."""
     out = []
     for r in rows:
-        if filed(r) and not r.get("test"):
+        if (filed(r) and not r.get("test")) or r.get("test") in set(aside) - set(ran):
             continue
         if v(r["ship_in"]) <= version:
             if r.get("test") not in ran:
@@ -635,11 +701,12 @@ def due_not_built(rows, version, ran, plan) -> list:
     return out
 
 
-def built_not_passed(rows, ran, plan) -> list:
-    """A row marked built, filed or not, points at a test that ran and passed today and that the plan names."""
+def built_not_passed(rows, ran, plan, aside=()) -> list:
+    """A row marked built, filed or not, points at a test that ran and passed today and that the plan names. A row whose
+    test is set aside on this system (R288) is named by aside_lines instead."""
     out = []
     for r in rows:
-        if r.get("test"):
+        if r.get("test") and r["test"] not in set(aside) - set(ran):
             if r["test"] not in ran:
                 out.append(f"{r['id']}: its test {r['test']} was not collected or did not pass")
             elif f"`{r['test']}`" not in plan:
@@ -695,6 +762,7 @@ def filed_text_faults(rows) -> list:
 
 class Promises(unittest.TestCase):
     """A lesson is a gate, not a note."""
+    maxDiff = None  # a refusal names every row, not the first alone (seen 2026-12-24: 53 rows, one name in the log)
 
     def setUp(self):
         self.doc = jload(os.path.join(ROOT, "PROMISES.json"))
@@ -715,17 +783,15 @@ class Promises(unittest.TestCase):
         for d in self.doc.get("declined", []):
             self.assertTrue(d.get("heard") and d.get("why"), "a declined lesson needs what was heard and why it was not taken")
 
-    @waits_for_windows("R288")
     def test_PROMISES_no_version_ships_while_a_promise_due_in_it_is_not_built(self):
         ran = ran_here()
-        self.assertEqual(due_not_built(self.rows, self.version, ran, self.plan), [],
+        self.assertEqual(due_not_built(self.rows, self.version, ran, self.plan, SET_ASIDE), [],
                          why_not_passed({r.get("test") for r in self.rows} - ran))
 
-    @waits_for_windows("R288")
     def test_PROMISES_every_built_row_names_a_test_that_ran_at_any_version(self):
         """A row marked built points at a test that ran and passed today, not only once its version is due."""
         ran = ran_here()
-        self.assertEqual(built_not_passed(self.rows, ran, self.plan), [],
+        self.assertEqual(built_not_passed(self.rows, ran, self.plan, SET_ASIDE), [],
                          why_not_passed({r.get("test") for r in self.rows} - ran))
 
     def test_PROMISES_the_version_after_needs_proof_on_a_real_machine(self):
@@ -891,18 +957,93 @@ class Promises(unittest.TestCase):
 
 
 class Strand(unittest.TestCase):
-    @waits_for_windows("R288")
     def test_every_proof_named_in_the_plan_is_a_real_test_and_every_test_has_a_codon(self):
         plan = plan_text()
         named = set(re.findall(r"`(test_[A-Za-z0-9_]+)`", plan))
         real = {t for t in all_test_names() if re.match(r"test_(?:G|INV)[0-9]", t)}
-        missing = named - ran_here()
+        missing = named - ran_here() - set(SET_ASIDE)
         self.assertEqual(missing, set(), "the plan names tests that were not collected or did not pass"
                          + why_not_passed(missing))
         # R341: a test written first, red until its cure, stands in the plan as planned; once it passes it must be named
         planned = set(re.findall(r"planned: (test_[A-Za-z0-9_]+)", plan)) - ran_here()
         self.assertEqual(real - named - planned, set(), "tests with no codon in the plan")
         self.assertEqual(ran_here() - all_test_names(), set(), "tests that ran and were not read")
+
+    def test_G9_35_each_test_says_on_windows_what_it_holds_there(self):
+        # R288: the readers set aside a test its own mark keeps from running here, where that mark is right by G9.38's sorter:
+        # it waits for an open row, or its row is not about this system. Each is printed by name with its reason, with
+        # their count and the rows not checked here. A bare skip, a wrong mark, or a test that also failed stays red.
+        rows = {r["id"]: r for r in (
+            {"id": "R1", "codon": "G1.1", "ship_in": "0.1.0", "test": "test_p", "promise": "A thing holds."},
+            {"id": "R2", "codon": "G1.2", "ship_in": "0.1.0", "test": "test_a", "promise": "On Linux and Windows, a thing holds."},
+            {"id": "R3", "codon": "G1.3", "ship_in": "0.1.0", "test": "test_b", "promise": "A thing holds."},
+            {"id": "R4", "codon": "G1.4", "ship_in": "0.1.0", "test": "test_w", "promise": "On Windows, a thing holds."},
+            {"id": "R9", "codon": "G1.9", "ship_in": "0.2.0", "test": "", "promise": "On Windows, a later thing holds."})}
+        now, waits, shell = v("0.1.0"), "not on Windows until 0.2.0: row R9", "not for Windows: the hook written for a shell"
+        only = f"not for Linux: {windows_waits.ONLY}a refusal of its own"
+        for test, why, system, kept in (
+                ("test_a", waits, "Windows", True), ("test_b", shell, "Windows", True), ("test_w", only, "Linux", True),
+                ("test_a", waits, "Linux", False), ("test_b", shell, "Linux", False), ("test_w", only, "Windows", False),
+                ("test_a", waits.replace("R9", "R1"), "Windows", False),  # a row that is built
+                ("test_a", waits.replace("R9", "R8"), "Windows", False),  # no such row
+                ("test_a", shell, "Windows", False), ("test_w", shell, "Windows", False),  # its own row names Windows
+                ("test_b", "", "Windows", False), ("test_b", "no", "Windows", False),
+                ("test_b", "not for Windows: ", "Windows", False), ("test_b", "only where git is installed", "Windows", False)):
+            with self.subTest(test=test, why=why, system=system):
+                self.assertIs(set_aside_here(test, why, rows, now, system), kept)
+        kept_lines, kept_aside = list(NOT_RUN_HERE), dict(SET_ASIDE)
+        self.addCleanup(lambda: (SET_ASIDE.clear(), SET_ASIDE.update(kept_aside)))
+        self.addCleanup(lambda: NOT_RUN_HERE.__setitem__(slice(None), kept_lines))
+        NOT_RUN_HERE.clear(); SET_ASIDE.clear()
+        # one skipped in a part of it and failed in another is a failure, not set aside
+        note_skips("test_x.py", [["test_a", waits], ["test_b", "no"], ["test_b", shell]], {"test_b"}, rows, now, "Windows")
+        self.assertEqual(NOT_RUN_HERE, [f"test_x.py: test_a ({waits})", "test_x.py: test_b (no)", f"test_x.py: test_b ({shell})"])
+        self.assertEqual(SET_ASIDE, {"test_a": f"test_x.py: {waits}"})
+        with self.subTest("a good mark in one part, a bare skip in another"):
+            SET_ASIDE.clear()
+            note_skips("test_x.py", [["test_b", shell], ["test_b", "no"]], set(), rows, now, "Windows")
+            self.assertEqual(SET_ASIDE, {})
+        plan, all_rows = "`test_p` `test_a` `test_b` `test_w`", list(rows.values())
+        aside = {"test_a": f"test_x.py: {waits}", "test_p": "test_x.py: passed all the same"}
+        for ask in (lambda *more: due_not_built(all_rows, now, {"test_p"}, plan, *more),
+                    lambda *more: built_not_passed(all_rows, {"test_p"}, plan, *more)):
+            self.assertEqual([x[:2] for x in ask()], ["R2", "R3", "R4"])  # nothing is set aside unless it is given
+            self.assertEqual([x[:2] for x in ask(aside)], ["R3", "R4"])
+        self.assertEqual(aside_lines({"test_a": f"test_x.py: {waits}"}, all_rows, "Windows"), [
+            "set aside on Windows by its mark, 1 test(s); none of them counts as passed here",
+            f"set aside on Windows: test_x.py: test_a ({waits})",
+            "rows promised on Windows whose test does not run there: R2"])
+        self.assertEqual(aside_lines({"test_w": f"test_x.py: {only}"}, all_rows, "Linux"), [
+            "set aside on Linux by its mark, 1 test(s); none of them counts as passed here",
+            f"set aside on Linux: test_x.py: test_w ({only})",
+            "rows not about Linux, not checked by this run: R4"])
+        self.assertEqual(aside_lines({}, all_rows, "Windows"), [])
+        # this file's own tests too: a skip reaches the same note through the gate's own result
+        class OwnMarked(unittest.TestCase):
+            @unittest.skip(f"not for {windows_waits.system_here()}: a planted mark")
+            def test_G9_16_own_probe_marked(self):  # the codon of a row that names no system but Linux
+                pass
+        import io
+        NOT_RUN_HERE.clear(); SET_ASIDE.clear()
+        res = GateResult(unittest.runner._WritelnDecorator(io.StringIO()), False, 0)
+        unittest.defaultTestLoader.loadTestsFromTestCase(OwnMarked).run(res)
+        self.assertEqual(NOT_RUN_HERE, [f"test_strand.py: test_G9_16_own_probe_marked (not for {windows_waits.system_here()}: a planted mark)"])
+        self.assertEqual(sorted(SET_ASIDE), [] if windows_waits.system_here() == "Linux" else ["test_G9_16_own_probe_marked"])
+        # what the gate says at its end: the same lines, before its own line, which stays the last
+        row = next(r for r in jload(os.path.join(ROOT, "PROMISES.json"))["rows"] if r.get("test"))
+        NOT_RUN_HERE.clear(); SET_ASIDE.clear()
+        SET_ASIDE[row["test"]] = f"test_x.py: {waits}"
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said), contextlib.redirect_stdout(said):
+            say_the_end(True, 1, "here")
+        said = said.getvalue().splitlines()
+        self.assertEqual(said[1:2] + said[-1:], [f"not run here: set aside on {windows_waits.system_here()}: test_x.py: {row['test']} ({waits})",
+                                                 "gate: passed: 1 test(s) of the gate, here"])
+        self.assertTrue(any(x.startswith("not run here: rows ") and row["id"] in x for x in said), said)
+        # none of the row's 26 tests still waits for this row
+        marked = [f"{n}: {t}" for n in sorted(os.listdir(TESTS)) if n.startswith("test_") and n.endswith(".py")
+                  for t, r in windows_marks(fread(os.path.join(TESTS, n)))[0] if r == "R288"]
+        self.assertEqual(marked, [], "tests that still wait for row R288")
 
     def test_G9_6_the_gate_counts_only_tests_that_ran(self):
         """The gate's self-test: it plants every way a test can look present and not run, and must refuse each.
@@ -952,6 +1093,12 @@ class Strand(unittest.TestCase):
             "    @unittest.skip('a planted skip')\n"
             "    def test_probe_skipped(self):\n"
             "        pass\n\n"
+            f"    @unittest.skip('not for {windows_waits.system_here()}: only on Windows: a planted one')\n"
+            "    def test_probe_windows_only(self):\n"
+            "        pass\n\n"
+            "    @unittest.skip('Windows only: other words')\n"
+            "    def test_probe_windows_other_words(self):\n"
+            "        pass\n\n"
             "    def test_probe_fails(self):\n"
             "        self.fail('no')\n\n"
             "    def test_probe_shadowed(self):\n"
@@ -965,12 +1112,15 @@ class Strand(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "test_probe.py"), "w", encoding="utf-8") as f:
                 f.write(probe)
-            before = len(NOT_RUN_HERE)
+            before, aside = len(NOT_RUN_HERE), set(SET_ASIDE)
             ran = names_that_ran(d)
             twice = defined_twice(os.path.join(d, "test_probe.py"))
         self.assertEqual(ran, {"test_probe_reached", "test_probe_shadowed"})
         self.assertEqual(twice, ["test_probe_shadowed"])
         self.assertTrue(any("test_probe_skipped (a planted skip)" in x for x in NOT_RUN_HERE[before:]), NOT_RUN_HERE)
+        # a Windows-only skip on a test no row names is "not run here" and nothing more: it is not set aside (R288)
+        self.assertTrue(any(f"test_probe_windows_only (not for {windows_waits.system_here()}: only on Windows: a planted one)" in x for x in NOT_RUN_HERE[before:]))
+        self.assertEqual(set(SET_ASIDE) - aside, set())
         del NOT_RUN_HERE[before:]
 
     def test_G9_6_b_why_a_test_did_not_pass_reaches_the_gates_message(self):
@@ -1022,8 +1172,8 @@ class Strand(unittest.TestCase):
         leaky = ("import os, unittest\n\n"
                  "class T(unittest.TestCase):\n"
                  "    def test_probe_leaves_it_open(self):\n"
-                 "        self.assertTrue(open(os.devnull).read() == '')\n")
-        closed = leaky.replace("open(os.devnull).read() == ''", "True")
+                 "        self.assertTrue(open(os.devnull, encoding='utf-8').read() == '')\n")
+        closed = leaky.replace("open(os.devnull, encoding='utf-8').read() == ''", "True")
         for text, want in ((leaky, 1), (closed, 0)):
             with tempfile.TemporaryDirectory() as d:
                 with open(os.path.join(d, "test_probe.py"), "w", encoding="utf-8") as f:
@@ -1036,7 +1186,6 @@ class Strand(unittest.TestCase):
             if want:
                 self.assertIn("test_probe.py: unclosed file", got[0])
 
-    @waits_for_windows("R284")
     def test_G9_30_a_test_that_fails_part_way_leaves_nothing_open(self):
         # R270 (2026-12-10, a Mac): four lock tests stopped on an assert before they ended their child, and a socket's
         # bind raised before its close, so G9_15 named what they left. Here a real test of each such kind is stopped
@@ -1065,21 +1214,27 @@ def like(module, **other):
     return types.SimpleNamespace(**dict(vars(module), **other))
 
 def load_tests(loader, tests, pattern):
+    case = {case}
+    test = getattr(case, case._testMethodName)
+    if getattr(test, "__unittest_skip__", False):  # its own mark keeps it from this system: the outer test says so
+        with open({said!r}, "w", encoding="utf-8") as f:
+            f.write(test.__unittest_skip_why__)
     for what, name, other in {patches}:  # this process runs this one test and ends
         mock.patch.object(what, name, other).start()
-    return unittest.TestSuite([{case}])
+    return unittest.TestSuite([case])
 """
         kinds = (
             ("G6Lock", "test_G6_36_two_real_processes_lose_nothing_and_leave_the_record_and_its_copy_whole",
              '[(T.subprocess, "Popen", Child), (T, "lock_result", stop)]', "2 children open"),
             ("P1a", "test_G5_15_the_job_hook_refuses_a_job_without_a_fresh_private_read",
              '[(T.subprocess, "Popen", Child), (T, "time", like(T.time, sleep=stop))]', "1 children open"),
-            ("G6Lock", "test_G6_36_what_stands_at_the_lend_s_path_is_a_stop_or_a_clean_take_over_never_followed",
+            ("G6Lock", "test_G6_36_the_socket_an_older_version_left_for_its_pass_is_taken_away",
              '[(T, "socket", like(T.socket, socket=Socket))]', "1 socket open"))
         for case, name, patches, held in kinds:
             with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                said = os.path.join(d, "not-run-here.txt")
                 with open(os.path.join(d, "test_probe.py"), "w", encoding="utf-8") as f:
-                    f.write(planted.format(tests=TESTS, case=f"T.{case}({name!r})", patches=patches))
+                    f.write(planted.format(tests=TESTS, case=f"T.{case}({name!r})", patches=patches, said=said))
                 before, kept = len(LEFT_OPEN), FAILED_THERE.pop(name, None)
                 ran = names_that_ran(d)
                 left, failed = LEFT_OPEN[before:], FAILED_THERE.pop(name, [])
@@ -1087,6 +1242,9 @@ def load_tests(loader, tests, pattern):
                 if kept is not None:
                     FAILED_THERE[name] = kept
                 self.assertEqual(ran, set())
+                if os.path.exists(said):  # on Windows the hook for a shell and a socket of a path are not there to stop
+                    self.assertEqual((failed, left), ([], []))
+                    self.skipTest(f"not for {windows_waits.system_here()}: {name} is not run there: {fread(said)}")
                 self.assertTrue(any(f"stopped part-way on purpose, {held}" in x for x in failed), failed)
                 self.assertEqual(left, [], "left open by a test that failed part-way")
         # every child of that file starts by the one road that ends it, and every socket is opened in a with
@@ -1115,7 +1273,7 @@ def load_tests(loader, tests, pattern):
             planted = os.path.join(d, "planted.py")
             with open(planted, "w", encoding="utf-8") as f:
                 f.write("import os, sys, time\n"
-                        "with open(sys.argv[1], 'w') as f:\n"
+                        "with open(sys.argv[1], 'w', encoding='utf-8') as f:\n"
                         "    f.write(str(os.getpid()))\n"
                         "time.sleep(300)\n")
             with open(os.path.join(tests, "test_probe.py"), "w", encoding="utf-8") as f:
@@ -1134,14 +1292,16 @@ def load_tests(loader, tests, pattern):
                 said = f"{type(e).__name__}: {e}"
             took = time.monotonic() - start
             pid = int(fread(pid_file)) if os.path.exists(pid_file) else None
+            # held from here on: by its own script's name, or on Windows by the program that runs it
+            held = Held(pid, sys.executable if os.name == "nt" else planted) if pid else None
             try:
                 deadline = time.monotonic() + 15
                 while pid and still_running(pid) and time.monotonic() < deadline:
                     time.sleep(0.2)
                 left = bool(pid) and still_running(pid)
             finally:
-                if pid and still_running(pid):
-                    end_planted(pid)
+                if held is not None:
+                    held.end()
         self.assertIsNotNone(pid, "the planted process never started, so this test read nothing")
         self.assertFalse(left, "a process the test file started was still running after the gate's limit")
         self.assertLess(took, limit + margin, f"the gate took {took:.0f} seconds to return from a {limit}-second limit")
@@ -1185,6 +1345,32 @@ def load_tests(loader, tests, pattern):
         finally:
             del NOT_COUNTED[before:]
 
+    def test_G9_33_every_text_a_test_opens_names_its_encoding(self):
+        # Row R285, seen in CI 2026-12-12: 6 tests read the tool's own file with no encoding named, and Python on
+        # Windows read it in the computer's code page. Every text of the test files is opened as UTF-8 by name.
+        for planted, want in (
+                ("o~pen('x')", 1), ("o~pen('x', 'w')", 1), ("o~pen('x', mode='a')", 1), ("io.o~pen('x')", 1),
+                ("os.f~dopen(3, 'w')", 1),
+                ("p.o~pen()", 1), ("pathlib.Path(x).o~pen('w')", 1), ("p.r~ead_text()", 1), ("p.w~rite_text('x')", 1),
+                ("tempfile.N~amedTemporaryFile('w')", 1),
+                ("subprocess.r~un(a, text=True)", 1), ("subprocess.P~open(a, universal_newlines=True)", 1),
+                ("o~pen('x', encoding='cp1252')", 1), ("o~pen('x', encoding=None)", 1), ("run = \"o~pen('x').read()\"", 1),
+                ("o~pen('x', 'rb')", 0), ("o~pen('x', 'wb' if a else 'ab')", 0), ("o~pen('x', encoding='utf-8')", 0),
+                ("os.o~pen('x', os.O_RDONLY)", 0), ("tarfile.o~pen('x')", 0), ("p.o~pen('rb')", 0),
+                ("tempfile.N~amedTemporaryFile()", 0),
+                ("subprocess.r~un(a, capture_output=True)", 0), ("subprocess.r~un(a, text=True, encoding='utf-8')", 0),
+                ("run = \"o~pen('x', encoding='utf-8').read()\"", 0), ("say = 'the words o~pen(x stay words'", 0)):
+            planted = planted.replace("~", "")  # so this file's own planted lines are not read as programs held here
+            with self.subTest(planted=planted):
+                self.assertEqual(len(texts_without_utf8(planted)), want, texts_without_utf8(planted))
+        # hold_check.py is the family's, held byte for byte by G5.33's test: its form is not this project's to change
+        files = sorted(n for n in os.listdir(os.path.join(ROOT, "tests")) if n.endswith(".py") and n != "hold_check.py")
+        self.assertIn("test_minions.py", files)
+        for name in files:
+            with self.subTest(file=name):
+                with open(os.path.join(ROOT, "tests", name), encoding="utf-8") as f:
+                    self.assertEqual(texts_without_utf8(f.read()), [])
+
     @not_for("Windows", "it starts a test file in a Job Object, not a new session (G9.26)")
     def test_G9_31_a_system_that_refuses_the_new_session_is_said_and_its_file_never_counts(self):
         # R282 (2026-12-12): G9.26's refusal is planted above OwnGroup, so it could not see that on Linux and macOS a
@@ -1221,6 +1407,51 @@ def load_tests(loader, tests, pattern):
             with self.subTest(other=other), mock.patch.object(subprocess, "Popen", side_effect=other):
                 with self.assertRaises(type(other)):
                     OwnGroup([sys.executable, "-c", "pass"], subprocess.DEVNULL)
+
+    def test_G9_26_the_gate_takes_a_job_for_ended_only_once_windows_reads_it_empty(self):
+        # On Windows 11 (2026-12-16, the whole run) the processes of an ended job still held the test file's output
+        # file, so its folder could not be deleted (error 32) and that error took the place of the gate's words. Close
+        # now waits until Windows reads the job empty; an answer not read is never taken as none, and at the limit the
+        # gate says which it was. Windows' calls are stood in, so the wait itself is held on every system.
+        class Job:
+            def __init__(self, answers):
+                self.answers, self.calls = list(answers), []
+
+            def QueryInformationJobObject(self, job, kind, ref, size, nothing):
+                self.calls.append(("read", job, kind))
+                left = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+                if left is None:
+                    return 0
+                ref._obj.ActiveProcesses = left
+                return 1
+
+            def TerminateJobObject(self, job, code):
+                self.calls.append(("end", job))
+                return 1
+
+            def CloseHandle(self, job):
+                self.calls.append(("close", job))
+                return 1
+        for answers, said in (([2, 1, 0], None), ([None], "whether every process of its job had ended could not be read"),
+                              ([None, 3, None], "whether every process of its job had ended could not be read"),
+                              ([1], "processes of its job were still running"), ([None, 1], "processes of its job were still running")):
+            with self.subTest(answers=answers):
+                group = OwnGroup.__new__(OwnGroup)
+                group.job, group.k, group.proc = 7, Job(answers), None
+                with mock.patch.object(OwnGroup, "EMPTY_LIMIT", 0.3):
+                    if said is None:
+                        group.close("test_probe.py")
+                    else:
+                        with self.assertRaises(AssertionError) as e:
+                            group.close("test_probe.py")
+                        self.assertEqual(str(e.exception), f"test_probe.py: {said} 0.3 seconds after the job was ended (R249): "
+                                                           "nothing of it counts")
+                calls = group.k.calls
+                self.assertEqual((calls[0], calls[-1], group.job), (("end", 7), ("close", 7), None), calls)
+                reads = [c for c in calls if c[0] == "read"]
+                self.assertTrue(reads and all(c == ("read", 7, 1) for c in reads), calls)
+                if said is None:
+                    self.assertEqual(len(reads), 3, "read until the job is empty, and no longer")
 
     @not_for("Windows", "it ends a test file's Job Object when the gate ends (G9.26)")
     def test_G9_32_a_gate_stopped_by_hand_or_by_its_own_error_leaves_nothing_of_its_test_file(self):
@@ -1260,6 +1491,9 @@ def load_tests(loader, tests, pattern):
         for said, how, num, to_group, ends in ways:
             with self.subTest(said), tempfile.TemporaryDirectory() as d:
                 child_pid, head_pid = os.path.join(d, "child.pid"), os.path.join(d, "head.pid")
+                # a gate a signal ends at once takes none of its own temporary folders away: they lie in this test's
+                own = os.path.join(d, "tmp")
+                os.mkdir(own)
                 with open(os.path.join(d, "test_probe.py"), "w", encoding="utf-8") as f:
                     f.write("import os, subprocess, sys, time, unittest\n\n"
                             "class T(unittest.TestCase):\n"
@@ -1273,7 +1507,7 @@ def load_tests(loader, tests, pattern):
                             "        time.sleep(300)\n")
                 with open(os.path.join(d, "said.txt"), "wb") as out:
                     proc = subprocess.Popen([sys.executable, "-c", gate, TESTS, d, how], stdin=subprocess.DEVNULL,
-                                            stdout=out, stderr=out, start_new_session=True,
+                                            stdout=out, stderr=out, env=dict(os.environ, TMPDIR=own), start_new_session=True,
                                             preexec_fn=as_a_terminal_starts_it)
                 head = None
                 try:
@@ -1287,8 +1521,10 @@ def load_tests(loader, tests, pattern):
                     self.assertEqual(group_left(head), ("none left", []), said)
                     self.assertIn(code, ends, fread(os.path.join(d, "said.txt")))
                 finally:
-                    for pid in [proc.pid] * (proc.poll() is None) + [p for p in (group_left(head)[1] if head else [])]:
-                        end_planted(pid)
+                    if proc.poll() is None:
+                        proc.kill()
+                    for pid in group_left(head)[1] if head else []:  # the file's own run names this folder, its child this line
+                        Held(pid, d, "import time; time.sleep(300)").end()
                     proc.wait(timeout=60)
         # could not be read is never none left
         for bad in (mock.Mock(side_effect=FileNotFoundError("ps")), mock.Mock(side_effect=subprocess.TimeoutExpired("ps", 30)),
@@ -1366,7 +1602,7 @@ def load_tests(loader, tests, pattern):
                  True)):
             with self.subTest(narrowed=spec):
                 r = subprocess.run([sys.executable, __file__, spec], cwd=ROOT, capture_output=True, text=True,
-                                   timeout=120)
+                                   timeout=120, encoding="utf-8")
                 said = (r.stdout + r.stderr)[-3000:]
                 self.assertEqual(r.returncode, rc, said)
                 self.assertEqual(r.stdout.splitlines()[-1:], [tail], said)
@@ -1377,7 +1613,7 @@ def load_tests(loader, tests, pattern):
             if name.startswith("test_") and name.endswith(".py"):
                 self.assertEqual(defined_twice(os.path.join(TESTS, name)), [], f"{name} defines a test name twice")
 
-    @waits_for_windows("R288")
+    @not_for("Windows", "it makes a repository of its own with git, which is not on this computer", when=shutil.which("git") is None)
     def test_G9_19_the_suite_runs_with_the_tag_at_its_head_before_the_push(self):
         # Row R219 (the family's rule of 2026-11-26). The script runs on a scratch repository with a local tag, as it
         # is and with a failing test planted; the release steps name it before the tag is pushed. Row R317: the tag is
@@ -1395,15 +1631,15 @@ def load_tests(loader, tests, pattern):
             "test_strand.py": "import subprocess, sys, unittest\nclass G(unittest.TestCase):\n"
                               "    def test_tag_at_head(self):\n"
                               "        out = subprocess.run(['git', 'describe', '--tags', '--exact-match', 'HEAD'],"
-                              " capture_output=True, text=True).stdout.strip()\n"
+                              " capture_output=True, text=True, encoding='utf-8').stdout.strip()\n"
                               "        kind = subprocess.run(['git', 'cat-file', '-t', 'v9.9.9'],"
-                              " capture_output=True, text=True).stdout.strip()\n"
+                              " capture_output=True, text=True, encoding='utf-8').stdout.strip()\n"
                               "        self.assertEqual((out, kind), ('v9.9.9', 'commit'))\n"
                               "if __name__ == '__main__':\n    r = unittest.main(exit=False).result\n"
                               "    print('gate: ' + ('passed' if r.wasSuccessful() else 'FAILED') + ': 1 test(s)')\n"
                               "    sys.exit(0 if r.wasSuccessful() else 1)\n"}
         with tempfile.TemporaryDirectory() as d:
-            run = lambda *a: subprocess.run(a, cwd=d, env=env, capture_output=True, text=True)
+            run = lambda *a: subprocess.run(a, cwd=d, env=env, capture_output=True, text=True, encoding="utf-8")
             os.mkdir(os.path.join(d, "tests"))
             for name, body in files.items():
                 with open(os.path.join(d, "tests", name), "w", encoding="utf-8") as f:
@@ -1433,7 +1669,15 @@ def load_tests(loader, tests, pattern):
             self.assertEqual(run("git", "tag", "--list").stdout, "v0.0.1\n", "a stop tags nothing here either")
             kept = re.search(r"outside the clone (\S+), which is kept", stop[0]).group(1)
             self.assertTrue(os.path.isdir(kept), kept)
-            shutil.rmtree(kept)
+            unlink = os.unlink
+
+            def as_on_windows(path, *, dir_fd=None):  # Windows refuses to delete a read-only file (its error 5)
+                if not os.stat(path, dir_fd=dir_fd, follow_symlinks=False).st_mode & stat.S_IWUSR:
+                    raise PermissionError(13, "Access is denied", path)
+                return unlink(path, dir_fd=dir_fd)
+            with mock.patch.object(os, "unlink", as_on_windows):  # git writes its objects read-only (the rig 2026-12-16)
+                rmtree_whole(kept)
+            self.assertFalse(os.path.lexists(kept), "the kept clone is taken away whole")
             # the commit named is the one tagged: the good commit still passes from behind the planted one
             r = run(sys.executable, script, "v9.9.9", good, "--source", d)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -1479,7 +1723,7 @@ def load_tests(loader, tests, pattern):
             before = files()
             r = subprocess.run([sys.executable, "-X", f"pycache_prefix={prefix}", os.path.join(TESTS, "test_strand.py"),
                                 "Strand.test_G9_6_b_why_a_test_did_not_pass_reaches_the_gates_message"],
-                               cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+                               cwd=ROOT, env=env, capture_output=True, text=True, timeout=120, encoding="utf-8")
             said = (r.stdout + r.stderr)[-3000:]
             with self.subTest("the gate's run ends passed"):
                 self.assertEqual(r.returncode, 0, said)
@@ -1494,9 +1738,69 @@ def load_tests(loader, tests, pattern):
                     self.assertEqual(f.read(), b"planted, not byte-code")
                 self.assertEqual(os.stat(planted).st_mtime_ns, stamp)
 
+    def test_G9_35_the_tests_start_gits_own_bash_found_from_git_never_by_a_search(self):
+        # R288: on Windows a bare "bash" is found in Windows' own folders before the PATH, and where WSL is there its
+        # bash.exe in System32 starts Linux. The tests take the bash of the git they use, from that git's folder; MinGit
+        # has none, and then there is none, whatever a search would find. Made folders stand in for each Git.
+        def made(root, *files):
+            for f in files:
+                os.makedirs(os.path.join(root, os.path.dirname(f)), exist_ok=True)
+                open(os.path.join(root, f), "w", encoding="utf-8").close()
+            return root
+        with tempfile.TemporaryDirectory() as d:
+            win = made(os.path.join(d, "Windows"), "System32/bash.exe", "System32/git.exe")  # WSL's launcher, found first
+            full = made(os.path.join(d, "Git"), "cmd/git.exe", "bin/bash.exe", "usr/bin/bash.exe", "mingw64/bin/git.exe")
+            usr = made(os.path.join(d, "GitUsr"), "mingw64/bin/git.exe", "usr/bin/bash.exe")
+            mingit = made(os.path.join(d, "MinGit"), "cmd/git.exe", "mingw64/bin/git.exe", "usr/bin/sh.exe")
+            under = made(os.path.join(win, "Git"), "cmd/git.exe", "bin/bash.exe")
+            real = os.path.realpath
+            path = os.pathsep.join([os.path.join(win, "System32"), os.path.join(mingit, "cmd")])
+            cases = (("Git for Windows, its cmd folder", os.path.join(full, "cmd", "git.exe"), real(os.path.join(full, "bin", "bash.exe"))),
+                     ("Git for Windows, its mingw64 folder", os.path.join(full, "mingw64", "bin", "git.exe"), real(os.path.join(full, "bin", "bash.exe"))),
+                     ("a Git with usr\\bin\\bash only", os.path.join(usr, "mingw64", "bin", "git.exe"), real(os.path.join(usr, "usr", "bin", "bash.exe"))),
+                     ("MinGit, WSL's bash first on the PATH", os.path.join(mingit, "cmd", "git.exe"), None),
+                     ("a git in Windows' own folder", os.path.join(win, "System32", "git.exe"), None),
+                     ("a Git under Windows' own folder", os.path.join(under, "cmd", "git.exe"), None))
+            for what, git, want in cases:
+                with self.subTest(what), mock.patch.dict(os.environ, {"PATH": path}):
+                    self.assertEqual(windows_waits.git_bash(git, "nt", win), want)
+            with mock.patch.object(windows_waits.shutil, "which", lambda name: None):
+                self.assertIsNone(windows_waits.git_bash(None, "nt", win), "no git: no bash")
+            with mock.patch.object(windows_waits.shutil, "which", lambda name: {"git": os.path.join(mingit, "cmd", "git.exe"),
+                                                                                "bash": os.path.join(win, "System32", "bash.exe")}[name]):
+                self.assertIsNone(windows_waits.git_bash(None, "nt", win), "a search's bash is never the answer")
+                with mock.patch.object(windows_waits.os, "name", "nt"), mock.patch.dict(os.environ, {"SystemRoot": win}):
+                    with self.assertRaises(AssertionError) as e:
+                        windows_waits.bash_here()
+                    self.assertIn("no bash of Git's own here", str(e.exception))
+        self.assertEqual(windows_waits.git_bash(system="posix"), shutil.which("bash"))
+        # and no test file starts a bare "bash": read in every .py file of the tests folder, a call to a starter
+        # (run, Popen, call, check_call, check_output, started) whose program is the word "bash", given alone
+        # (run("bash", ...)) or as the first item of a list or tuple (run(["bash", ...]), started(self, ["bash", ...])).
+        starters = {"run", "Popen", "call", "check_call", "check_output", "started"}
+
+        def bare(node):
+            if isinstance(node, ast.Constant):
+                return node.value == "bash"
+            return isinstance(node, (ast.List, ast.Tuple)) and bool(node.elts) and bare(node.elts[0])
+        read, found = [], []
+        for name in sorted(os.listdir(TESTS)):
+            if not name.endswith(".py"):
+                continue
+            read.append(name)
+            for call in ast.walk(ast.parse(fread(os.path.join(TESTS, name)), name)):
+                if not isinstance(call, ast.Call):
+                    continue
+                callee = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
+                if callee in starters and any(bare(a) if isinstance(a, (ast.List, ast.Tuple)) else i == 0 and bare(a)
+                                              for i, a in enumerate(call.args)):
+                    found.append(f"{name} line {call.lineno}: {callee}")
+        self.assertIn("test_minions.py", read, "the read reaches every test file")
+        self.assertEqual(found, [], "a bare bash start; take it from windows_waits.bash_here()")
+
     def test_G9_36_a_test_skipped_on_windows_names_the_open_row_it_waits_for(self):
-        # Row R289: 272 of 369 tests failed on GitHub's Windows image and no row held one. Each now carries the mark
-        # waits_for_windows(row). Here every mark of every test file is read against PROMISES.json and against the
+        # Row R289: 272 of 369 tests failed on GitHub's Windows image and no row held one. Each then carried the mark
+        # waits_for_windows(row), until row R288. Here every mark of every test file is read against PROMISES.json and against the
         # version the tool itself names for Windows, and no test may hide a check behind an if on the system instead.
         files = {n: fread(os.path.join(TESTS, n)) for n in sorted(os.listdir(TESTS))
                  if n.startswith("test_") and n.endswith(".py")}
@@ -1504,9 +1808,7 @@ def load_tests(loader, tests, pattern):
         tool = fread(os.path.join(ROOT, "scripts", "minions.py"))
         planned = re.search(r'^WINDOWS_PLANNED = "([0-9.]+)"', tool, re.M).group(1)
         self.assertEqual(windows_waits.UNTIL, planned)
-        marks = [m for text in files.values() for m in windows_marks(text)[0]]
         self.assertEqual(windows_wait_faults(files, rows, planned), [])
-        self.assertGreater(len(marks), 0)
         # what the mark does: on Windows a skip whose reason names the row and the version, elsewhere nothing at all
         def probe():
             pass
@@ -1520,6 +1822,7 @@ def load_tests(loader, tests, pattern):
         # each fault planted, never in a real file; the good one first, so a reader that finds nothing is seen too
         good = {"R1": {"id": "R1", "ship_in": planned, "test": ""}}
         one = "class T:\n    @waits_for_windows({})\n    def test_x(self):\n        pass\n"
+        self.assertEqual(windows_marks(one.format('"R1"')), ([("test_x", "R1")], []))  # row R288 left no real mark to find
         self.assertEqual(windows_wait_faults({"t.py": one.format('"R1"')}, good, planned), [])
         hidden = "def test_x(self):\n    if {}:\n        {}\n    self.fail()\n"
         for name, text, rows_there, want in (
@@ -1540,10 +1843,9 @@ def load_tests(loader, tests, pattern):
                 self.assertTrue(any(want in g for g in got), (name, got))
         # the README's one sentence on it, whose image is the one CI runs
         readme = re.sub(r"\s+", " ", fread(os.path.join(ROOT, "README.md")))
-        self.assertIn("Of this project's own tests, those that hold what this version does on Windows (its help and "
-                      "version, the stop of every command, its output in UTF-8) run on GitHub's `windows-2025` image, and "
-                      "each test that waits for Windows support is skipped there by its name, with the row of "
-                      "[`PROMISES.json`](PROMISES.json) it waits for, and counts as not run, never as passed.", readme)
+        self.assertIn("This project's own tests run on GitHub's `windows-2025` image too. A test of something Windows "
+                      "does not have (`sudo`, `systemd`, a hook written for a shell) is skipped there by its name, with "
+                      "its reason, and counts as not run, never as passed.", readme)
         self.assertIn("    runs-on: windows-2025\n", fread(os.path.join(ROOT, ".github", "workflows", "tests.yml")))
 
     def test_G9_38_a_job_is_red_for_a_fault_only_and_prints_what_is_owed(self):
@@ -1576,8 +1878,8 @@ def load_tests(loader, tests, pattern):
                                   ("tests/test_one.py", head + body + end),
                                   ("tests/test_strand.py", head + "    def test_the_gate(self):\n        pass\n\n" + strand
                                    + "\n\nif __name__ == '__main__':\n    r = unittest.main(exit=False).result\n"
+                                   + "    print('not run here: test_one.py: test_x (why)', file=sys.stderr, flush=True)\n"
                                    + f"    print({gate!r}, flush=True)\n"
-                                   + "    print('not run here: test_one.py: test_x (why)', file=sys.stderr)\n"
                                    + "    sys.exit(0 if r.wasSuccessful() and 'passed' in " + repr(gate) + " else 1)\n")):
                     with open(os.path.join(d, rel), "w", encoding="utf-8") as f:
                         f.write(text)
@@ -1639,6 +1941,7 @@ def load_tests(loader, tests, pattern):
                 for x in want:
                     self.assertIn(x, said, name)
                 self.assertEqual("::error::" in said, code == 1, said)  # red only with its fault printed, and the reverse
+                self.assertEqual(ci_job.KNOWN_RED in said, code == 0 and "gate: FAILED" in kw.get("gate", ""), said)
         # every file runs to its end, also after a red one, and each outcome stays in the log by its name
         code, said = job(red.format("test_G1_1_built"))
         self.assertIn("test_the_gate", said)
@@ -1666,6 +1969,8 @@ def load_tests(loader, tests, pattern):
                 ("not for a system its row names", one.format('@not_for("Windows", "no")', "test_G1_3_everywhere", "pass"),
                  "row R3 names Windows"),
                 ("not for, and no row", one.format('@not_for("Windows", "no")', "test_plain", "pass"), "no row names it"),
+                ("only on Windows, and its row is about Linux", one.format('@only_on_windows("x")', "test_G1_1_built", "pass"),
+                 "is marked only on Windows: row R1 names Linux"),
                 ("not for no such system", one.format('@not_for("Plan 9", "no")', "test_G1_1_built", "pass"), "its system")):
             with self.subTest(plant=name):
                 got = written_skips({"t.py": text}, there)[1]
@@ -1681,6 +1986,96 @@ def load_tests(loader, tests, pattern):
             self.assertRegex(jobs[job_name], rf'(?m)^ +{python} tests/ci_job\.py \. "\$RUNNER_TEMP"$', job_name)
             self.assertNotIn("for t in tests/test_*.py", jobs[job_name], job_name)
         self.assertEqual(re.findall(r"(?m)^ *continue-on-error:.*$", text), [])
+        self.assertIn("this job is not red for it: the ${known%% *} tests of test_minions.py that are red here are the known ones", jobs["macos-15"])
+
+        # one job alone may be red for a step still to come, and the promise names it; a second one cannot come in unseen
+        self.assertEqual(jobs_unsorted(jobs, real["R341"]["promise"]), [])
+        second = dict(jobs, **{"catalog-place": jobs["release-place"]})
+        self.assertEqual(jobs_unsorted(second, real["R341"]["promise"]),
+                         ["catalog-place: can be red for a tag not made yet, and R341's promise does not name it",
+                          "catalog-place: a job no list of this test names"])
+        self.assertEqual(jobs_unsorted(jobs, "A job is red for a fault only."),
+                         ["release-place: can be red for a tag not made yet, and R341's promise does not name it"])
+
+    def test_G9_42_a_test_file_that_leaves_something_in_the_temporary_folder_makes_its_job_red(self):
+        # Row R393: this suite left six folders in the temporary folder on every run, and no run was red. The jobs' runner
+        # (tests/ci_job.py) is run whole on planted projects, from a folder for temporary files that holds nothing else.
+        head = "import os, tempfile, unittest\n\n\nclass T(unittest.TestCase):\n    def test_one(self):\n        {}\n"
+        end = "\n\nif __name__ == '__main__':\n    r = unittest.main(exit=False).result\n    print({!r}, flush=True)\n"
+        gate, still = "gate: passed: 1 test(s) of the gate", "pass"
+        beside = "os.mkdir(os.path.join(os.path.dirname(tempfile.gettempdir()), {!r}))"
+        for name, one, strand, want, stay in (
+                ("nothing left", "os.rmdir(tempfile.mkdtemp(prefix='minions-test-'))", still, "faults (0)", []),
+                ("its three names for that folder are one", "self.assertEqual({os.environ[x] for x in ('TMPDIR', 'TEMP', 'TMP')}, "
+                 "{tempfile.gettempdir()})", still, "faults (0)", []),
+                ("a folder left", "os.mkdir(os.path.join(tempfile.gettempdir(), 'any-name'))", still,
+                 "::error::test_one.py: left 1 behind in its temporary folder: any-name\n", []),
+                ("two things left by the gate's file", still, "[open(os.path.join(tempfile.gettempdir(), x), 'wb').close() for x in 'ab']",
+                 "::error::test_strand.py: left 2 behind in its temporary folder: a, b\n", []),
+                ("one of ours beside its folder", beside.format("minions-test-x"), still, " behind in {start}: minions-test-x\n",
+                 ["minions-test-x"]),
+                ("another program's beside its folder", beside.format("other-x"), still, "faults (0)", ["other-x"])):
+            with self.subTest(world=name), tempfile.TemporaryDirectory() as d:
+                start = os.path.join(d, "start")
+                for sub in ("tests", "scripts", "logs", "start"):
+                    os.mkdir(os.path.join(d, sub))
+                for rel, text in (("scripts/minions.py", 'VERSION = "0.1.5"\n'), ("PROMISES.json", '{"rows": []}'),
+                                  ("tests/test_one.py", head.format(one) + end.format("ended")),
+                                  ("tests/test_strand.py", head.format(strand) + end.format(gate))):
+                    with open(os.path.join(d, rel), "w", encoding="utf-8") as f:
+                        f.write(text)
+                out = io.StringIO()
+                with mock.patch.object(tempfile, "tempdir", start), contextlib.redirect_stdout(out):
+                    code = ci_job.main([d, os.path.join(d, "logs")], system="Linux")
+                said = out.getvalue()
+                self.assertIn(want.replace("{start}", start), said)
+                self.assertEqual(code, 0 if want == "faults (0)" else 1, said)  # nothing else is wrong in these projects
+                self.assertEqual(os.listdir(start), stay)  # the runner's own folder is gone, and it takes nothing else away
+        self.assertRaises(FileNotFoundError, ci_job.names_in, os.path.join(TESTS, "not-there"))  # not read is not empty
+
+    def test_G9_37_the_gates_own_line_is_last_and_names_before_it_the_tests_only_for_windows(self):
+        # Row R339: on the 0.2.0 tree the tests only for Windows were named after the gate's own line, at exit, where every
+        # Linux job of that day read the last line: red on a passing tree. The gate's real end is run here in a child, with
+        # one such test, named twice as when two reads of the same file both met it.
+        planted = "test_x.py: test_y (a planted reason)"
+        for ok, word in ((True, "passed"), (False, "FAILED")):
+            code = ("import sys; sys.path.insert(0, sys.argv[1]); import test_strand as s; "
+                    f"s.NOT_RUN_HERE.extend([{planted!r}] * 2); s.say_the_end({ok}, 1, 'here')")
+            with self.subTest(end=word):
+                r = subprocess.run([sys.executable, "-c", code, TESTS], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True, encoding="utf-8", timeout=120)
+                self.assertEqual(r.stdout.splitlines(), ["not run here: " + planted, f"gate: {word}: 1 test(s) of the gate, here"])
+        # a job takes the last line as it stands: nothing is set aside to find the gate's own
+        own, got = "gate: passed: 1 test(s) of the gate", {"failed": []}
+        for name, text, faults in (("last", f"not run here: {planted}\n{own}\n", 0), ("a line after it", f"{own}\nnot run here: {planted}\n", 1),
+                                   ("another line after it", f"{own}\nwords\n", 1), ("not there", f"not run here: {planted}\n", 1)):
+            with self.subTest(log=name):
+                self.assertEqual(len(ci_job.gate_faults(text, got, set(), False)), faults)
+
+    def test_G9_41_a_version_holds_every_row_test_and_proof_of_the_newest_release(self):
+        """R385 (the family's rule 87): a version built on a branch that never got the last release would lose its cures,
+        and no test of a lost cure is there to say so. The newest release's rows are kept in a small file."""
+        kept = jload(released.FILE)
+        rows, tests = jload(os.path.join(ROOT, "PROMISES.json"))["rows"], all_test_names()
+        headings = re.findall(r"^## (\d+\.\d+\.\d+)\b", fread(os.path.join(ROOT, "CHANGELOG.md")), re.M)
+        self.assertEqual(released.lost(kept, rows, tests, headings), [])
+        # the check itself, on made-up rows: whole, then each thing taken away
+        row = {"id": "R1", "test": "test_a", "proven": "seen on a day"}
+        was = {"version": "0.1.1", "renamed": {}, "rows": released.held({"rows": [row]})}
+        news = ["0.1.2", "0.1.1", "0.1.0"]
+        self.assertEqual(released.lost(was, [row], {"test_a"}, news), [])
+        for name, args, said in (
+                ("the row is gone", (was, [], {"test_a"}, news), "R1: a row of 0.1.1 is not here"),
+                ("its test is gone", (was, [row], {"test_b"}, news), "R1: its test in 0.1.1, test_a, is not here"),
+                ("its proven line is gone", (was, [dict(row, proven="")], {"test_a"}, news), "R1: it had a proven line in 0.1.1"),
+                ("the new name is gone too", (dict(was, renamed={"test_a": "test_c"}), [row], {"test_a"}, news), "nor is test_c"),
+                ("the list is an older release's", (was, [row], {"test_a"}, ["0.1.3", "0.1.2", "0.1.1"]), "make it anew"),
+                ("the list is empty", (dict(was, rows={}), [row], {"test_a"}, news), "nothing could be compared")):
+            with self.subTest(name):
+                faults = released.lost(*args)
+                self.assertEqual(len(faults), 1, faults)
+                self.assertIn(said, faults[0])
+        self.assertEqual(released.lost(dict(was, renamed={"test_a": "test_b"}), [row], {"test_b"}, news), [])
 
     def test_no_codon_is_used_twice_in_the_plan(self):
         seen = collections.Counter(re.findall(r"^\| ((?:G|INV)[0-9.]+) \|", plan_text(), re.M))
@@ -1733,14 +2128,69 @@ def windows_wait_faults(files: dict, rows: dict, planned: str) -> list:
     return out
 
 
+def texts_without_utf8(source: str, where: str = "") -> list:
+    """Row R285: each call in the source that reads or writes text and does not name UTF-8, by its line: open, a text
+    file made by tempfile or os.fdopen, a Path's read_text and write_text, and a child program read as text. A program
+    a test holds as a text of its own is read the same way, its lines counted within it."""
+    out = []
+    for c in ast.walk(ast.parse(source)):
+        if isinstance(c, ast.Constant) and isinstance(c.value, str) and re.search(
+                r"\b(open|fdopen|read_text|write_text|NamedTemporaryFile|TemporaryFile|run|Popen|check_output)\(", c.value):
+            try:
+                out += texts_without_utf8(textwrap.dedent(c.value), f"{where}{c.lineno}, a program held there, line ")
+            except (SyntaxError, ValueError, RecursionError):
+                pass  # words, or a piece of a program
+        if not isinstance(c, ast.Call):
+            continue
+        f, kw = c.func, {k.arg: k.value for k in c.keywords}
+        of = f.value.id if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) else ""
+        name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+        mode = kw.get("mode") or (c.args[1] if len(c.args) > 1 else None)
+        if name == "open" and of in ("os", "tarfile", "zipfile", "gzip"):
+            continue  # no text
+        if name == "open" and isinstance(f, ast.Attribute) and of != "io":  # a Path's: its mode comes first
+            mode = kw.get("mode") or (c.args[0] if c.args else None)
+        if name in ("NamedTemporaryFile", "TemporaryFile"):
+            mode = kw.get("mode") or (c.args[0] if c.args else ast.Constant("w+b"))
+        if name in ("open", "fdopen", "NamedTemporaryFile", "TemporaryFile"):
+            if any("b" in m.value for m in ast.walk(mode or ast.Constant("r"))
+                   if isinstance(m, ast.Constant) and isinstance(m.value, str)):
+                continue
+        elif name in ("run", "Popen", "check_output"):
+            if not any(isinstance(kw.get(k), ast.Constant) and kw[k].value for k in ("text", "universal_newlines")):
+                continue
+        elif name not in ("read_text", "write_text"):
+            continue
+        named = kw.get("encoding")
+        if not (isinstance(named, ast.Constant) and str(named.value).lower() in ("utf-8", "utf-8-sig", "ascii")):
+            out.append(f"{where}{c.lineno}: {name}")
+    return out
+
+
 # R341: the skips that give neither kind of reason, because no job's whole run reaches them: one reached there is a fault.
 NOT_ON_A_JOB = {
     "test_G4_16_each_hook_ends_as_it_promises_under_the_runners_shell": "as root, and no job runs as root",
     "test_G6_28_the_whole_suite_with_a_warning_at_every_command": "in the second run of the suite, the one it starts",
     "test_rule_31_every_line_every_road_printed": "in a run narrowed by name",
     "test_G9_6_the_gate_counts_only_tests_that_ran": "planted in a class of its own",
+    "test_G9_35_each_test_says_on_windows_what_it_holds_there": "planted in a class of its own",
+    "test_G9_30_a_test_that_fails_part_way_leaves_nothing_open": "its reason is the second kind, and names the test it would stop",
     "reads_linux": "the mark of a test that reads what Linux alone gives: its reason is the second kind",
 }
+
+
+JOBS = ("test", "ubuntu-26-04", "release-place", "older-tool", "skill-spec", "python-floor", "macos-15", "windows-promise",
+        "windows-inventory")
+
+
+def jobs_unsorted(jobs: dict, promise: str) -> list:
+    """R341: the jobs of tests.yml that may be red for a step still to come and are not the promise's own exception, and the
+    jobs this file does not know. A new job is read by a person, once, for what can make it red, and then named in JOBS."""
+    named = re.search(r"One job is the exception, by its name: ([a-z0-9-]+),", promise)
+    to_come = sorted(n for n, body in jobs.items() if "is not a tag of this repository yet" in body)
+    out = [f"{n}: can be red for a tag not made yet, and R341's promise does not name it" for n in to_come
+           if not named or n != named.group(1)]
+    return out + [f"{n}: a job no list of this test names" for n in sorted(set(jobs) - set(JOBS))]
 
 
 def written_skips(files: dict, rows: dict) -> tuple:
@@ -1756,6 +2206,11 @@ def written_skips(files: dict, rows: dict) -> tuple:
             own = getattr(top, "name", "the file itself")
             for d in getattr(top, "decorator_list", []):
                 mark = getattr(getattr(d, "func", None), "id", "")
+                if mark == "only_on_windows":  # not run on either of the others, so its row may name neither
+                    marks.append((own, "Windows alone"))
+                    out += [f"{name}: {own} is marked only on Windows: {x}" for x in
+                            (ci_job.not_for_fault(own, s, rows) for s in ("Linux", "macOS")) if x]
+                    continue
                 if mark == "reads_linux":
                     system = "macOS"
                 elif mark == "not_for":
@@ -1862,7 +2317,7 @@ class Hygiene(unittest.TestCase):
         # Row R268 (seen 2026-12-10: row R263 promises Apple's python3 3.9.6, and no job of tests.yml ran on a Mac).
         # One job on a macOS image named by its number, with Apple's own /usr/bin/python3 and no setup-python; it
         # prints that Python first, runs the tool as the README runs it to its one line on a Mac (row R299; up to 0.1.4
-        # its floor line), runs the gate to its own last line (the tests not run here are listed after it), needs row
+        # its floor line), runs the gate to its own line, the log's last as it stands (row R339), needs row
         # R263's test to end in ok, and reads Apple's byte-code folder before and after.
         def jobs(text):  # each job of a workflow, by name: the lines from "  name:" to the next job
             body = text.split("\njobs:\n", 1)[1]
@@ -1878,12 +2333,12 @@ class Hygiene(unittest.TestCase):
             ("the tool as the README runs it", '"$py" -I scripts/minions.py look example-org/example-repo > "$floor" 2>&1'
                                                ' || rc=$?'),
             ("its exit 2", '[ "$rc" = 2 ] || {'),
-            ("its one line", "grep -qxF \"stop this version sets up Linux with systemd only; macOS comes in a later version. "
+            ("its one line", "grep -qxF \"stop this version sets up Linux with systemd, and Windows 11; macOS comes in a later version. "
                              "It set up nothing on this computer. Nothing was changed. What you need: a computer you own, "
-                             "running Linux with systemd\" \"$floor\" || {"),
+                             "running Linux with systemd, or Windows 11\" \"$floor\" || {"),
             ("nothing beside it", "[ \"$(grep -c '' \"$floor\")\" = 1 ] || {"),
             ("the gate", '"$py" tests/test_strand.py -v 2>&1 | tee "$log"'),
-            ("the tests not run here set aside", "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)"),
+            ("the log's last line as it stands", 'last=$(tail -n 1 "$log")'),
             ("the gate's last line", "grep -qE '^gate: (passed|FAILED): [0-9]+ test\\(s\\) of the gate' <<<\"$last\" || {"),
             ("row R263's test", "grep -qE '^test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_"
                                 "home \\(.*\\) \\.\\.\\. ok$' \"$log\" || {"),
@@ -1983,8 +2438,8 @@ class Hygiene(unittest.TestCase):
                 ("the gate with -I", gate, gate.replace('"$py" ', '"$py" -I '), "the gate is there 0"),
                 ("no last line", "          grep -qE '^gate: (passed|FAILED)", "          true || grep -qE '^gate: (passed|FAILED)",
                  "the gate's last line is there 0"),
-                ("a skip taken for the last line", "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)\n          grep -qE",
-                 "last=$(tail -n 1 \"$log\")\n          grep -qE", "the tests not run here set aside is there 0"),
+                ("a line set aside to find it", "last=$(tail -n 1 \"$log\")\n          grep -qE",
+                 "last=$(grep -v '^not run here: ' \"$log\" | tail -n 1)\n          grep -qE", "the log's last line as it stands is there 0"),
                 ("no R263 test", "test_G9_27_the_gate_runs_on_apples_python_with_nothing_written_under_the_home \\(",
                  "test_G9_26 \\(", "row R263's test is there 0"),
                 ("no R282 test", "grep -qE '^test_G9_31_", "true || grep -qE '^test_G9_31_", "row R282's test is there 0"),
@@ -2083,7 +2538,7 @@ class Hygiene(unittest.TestCase):
             self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text)
 
 
-    @waits_for_windows("R288")
+    @not_for("Windows", "it makes a repository of its own with git, which is not on this computer", when=shutil.which("git") is None)
     def test_G9_10_main_carries_install_lines_only_pinned_to_a_released_tag(self):
         # Rules 15 and 16 (the maintainer's rulings, 2026-11-23): before a release, main's README has no install
         # lines; after it, every clone there names a version tag that exists. Runs the CI step itself, as written.
@@ -2106,7 +2561,7 @@ class Hygiene(unittest.TestCase):
             elif "--branch v0.1.0" in readme and not tags:
                 self.assertIn("not a tag of this repository yet", r.stdout)
 
-    @waits_for_windows("R288")
+    @not_for("Windows", "it makes a repository of its own with git, which is not on this computer", when=shutil.which("git") is None)
     def test_G9_21_a_release_line_differs_from_main_only_in_what_names_its_version(self):
         # Row R223 (the maintainer's ruling of 2026-11-27): the release-place step on a release branch passes a branch
         # whose only differences from main are the README, the changelog, the manifest, the tool's VERSION line and
@@ -2168,6 +2623,9 @@ class Hygiene(unittest.TestCase):
              {"origin": False}),
         ]
         for what, changes, ok, words, how in cases:
+            if os.name == "nt" and "chmod" in how:
+                print(f"not on Windows: {what}: a file there has no mode to change, so no such commit can be made", file=sys.stderr)
+                continue
             with self.subTest(what):
                 r = release_line(changes, **how)
                 out = r.stdout + r.stderr
@@ -2177,7 +2635,7 @@ class Hygiene(unittest.TestCase):
                     said = out.split("differs from main only in: ", 1)[1].split()
                     self.assertEqual(sorted(said), sorted(changes), what)
 
-    @waits_for_windows("R288")
+    @not_for("Windows", "it makes a repository of its own with git, which is not on this computer", when=shutil.which("git") is None)
     def test_G9_16_a_gate_reads_a_version_only_where_it_stands_whole(self):
         # Row R194: three places where a gate took a version, or this repository, from part of a word. Each form is
         # planted where that gate reads it: the CI step on main's README, and the reads test_G9_8 makes of the
@@ -2256,7 +2714,7 @@ def release_place(readme, tags):
     with tempfile.TemporaryDirectory() as d:
         with open(os.path.join(d, "README.md"), "w", encoding="utf-8") as f:
             f.write(readme)
-        run = lambda *a: subprocess.run(a, cwd=d, env=env, capture_output=True, text=True)
+        run = lambda *a: subprocess.run(a, cwd=d, env=env, capture_output=True, text=True, encoding="utf-8")
         run("git", "init", "-q"); run("git", "add", "."); run("git", "commit", "-qm", "r")
         run("git", "tag", "v0.1.0")
         origin = os.path.join(d, "origin.git")
@@ -2264,7 +2722,7 @@ def release_place(readme, tags):
         for tag in tags or []:
             run("git", "push", "-q", origin, f"refs/tags/{tag}")
         run("git", "remote", "add", "origin", origin if tags is not None else os.path.join(d, "gone.git"))
-        return run("bash", "-c", script)
+        return run(windows_waits.bash_here(), "-c", script)
 
 
 RELEASE_MAIN = {  # main's files in the made repository of test_G9_21 (row R223)
@@ -2303,7 +2761,7 @@ def release_line(changes, branch="release-0.1.1", base="", origin=True, chmod=No
     with tempfile.TemporaryDirectory() as d:
         work = os.path.join(d, "work")
         os.makedirs(work)
-        run = lambda *a: subprocess.run(a, cwd=work, env=env, capture_output=True, text=True)
+        run = lambda *a: subprocess.run(a, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8")
 
         def put(files):
             for rel, body_text in files.items():
@@ -2331,13 +2789,28 @@ def release_line(changes, branch="release-0.1.1", base="", origin=True, chmod=No
         if rename:
             run("git", "mv", *rename)
         run("git", "add", "-A"); run("git", "commit", "-qm", "labels")
-        return run("bash", "-c", script)
+        return run(windows_waits.bash_here(), "-c", script)
 
 
-@atexit.register
-def _say_what_did_not_run():
-    for line in NOT_RUN_HERE:
-        print(f"not run here: {line}", file=sys.stderr)
+
+def rmtree_whole(path):
+    """A tree taken away whole on Windows too: Windows refuses to delete a read-only file (its error 5), and git writes its
+    objects read-only. Such a file is made writable and deleted once more; any other refusal is raised as it came."""
+    def again(func, name, exc):
+        e = exc if isinstance(exc, BaseException) else exc[1]  # onexc gives the exception, onerror (before 3.12) its info
+        if not isinstance(e, PermissionError) or func not in (os.unlink, os.remove):
+            raise e
+        os.chmod(name, stat.S_IREAD | stat.S_IWRITE)
+        func(name)
+    shutil.rmtree(path, **({"onexc": again} if sys.version_info >= (3, 12) else {"onerror": again}))
+
+
+def say_the_end(ok: bool, ran: int, where: str) -> None:
+    """Row R339: each test not run here, once, and then the gate's own line, the last of its log on every system. Each is
+    written out at once, so the two streams of one log keep this order."""
+    for line in [*dict.fromkeys(NOT_RUN_HERE), *aside_lines(SET_ASIDE, ci_job.promises(ROOT)[0].values())]:
+        print(f"not run here: {line}", file=sys.stderr, flush=True)
+    print(f"gate: {'passed' if ok else 'FAILED'}: {ran} test(s) of the gate, {where}", flush=True)
 
 
 def tearDownModule():
@@ -2360,5 +2833,5 @@ if __name__ == "__main__":
     ok = result.wasSuccessful() and not unasked
     where = (f"narrowed to the tests named, {len(asked)} of the {len(READERS)} row checks among them" if narrowed
              else "every other test file run in its own process to its end")
-    print(f"gate: {'passed' if ok else 'FAILED'}: {result.testsRun} test(s) of the gate, {where}", flush=True)
+    say_the_end(ok, result.testsRun, where)
     sys.exit(0 if ok else 1)
